@@ -148,7 +148,7 @@ export function SidebarRow({
   /** Overrides the draft row's accessible name. A draft awaiting Start has no status name. */
   label?: string;
   description?: string;
-  actionsBelowMeta?: "compact" | "wide";
+  actionsBelowMeta?: "compact" | "wide" | undefined;
 }) {
   const interaction = useRowInteractions(disabled, selected);
   const destination =
