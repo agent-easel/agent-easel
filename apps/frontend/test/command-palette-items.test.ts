@@ -61,6 +61,23 @@ it("a bare number does not find Runs with that number as a prefix", () => {
   expect(matches).toBe(false);
 });
 
+it.each([
+  { digits: "9007199254740991", number: Number.MAX_SAFE_INTEGER, expected: true },
+  { digits: "9007199254740993", number: Number.MAX_SAFE_INTEGER + 1, expected: false },
+])(
+  "EASEL-$digits matches Run $number only within the safe integer range",
+  ({ digits, number, expected }) => {
+    // Arrange
+    const item = { ...run, number };
+
+    // Act
+    const matches = paletteMatchesQuery(item, `EASEL-${digits}`);
+
+    // Assert
+    expect(matches).toBe(expected);
+  },
+);
+
 it("a prefixed Run reference does not find Runs with that number as a prefix", () => {
   // Arrange
   const other = { ...run, number: 130 };

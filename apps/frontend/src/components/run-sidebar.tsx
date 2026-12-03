@@ -12,7 +12,8 @@ import {
   type RunListProject,
   type RunListProjectSelection,
 } from "../run-list-view.ts";
-import { parseRunReference, runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
+import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
+import { parseRunReference } from "../run-reference.ts";
 import { runActivity } from "../run-status.ts";
 import {
   ChevronDown,

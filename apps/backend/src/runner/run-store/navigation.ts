@@ -1,5 +1,4 @@
 import {
-  parseRunReference,
   attentionPresentation,
   awaitsReviewInT3,
   type ArchivedRunMatch,
@@ -22,6 +21,7 @@ import { projectFaviconUrl } from "../../project-favicon.ts";
 import { dropTitleGeneration, readTitleGenerations } from "./title-generations.ts";
 import { queueWorkerTitleSync } from "./worker-titles.ts";
 import { runWordMatches } from "./run-word-matches.ts";
+import { parseRunReference } from "../run-reference.ts";
 
 export interface ArchivedRunRow {
   readonly id: string;

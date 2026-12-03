@@ -1,8 +1,4 @@
-export const RUN_NUMBER_PREFIX = "EASEL-";
-
-export const runNumberText = (number: number) => `${RUN_NUMBER_PREFIX}${number}`;
-
-export type RunReference = {
+type RunReference = {
   readonly number: number;
   readonly form: "prefixed" | "bare";
   readonly digits: string;

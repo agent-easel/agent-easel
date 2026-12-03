@@ -220,6 +220,34 @@ it("an issue-only prompt without a resolvable Project repository gets a GH title
   expect(started.value.titleGeneration).toMatchObject({ state: "applied", threadLink: null });
 });
 
+it("Start title planning for a bare issue in a remote Project skips the host GitHub repository lookup", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+  const endpoint = "https://t3.example/mcp";
+  assert((await fixture.f.configureConnection({ endpoint })).ok);
+  const project = await fixture.f.addRepository({ path: fixture.project.workspaceRoot });
+  assert(project.ok);
+  expect(project.value.endpoint).toBe(endpoint);
+  fixture.github.nameRepository(project.value.workspaceRoot, "host/same-path");
+  fixture.github.calls.length = 0;
+
+  // Act
+  const started = await fixture.f.startRun({
+    ...fixture.input,
+    projectId: project.value.id,
+    input: "#17",
+    title: "#17",
+  });
+
+  // Assert
+  assert(!started.ok);
+  expect(started.error.issues).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: "environment_unsupported" })]),
+  );
+  expect(fixture.github.calls).not.toContain("repository");
+});
+
 it.for([
   ["issue zero", "#0"],
   ["a leading zero", "#042"],
