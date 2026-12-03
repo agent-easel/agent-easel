@@ -10,6 +10,7 @@ import type {
 import type { useNavigate } from "@tanstack/react-router";
 import type { LiveScopeView } from "./live/owner.ts";
 import type { useOpenStudio, useSettingsNavigation } from "./settings-navigation.ts";
+import { parseRunReference } from "./run-reference.ts";
 import type { ShortcutId } from "./keyboard-shortcuts.ts";
 
 export const paletteActionShortcut: Partial<Record<string, ShortcutId>> = {
@@ -74,7 +75,8 @@ export function paletteMatchesQuery(item: PaletteItem, query: string) {
     if (item.kind === "action") return normalize(item.label).includes(q.slice(1).trim());
     return false;
   }
-  if (/^#?\d+$/.test(q)) return item.kind === "run" && String(item.number) === q.replace(/^#/, "");
+  const reference = parseRunReference(q);
+  if (reference) return item.kind === "run" && item.number === reference.number;
   const haystack = `${item.label} ${item.detail ?? ""} ${item.keywords}`.toLowerCase();
   return haystack.includes(q);
 }

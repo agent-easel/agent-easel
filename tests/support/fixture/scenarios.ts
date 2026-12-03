@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -657,6 +658,14 @@ export async function scenariosFixture(host: Host) {
     ...(await createFixtureScenarioSet(host)),
   };
   const transitions = runTransitions(context);
+  const renumbered = new Map<string, number | null>();
+  const setRunNumber = (id: string, number: number | null) => {
+    using database = new DatabaseSync(join(host.home, "factory.sqlite"));
+    const row = database.prepare("SELECT number FROM runs WHERE id = ?").get(id);
+    assert(row, `Run ${id} does not exist`);
+    if (!renumbered.has(id)) renumbered.set(id, row.number as number | null);
+    database.prepare("UPDATE runs SET number = ? WHERE id = ?").run(number, id);
+  };
   /** Advances before every journey attempt; Start keys include it. */
   let attempt = 0;
 
@@ -1030,6 +1039,9 @@ export async function scenariosFixture(host: Host) {
           message,
         });
       },
+      renumber({ id, number }: { id: string; number: number }) {
+        setRunNumber(id, number);
+      },
       async elapseWait({ id }: { id: string }) {
         const run = requireSuccess(await factory.getRun(id));
         const waiting = run.waitArrivals.filter((arrival) => arrival.state === "pending");
@@ -1039,6 +1051,8 @@ export async function scenariosFixture(host: Host) {
     },
     async reset() {
       await preparing;
+      for (const [id, number] of renumbered) setRunNumber(id, number);
+      renumbered.clear();
       prepared.clear();
       attempt += 1;
       await refreshSeeded(await currentContext());

@@ -1,4 +1,5 @@
 import type { RunDetail, RunNavigationEntry, RunSettlementOutcome } from "@agent-easel/contracts";
+import { runNumberText } from "./run-reference.ts";
 
 /** The Run actions, with the ids of their shortcut and desktop menu commands. */
 export type RunActionId = "snoozeRestore" | "settle" | "archive" | "rename";
@@ -16,7 +17,7 @@ export type RunCopyTarget = "number" | "id";
 export function runCopyText({ entry, detail }: RunActionSubject, target: RunCopyTarget) {
   if (target === "id") return entry?.id ?? detail?.id;
   const number = entry?.number ?? detail?.number ?? null;
-  return number === null ? undefined : `#${number}`;
+  return number === null ? undefined : runNumberText(number);
 }
 
 /**

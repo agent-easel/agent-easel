@@ -25,6 +25,7 @@ import { dayAndTime } from "../time-format.ts";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsDetailRow, SettingsGroup, SettingsPage, SettingsRow } from "./settings-page.tsx";
 import { StatusBadge } from "./status-badge.tsx";
+import { runNumberText } from "../run-reference.ts";
 
 const rowChoiceClass = "h-8 w-55";
 
@@ -458,7 +459,8 @@ const diagnosticOutcomes: Record<RunTitleDiagnostic["outcome"], string> = {
 };
 
 function LatestResult({ diagnostic }: { diagnostic: RunTitleDiagnostic }) {
-  const run = diagnostic.runNumber === null ? "A Run" : `Run #${diagnostic.runNumber}`;
+  const run =
+    diagnostic.runNumber === null ? "A Run" : `Run ${runNumberText(diagnostic.runNumber)}`;
   return (
     <ProblemCard
       tone="neutral"

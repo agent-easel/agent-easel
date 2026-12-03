@@ -27,18 +27,18 @@ import { useProjects } from "../use-projects.ts";
 import { StatusBadge } from "./status-badge.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsGroup, SettingsPage } from "./settings-page.tsx";
+import { runNumberText } from "../run-reference.ts";
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const lifecycleLabel = { settled: "Settled", archived: "Archived" } as const;
 const imageType = (image: EligibleRunImage) => image.mimeType.slice("image/".length).toUpperCase();
 const runLabel = (run: RunImageReference) =>
-  run.number === null ? run.title : `#${run.number} ${run.title}`;
+  run.number === null ? run.title : `${runNumberText(run.number)} ${run.title}`;
 const unique = (values: readonly string[]) => [...new Set(values)];
 
-/** "#42 Add sign-in · Archived", or "2 Runs · #29, #33 · Settled" for a shared image. */
 function runsSummary(runs: readonly RunImageReference[]) {
   const states = unique(runs.map((run) => lifecycleLabel[run.lifecycle])).join(", ");
-  const numbers = runs.map((run) => (run.number === null ? run.title : `#${run.number}`));
+  const numbers = runs.map((run) => (run.number === null ? run.title : runNumberText(run.number)));
   return [runs.length > 1 && count(runs.length, "Run"), numbers.join(", "), states]
     .filter(Boolean)
     .join(" · ");
@@ -330,7 +330,7 @@ async function deleteImages(
 }
 
 function runHistoryCopy(runs: readonly RunImageReference[]) {
-  const numbers = runs.map((run) => (run.number === null ? run.title : `#${run.number}`));
+  const numbers = runs.map((run) => (run.number === null ? run.title : runNumberText(run.number)));
   const list = new Intl.ListFormat("en", { type: "conjunction" }).format(numbers);
   return runs.length === 1
     ? `Run ${list} keeps its history and shows “Image unavailable”.`

@@ -226,6 +226,8 @@ A concrete matter to work on within a project, such as a coding change, an idea 
 One execution of a selected flow for a task in a project, with its own editable title
 and global navigation entry. Its **Run number** is a global sequence assigned at Start,
 shared with worker thread titles and worktree branches; stored history may have no number.
+AgentEasel shows and copies it as `EASEL-N` (for example `EASEL-18`), so a bare `#N` always means a
+GitHub issue or pull request; `12` and `#12` still find Run 12 where a Run is looked up.
 Its **title provenance** records how the title was chosen: **automatic** (the prompt's first
 non-empty line), **manual** (chosen by the owner; Rename sets it), **generated** (a
 **generated title** was applied) or **legacy** (the Run or its Start
