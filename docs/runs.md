@@ -174,7 +174,8 @@ and an absolute deadline 30 seconds after acceptance, and records its generation
   reference (`https://github.com/<owner>/<repo>/issues/<number>`, `<owner>/<repo>#<number>` or `#<number>`) whose
   number is a positive GitHub issue number without leading zeros: such a prompt has no language to title in, so
   AgentEasel titles the Run `owner/repo#N`, using the repository named in the prompt first,
-  then the Project repository for a bare `#N`, or `GH-N` if it cannot resolve one.
+  then the Project repository for a bare `#N` when AgentEasel can resolve it on this host.
+  An unresolved repository, including a bare reference in a Project on a remote host, gives `GH-N`.
   The model label is **AgentEasel**, and its workers launch with that title.
   No model ran, so the setting's diagnostic stays as it was. Any other reference is titled by a title thread.
 

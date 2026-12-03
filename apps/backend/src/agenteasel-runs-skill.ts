@@ -9,7 +9,7 @@ description: Explains that EASEL-N (for example EASEL-18) is an AgentEasel Run a
 
 - Read a Run with \`factory_read_run({"run":"EASEL-N"})\`.
 - A worker reads its own Run with \`factory_get_run({blockId})\`.
-- \`factory_list_runs\` finds Runs by words in their title or prompt.
+- \`factory_list_runs\` finds Runs by words in the Run title, Project name, workspace path or Flow name.
 - A bare \`#18\` is a GitHub issue unless the conversation is clearly about Runs.
 - Write Runs as \`EASEL-N\` and GitHub issues as \`owner/repo#N\` or \`GH-N\`, in commits, replies and titles.
 - The \`factory_*\` tools come from the \`factory-runtime\` MCP server. When they are missing, say so instead of guessing a Run's state.

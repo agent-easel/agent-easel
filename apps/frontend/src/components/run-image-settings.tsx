@@ -10,6 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  runNumberText,
   type EligibleRunImage,
   type FactoryProject,
   type RunImageReference,
@@ -27,7 +28,6 @@ import { useProjects } from "../use-projects.ts";
 import { StatusBadge } from "./status-badge.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsGroup, SettingsPage } from "./settings-page.tsx";
-import { runNumberText } from "../run-reference.ts";
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const lifecycleLabel = { settled: "Settled", archived: "Archived" } as const;

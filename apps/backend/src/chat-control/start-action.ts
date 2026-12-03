@@ -1,11 +1,12 @@
 import type { JSONSchema7, JSONValue } from "ai";
 import * as Effect from "effect/Effect";
-import type {
-  FactoryProject,
-  FlowDraft,
-  ProjectCatalog,
-  Result,
-  RunDetail,
+import {
+  runNumberText,
+  type FactoryProject,
+  type FlowDraft,
+  type ProjectCatalog,
+  type Result,
+  type RunDetail,
 } from "@agent-easel/contracts";
 import type { StartAuthorization } from "../runner/runner-start.ts";
 import { promptTitle } from "@agent-easel/domain-validation";
@@ -30,7 +31,6 @@ import {
   textBlocks,
   type TextSource,
 } from "./review-text.ts";
-import { runNumberText } from "../runner/run-reference.ts";
 import { clip, inert } from "./status-cards.ts";
 
 /** The Factory operations a chat Start uses: the shared text Start and its reads. */

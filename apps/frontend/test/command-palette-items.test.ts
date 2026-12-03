@@ -28,13 +28,16 @@ it.each(["EASEL-13", "easel-13", "#EASEL-13", " EASEL-13 ", "13", "#13"])(
   },
 );
 
-it.each(["EASEL-0013", "0013", "#0013"])("the leading-zero reference %j finds Run 13", (query) => {
-  // Act
-  const matches = paletteMatchesQuery(run, query);
+it.each(["EASEL-0013", "0013", "#0013", "EASEL-0000000000000013"])(
+  "the leading-zero reference %j finds Run 13",
+  (query) => {
+    // Act
+    const matches = paletteMatchesQuery(run, query);
 
-  // Assert
-  expect(matches).toBe(true);
-});
+    // Assert
+    expect(matches).toBe(true);
+  },
+);
 
 it.each(["EASEL13", "EASEL 13", "E-13", "R-13", "GH-13", "run-13", "Run 13"])(
   "%j is not a Run reference",

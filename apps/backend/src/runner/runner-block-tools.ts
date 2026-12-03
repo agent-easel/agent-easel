@@ -17,6 +17,7 @@ import { reportDiagnostic } from "../runtime-report-diagnostic.ts";
 import { blockIdArgument } from "../runtime-block-id.ts";
 import type { RunImages } from "../run-images.ts";
 import { REVISIT_RULE } from "./worker-payloads.ts";
+import { referenceOf } from "./run-reference.ts";
 
 type ImageRow = {
   image_id: string;
@@ -37,7 +38,7 @@ const imageIdentity = (row: ImageRow): NonNullable<RuntimeReply["image"]> => ({
 /** The arguments each read accepts beside the Block id. */
 const READ_FIELDS = {
   block: [],
-  run: [],
+  run: ["run"],
   image: ["imageId"],
   conditionArrivals: ["conditionBlockId", "limit", "cursor"],
   join: ["joinBlockId"],
@@ -88,9 +89,19 @@ export function openBlockTools(
         kind === "block" ? (block.invocation_id ?? undefined) : undefined,
       );
       if (!detail.ok) return { code: "RUNTIME_UNAVAILABLE" };
-      if (kind === "run") return runView(detail.value);
+      if (kind === "run") return checkedRunView(detail.value, fields);
       return yield* readBlockView(store, detail.value, block);
     }).pipe(Effect.catchCause(() => Effect.succeed<RuntimeReply>({ code: "RUNTIME_UNAVAILABLE" })));
+}
+
+function checkedRunView(detail: RunDetail, fields: Readonly<Record<string, unknown>>) {
+  if (!("run" in fields)) return runView(detail);
+  if (typeof fields.run !== "string" || !fields.run.trim())
+    return reportDiagnostic({ code: "INVALID_RUN_REFERENCE" });
+  const reference = referenceOf(fields.run);
+  const matches =
+    "id" in reference ? reference.id === detail.id : reference.number === detail.number;
+  return matches ? runView(detail) : reportDiagnostic({ code: "RUN_REFERENCE_MISMATCH" });
 }
 
 function readSubflowInvocations(

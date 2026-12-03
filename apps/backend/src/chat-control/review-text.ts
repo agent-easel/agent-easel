@@ -1,6 +1,6 @@
 import type { ChatToolOutcome, ChatToolScope } from "./chat-tools.ts";
 import { characters, messageParts } from "./interpretation.ts";
-import { runNumberText } from "../runner/run-reference.ts";
+import { runNumberText } from "@agent-easel/contracts";
 import { clip, inert } from "./status-cards.ts";
 
 /** Where exact action text (a Start prompt, a Human answer message) came from. */

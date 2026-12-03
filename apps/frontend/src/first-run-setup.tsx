@@ -540,7 +540,8 @@ function HarnessInstall({
               </li>
               <li>
                 <code className="font-mono text-label">agenteasel-runs</code> skill · optional:
-                loads on its own when a message mentions EASEL-N, so an agent knows it is a Run.
+                explains EASEL-N Run references. Claude Code can load it when a message mentions
+                one.
               </li>
             </ul>
           </Disclosure>

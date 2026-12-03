@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { CircleDashed, type LucideIcon } from "lucide-react";
-import type {
-  AgentDefinition,
-  ReportingInstallation,
-  ReportingRecheck,
+import {
+  OPTIONAL_SKILL_NAMES,
+  type AgentDefinition,
+  type ReportingInstallation,
+  type ReportingRecheck,
 } from "@agent-easel/contracts";
 import type { SettingKind } from "./components/status-badge.tsx";
 import { installReportingHomes } from "./reporting-install.ts";
@@ -326,24 +327,33 @@ const statuses: Record<ReportingInstallation["status"], TargetStatus> = {
   unsupported: { label: "Not available", kind: "neutral" },
 };
 
-export interface SkillRow {
-  readonly name: string;
-  readonly current: boolean;
-  readonly affected: readonly string[];
-}
-
 export function optionalSkillRows(
   targets: readonly ReportingInstallation[],
   harnessName: (target: ReportingInstallation) => string,
-): readonly SkillRow[] {
-  const installed = targets.filter((target) => target.optionalSkills.length > 0);
-  const names = installed[0]?.optionalSkills.map((skill) => skill.name) ?? [];
-  return names.map((name) => {
-    const affected = installed.flatMap((target) => {
-      const state = target.optionalSkills.find((skill) => skill.name === name)?.state;
-      return state && state !== "current" ? [`${harnessName(target)} (${state})`] : [];
-    });
-    return { name, current: affected.length === 0, affected };
+) {
+  const harnesses = targets.filter(
+    (target) => target.kind === "instance" && target.status !== "unsupported",
+  );
+  return OPTIONAL_SKILL_NAMES.map((name) => {
+    const observations = harnesses.map((target) => ({
+      target,
+      state: target.optionalSkills.find((skill) => skill.name === name)?.state,
+    }));
+    const outdated = observations.some(({ state }) => state === "missing" || state === "outdated");
+    const unavailable =
+      !observations.length || observations.some(({ state }) => state === undefined);
+    const affected = observations.flatMap(({ target, state }) =>
+      state === "current" ? [] : [`${harnessName(target)} (${state ?? "unavailable"})`],
+    );
+    return {
+      name,
+      status: outdated ? "Outdated" : unavailable ? "Unavailable" : "Current",
+      scope: affected.length
+        ? affected.join(", ")
+        : unavailable
+          ? "no harness could be checked"
+          : "current in every supported harness",
+    } as const;
   });
 }
 

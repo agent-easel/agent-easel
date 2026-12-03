@@ -1,16 +1,16 @@
 import type { LucideIcon } from "lucide-react";
 import { Bot, ClipboardCheck, Play, Settings, Workflow, Zap } from "lucide-react";
-import type {
-  AgentDefinition,
-  ArchivedRunMatch,
-  FlowDraft,
-  RunNavigationEntry,
-  StudioDefinitions,
+import {
+  parseRunReference,
+  type AgentDefinition,
+  type ArchivedRunMatch,
+  type FlowDraft,
+  type RunNavigationEntry,
+  type StudioDefinitions,
 } from "@agent-easel/contracts";
 import type { useNavigate } from "@tanstack/react-router";
 import type { LiveScopeView } from "./live/owner.ts";
 import type { useOpenStudio, useSettingsNavigation } from "./settings-navigation.ts";
-import { parseRunReference } from "./run-reference.ts";
 import type { ShortcutId } from "./keyboard-shortcuts.ts";
 
 export const paletteActionShortcut: Partial<Record<string, ShortcutId>> = {

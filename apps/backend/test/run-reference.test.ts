@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { parseRunReference, referenceOf } from "../src/runner/run-reference.ts";
+import { referenceOf } from "../src/runner/run-reference.ts";
+import { parseRunReference } from "@agent-easel/contracts";
 
 it.each([
   { input: "EASEL-12", form: "prefixed", digits: "12" },
@@ -7,7 +8,8 @@ it.each([
   { input: "  easel-12 ", form: "prefixed", digits: "12" },
   { input: "EASEL-0012", form: "prefixed", digits: "0012" },
   { input: "12", form: "bare", digits: "12" },
-  { input: "#12", form: "bare", digits: "12" },
+  { input: "#12", form: "prefixed", digits: "12" },
+  { input: "EASEL-0000000000000012", form: "prefixed", digits: "0000000000000012" },
   { input: "0012", form: "bare", digits: "0012" },
 ])("$input is Run 12 written in the $form form", ({ input, form, digits }) => {
   expect(parseRunReference(input)).toStrictEqual({ number: 12, form, digits });

@@ -39,6 +39,7 @@ import { readWorkerThread } from "./runner/worker-thread.ts";
 import { fingerprint } from "./fingerprint.ts";
 import { scopedThreadHref } from "./thread-link.ts";
 import type { GitHubAdapter } from "./adapters/github.ts";
+import { isLocalEndpoint } from "./endpoint-local.ts";
 
 /** The version of the built-in title prompt a generation is launched with. */
 const RUN_TITLE_PROMPT_VERSION = 3;
@@ -139,7 +140,7 @@ export const makeRunTitles = (
         const project = projects.ok
           ? projects.value.projects.find((entry) => entry.id === projectId)
           : undefined;
-        if (project) {
+        if (project && isLocalEndpoint(project.endpoint)) {
           const resolved = yield* Effect.promise(() => github.repository(project.workspaceRoot));
           if (resolved.ok) return `${resolved.value.nameWithOwner}#${issue.number}`;
         }

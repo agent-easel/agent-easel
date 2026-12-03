@@ -9,16 +9,17 @@ import { join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "smol-toml";
-import type {
-  ConflictReason,
-  InstalledReporting,
-  InstallSkillName,
-  OptionalSkillName,
-  InstallWriteKind,
-  ReportingInstallation,
-  ReportingRecheck,
-  Result,
-  T3Connection,
+import {
+  OPTIONAL_SKILL_NAMES,
+  type ConflictReason,
+  type InstalledReporting,
+  type InstallSkillName,
+  type OptionalSkillName,
+  type InstallWriteKind,
+  type ReportingInstallation,
+  type ReportingRecheck,
+  type Result,
+  type T3Connection,
 } from "@agent-easel/contracts";
 import {
   noDiagnosticAttempt,
@@ -158,12 +159,16 @@ async function skillMatches(path: string) {
  * The user-invoked skills installed beside the required Factory Block skill. None of them affects
  * reporting readiness or Start; they share the one `launchSkill` status.
  */
-const OPTIONAL_SKILLS: readonly { name: OptionalSkillName; text: string }[] = [
-  { name: "factory-start-run", text: FACTORY_START_RUN_SKILL },
-  { name: "setup-factory", text: SETUP_FACTORY_SKILL },
-  { name: "factory-configure", text: FACTORY_CONFIGURE_SKILL },
-  { name: "agenteasel-runs", text: AGENTEASEL_RUNS_SKILL },
-];
+const optionalSkillText: Record<OptionalSkillName, string> = {
+  "factory-start-run": FACTORY_START_RUN_SKILL,
+  "setup-factory": SETUP_FACTORY_SKILL,
+  "factory-configure": FACTORY_CONFIGURE_SKILL,
+  "agenteasel-runs": AGENTEASEL_RUNS_SKILL,
+};
+const OPTIONAL_SKILLS = OPTIONAL_SKILL_NAMES.map((name) => ({
+  name,
+  text: optionalSkillText[name],
+}));
 type OptionalSkillCopy = { name: OptionalSkillName; text: string; path: string };
 type OptionalSkillInspection = {
   state: "current" | "missing" | "outdated";

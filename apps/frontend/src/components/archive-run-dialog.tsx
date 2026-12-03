@@ -1,11 +1,10 @@
-import type { RunNavigationEntry } from "@agent-easel/contracts";
+import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
 import { MutationGate } from "@/client-gate";
 import { useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { api } from "../api.ts";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
-import { runNumberText } from "../run-reference.ts";
 
 /**
  * Archive is final, so every entry point confirms it here. An archived Run leaves navigation, so

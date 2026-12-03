@@ -12,7 +12,7 @@ import {
   type RunListProject,
   type RunListProjectSelection,
 } from "../run-list-view.ts";
-import type { RunNavigationEntry } from "@agent-easel/contracts";
+import { parseRunReference, runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
 import { runActivity } from "../run-status.ts";
 import {
   ChevronDown,
@@ -57,7 +57,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { ActivityAge, SidebarRow, SidebarRowsProvider } from "./sidebar-row.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
 import { RunNumber } from "./run-number.tsx";
-import { parseRunReference, runNumberText } from "../run-reference.ts";
 import { GeneratingTitle } from "./run-title-generation.tsx";
 import { RunOriginPreview } from "./run-origin.tsx";
 import {
@@ -666,6 +665,7 @@ function RunRow({
   const { busy } = useRunActions({ entry: run });
   const ending = run.lifecycle === "settled" ? run.result : null;
   const muted = !selected && (searchMuted || run.lifecycle === "settled");
+  const actionsBelowMeta = run.lifecycle === "settled" && run.project.availability !== "available";
   return (
     <SidebarRow
       id={run.id}
@@ -673,6 +673,7 @@ function RunRow({
       kind="run"
       selected={selected}
       disabled={busy}
+      actionsBelowMeta={actionsBelowMeta}
       preview={<RunPreview run={run} />}
       {...(run.result?.outputMissing ? { description: "Output missing" } : {})}
       actions={
@@ -684,7 +685,13 @@ function RunRow({
       }
     >
       <RunRowMeta run={run} ending={ending} />
-      <span className="flex min-w-0 items-center gap-2">
+      <span
+        className={cn(
+          "flex min-w-0 items-center gap-2",
+          actionsBelowMeta &&
+            "[@media(any-pointer:coarse)]:@min-[260px]/sidebar:@max-[309px]/sidebar:pr-7",
+        )}
+      >
         <span
           className={cn(
             "block min-w-0 truncate text-sm leading-tight font-medium",
@@ -726,10 +733,12 @@ function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEndin
         {run.project.title}
       </span>
       <RunNumber number={run.number} aria-hidden />
-      {ending && <EndingBadge name={ending.endingName} iconOnlyWhenNarrow={notInT3} />}
+      {ending && <EndingBadge name={ending.endingName} notInT3={notInT3} />}
       {notInT3 && (
-        <StatusBadge kind="neutral" aria-hidden>
-          Not in T3 Code
+        <StatusBadge kind="neutral" aria-hidden title="Not in T3 Code">
+          <span className="[@media(any-pointer:coarse)]:@max-[259px]/sidebar:hidden">
+            Not in T3 Code
+          </span>
         </StatusBadge>
       )}
       <span
@@ -793,12 +802,10 @@ function RunRowAnnouncement({ run, ending }: { run: RunNavigationEntry; ending: 
   );
 }
 
-function EndingBadge({ name, iconOnlyWhenNarrow }: { name: string; iconOnlyWhenNarrow: boolean }) {
+function EndingBadge({ name, notInT3 }: { name: string; notInT3: boolean }) {
   return (
     <StatusBadge kind="neutral" icon={Flag} aria-hidden className="max-w-22 min-w-0 shrink">
-      <span
-        className={cn("@max-[259px]/sidebar:hidden", iconOnlyWhenNarrow && notInT3Narrow.hidden)}
-      >
+      <span className={cn("@max-[259px]/sidebar:hidden", notInT3 && "@max-[279px]/sidebar:hidden")}>
         {name}
       </span>
     </StatusBadge>

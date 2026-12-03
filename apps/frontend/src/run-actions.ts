@@ -1,5 +1,9 @@
-import type { RunDetail, RunNavigationEntry, RunSettlementOutcome } from "@agent-easel/contracts";
-import { runNumberText } from "./run-reference.ts";
+import {
+  runNumberText,
+  type RunDetail,
+  type RunNavigationEntry,
+  type RunSettlementOutcome,
+} from "@agent-easel/contracts";
 
 /** The Run actions, with the ids of their shortcut and desktop menu commands. */
 export type RunActionId = "snoozeRestore" | "settle" | "archive" | "rename";

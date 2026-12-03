@@ -8,16 +8,16 @@ import { RunOriginMeta } from "../components/run-origin.tsx";
 import { useSettings, useStudio } from "../settings-navigation.ts";
 import { useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type {
-  FactoryProject,
-  RunAttention,
-  RunDetail,
-  RunNavigationEntry,
-  SubflowInvocation,
+import {
+  runNumberText,
+  type FactoryProject,
+  type RunAttention,
+  type RunDetail,
+  type RunNavigationEntry,
+  type SubflowInvocation,
 } from "@agent-easel/contracts";
 import { ChevronRight, Ellipsis, Info, Moon, PanelRight, Unplug, Workflow } from "lucide-react";
 import { attentionPending, RunAttentionDetails } from "../components/run-attention.tsx";
-import { runNumberText } from "../run-reference.ts";
 import { SettingsLink, StudioLink } from "../components/app-link.tsx";
 import { StatusBadge } from "../components/status-badge.tsx";
 import { NotLiveMarker } from "../components/run-header-status.tsx";

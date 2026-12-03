@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { TriggerStartedRun } from "@agent-easel/contracts";
+import { runNumberText, type TriggerStartedRun } from "@agent-easel/contracts";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { TextLink } from "@/components/ui/text-link";
 import { AppLink } from "../app-link.tsx";
-import { runNumberText } from "../../run-reference.ts";
 
 // Lifts the link above a list row's stretched title link.
 const className = "relative z-10";

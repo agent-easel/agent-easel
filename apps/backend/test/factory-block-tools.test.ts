@@ -1,5 +1,6 @@
 import { assert, expect, it } from "@effect/vitest";
 import { prepared } from "./support/prepared-runner.ts";
+import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { launchedBlockId, workerMessage } from "./support/run-worker.ts";
 import {
   REVISIT_INSTRUCTION,
@@ -460,6 +461,116 @@ it("factory_get_run returns the Run of the named Block and each Block's state", 
     startedAt: run.value.startedAt,
     blocks: [{ blockId: "worker", name: "Entry worker", state: "working", result: null }],
   });
+});
+
+it.for(["EASEL-N", "#EASEL-N", "easel-N", "EASEL-00N", "N", "#N", "EASEL-0000000000000000N", "id"])(
+  "factory_get_run accepts %s for the Run resolved by blockId",
+  async (format, c) => {
+    // Arrange
+    const setup = await prepared(c);
+    const worker = await workerAtWork(setup.world, setup.input);
+    const detail = await setup.f.getRun(worker.runId);
+    assert(detail.ok);
+    const client = await factoryMcpClient(c, setup.f);
+    const run = format.replace("N", String(detail.value.number)).replace("id", worker.runId);
+
+    // Act
+    const result = await client.callTool({
+      name: "factory_get_run",
+      arguments: { blockId: worker.blockId, run },
+    });
+
+    // Assert
+    expect(result.isError).toBe(false);
+    expect(toolReply(result)).toMatchObject({
+      code: "RUN",
+      id: worker.runId,
+      number: detail.value.number,
+    });
+  },
+);
+
+it.for(["EASELN", "EASEL N", "E-N", "R-N", "GH-N", "run-N", "Run N"])(
+  "factory_get_run rejects malformed %s for the Block’s own Run number",
+  async (format, c) => {
+    // Arrange
+    const setup = await prepared(c);
+    const worker = await workerAtWork(setup.world, setup.input);
+    const detail = await setup.f.getRun(worker.runId);
+    assert(detail.ok);
+    const client = await factoryMcpClient(c, setup.f);
+
+    // Act
+    const result = await client.callTool({
+      name: "factory_get_run",
+      arguments: { blockId: worker.blockId, run: format.replace("N", String(detail.value.number)) },
+    });
+
+    // Assert
+    expect(result.isError).toBe(true);
+    expect(toolReply(result).code).toBe("RUN_REFERENCE_MISMATCH");
+  },
+);
+
+it("factory_get_run refuses a real different Run without disclosing it", async (c) => {
+  // Arrange
+  const setup = await prepared(c);
+  const worker = await workerAtWork(setup.world, setup.input);
+  const other = await setup.f.startRun({
+    ...setup.input,
+    requestId: "other",
+    title: "Other private Run",
+  });
+  assert(other.ok);
+  const client = await factoryMcpClient(c, setup.f);
+
+  // Act
+  const result = await client.callTool({
+    name: "factory_get_run",
+    arguments: { blockId: worker.blockId, run: "EASEL-" + other.value.number },
+  });
+
+  // Assert
+  expect(result.isError).toBe(true);
+  expect(toolReply(result)).toStrictEqual({
+    code: "RUN_REFERENCE_MISMATCH",
+    reason: "This reference does not name your Block's Run.",
+    next: "Use your Block's Run id or its number as EASEL-12, or omit run.",
+  });
+});
+
+it.for([
+  [{ run: "EASEL-1" }, "BLOCK_ID_REQUIRED"],
+  [{ blockId: "unknown", run: "EASEL-1" }, "UNKNOWN_BLOCK"],
+] as const)("factory_get_run keeps the Block id boundary (%s)", async ([args, code], c) => {
+  // Arrange
+  const setup = await prepared(c);
+  await workerAtWork(setup.world, setup.input);
+  const client = await factoryMcpClient(c, setup.f);
+
+  // Act
+  const result = await client.callTool({ name: "factory_get_run", arguments: args });
+
+  // Assert
+  expect(result.isError).toBe(true);
+  expect(toolReply(result).code).toBe(code);
+});
+
+it.for(["", "  ", 1, null])("factory_get_run refuses invalid explicit run %j", async (run, c) => {
+  // Arrange
+  const setup = await prepared(c);
+  const worker = await workerAtWork(setup.world, setup.input);
+  const client = await factoryMcpClient(c, setup.f);
+
+  // Act
+  const result = await client.callTool({
+    name: "factory_get_run",
+    arguments: { blockId: worker.blockId, run },
+  });
+
+  // Assert
+  expect(result.isError).toBe(true);
+  expect(toolReply(result).code).toBe("INVALID_RUN_REFERENCE");
 });
 
 it("a worker reports its result by naming its Block id", async (c) => {

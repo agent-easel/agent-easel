@@ -1,14 +1,14 @@
 import type { JSONSchema7, JSONValue } from "ai";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { Result, RunDetail } from "@agent-easel/contracts";
+import { runNumberText, type Result, type RunDetail } from "@agent-easel/contracts";
 import {
   exceedsReviewLimit,
   type ActionOutcome,
   type ChatOperation,
   type Proposed,
 } from "./actions.ts";
-import { referenceOf, runNumberText } from "../runner/run-reference.ts";
+import { referenceOf } from "../runner/run-reference.ts";
 import { invalid, type ChatToolOutcome, type MutationTool } from "./chat-tools.ts";
 import { refused, reviewMessages, runLine } from "./review-text.ts";
 import { runSearch, type RunIdentity } from "./run-search.ts";
@@ -52,7 +52,7 @@ function archiveArguments(input: unknown) {
   const { run, supersedes, ...rest } = input as Record<string, unknown>;
   if (Object.keys(rest).length > 0) return `Unknown arguments: ${Object.keys(rest).join(", ")}.`;
   if (typeof run !== "string" || run.trim() === "")
-    return "run must be the Run's ID or number from find_runs or read_run.";
+    return "Use the Run id or its number as EASEL-12 from find_runs or read_run.";
   if (supersedes !== undefined && typeof supersedes !== "string")
     return "supersedes must be a proposal ID.";
   return { run, supersedes };

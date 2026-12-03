@@ -112,7 +112,14 @@ const tools: Tool[] = [
       "Read the Run your Block belongs to (id, number, title, input, state, startedAt), with each Block's state and latest result, each Condition's summary {blockId, arrivals, pending, latest} without its arrival history, each Join's summary {blockId, round, sources, arrived, queued, latest {round, outcome forwarded or cancelled, at}} without its rounds or arrivals, and the Run result once the Run reached an ending: result {endingId, endingName, output (null when the ending takes no output), outputMissing, sourceBlockId, exitId, authorBlockId, origin, deliveryId, acceptedAt}, else null.",
     inputSchema: {
       type: "object",
-      properties: { blockId: blockIdProperty },
+      properties: {
+        blockId: blockIdProperty,
+        run: {
+          type: "string",
+          description:
+            "Optional check that the Run id or number as EASEL-12 names your Block’s own Run.",
+        },
+      },
       required: ["blockId"],
       additionalProperties: false,
     },

@@ -159,7 +159,7 @@ async function resolved(
     return failed(
       "not_found",
       "No Run has this reference.",
-      "Use the id or number from the Start receipt, or find the Run with factory_list_runs.",
+      "Use the Run id or EASEL-N number from the Start receipt, or find the Run with factory_list_runs.",
     );
   const { detail } = found.value;
   if (detail.lifecycle === "archived")

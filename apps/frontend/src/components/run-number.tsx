@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "../lib/utils.ts";
-import { RUN_NUMBER_PREFIX } from "../run-reference.ts";
+import { RUN_NUMBER_PREFIX } from "@agent-easel/contracts";
 
 /** Run/NumberPill: the global Run number shared with worker thread titles and branches. */
 export function RunNumber({

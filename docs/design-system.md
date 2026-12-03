@@ -182,7 +182,10 @@ first, then use it; a one-off styled at the call site becomes the next consisten
 - **Run row**: RunRow (Figma Run/RunRow), with Show ending for a Settled Run's recorded ending: a neutral
   StatusBadge with the Flag icon and the ending name on the meta line, after the Run number and before **Not in T3 Code**.
   The Project name shrinks first. In a 300 px sidebar the badge keeps its label, capped at 88 px; below 260 px, including the
-  224 px minimum, it always shortens to its flag. Beside **Not in T3 Code** it shortens to its flag so that badge stays in full.
+  224 px minimum, it always shortens to its flag. Beside **Not in T3 Code**, it stays flag-only through 279 px.
+  At 300 px on a coarse-pointer device, both the ending label and **Not in T3 Code** remain visible.
+  Below 260 px on a coarse-pointer device, the availability badge keeps its icon and accessible
+  name beside the Run number and its touch actions.
 - **Problem, notice or explanation**: ProblemCard, one card per issue with its next step. Its
   tones are the Setting kinds Error, Attention, Info and Neutral, so a field tag and its card
   agree; an Error card is an `alert`, the others are `status`. Default density is the Settings

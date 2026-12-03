@@ -106,9 +106,14 @@ it.for([
     expect(await readFile(join(home, skills, "factory-configure", "SKILL.md"), "utf8")).toBe(
       FACTORY_CONFIGURE_SKILL,
     );
-    expect(await readFile(join(home, skills, "agenteasel-runs", "SKILL.md"), "utf8")).toBe(
-      AGENTEASEL_RUNS_SKILL,
+    const installedRunsSkill = await readFile(
+      join(home, skills, "agenteasel-runs", "SKILL.md"),
+      "utf8",
     );
+    expect(installedRunsSkill).toBe(AGENTEASEL_RUNS_SKILL);
+    const metadata = installedRunsSkill.split("---")[1];
+    expect(metadata).toMatch(/^description: .*EASEL-N/m);
+    expect(metadata).not.toContain("disable-model-invocation");
     expect(await readFile(join(canonicalSkills, "factory-block", "SKILL.md"), "utf8")).toBe(
       FACTORY_BLOCK_SKILL,
     );
@@ -1076,18 +1081,6 @@ it("a missing agenteasel-runs copy is named per skill while reporting stays inst
       { name: "agenteasel-runs", state: "missing" },
     ],
   });
-});
-
-it("agenteasel-runs is the optional skill that a harness may load on its own from an EASEL-N mention", () => {
-  // Arrange
-  const header = AGENTEASEL_RUNS_SKILL.split("---")[1]!;
-
-  // Act
-  const description = /^description: (.+)$/m.exec(header)?.[1];
-
-  // Assert
-  expect(description).toContain("EASEL-N");
-  expect(header).not.toContain("disable-model-invocation");
 });
 
 it("an outdated harness launch skill leaves reporting installed", async (context) => {

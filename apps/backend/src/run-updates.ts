@@ -1,12 +1,17 @@
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { Result, RunNavigationEntry, ValidationIssue } from "@agent-easel/contracts";
+import {
+  runNumberText,
+  type Result,
+  type RunNavigationEntry,
+  type ValidationIssue,
+} from "@agent-easel/contracts";
 import type { ContractSnapshots } from "./connection.ts";
 import { newId } from "./ids.ts";
 import { periodicWorker } from "./periodic.ts";
 import { failure } from "./result.ts";
-import { referenceOf, runNumberText } from "./runner/run-reference.ts";
+import { referenceOf } from "./runner/run-reference.ts";
 import { T3Failure } from "./t3/connection.ts";
 import type { T3Threads } from "./t3/threads.ts";
 import { now } from "./time.ts";

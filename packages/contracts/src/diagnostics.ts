@@ -165,14 +165,15 @@ export type InstallWriteKind =
   | "optional_skill"
   | "verification";
 
-export type InstallSkillName =
-  | "factory-block"
-  | "factory-start-run"
-  | "setup-factory"
-  | "factory-configure"
-  | "agenteasel-runs";
+export const OPTIONAL_SKILL_NAMES = [
+  "factory-start-run",
+  "setup-factory",
+  "factory-configure",
+  "agenteasel-runs",
+] as const;
 
-export type OptionalSkillName = Exclude<InstallSkillName, "factory-block">;
+export type OptionalSkillName = (typeof OPTIONAL_SKILL_NAMES)[number];
+export type InstallSkillName = "factory-block" | OptionalSkillName;
 
 export type InstallWriteReason =
   | "written"

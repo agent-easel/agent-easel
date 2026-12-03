@@ -165,8 +165,10 @@ without the skill.
 
 **Settings → Agent reporting** lists the skills in a **Skills** group below the harnesses.
 `factory-block` is marked required, with its status shown per harness above. Each optional skill
-shows Current or Outdated (missing counts as Outdated) and names the harnesses whose copy is
-missing or outdated. The rows have no actions: **Install**, **Reinstall** and **Repair** on a
+shows Current when every supported harness was checked and has a current copy. Outdated means a
+checked copy is missing or outdated. Unavailable means a supported harness could not be checked
+and no checked copy was missing or outdated. The row names affected harnesses and states.
+The rows have no actions: **Install**, **Reinstall** and **Repair** on a
 harness row write that harness's skills. An optional skill's state never blocks reporting
 readiness or Start, and the target's message names the skills that are missing or outdated.
 

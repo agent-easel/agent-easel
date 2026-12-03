@@ -601,7 +601,7 @@ Flow.
   a thread only under the worker [launch provenance](#launch-provenance) rules: the one thread with that title,
   top-level, in the Project checkout, with the captured provider, model and options and exactly one matching
   execution. A launch still unbound at the deadline is abandoned; a thread T3 Code created for it stays an orphan in T3 Code.
-- **Prompt.** The first message is the fixed built-in prompt (version 2). It asks for a title in the prompt's language
+- **Prompt.** The first message is the fixed built-in prompt (version 3). It asks for a title in the prompt's language
   of at most 120 code points, treats the Run prompt only as text to title, forbids reading, searching or editing files,
   running commands and delegating, and carries the generation's opaque `titleGenerationId`. AgentEasel keeps that
   capability out of everything other clients and threads can read: Run reads, timeline events and the thread's T3 Code
@@ -611,7 +611,8 @@ Flow.
   The prompt asks the model to write GitHub issues as `owner/repo#N` or `GH-N`, never bare `#N`.
   With Generate Run titles on, an automatic prompt containing only an issue reference is titled
   `owner/repo#N` without a title thread: the repository in the prompt or URL takes precedence
-  over the Project repository for a bare `#N`, and no resolvable repository gives `GH-N`.
+  over the Project repository for a bare `#N` when that repository can be resolved on this host.
+  For a bare reference in a remote Project or any unresolved repository, AgentEasel uses `GH-N`.
   Manual titles and agent-submitted titles are never rewritten; Trigger titles and metadata
   keep their existing GitHub repository notation.
 - **`factory_set_run_title`.** Possession of the `titleGenerationId` scopes the call to one Run's generation, the same
@@ -693,7 +694,11 @@ The result message is plain text: it can describe decisions, include artifact UR
 declaration is required, and AgentEasel does not automatically fetch linked artifacts. An Agent's prompt can specify an expected
 format when the next step needs one; the reporting contract's message requirements still apply.
 
-`factory_get_run({ blockId })` returns the Run `id`, `number`, `title`, `input`, `state`, `startedAt` and each Block's state and latest result, plus each
+`factory_get_run({ blockId, run? })` resolves the Run through the required Block id. The optional
+`run` checks that Run's identity and accepts its id or its number as `EASEL-N`, with the same
+legacy spellings as `factory_read_run`. A malformed or mismatched reference is refused. A
+successful call returns the Run `id`, `number`, `title`, `input`, `state`, `startedAt` and each
+Block's state and latest result, plus each
 Condition's constant-size [summary](runs.md#conditions) (`blockId`, `arrivals`, `pending`, `latest`) without its arrival history
 and each Join's constant-size [summary](runs.md#joins) (`blockId`, `round`, `sources`, `arrived`, `queued`, `latest`) without its rounds
 or arrivals, and `result`: the [Run result](runner.md#reaching-an-ending) once the Run reached an ending, else null. A result holds

@@ -702,7 +702,7 @@ it("Problems distinguish same-named root Blocks and workers in same-named nested
   expect(reportingIds.some((id) => JSON.stringify(result).includes(id))).toBe(false);
 });
 
-it("a read by id, by EASEL-N, by number and by #number returns the same Run without a Block id", async (c) => {
+it("a read by id returns the stored Run overview without a Block id", async (c) => {
   // Arrange
   const fixture = await prepared(c);
   const run = await startedRun(fixture, {
@@ -723,23 +723,9 @@ it("a read by id, by EASEL-N, by number and by #number returns the same Run with
 
   // Act
   const byId = await readRun(client, { run: run.id });
-  const byNumber = await readRun(client, { run: String(run.number) });
-  const byHashNumber = await readRun(client, { run: `#${run.number}` });
-  const prefixed = await Promise.all(
-    [`EASEL-${run.number}`, `#easel-${run.number}`, `EASEL-00${run.number}`].map((reference) =>
-      readRun(client, { run: reference }),
-    ),
-  );
 
   // Assert
   expect(byId.isError).toBe(false);
-  expect(toolReply(byNumber)).toStrictEqual(toolReply(byId));
-  expect(toolReply(byHashNumber)).toStrictEqual(toolReply(byId));
-  expect(prefixed.map(toolReply)).toStrictEqual([
-    toolReply(byId),
-    toolReply(byId),
-    toolReply(byId),
-  ]);
   expect(toolReply(byId)).toMatchObject({
     page: 1,
     pageCount: 1,
@@ -822,22 +808,49 @@ it("an unknown Run is a tool error that points to factory_list_runs without echo
   expect(JSON.stringify(reply)).not.toContain("9999");
 });
 
-it("text that only resembles a Run number is not a Run reference", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  const client = await factoryMcpClient(c, fixture.f);
+it.for(["EASEL-N", "#EASEL-N", "easel-N", "EASEL-00N", "N", "#N", "EASEL-0000000000000000N"])(
+  "factory_read_run resolves %s to the saved Run",
+  async (format, c) => {
+    // Arrange
+    const fixture = await prepared(c);
+    const started = await fixture.f.startRun(fixture.input);
+    assert(started.ok);
+    const client = await factoryMcpClient(c, fixture.f);
+    const run = format.replace("N", String(started.value.number));
 
-  // Act
-  const results = await Promise.all(
-    ["EASEL18", "EASEL 18", "E-18", "R-18", "GH-18", "run-18", "Run 18"].map((run) =>
-      readRun(client, { run }),
-    ),
-  );
+    // Act
+    const result = await readRun(client, { run });
 
-  // Assert
-  expect(results.map((result) => result.isError)).toStrictEqual(Array(7).fill(true));
-  expect(results.map((result) => toolReply(result).code)).toStrictEqual(Array(7).fill("not_found"));
-});
+    // Assert
+    expect(result.isError).toBe(false);
+    expect(toolReply(result).run).toMatchObject({
+      id: started.value.id,
+      number: started.value.number,
+    });
+  },
+);
+
+it.for(["EASELN", "EASEL N", "E-N", "R-N", "GH-N", "run-N", "Run N"])(
+  "factory_read_run rejects %s even when that Run number exists",
+  async (format, c) => {
+    // Arrange
+    const fixture = await prepared(c);
+    const started = await fixture.f.startRun(fixture.input);
+    assert(started.ok);
+    const client = await factoryMcpClient(c, fixture.f);
+    const run = format.replace("N", String(started.value.number));
+
+    // Act
+    const result = await readRun(client, { run });
+
+    // Assert
+    expect(result.isError).toBe(true);
+    expect(toolReply(result)).toMatchObject({
+      code: "not_found",
+      next: expect.stringContaining("EASEL-N"),
+    });
+  },
+);
 
 it("an Archived Run is readable by its number and labelled Archived", async (c) => {
   // Arrange

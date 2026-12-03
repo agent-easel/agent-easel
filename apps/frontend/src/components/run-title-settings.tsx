@@ -1,15 +1,16 @@
 import { useEffect, useId, useState } from "react";
 import { Unplug } from "lucide-react";
-import type {
-  AgentCapabilities,
-  AgentModelCapability,
-  AgentModelOptionDescriptor,
-  AgentModelOptionValue,
-  AgentProviderCapability,
-  RunTitleDiagnostic,
-  RunTitleModel,
-  RunTitleSetting,
-  UpdateRunTitleSettingInput,
+import {
+  runNumberText,
+  type AgentCapabilities,
+  type AgentModelCapability,
+  type AgentModelOptionDescriptor,
+  type AgentModelOptionValue,
+  type AgentProviderCapability,
+  type RunTitleDiagnostic,
+  type RunTitleModel,
+  type RunTitleSetting,
+  type UpdateRunTitleSettingInput,
 } from "@agent-easel/contracts";
 import { buildOptions, optionAvailability, optionValue } from "@agent-easel/domain-validation";
 import { ChoiceMenu } from "@/components/choice-menu";
@@ -25,7 +26,6 @@ import { dayAndTime } from "../time-format.ts";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsDetailRow, SettingsGroup, SettingsPage, SettingsRow } from "./settings-page.tsx";
 import { StatusBadge } from "./status-badge.tsx";
-import { runNumberText } from "../run-reference.ts";
 
 const rowChoiceClass = "h-8 w-55";
 

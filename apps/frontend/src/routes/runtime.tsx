@@ -233,7 +233,6 @@ function SkillsGroup({
       ? `${providerName(target.provider)} · ${instances}`
       : providerName(target.provider);
   });
-  if (!rows.length) return null;
   return (
     <SettingsGroup label="Skills">
       <SettingsRow
@@ -244,10 +243,19 @@ function SkillsGroup({
         <SettingsRow
           key={row.name}
           title={<code className="font-mono">{row.name}</code>}
-          description={`Optional · ${row.affected.length ? row.affected.join(", ") : "current in every harness"} · never blocks Start`}
+          description={`Optional · ${row.scope} · never blocks Start`}
           control={
-            <StatusBadge role="status" kind={row.current ? "success" : "attention"}>
-              {row.current ? "Current" : "Outdated"}
+            <StatusBadge
+              role="status"
+              kind={
+                row.status === "Current"
+                  ? "success"
+                  : row.status === "Outdated"
+                    ? "attention"
+                    : "neutral"
+              }
+            >
+              {row.status}
             </StatusBadge>
           }
         />

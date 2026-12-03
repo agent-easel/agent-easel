@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 import {
+  parseRunReference,
   mattersNeedingOwner,
   type FactoryProject,
   type RunNavigationEntry,
 } from "@agent-easel/contracts";
 import { byCreation, draftTitle, type SavedRunDraft } from "./run-draft.ts";
-import { parseRunReference } from "./run-reference.ts";
 import { runBranches } from "./components/run-repositories.tsx";
 
 export type RunListProjectSelection = { readonly id: string; readonly title: string };

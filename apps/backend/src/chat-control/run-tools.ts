@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import type { JSONSchema7, JSONValue } from "ai";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { Result, RunDetail } from "@agent-easel/contracts";
-import { referenceOf, runNumberText } from "../runner/run-reference.ts";
+import { runNumberText, type Result, type RunDetail } from "@agent-easel/contracts";
+import { referenceOf } from "../runner/run-reference.ts";
 import { runOverview } from "../runner/run-overview.ts";
 import { RUN_SEARCH_MAX_WORDS, searchWords } from "../runner/run-search-words.ts";
 import type { ReadTool, ChatToolOutcome, ChatToolScope } from "./chat-tools.ts";
@@ -29,7 +29,7 @@ const SECTION_PAGE = 4000;
 const MAX_TEXT = 200;
 
 export const NOT_PERMITTED =
-  "No Run with this reference is in the Projects this thread permits. It may not exist, or it belongs to a Project this thread does not permit.";
+  "No Run with this reference is in the Projects this thread permits. Use the Run id or its number as EASEL-12 from a permitted Project.";
 const EXPIRED =
   "This handle is no longer usable in this conversation (it was reset, cleared, expired or its turn is no longer retained). Search or read the Run again.";
 
@@ -357,7 +357,7 @@ const readRun = (
         if (typeof page === "string") return invalid(page);
         if (args.run !== undefined) {
           if (!isText(args.run) || args.read !== undefined || args.section !== undefined)
-            return invalid("Pass run (with an optional page) to read a Run's overview.");
+            return invalid("Pass a Run id or number as EASEL-12 in run, with an optional page.");
           return yield* overviewPage(scope, args.run, page);
         }
         if (!isText(args.read) || !isText(args.section, 400))
