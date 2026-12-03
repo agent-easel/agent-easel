@@ -100,7 +100,7 @@ it("an applied generated title renames the worker and leaves the title thread on
     threadId: worker.reference.threadId,
     title: "EASEL-1 Entry worker · Search ranking",
   });
-  expect(launch.title).toBe(`AgentEasel title · Run #1 · ${started.value.id}`);
+  expect(launch.title).toBe(`AgentEasel title · EASEL-1 · ${started.value.id}`);
 });
 
 it("a title chosen while a launch is still in flight is applied when the worker binds", async (c) => {

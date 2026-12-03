@@ -524,7 +524,10 @@ export function openRunnerStart(
       return yield* Effect.all(
         [
           recordReadiness(attempt, startPreconditions(input, prompt.images.length, snapshot)),
-          planTitleGeneration({ titleProvenance: input.titleProvenance, prompt }, snapshot),
+          planTitleGeneration(
+            { titleProvenance: input.titleProvenance, projectId: input.projectId, prompt },
+            snapshot,
+          ),
         ],
         { concurrency: "unbounded" },
       );

@@ -86,7 +86,7 @@ it("a session Start of a bare issue reference receives its accepted automatic ti
   expect(reply.run.title).toBe("#42");
   const run = await fixture.f.getRun(reply.run.id);
   assert(run.ok);
-  expect(run.value.title).toBe("Issue #42");
+  expect(run.value.title).toBe("GH-42");
 });
 
 it("the Project listing tells a conversation that Generate Run titles is on, so its review can say the title may be replaced", async (c) => {

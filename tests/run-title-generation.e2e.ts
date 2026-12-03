@@ -155,6 +155,38 @@ test("a Run started while Generate Run titles is on shows Generating title… un
   await archiveJourneyRun(app.baseUrl, run.id);
 });
 
+test("an issue-only composer Start shows its repository-qualified title and keeps it after reload", async ({
+  app,
+  screen,
+}) => {
+  // Arrange
+  await runTitleSetting(app.baseUrl, { enabled: true, model: titleModel });
+  await openComposerWithFlow(app, screen, "Demo · Focused change");
+  await screen
+    .getByLabel("Initial prompt", { exact: false })
+    .fill("https://github.com/agent-easel/agent-easel/issues/17");
+
+  // Act
+  await screen.getByRole("button", "Start", { exact: true }).tap();
+
+  // Assert
+  await expect(
+    screen.getByRole("heading", "agent-easel/agent-easel#17", { exact: true }),
+  ).toBeVisible();
+  const run = await findRun(app.baseUrl, "agent-easel/agent-easel#17");
+  expect((await readHistoryRun(app.baseUrl, run.id)).titleGeneration).toMatchObject({
+    state: "applied",
+    generatedTitle: "agent-easel/agent-easel#17",
+    threadLink: null,
+  });
+  await app.open(`/runs/${run.id}`);
+  await expect(
+    screen.getByRole("heading", "agent-easel/agent-easel#17", { exact: true }),
+  ).toBeVisible();
+  await app.screenshot("run-title-issue-fallback");
+  await archiveJourneyRun(app.baseUrl, run.id);
+});
+
 test("pressing a Run's title line opens its title details with the title thread link and leaves Follow active as it was", async ({
   app,
   screen,

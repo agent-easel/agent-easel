@@ -173,11 +173,14 @@ and an absolute deadline 30 seconds after acceptance, and records its generation
 - **applied** at acceptance, without these checks or a title thread, when the whole prompt is one GitHub issue URL or
   reference (`https://github.com/<owner>/<repo>/issues/<number>`, `<owner>/<repo>#<number>` or `#<number>`) whose
   number is a positive GitHub issue number without leading zeros: such a prompt has no language to title in, so
-  AgentEasel titles the Run `Issue #<number>` with the model label **AgentEasel**, and its workers launch with that title.
+  AgentEasel titles the Run `owner/repo#N`, using the repository named in the prompt first,
+  then the Project repository for a bare `#N`, or `GH-N` if it cannot resolve one.
+  The model label is **AgentEasel**, and its workers launch with that title.
   No model ran, so the setting's diagnostic stays as it was. Any other reference is titled by a title thread.
 
 A title thread writes in the prompt's language, and in English when the prompt has no natural-language text, such as
-only a URL, issue reference or identifier.
+only a URL, issue reference or identifier. Its prompt asks for GitHub issues as `owner/repo#N`
+or `GH-N`, never bare `#N`. Manual and agent-written titles are kept verbatim.
 
 The checks run beside the other Start checks; their failure never refuses Start. A replayed Start returns its Run with
 the original provenance and generation and decides nothing again. A Run generates at most once and only at Start; there
