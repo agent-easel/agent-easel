@@ -326,6 +326,27 @@ const statuses: Record<ReportingInstallation["status"], TargetStatus> = {
   unsupported: { label: "Not available", kind: "neutral" },
 };
 
+export interface SkillRow {
+  readonly name: string;
+  readonly current: boolean;
+  readonly affected: readonly string[];
+}
+
+export function optionalSkillRows(
+  targets: readonly ReportingInstallation[],
+  harnessName: (target: ReportingInstallation) => string,
+): readonly SkillRow[] {
+  const installed = targets.filter((target) => target.optionalSkills.length > 0);
+  const names = installed[0]?.optionalSkills.map((skill) => skill.name) ?? [];
+  return names.map((name) => {
+    const affected = installed.flatMap((target) => {
+      const state = target.optionalSkills.find((skill) => skill.name === name)?.state;
+      return state && state !== "current" ? [`${harnessName(target)} (${state})`] : [];
+    });
+    return { name, current: affected.length === 0, affected };
+  });
+}
+
 /** A harness row's status badge, including an install running or failed in this session. */
 export function targetStatus(
   target: ReportingInstallation,

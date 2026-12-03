@@ -266,7 +266,7 @@ test("a fresh host connects to the detected T3 Code, installs in its harnesses a
   await expect(screen.getByRole("heading", "Installed in Claude and Codex, done")).toBeVisible();
   await expect(
     screen.getByText(
-      "factory-runtime MCP · $factory-block · factory-start-run · setup-factory · factory-configure",
+      "factory-runtime MCP · $factory-block · factory-start-run · setup-factory · factory-configure · agenteasel-runs",
     ),
   ).toBeVisible();
   await expect(screen.getByText("Open a new agent session")).toBeVisible();

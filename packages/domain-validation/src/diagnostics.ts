@@ -18,7 +18,13 @@ export const DIAGNOSTIC_ENTRY_LIMIT = 10_000;
 export const DIAGNOSTIC_ATTEMPT_PAGE_LIMIT = 100;
 
 const VERSION = /^(?:\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.]{1,32})?|source|unrecognized)$/;
-const installSkills = ["factory-block", "factory-start-run", "setup-factory", "factory-configure"];
+const installSkills = [
+  "factory-block",
+  "factory-start-run",
+  "setup-factory",
+  "factory-configure",
+  "agenteasel-runs",
+];
 const FIXED_PATH_NAMES_AGENTEASEL_CHOOSES: ReadonlySet<string> = new Set([
   ".agenteasel",
   ".t3",

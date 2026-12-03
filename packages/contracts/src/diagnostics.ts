@@ -169,7 +169,10 @@ export type InstallSkillName =
   | "factory-block"
   | "factory-start-run"
   | "setup-factory"
-  | "factory-configure";
+  | "factory-configure"
+  | "agenteasel-runs";
+
+export type OptionalSkillName = Exclude<InstallSkillName, "factory-block">;
 
 export type InstallWriteReason =
   | "written"

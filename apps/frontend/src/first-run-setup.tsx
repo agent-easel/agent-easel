@@ -252,7 +252,7 @@ function InstallStepHeader({
         detail={
           // Reporting is installed without the optional skills when their copies are missing or old.
           listed.every((target) => target.launchSkill === "current")
-            ? "factory-runtime MCP · $factory-block · factory-start-run · setup-factory · factory-configure"
+            ? "factory-runtime MCP · $factory-block · factory-start-run · setup-factory · factory-configure · agenteasel-runs"
             : "factory-runtime MCP · $factory-block"
         }
       />
@@ -537,6 +537,10 @@ function HarnessInstall({
               <li>
                 <code className="font-mono text-label">factory-configure</code> skill · optional:
                 change Agents, Flows and Triggers from an agent conversation.
+              </li>
+              <li>
+                <code className="font-mono text-label">agenteasel-runs</code> skill · optional:
+                loads on its own when a message mentions EASEL-N, so an agent knows it is a Run.
               </li>
             </ul>
           </Disclosure>
