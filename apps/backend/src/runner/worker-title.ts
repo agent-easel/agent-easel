@@ -25,10 +25,6 @@ function clip(text: string, budget: number) {
   return `${prefix}…`;
 }
 
-function labelHeading(label: string) {
-  return (label ? ` ${label}` : "") + separator;
-}
-
 const capturedLabels = new WeakMap<readonly TitleBlock[], ReadonlyMap<string, string>>();
 
 function ordinalLabel(name: string, used: Set<string>, ordinals: Map<string, number>) {
@@ -85,8 +81,9 @@ export function workerThreadTitle(
 ): string {
   const label = blockLabels(blocks).get(blockId);
   if (label === undefined) throw Error("Title target is not an Agent Block");
-  const prefix = run.number === null ? "F" : `F#${run.number}`;
-  const heading = prefix + labelHeading(label);
+  const prefix = run.number === null ? "" : `EASEL-${run.number}`;
+  const identity = [prefix, label].filter(Boolean).join(" ");
+  const heading = identity ? identity + separator : "";
   return (
     heading +
     clip(singleLine(run.title), threadTitleLimit - Array.from(heading).length - suffix.length) +

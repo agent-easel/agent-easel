@@ -36,7 +36,7 @@ it("renaming a Run updates its bound worker thread without timeline, activity, o
   assert(renamed.ok);
   expect(await update).toMatchObject({
     threadId: [...t3.threads.launches.values()][0]?.reference.threadId,
-    title: "F#1 Entry worker · Polish search",
+    title: "EASEL-1 Entry worker · Polish search",
   });
   const after = await f.getRun(started.value.id);
   const afterNavigation = await f.listRunNavigation();
@@ -68,7 +68,7 @@ it("a manual title chosen before Start launches the worker and does not rename i
     .toMatchObject({ ok: true, value: { blocks: [{ threadId: "thread-1" }] } });
   await f.awaitWorkerTitles();
   expect([...t3.threads.launches.values()].map((launch) => launch.payload.title)).toStrictEqual([
-    "F#1 Entry worker · Manual title",
+    "EASEL-1 Entry worker · Manual title",
   ]);
   expect(t3.threads.renames).toStrictEqual([]);
 });
@@ -81,7 +81,7 @@ it("an applied generated title renames the worker and leaves the title thread on
   assert(started.ok);
   const launch = await titleGenerationLaunched(fixture.world, started.value.id);
   const worker = [...fixture.t3.threads.launches.values()].find((entry) =>
-    entry.payload.title.startsWith("F#1 "),
+    entry.payload.title.startsWith("EASEL-1 "),
   );
   assert(worker);
   const update = nextRename(fixture.world);
@@ -98,7 +98,7 @@ it("an applied generated title renames the worker and leaves the title thread on
   expect(applied.code).toBe("TITLE_APPLIED");
   expect(await update).toMatchObject({
     threadId: worker.reference.threadId,
-    title: "F#1 Entry worker · Search ranking",
+    title: "EASEL-1 Entry worker · Search ranking",
   });
   expect(launch.title).toBe(`AgentEasel title · Run #1 · ${started.value.id}`);
 });
@@ -120,9 +120,9 @@ it("a title chosen while a launch is still in flight is applied when the worker 
   release();
 
   // Assert
-  expect(await update).toMatchObject({ title: "F#1 Entry worker · Polish search" });
+  expect(await update).toMatchObject({ title: "EASEL-1 Entry worker · Polish search" });
   expect([...t3.threads.launches.values()][0]?.payload.title).toBe(
-    "F#1 Entry worker · Improve search",
+    "EASEL-1 Entry worker · Improve search",
   );
 });
 
@@ -146,7 +146,7 @@ it("archiving a Run drops a pending worker rename and a later rename is refused 
   expect(renamed).toMatchObject({ ok: false, error: { code: "conflict" } });
   expect(t3.threads.renames).toStrictEqual([]);
   expect(t3.threads.threadTitle([...t3.threads.launches.values()][0]!.reference.threadId)).toBe(
-    "F#1 Entry worker · Improve search",
+    "EASEL-1 Entry worker · Improve search",
   );
 });
 
@@ -163,7 +163,7 @@ it("a snoozed Run still renames its bound worker thread", async (c) => {
   assert((await f.renameRun(started.value.id, { title: "Snoozed title" })).ok);
 
   // Assert
-  expect(await update).toMatchObject({ title: "F#1 Entry worker · Snoozed title" });
+  expect(await update).toMatchObject({ title: "EASEL-1 Entry worker · Snoozed title" });
 });
 
 it("a settled Run still renames its bound worker thread", async (c) => {
@@ -179,7 +179,7 @@ it("a settled Run still renames its bound worker thread", async (c) => {
   assert((await fixture.f.renameRun(worker.runId, { title: "Settled title" })).ok);
 
   // Assert
-  expect(await update).toMatchObject({ title: "F#1 Entry worker · Settled title" });
+  expect(await update).toMatchObject({ title: "EASEL-1 Entry worker · Settled title" });
 });
 
 it("editing only the clipped tail of a Run title does not call T3 Code again", async (c) => {
@@ -219,7 +219,7 @@ it("a Continuation keeps the launching Block's title when the Run is renamed", a
   // Assert
   expect(await update).toMatchObject({
     threadId: worker.threadId,
-    title: "F#1 Entry worker · Continuation title",
+    title: "EASEL-1 Entry worker · Continuation title",
   });
   expect(fixture.t3.threads.launches.size).toBe(1);
 });
@@ -253,7 +253,7 @@ it("a downstream worker launches with the Run title chosen before its first hand
 
   // Assert
   expect([...t3.threads.launches.values()][1]?.payload.title).toBe(
-    "F#1 Parallel work · New subject",
+    "EASEL-1 Parallel work · New subject",
   );
 });
 
@@ -278,7 +278,7 @@ it("a return to the launch title repairs a rename whose acknowledgement was lost
   await f.awaitWorkerTitles();
   await expect
     .poll(() => t3.threads.threadTitle(intermediate.threadId))
-    .toBe("F#1 Entry worker · Improve search");
+    .toBe("EASEL-1 Entry worker · Improve search");
   expect(t3.threads.renames.at(-1)?.clientRequestId).not.toBe(intermediate.clientRequestId);
 });
 
@@ -368,7 +368,7 @@ it("a restart with a sent claim and a newer target dispatches only the latest re
   await restored.awaitWorkerTitles();
   await expect
     .poll(() => t3.threads.renames.map((request) => request.title))
-    .toStrictEqual([sent.title, "F#1 Entry worker · Improve search"]);
+    .toStrictEqual([sent.title, "EASEL-1 Entry worker · Improve search"]);
   expect(t3.threads.renames[1]?.clientRequestId).not.toBe(sent.clientRequestId);
 });
 

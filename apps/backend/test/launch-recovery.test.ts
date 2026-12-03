@@ -195,7 +195,7 @@ it.effect(
       const f = yield* preparedService(c, separatorLaunchFlow);
       f.t3.threads.discoverAvailable = false;
       f.t3.threads.beforeLaunch = async (p) => {
-        f.t3.threads.loseLaunchReply = p.title.startsWith("F#1 A ·");
+        f.t3.threads.loseLaunchReply = p.title.startsWith("EASEL-1 A ·");
       };
       const started = yield* f.factory.startRun({ ...f.input, title: "B · Ship" });
       assert(started.ok);
@@ -231,9 +231,9 @@ it.effect(
         ["later", "thread-3"],
       ]);
       expect([...f.t3.threads.launches.values()].map((l) => l.payload.title)).toStrictEqual([
-        "F#1 Entry worker · B · Ship",
-        "F#1 A · B · Ship",
-        "F#1 A · B · Ship",
+        "EASEL-1 Entry worker · B · Ship",
+        "EASEL-1 A · B · Ship",
+        "EASEL-1 A · B · Ship",
       ]);
     }),
 );

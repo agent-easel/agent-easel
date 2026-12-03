@@ -155,7 +155,7 @@ it("a Start request stored before title provenance existed is accepted as legacy
   assert(replayed.ok);
   expect(replayed.value.id).toBe(accepted.value.id);
   expect(replayed.value.titleProvenance).toBe("legacy");
-  expect((await launch).title).toBe("F#1 Entry worker · Improve search");
+  expect((await launch).title).toBe("EASEL-1 Entry worker · Improve search");
 });
 
 it("a started draft keeps its chosen title, its title provenance and creation order after restart", async (c) => {

@@ -86,7 +86,7 @@ it("an issue Start keeps the repository prefix in the Run and worker titles", as
   });
   expect(run.value.title).toBe("factory-maintainer/atlas#12: Fix the login crash");
   expect((await launch).title).toBe(
-    "F#1 Entry worker · factory-maintainer/atlas#12: Fix the login crash",
+    "EASEL-1 Entry worker · factory-maintainer/atlas#12: Fix the login crash",
   );
   expect(run.value.input).toContain(
     "Check that nobody else owns it, then claim it; the ready label is your task assignment.",

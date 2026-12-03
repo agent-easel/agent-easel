@@ -7,7 +7,7 @@ function agent(id: string, name: string) {
   return { id, name, kind: "agent" as const };
 }
 
-it("a numberless Run with one blank Agent label keeps the separator before its title", () => {
+it("a numberless Run with one blank Agent label uses only its title", () => {
   // Arrange
   const blocks = [agent("worker", "\t\u0085 "), { id: "pause", name: "", kind: "wait" as const }];
 
@@ -15,7 +15,7 @@ it("a numberless Run with one blank Agent label keeps the separator before its t
   const title = workerThreadTitle({ number: null, title: run.title }, blocks, "worker");
 
   // Assert
-  expect(title).toBe("F · Ship search");
+  expect(title).toBe("Ship search");
 });
 
 it("blank Agent labels receive ordinals in the captured Flow order", () => {
@@ -26,7 +26,7 @@ it("blank Agent labels receive ordinals in the captured Flow order", () => {
   const title = workerThreadTitle(run, blocks, "second");
 
   // Assert
-  expect(title).toBe("F#42 (2) · Ship search");
+  expect(title).toBe("EASEL-42 (2) · Ship search");
 });
 
 it("numberless Runs with named Agent Blocks preserve Markdown and collapse Unicode whitespace", () => {
@@ -41,7 +41,7 @@ it("numberless Runs with named Agent Blocks preserve Markdown and collapse Unico
   );
 
   // Assert
-  expect(title).toBe('F Review **diff** · repo#42: **Repair** "search"');
+  expect(title).toBe('Review **diff** · repo#42: **Repair** "search"');
 });
 
 it("Block label clipping leaves a combining sequence intact and only adds an ellipsis when shortened", () => {
@@ -52,7 +52,7 @@ it("Block label clipping leaves a combining sequence intact and only adds an ell
   const title = workerThreadTitle(run, blocks, "worker");
 
   // Assert
-  expect(title).toBe("F#42 abcdefghijklmnopqrstue\u0301… · Ship search");
+  expect(title).toBe("EASEL-42 abcdefghijklmnopqrstue\u0301… · Ship search");
 });
 
 it("a Block label that fits exactly keeps its final non-BMP character without an ellipsis", () => {
@@ -63,20 +63,37 @@ it("a Block label that fits exactly keeps its final non-BMP character without an
   const title = workerThreadTitle(run, blocks, "worker");
 
   // Assert
-  expect(title).toBe("F#42 abcdefghijklmnopqrstuvw🐈 · Ship search");
+  expect(title).toBe("EASEL-42 abcdefghijklmnopqrstuvw🐈 · Ship search");
 });
 
 it("the 200-code-point title cap leaves no fragment of a joined emoji", () => {
   // Arrange
-  const title = "x".repeat(188) + "👩‍💻 tail";
+  const title = "x".repeat(184) + "👩‍💻 tail";
   const blocks = [agent("worker", "A")];
 
   // Act
   const rendered = workerThreadTitle({ ...run, title }, blocks, "worker");
 
   // Assert
-  expect(rendered).toBe(`F#42 A · ${"x".repeat(188)}…`);
+  expect(rendered).toBe(`EASEL-42 A · ${"x".repeat(184)}…`);
   expect(Array.from(rendered)).toHaveLength(198);
+});
+
+it("a Subflow worker keeps its identifying suffix inside the title clipping allowance", () => {
+  // Arrange
+  const blocks = [agent("worker", "Review")];
+
+  // Act
+  const title = workerThreadTitle(
+    { ...run, title: "x".repeat(300) },
+    blocks,
+    "worker",
+    " · block-id",
+  );
+
+  // Assert
+  expect(title).toBe(`EASEL-42 Review · ${"x".repeat(170)}… · block-id`);
+  expect(Array.from(title)).toHaveLength(200);
 });
 
 it("collision ordinals skip reserved literal suffixes even when spelled with leading zeros", () => {
@@ -92,7 +109,7 @@ it("collision ordinals skip reserved literal suffixes even when spelled with lea
   const title = workerThreadTitle(run, blocks, "first");
 
   // Assert
-  expect(title).toBe("F#42 Review (3) · Ship search");
+  expect(title).toBe("EASEL-42 Review (3) · Ship search");
 });
 
 it("ordinals remain unique when distinct clipped labels become equal after making room for the ordinal", () => {
@@ -109,7 +126,7 @@ it("ordinals remain unique when distinct clipped labels become equal after makin
   const title = workerThreadTitle(run, blocks, "fourth");
 
   // Assert
-  expect(title).toBe("F#42 abcdefghijklmnopqrs… (4) · Ship search");
+  expect(title).toBe("EASEL-42 abcdefghijklmnopqrs… (4) · Ship search");
 });
 
 it("distinct labels with a literal separator keep their captured names", () => {
@@ -120,7 +137,7 @@ it("distinct labels with a literal separator keep their captured names", () => {
   const titles = blocks.map(({ id }) => workerThreadTitle({ ...run, title: "Ship" }, blocks, id));
 
   // Assert
-  expect(titles).toStrictEqual(["F#42 A · Ship", "F#42 A · B · Ship"]);
+  expect(titles).toStrictEqual(["EASEL-42 A · Ship", "EASEL-42 A · B · Ship"]);
 });
 
 it("500 Agents sharing ordinal-width prefixes keep distinct titles in captured order", () => {
@@ -134,5 +151,5 @@ it("500 Agents sharing ordinal-width prefixes keep distinct titles in captured o
 
   // Assert
   expect(new Set(titles).size).toBe(500);
-  expect(titles.at(-1)).toBe("F#42 abcdefghijklmnopq… (500) · Ship search");
+  expect(titles.at(-1)).toBe("EASEL-42 abcdefghijklmnopq… (500) · Ship search");
 });

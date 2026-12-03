@@ -23,7 +23,7 @@ it("a default-base worktree Start asks T3 Code to fetch origin for its single cr
   // Assert
   const launches = [...t3.threads.launches.values()].map((launch) => launch.payload);
   expect(launches.map((launch) => launch.title)).toStrictEqual([
-    "F#1 Entry worker · Improve search",
+    "EASEL-1 Entry worker · Improve search",
   ]);
   expect(launches[0]!.workspaceStrategy).toStrictEqual({
     type: "worktree",
@@ -82,8 +82,8 @@ it("a worker joining a newly bound worktree uses the latest Run title and its ca
   // Assert
   const [creator, second] = [...t3.threads.launches.values()].map((launch) => launch.payload);
   expect(t3.threads.launches.size).toBe(2);
-  expect(creator!.title).toBe("F#1 Entry worker · Improve search");
-  expect(second!.title).toBe("F#1 Second entry · Polish search");
+  expect(creator!.title).toBe("EASEL-1 Entry worker · Improve search");
+  expect(second!.title).toBe("EASEL-1 Second entry · Polish search");
   expect(second!.workspaceStrategy).toStrictEqual({
     type: "existing_worktree",
     worktreePath: "/t3-worktrees/thread-1",
@@ -309,7 +309,7 @@ it("after a Human step, the first arrival at a later Block launches its worker w
   expect(t3.threads.launchCalls).toBe(2);
   expect(t3.threads.sends.size).toBe(0);
   expect(parallel).toMatchObject({
-    title: "F#1 Parallel work · Improve search",
+    title: "EASEL-1 Parallel work · Improve search",
     workspaceStrategy: {
       type: "existing_worktree",
       worktreePath: "/t3-worktrees/thread-1",

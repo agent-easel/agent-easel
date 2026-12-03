@@ -132,7 +132,7 @@ it("a title model T3 Code no longer offers skips generation with a diagnostic on
       },
     },
   });
-  expect((await launched).title).toBe("F#1 Entry worker · Improve search");
+  expect((await launched).title).toBe("EASEL-1 Entry worker · Improve search");
 });
 
 it("a prompt with no meaningful text skips generation without a diagnostic", async (c) => {
@@ -177,7 +177,7 @@ it("a bare GitHub issue URL is titled Issue #<number> at Start without launching
   expect(titleEvents(started.value)).toStrictEqual([
     { kind: "title-generation-applied", blockId: null },
   ]);
-  expect((await workerLaunch).title).toBe("F#1 Entry worker · Issue #663");
+  expect((await workerLaunch).title).toBe("EASEL-1 Entry worker · Issue #663");
   expect(fixture.t3.threads.launches.size).toBe(1);
 });
 
@@ -433,7 +433,7 @@ it("the Flow's worker launches while the title thread's launch is still unanswer
 
   // Assert
   assert(started.ok);
-  expect((await workerLaunch).title).toBe("F#1 Entry worker · Improve search");
+  expect((await workerLaunch).title).toBe("EASEL-1 Entry worker · Improve search");
   const run = await fixture.f.getRun(started.value.id);
   assert(run.ok);
   expect(run.value.titleGeneration).toMatchObject({ state: "pending", threadLink: null });
@@ -457,8 +457,8 @@ it("a worker at its first handoff launches with the generated title applied afte
   // Assert
   expect([...t3.threads.launches.values()].map(({ payload }) => payload.title)).toEqual(
     expect.arrayContaining([
-      "F#1 Entry worker · Improve search",
-      "F#1 Parallel work · Search ranking",
+      "EASEL-1 Entry worker · Improve search",
+      "EASEL-1 Parallel work · Search ranking",
       `AgentEasel title · Run #1 · ${entry.runId}`,
     ]),
   );
@@ -491,7 +491,7 @@ it("a title model T3 Code withdrew after Start is skipped just before dispatch w
   });
   expect(
     [...fixture.t3.threads.launches.values()].map((launch) => launch.payload.title),
-  ).toStrictEqual(["F#1 Entry worker · Improve search"]);
+  ).toStrictEqual(["EASEL-1 Entry worker · Improve search"]);
 });
 
 it("a title thread launch T3 Code rejects records the generation failed with a diagnostic on the setting and keeps the automatic title", async (c) => {
