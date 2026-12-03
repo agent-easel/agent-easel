@@ -627,8 +627,9 @@ and settling or returning to Active, not unchanged observations, viewing or rena
 Missing projects keep readable history; an unavailable open Run stays open.
 
 A Settled row that recorded a Run result shows the reached ending's name as a neutral flag badge on its meta line, after the
-Run number and before **Not in T3 Code**. The Project name truncates first. In a 300 px sidebar the badge keeps its label, capped at 88 px with an ellipsis; below 260 px, including the 224 px minimum, it always shortens to its flag.
-**Not in T3 Code** always shows in full: the ending badge shortens to its flag before it does. Below a 280 px sidebar, or 310 px beside the touch ⋯ button, a row that shows **Not in T3 Code** collapses the ending badge to the flag and hides the Project icon and name, state icon and activity age so the meta line stays on one line; the preview keeps them. On a Settled row **Not in T3 Code** shows only on the meta line. An Active row never shows the badge, including one that is stopping or
+Run number and before **Not in T3 Code**. The Project name truncates first. At 300 px the ending badge keeps its label, capped at 88 px with an ellipsis. Below 260 px it shortens to its flag. On rows with **Not in T3 Code** it stays flag-only below 280 px.
+At 224 px, an unavailable Project's Settled row keeps the full five-digit Run number, ending flag and **Not in T3 Code** on one line. The compact availability badge shows the wording alone. Below 360 px, or 390 px with a coarse pointer, the Project icon and name, state icon and activity age give their space to these badges and remain in the row preview. The touch ⋯ button sits beside the Run title in this range, and below 310 px for available Settled Runs.
+On a Settled row **Not in T3 Code** shows only on the meta line. An Active row never shows the ending badge, including one that is stopping or
 whose stop is unresolved, and a row never shows **Output missing**; that appears in the row's accessible description. The accessible name announces each fact once,
 for example "Settled, ended Merged, not in T3 Code". Rows and the preview read the same recorded result, so first load, live navigation and a reload agree.
 

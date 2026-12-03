@@ -183,9 +183,10 @@ first, then use it; a one-off styled at the call site becomes the next consisten
   StatusBadge with the Flag icon and the ending name on the meta line, after the Run number and before **Not in T3 Code**.
   The Project name shrinks first. In a 300 px sidebar the badge keeps its label, capped at 88 px; below 260 px, including the
   224 px minimum, it always shortens to its flag. Beside **Not in T3 Code**, it stays flag-only through 279 px.
-  At 300 px on a coarse-pointer device, both the ending label and **Not in T3 Code** remain visible.
-  Below 260 px on a coarse-pointer device, the availability badge keeps its icon and accessible
-  name beside the Run number and its touch actions.
+  At 224 px the text-only **Not in T3 Code** badge, full five-digit Run number and ending flag fit on one line.
+  At 300 px both the ending label and the availability wording fit with mouse or touch. Unavailable Settled rows
+  give the badges the full meta line below 360 px, or 390 px with a coarse pointer. Where the touch action
+  needs more space, it sits beside the title, below 390 px for unavailable Settled rows and 310 px for available ones.
 - **Problem, notice or explanation**: ProblemCard, one card per issue with its next step. Its
   tones are the Setting kinds Error, Attention, Info and Neutral, so a field tag and its card
   agree; an Error card is an `alert`, the others are `status`. Default density is the Settings

@@ -666,7 +666,9 @@ function RunRow({
   const { busy } = useRunActions({ entry: run });
   const ending = run.lifecycle === "settled" ? run.result : null;
   const muted = !selected && (searchMuted || run.lifecycle === "settled");
-  const actionsBelowMeta = run.lifecycle === "settled" && run.project.availability !== "available";
+  const unavailable = run.project.availability !== "available";
+  const actionsBelowMeta =
+    run.lifecycle === "settled" ? (unavailable ? "wide" : "compact") : undefined;
   return (
     <SidebarRow
       id={run.id}
@@ -689,8 +691,9 @@ function RunRow({
       <span
         className={cn(
           "flex min-w-0 items-center gap-2",
-          actionsBelowMeta &&
-            "[@media(any-pointer:coarse)]:@min-[260px]/sidebar:@max-[309px]/sidebar:pr-7",
+          actionsBelowMeta === "compact" &&
+            "[@media(any-pointer:coarse)]:@max-[309px]/sidebar:pr-7",
+          actionsBelowMeta === "wide" && "[@media(any-pointer:coarse)]:@max-[389px]/sidebar:pr-7",
         )}
       >
         <span
@@ -712,9 +715,9 @@ function RunRow({
 type RunEnding = RunNavigationEntry["result"];
 
 const notInT3Narrow = {
-  gap: "@max-[309px]/sidebar:gap-1.5",
-  hidden: "@max-[279px]/sidebar:hidden [@media(any-pointer:coarse)]:@max-[309px]/sidebar:hidden",
-  srOnly: "@max-[279px]/sidebar:sr-only [@media(any-pointer:coarse)]:@max-[309px]/sidebar:sr-only",
+  gap: "@min-[260px]/sidebar:@max-[359px]/sidebar:gap-1.5",
+  hidden: "@max-[359px]/sidebar:hidden [@media(any-pointer:coarse)]:@max-[389px]/sidebar:hidden",
+  srOnly: "@max-[359px]/sidebar:sr-only [@media(any-pointer:coarse)]:@max-[389px]/sidebar:sr-only",
 };
 
 function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEnding }) {
@@ -724,6 +727,7 @@ function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEndin
     <span
       className={cn(
         "flex min-w-0 items-center gap-2 text-2xs text-muted-foreground",
+        (ending || notInT3) && "@max-[259px]/sidebar:gap-1",
         notInT3 && notInT3Narrow.gap,
       )}
     >
@@ -736,10 +740,12 @@ function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEndin
       <RunNumber number={run.number} aria-hidden />
       {ending && <EndingBadge name={ending.endingName} notInT3={notInT3} />}
       {notInT3 && (
-        <StatusBadge kind="neutral" aria-hidden title="Not in T3 Code">
-          <span className="[@media(any-pointer:coarse)]:@max-[259px]/sidebar:hidden">
-            Not in T3 Code
-          </span>
+        <StatusBadge
+          kind="neutral"
+          aria-hidden
+          className="@max-[259px]/sidebar:pr-1 @max-[259px]/sidebar:pl-1 @max-[259px]/sidebar:[&>svg]:hidden"
+        >
+          Not in T3 Code
         </StatusBadge>
       )}
       <span
@@ -805,7 +811,15 @@ function RunRowAnnouncement({ run, ending }: { run: RunNavigationEntry; ending: 
 
 function EndingBadge({ name, notInT3 }: { name: string; notInT3: boolean }) {
   return (
-    <StatusBadge kind="neutral" icon={Flag} aria-hidden className="max-w-22 min-w-0 shrink">
+    <StatusBadge
+      kind="neutral"
+      icon={Flag}
+      aria-hidden
+      className={cn(
+        "max-w-22 min-w-0 shrink @max-[259px]/sidebar:shrink-0 @max-[259px]/sidebar:gap-0",
+        notInT3 && "@max-[259px]/sidebar:pr-1 @max-[259px]/sidebar:pl-1",
+      )}
+    >
       <span className={cn("@max-[259px]/sidebar:hidden", notInT3 && "@max-[279px]/sidebar:hidden")}>
         {name}
       </span>

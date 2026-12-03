@@ -148,7 +148,7 @@ export function SidebarRow({
   /** Overrides the draft row's accessible name. A draft awaiting Start has no status name. */
   label?: string;
   description?: string;
-  actionsBelowMeta?: boolean;
+  actionsBelowMeta?: "compact" | "wide";
 }) {
   const interaction = useRowInteractions(disabled, selected);
   const destination =
@@ -205,7 +205,7 @@ export function SidebarRow({
                 variant="ghost"
                 size="icon-xs"
                 disabled={disabled}
-                className="top-5 right-0 mt-1 mr-1 hidden shrink-0 text-muted-foreground group-data-[actions-below-meta=true]/row:@min-[260px]/sidebar:@max-[309px]/sidebar:absolute [@media(any-pointer:coarse)]:inline-flex"
+                className="top-5 right-0 mt-1 mr-1 hidden shrink-0 text-muted-foreground group-data-[actions-below-meta=compact]/row:@max-[309px]/sidebar:absolute group-data-[actions-below-meta=wide]/row:@max-[389px]/sidebar:absolute [@media(any-pointer:coarse)]:inline-flex"
                 onClick={(event) => {
                   event.preventDefault();
                   interaction.openAtRow();

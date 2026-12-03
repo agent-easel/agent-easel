@@ -1,6 +1,6 @@
 import type { Browser } from "@e2e-dev/web";
 import { test } from "./support/test.ts";
-import { expect, type App, type Screen } from "e2e";
+import { expect, type App, type Locator, type Screen } from "e2e";
 import type { Fixture } from "./support/fixture/handle.ts";
 import {
   browserRequests,
@@ -123,9 +123,12 @@ test("an ending reached while the sidebar is open shows in the preview while sto
 
 const outputMissingTitle = "Demo · Ended · Approved without the required release notes link";
 
+const withdrawnRunNumber = "EASEL-10018";
+
 async function withdrawnSettledRow(app: App, screen: Screen, browser: Browser, fixture: Fixture) {
   await browser.setViewport({ width: 1440, height: 1000 });
   const { id, project } = await findRun(app.baseUrl, outputMissingTitle);
+  await fixture.scenarios.renumber({ id, number: 10018 });
   await fixture.projects.withdraw({ id: project.id });
   await app.open("/runs/new");
   await screen.getByRole("button", /^Settled \d+$/).tap();
@@ -135,14 +138,24 @@ async function withdrawnSettledRow(app: App, screen: Screen, browser: Browser, f
   return { id, ending: badges.nth(0), notInT3: badges.nth(1) };
 }
 
-function notInT3Overflow(browser: Browser, id: string) {
-  return browser.evaluate<{ line: number; label: number }>(
+async function expectNotInT3Fits(browser: Browser, id: string, badge: Locator) {
+  await expect(badge.getByText("Not in T3 Code", { exact: true })).toBeVisible();
+  await expect(
+    browser.locator(`#run-row-${id}`).getByText(withdrawnRunNumber, { exact: true }),
+  ).toBeVisible();
+  const overflow = await browser.evaluate<{ line: number; number: number; label: number }>(
     `(() => {
       const meta = document.getElementById(${JSON.stringify(`run-row-${id}`)}).firstElementChild;
+      const number = [...meta.children].find((child) => child.textContent === ${JSON.stringify(withdrawnRunNumber)});
       const label = meta.querySelectorAll('[data-slot="status-badge"]')[1].lastElementChild;
-      return { line: meta.scrollWidth - meta.clientWidth, label: label.scrollWidth - label.clientWidth };
+      return {
+        line: meta.scrollWidth - meta.clientWidth,
+        number: number.scrollWidth - number.clientWidth,
+        label: label.scrollWidth - label.clientWidth,
+      };
     })()`,
   );
+  expect(overflow).toEqual({ line: 0, number: 0, label: 0 });
 }
 
 test("a Settled Run that recorded Output missing shows its ending on the row, and Output missing only in the preview, after a reload", async ({
@@ -192,14 +205,13 @@ test("at the 224 px sidebar a Settled Run not in T3 Code keeps its meta line on 
   );
 
   // Assert
-  await expect(notInT3).toHaveText("Not in T3 Code");
+  await expectNotInT3Fits(browser, id, notInT3);
   await expect(ending).toBeVisible();
   await expect(ending.getByText("Approved")).toBeHidden();
-  expect(await notInT3Overflow(browser, id)).toEqual({ line: 0, label: 0 });
   await app.screenshot("ending-not-in-t3-narrow-sidebar");
 });
 
-test("at the default 300 px sidebar a Settled Run not in T3 Code shortens its ending so Not in T3 Code shows in full", async ({
+test("at the default 300 px sidebar a Settled Run not in T3 Code keeps its ending label within 88 px and shows Not in T3 Code in full", async ({
   app,
   screen,
   browser,
@@ -214,10 +226,9 @@ test("at the default 300 px sidebar a Settled Run not in T3 Code shortens its en
   );
 
   // Assert
-  await expect(notInT3).toHaveText("Not in T3 Code");
+  await expectNotInT3Fits(browser, id, notInT3);
   await expect(ending.getByText("Approved")).toBeVisible();
-  await expect(browser.locator(`#run-row-${id} time`)).toBeVisible();
-  expect(await notInT3Overflow(browser, id)).toEqual({ line: 0, label: 0 });
+  expect((await ending.boundingBox())!.width).toBeLessThanOrEqual(88);
   await app.screenshot("ending-not-in-t3-default-sidebar");
 });
 
