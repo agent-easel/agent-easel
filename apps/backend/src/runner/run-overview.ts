@@ -1,11 +1,6 @@
 import { attentionPresentation, type FlowGraph, type RunDetail } from "@agent-easel/contracts";
 import { effectiveExits } from "@agent-easel/domain-validation";
 
-export function referenceOf(value: string): { id: string } | { number: number } {
-  const number = /^#?(\d{1,15})$/.exec(value.trim())?.[1];
-  return number === undefined ? { id: value.trim() } : { number: Number(number) };
-}
-
 const HANDOFF_STATES = { acknowledged: "delivered", cancelled: "cancelled" } as const;
 
 type RunOverviewIdentity = {

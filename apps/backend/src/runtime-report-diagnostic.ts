@@ -10,6 +10,14 @@ const REJECTIONS: Readonly<Record<string, readonly [string, string]>> = {
     "Factory tools need the Block id to know which Block you are working on.",
     "Pass blockId from the Factory Block id line of this thread's latest Factory message.",
   ],
+  INVALID_RUN_REFERENCE: [
+    "The optional Run reference must be a non-empty string.",
+    "Use your Block's Run id or its number as EASEL-12, or omit run.",
+  ],
+  RUN_REFERENCE_MISMATCH: [
+    "This reference does not name your Block's Run.",
+    "Use your Block's Run id or its number as EASEL-12, or omit run.",
+  ],
   IMAGE_ID_REQUIRED: [
     "Factory needs an image id to read a Run image.",
     "Pass an imageId from factory_get_block inputs.images.",

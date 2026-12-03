@@ -130,6 +130,7 @@ test("the Agent reporting attention dot clears once every harness is installed",
     path: "/home/factory/.codex/config.toml",
     message: "Configuration installed.",
     launchSkill: "current",
+    optionalSkills: [],
     runtimeEvidence: "UNVERIFIED",
   };
   let targets = [
@@ -189,6 +190,35 @@ test("installed reporting shows the file and manual remedy for a linked optional
   await codex.getByRole("button", "Technical details").tap();
   await expect(codex).toContainText(path);
   await expect(codex).toContainText("Replace or remove it manually, then Reinstall.");
+});
+
+test("a missing optional agenteasel-runs skill is shown per skill and never blocks reporting or Start", async ({
+  fixture,
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await browser.setViewport({ width: 1440, height: 900 });
+  await fixture.reporting.removeRunsSkill();
+
+  // Act
+  await app.open("/settings/agent-reporting");
+
+  // Assert
+  const skills = screen.getByRole("region", "Skills", { exact: true });
+  await expect(skills).toContainText("Required · AgentEasel needs it to run Blocks");
+  await expect(skills).toContainText("Codex (missing)");
+  await expect(skills.getByRole("status")).toHaveCount(4);
+  await expect(screen.getByRole("group", "Codex", { exact: true }).getByRole("status")).toHaveText(
+    "Installed",
+  );
+  await expect(screen.getByRole("group", "Codex", { exact: true })).not.toContainText(
+    "Optional skills",
+  );
+  await app.screenshot("settings-skills-group");
+  await app.open("/runs/new");
+  await expect(screen.getByRole("link", "Settings, Connected", { exact: true })).toBeVisible();
 });
 
 test("a disconnected T3 Code connection takes precedence over reporting warnings", async ({

@@ -1,3 +1,4 @@
+import type { OptionalSkillName } from "./diagnostics.ts";
 import type { FlowReadiness } from "./flow.ts";
 import { operation } from "./operation.ts";
 
@@ -36,6 +37,10 @@ export interface ReportingInstallation {
   readonly message: string;
   /** Least current state among the optional user-invoked skills; independent of reporting readiness. */
   readonly launchSkill: "current" | "missing" | "outdated" | null;
+  readonly optionalSkills: readonly {
+    readonly name: OptionalSkillName;
+    readonly state: "current" | "missing" | "outdated";
+  }[];
   readonly runtimeEvidence: "UNVERIFIED" | "ACCEPTED_REPORT";
   readonly actions: ReportingInstallationActions;
 }

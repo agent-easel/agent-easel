@@ -59,11 +59,12 @@ it("an automatic Run started while Generate Run titles is off records no title g
   const fixture = await prepared(c);
 
   // Act
-  const started = await fixture.f.startRun(fixture.input);
+  const started = await fixture.f.startRun({ ...fixture.input, input: "#17", title: "#17" });
 
   // Assert
   assert(started.ok);
   expect(started.value.titleGeneration).toBeNull();
+  expect(started.value.title).toBe("#17");
 });
 
 it("a manually titled Run records no title generation while Generate Run titles is on", async (c) => {
@@ -132,7 +133,7 @@ it("a title model T3 Code no longer offers skips generation with a diagnostic on
       },
     },
   });
-  expect((await launched).title).toBe("F#1 Entry worker · Improve search");
+  expect((await launched).title).toBe("EASEL-1 Entry worker · Improve search");
 });
 
 it("a prompt with no meaningful text skips generation without a diagnostic", async (c) => {
@@ -154,7 +155,7 @@ it("a prompt with no meaningful text skips generation without a diagnostic", asy
   expect(setting.value.diagnostic).toBeNull();
 });
 
-it("a bare GitHub issue URL is titled Issue #<number> at Start without launching a title thread", async (c) => {
+it("a bare GitHub issue URL is titled with its repository at Start without launching a title thread", async (c) => {
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
@@ -166,19 +167,85 @@ it("a bare GitHub issue URL is titled Issue #<number> at Start without launching
 
   // Assert
   assert(started.ok);
-  expect(started.value.title).toBe("Issue #663");
+  expect(started.value.title).toBe("agent-easel/agent-easel#663");
   expect(started.value.titleProvenance).toBe("generated");
   expect(started.value.titleGeneration).toMatchObject({
     state: "applied",
     automaticTitle: url,
-    generatedTitle: "Issue #663",
+    generatedTitle: "agent-easel/agent-easel#663",
     threadLink: null,
   });
   expect(titleEvents(started.value)).toStrictEqual([
     { kind: "title-generation-applied", blockId: null },
   ]);
-  expect((await workerLaunch).title).toBe("F#1 Entry worker · Issue #663");
+  expect((await workerLaunch).title).toBe("EASEL-1 Entry worker · agent-easel/agent-easel#663");
   expect(fixture.t3.threads.launches.size).toBe(1);
+});
+
+it.for([
+  ["#17", "a/b", "a/b#17"],
+  ["c/d#17", "a/b", "c/d#17"],
+  ["https://github.com/c/d/issues/17", "a/b", "c/d#17"],
+] as const)(
+  "an issue-only prompt %s in Project repository %s gets title %s",
+  async ([input, repository, title], c) => {
+    // Arrange
+    const fixture = await prepared(c);
+    await enableRunTitles(fixture.f);
+    fixture.github.repositories.clear();
+    fixture.github.nameRepository(fixture.project.workspaceRoot, repository);
+
+    // Act
+    const started = await fixture.f.startRun({ ...fixture.input, input, title: input });
+
+    // Assert
+    assert(started.ok);
+    expect(started.value.title).toBe(title);
+    expect(started.value.titleGeneration).toMatchObject({ state: "applied", threadLink: null });
+  },
+);
+
+it("an issue-only prompt without a resolvable Project repository gets a GH title", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+  fixture.github.repositories.clear();
+
+  // Act
+  const started = await fixture.f.startRun({ ...fixture.input, input: "#17", title: "#17" });
+
+  // Assert
+  assert(started.ok);
+  expect(started.value.title).toBe("GH-17");
+  expect(started.value.titleGeneration).toMatchObject({ state: "applied", threadLink: null });
+});
+
+it("Start title planning for a bare issue in a remote Project skips the host GitHub repository lookup", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+  const endpoint = "https://t3.example/mcp";
+  assert((await fixture.f.configureConnection({ endpoint })).ok);
+  const project = await fixture.f.addRepository({ path: fixture.project.workspaceRoot });
+  assert(project.ok);
+  expect(project.value.endpoint).toBe(endpoint);
+  fixture.github.nameRepository(project.value.workspaceRoot, "host/same-path");
+  fixture.github.calls.length = 0;
+
+  // Act
+  const started = await fixture.f.startRun({
+    ...fixture.input,
+    projectId: project.value.id,
+    input: "#17",
+    title: "#17",
+  });
+
+  // Assert
+  assert(!started.ok);
+  expect(started.error.issues).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: "environment_unsupported" })]),
+  );
+  expect(fixture.github.calls).not.toContain("repository");
 });
 
 it.for([
@@ -359,7 +426,7 @@ it("a pending generation launches one top-level title thread in the Project chec
     environmentId: fixture.t3.connection.environmentId,
     projectId: fixture.project.projectId,
     clientRequestId: `factory-title:${started.value.id}`,
-    title: `AgentEasel title · Run #1 · ${started.value.id}`,
+    title: `AgentEasel title · EASEL-1 · ${started.value.id}`,
     workspaceStrategy: { type: "root" },
     interactionMode: "default",
     modelSelection: {
@@ -370,6 +437,7 @@ it("a pending generation launches one top-level title thread in the Project chec
     message: expect.stringContaining("Improve search\nKeep it accessible."),
   });
   expect(launch.message).toContain("at most 120");
+  expect(launch.message).toContain("Write GitHub issues as owner/repo#N or GH-N, never bare #N.");
   expect(launch.message).toContain(
     "When the prompt has no natural-language text, such as only a URL, issue reference or identifier, write the title in English.",
   );
@@ -433,7 +501,7 @@ it("the Flow's worker launches while the title thread's launch is still unanswer
 
   // Assert
   assert(started.ok);
-  expect((await workerLaunch).title).toBe("F#1 Entry worker · Improve search");
+  expect((await workerLaunch).title).toBe("EASEL-1 Entry worker · Improve search");
   const run = await fixture.f.getRun(started.value.id);
   assert(run.ok);
   expect(run.value.titleGeneration).toMatchObject({ state: "pending", threadLink: null });
@@ -457,9 +525,9 @@ it("a worker at its first handoff launches with the generated title applied afte
   // Assert
   expect([...t3.threads.launches.values()].map(({ payload }) => payload.title)).toEqual(
     expect.arrayContaining([
-      "F#1 Entry worker · Improve search",
-      "F#1 Parallel work · Search ranking",
-      `AgentEasel title · Run #1 · ${entry.runId}`,
+      "EASEL-1 Entry worker · Improve search",
+      "EASEL-1 Parallel work · Search ranking",
+      `AgentEasel title · EASEL-1 · ${entry.runId}`,
     ]),
   );
 });
@@ -491,7 +559,7 @@ it("a title model T3 Code withdrew after Start is skipped just before dispatch w
   });
   expect(
     [...fixture.t3.threads.launches.values()].map((launch) => launch.payload.title),
-  ).toStrictEqual(["F#1 Entry worker · Improve search"]);
+  ).toStrictEqual(["EASEL-1 Entry worker · Improve search"]);
 });
 
 it("a title thread launch T3 Code rejects records the generation failed with a diagnostic on the setting and keeps the automatic title", async (c) => {

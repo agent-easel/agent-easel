@@ -9,15 +9,17 @@ import { join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "smol-toml";
-import type {
-  ConflictReason,
-  InstalledReporting,
-  InstallSkillName,
-  InstallWriteKind,
-  ReportingInstallation,
-  ReportingRecheck,
-  Result,
-  T3Connection,
+import {
+  OPTIONAL_SKILL_NAMES,
+  type ConflictReason,
+  type InstalledReporting,
+  type InstallSkillName,
+  type OptionalSkillName,
+  type InstallWriteKind,
+  type ReportingInstallation,
+  type ReportingRecheck,
+  type Result,
+  type T3Connection,
 } from "@agent-easel/contracts";
 import {
   noDiagnosticAttempt,
@@ -38,6 +40,7 @@ import { FACTORY_BLOCK_SKILL } from "./factory-block-skill.ts";
 import { FACTORY_CONFIGURE_SKILL } from "./factory-configure-skill.ts";
 import { FACTORY_START_RUN_SKILL } from "./factory-start-run-skill.ts";
 import { SETUP_FACTORY_SKILL } from "./setup-factory-skill.ts";
+import { AGENTEASEL_RUNS_SKILL } from "./agenteasel-runs-skill.ts";
 import { discoverReporting, record } from "./reporting-discovery.ts";
 import { isReportingDriver } from "./reporting-drivers.ts";
 import { HARNESS_PROFILES, type HarnessProfile } from "./harness-profiles.ts";
@@ -156,14 +159,20 @@ async function skillMatches(path: string) {
  * The user-invoked skills installed beside the required Factory Block skill. None of them affects
  * reporting readiness or Start; they share the one `launchSkill` status.
  */
-const OPTIONAL_SKILLS: readonly { name: string; text: string }[] = [
-  { name: "factory-start-run", text: FACTORY_START_RUN_SKILL },
-  { name: "setup-factory", text: SETUP_FACTORY_SKILL },
-  { name: "factory-configure", text: FACTORY_CONFIGURE_SKILL },
-];
-type OptionalSkillCopy = { name: string; text: string; path: string };
+const optionalSkillText: Record<OptionalSkillName, string> = {
+  "factory-start-run": FACTORY_START_RUN_SKILL,
+  "setup-factory": SETUP_FACTORY_SKILL,
+  "factory-configure": FACTORY_CONFIGURE_SKILL,
+  "agenteasel-runs": AGENTEASEL_RUNS_SKILL,
+};
+const OPTIONAL_SKILLS = OPTIONAL_SKILL_NAMES.map((name) => ({
+  name,
+  text: optionalSkillText[name],
+}));
+type OptionalSkillCopy = { name: OptionalSkillName; text: string; path: string };
 type OptionalSkillInspection = {
   state: "current" | "missing" | "outdated";
+  skills: ReportingInstallation["optionalSkills"];
   /** The skills with a copy that is not current. */
   stale: readonly string[];
   /** Why a setup action cannot make the copy current, with the manual recovery step. */
@@ -225,16 +234,20 @@ async function inspectOptionalSkills(
 ): Promise<OptionalSkillInspection> {
   const inspected = await Promise.all(copies.map(inspectOptionalSkillCopy));
   const states = inspected.map((copy) => copy.state);
-  const state = states.includes("missing")
-    ? "missing"
-    : states.includes("outdated")
-      ? "outdated"
-      : "current";
+  const leastCurrent = (
+    list: readonly OptionalSkillInspection["state"][],
+  ): OptionalSkillInspection["state"] =>
+    list.includes("missing") ? "missing" : list.includes("outdated") ? "outdated" : "current";
+  const state = leastCurrent(states);
+  const skills = OPTIONAL_SKILLS.map(({ name }) => ({
+    name,
+    state: leastCurrent(states.filter((_, index) => copies[index]!.name === name)),
+  }));
   const stale = [
     ...new Set(copies.filter((_, index) => states[index] !== "current").map((copy) => copy.name)),
   ];
   const problem = inspected.find((copy) => copy.problem)?.problem;
-  return problem ? { state, stale, problem } : { state, stale };
+  return problem ? { state, skills, stale, problem } : { state, skills, stale };
 }
 async function writeSkill(path: string, text: string) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
@@ -459,7 +472,7 @@ const openReportingInstallation = Effect.fn(function* (
       optional.problem ??
       copies.map(({ path }) => optionalWriteFailures.get(path)).find(Boolean) ??
       `Optional skills missing or outdated: ${optional.stale.join(", ")}. Reinstall and start a fresh session to use them.`;
-    target = { ...target, launchSkill: optional.state };
+    target = { ...target, launchSkill: optional.state, optionalSkills: optional.skills };
     return yield* Effect.gen(function* (): Generator<
       Effect.Effect<unknown, unknown>,
       ReportingInstallation,
@@ -672,7 +685,7 @@ const openReportingInstallation = Effect.fn(function* (
                       paths,
                       target,
                       "optional_skill",
-                      name as InstallSkillName,
+                      name,
                       path,
                       boundary(() => writeSkill(path, text)),
                     ).pipe(

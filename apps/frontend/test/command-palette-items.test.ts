@@ -17,27 +17,38 @@ const run: PaletteItem = {
   run: () => undefined,
 };
 
-it("a bare Run number finds that Run", () => {
-  // Arrange
-  const query = "13";
+it.each(["EASEL-13", "easel-13", "#EASEL-13", " EASEL-13 ", "13", "#13"])(
+  "the Run reference %j finds that Run",
+  (query) => {
+    // Act
+    const matches = paletteMatchesQuery(run, query);
 
-  // Act
-  const matches = paletteMatchesQuery(run, query);
+    // Assert
+    expect(matches).toBe(true);
+  },
+);
 
-  // Assert
-  expect(matches).toBe(true);
-});
+it.each(["EASEL-0013", "0013", "#0013", "EASEL-0000000000000013"])(
+  "the leading-zero reference %j finds Run 13",
+  (query) => {
+    // Act
+    const matches = paletteMatchesQuery(run, query);
 
-it("a hash-prefixed Run number finds that Run", () => {
-  // Arrange
-  const query = "#13";
+    // Assert
+    expect(matches).toBe(true);
+  },
+);
 
-  // Act
-  const matches = paletteMatchesQuery(run, query);
+it.each(["EASEL13", "EASEL 13", "E-13", "R-13", "GH-13", "run-13", "Run 13"])(
+  "%j is not a Run reference",
+  (query) => {
+    // Act
+    const matches = paletteMatchesQuery(run, query);
 
-  // Assert
-  expect(matches).toBe(true);
-});
+    // Assert
+    expect(matches).toBe(false);
+  },
+);
 
 it("a bare number does not find Runs with that number as a prefix", () => {
   // Arrange
@@ -50,12 +61,29 @@ it("a bare number does not find Runs with that number as a prefix", () => {
   expect(matches).toBe(false);
 });
 
-it("a hash-prefixed number does not find Runs with that number as a prefix", () => {
+it.each([
+  { digits: "9007199254740991", number: Number.MAX_SAFE_INTEGER, expected: true },
+  { digits: "9007199254740993", number: Number.MAX_SAFE_INTEGER + 1, expected: false },
+])(
+  "EASEL-$digits matches Run $number only within the safe integer range",
+  ({ digits, number, expected }) => {
+    // Arrange
+    const item = { ...run, number };
+
+    // Act
+    const matches = paletteMatchesQuery(item, `EASEL-${digits}`);
+
+    // Assert
+    expect(matches).toBe(expected);
+  },
+);
+
+it("a prefixed Run reference does not find Runs with that number as a prefix", () => {
   // Arrange
   const other = { ...run, number: 130 };
 
   // Act
-  const matches = paletteMatchesQuery(other, "#13");
+  const matches = paletteMatchesQuery(other, "EASEL-13");
 
   // Assert
   expect(matches).toBe(false);

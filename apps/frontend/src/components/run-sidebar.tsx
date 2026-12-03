@@ -12,7 +12,8 @@ import {
   type RunListProject,
   type RunListProjectSelection,
 } from "../run-list-view.ts";
-import type { RunNavigationEntry } from "@agent-easel/contracts";
+import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
+import { parseRunReference } from "../run-reference.ts";
 import { runActivity } from "../run-status.ts";
 import {
   ChevronDown,
@@ -186,11 +187,7 @@ export function RunSidebar({ path }: { path: string }) {
         <ProjectFilter project={project} projects={projects} />
         <NewRunButton current={path === "/runs/new"} />
       </div>
-      {/^\d+$/.test(query) && (
-        <p className="px-3 pb-2 text-2xs text-muted-foreground">
-          {query} also finds branches · #{query} finds Run {query} only
-        </p>
-      )}
+      <BareNumberHint query={query} />
       {needsYou && <NeedsYouFilter count={open.length} />}
       {[loadError, actionError]
         .filter((message) => message !== "")
@@ -224,6 +221,17 @@ export function RunSidebar({ path }: { path: string }) {
         <DraftRenameDialog draft={renamingDraft} onClose={() => setRenamingDraft(undefined)} />
       )}
     </section>
+  );
+}
+
+function BareNumberHint({ query }: { query: string }) {
+  const reference = parseRunReference(query);
+  if (reference?.form !== "bare") return null;
+  return (
+    <p className="px-3 pb-2 text-2xs text-muted-foreground">
+      {runNumberText(reference.number)} finds Run {reference.number} only. {reference.digits} also
+      finds branches with {reference.digits}.
+    </p>
   );
 }
 
@@ -406,7 +414,7 @@ function navigationEmptyState(
   if (!matches)
     return {
       title: `No Runs match "${search}"${projectName ? ` in ${projectName}` : ""}`,
-      body: "Search looks at the Run number, title, Project, Flow and branch. Use #12 for one Run number.",
+      body: "Search looks at the Run number, title, Project, Flow and branch. Use EASEL-12 for one Run number.",
     };
   if (!open && !search) return { title: "Nothing open", body: "You're all caught up." };
   return undefined;
@@ -658,6 +666,9 @@ function RunRow({
   const { busy } = useRunActions({ entry: run });
   const ending = run.lifecycle === "settled" ? run.result : null;
   const muted = !selected && (searchMuted || run.lifecycle === "settled");
+  const unavailable = run.project.availability !== "available";
+  const actionsBelowMeta =
+    run.lifecycle === "settled" ? (unavailable ? "wide" : "compact") : undefined;
   return (
     <SidebarRow
       id={run.id}
@@ -665,6 +676,7 @@ function RunRow({
       kind="run"
       selected={selected}
       disabled={busy}
+      actionsBelowMeta={actionsBelowMeta}
       preview={<RunPreview run={run} />}
       {...(run.result?.outputMissing ? { description: "Output missing" } : {})}
       actions={
@@ -676,7 +688,14 @@ function RunRow({
       }
     >
       <RunRowMeta run={run} ending={ending} />
-      <span className="flex min-w-0 items-center gap-2">
+      <span
+        className={cn(
+          "flex min-w-0 items-center gap-2",
+          actionsBelowMeta === "compact" &&
+            "[@media(any-pointer:coarse)]:@max-[309px]/sidebar:pr-7",
+          actionsBelowMeta === "wide" && "[@media(any-pointer:coarse)]:@max-[389px]/sidebar:pr-7",
+        )}
+      >
         <span
           className={cn(
             "block min-w-0 truncate text-sm leading-tight font-medium",
@@ -696,10 +715,9 @@ function RunRow({
 type RunEnding = RunNavigationEntry["result"];
 
 const notInT3Narrow = {
-  gap: "@max-[279px]/sidebar:gap-1.5 [@media(any-pointer:coarse)]:@max-[309px]/sidebar:gap-1.5",
-  hidden: "@max-[279px]/sidebar:hidden [@media(any-pointer:coarse)]:@max-[309px]/sidebar:hidden",
-  srOnly: "@max-[279px]/sidebar:sr-only [@media(any-pointer:coarse)]:@max-[309px]/sidebar:sr-only",
-  hiddenBesideTouchActions: "[@media(any-pointer:coarse)]:@max-[259px]/sidebar:hidden",
+  gap: "@min-[260px]/sidebar:@max-[359px]/sidebar:gap-1.5",
+  hidden: "@max-[359px]/sidebar:hidden [@media(any-pointer:coarse)]:@max-[389px]/sidebar:hidden",
+  srOnly: "@max-[359px]/sidebar:sr-only [@media(any-pointer:coarse)]:@max-[389px]/sidebar:sr-only",
 };
 
 function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEnding }) {
@@ -709,19 +727,24 @@ function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEndin
     <span
       className={cn(
         "flex min-w-0 items-center gap-2 text-2xs text-muted-foreground",
+        (ending || notInT3) && "@max-[259px]/sidebar:gap-1",
         notInT3 && notInT3Narrow.gap,
       )}
     >
-      <span className={cn("shrink-0", notInT3 && notInT3Narrow.hiddenBesideTouchActions)}>
+      <span className={cn("shrink-0", notInT3 && notInT3Narrow.hidden)}>
         <ProjectIcon icon={run.project.projectIcon} faviconUrl={run.project.faviconUrl} inline />
       </span>
       <span className={cn("min-w-0 shrink-[999] truncate", notInT3 && notInT3Narrow.srOnly)}>
         {run.project.title}
       </span>
       <RunNumber number={run.number} aria-hidden />
-      {ending && <EndingBadge name={ending.endingName} iconOnlyWhenNarrow={notInT3} />}
+      {ending && <EndingBadge name={ending.endingName} notInT3={notInT3} />}
       {notInT3 && (
-        <StatusBadge kind="neutral" aria-hidden>
+        <StatusBadge
+          kind="neutral"
+          aria-hidden
+          className="@max-[259px]/sidebar:pr-1 @max-[259px]/sidebar:pl-1 @max-[259px]/sidebar:[&>svg]:hidden"
+        >
           Not in T3 Code
         </StatusBadge>
       )}
@@ -786,15 +809,20 @@ function RunRowAnnouncement({ run, ending }: { run: RunNavigationEntry; ending: 
   );
 }
 
-function EndingBadge({ name, iconOnlyWhenNarrow }: { name: string; iconOnlyWhenNarrow: boolean }) {
+function EndingBadge({ name, notInT3 }: { name: string; notInT3: boolean }) {
   return (
     <StatusBadge
       kind="neutral"
       icon={Flag}
       aria-hidden
-      className="max-w-16 min-w-0 shrink @min-[260px]/sidebar:max-w-22"
+      className={cn(
+        "max-w-22 min-w-0 shrink @max-[259px]/sidebar:shrink-0 @max-[259px]/sidebar:gap-0",
+        notInT3 && "@max-[259px]/sidebar:pr-1 @max-[259px]/sidebar:pl-1",
+      )}
     >
-      <span className={cn(iconOnlyWhenNarrow && notInT3Narrow.hidden)}>{name}</span>
+      <span className={cn("@max-[259px]/sidebar:hidden", notInT3 && "@max-[279px]/sidebar:hidden")}>
+        {name}
+      </span>
     </StatusBadge>
   );
 }

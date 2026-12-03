@@ -31,7 +31,7 @@ it("an Archive proposal reviews the Run with final archival, cancelled owed work
   const [review, last] = world.discord.created;
   expect(review!.content).toBe(
     [
-      "🗄️ **Archive Run #1 · Improve search?**",
+      "🗄️ **Archive Run EASEL-1 · Improve search?**",
       `📁 ${world.project.title} · \`${world.project.workspaceRoot}\` · 🔀 ${world.flow.name} · 🟢 Active`,
       "⏳ Pending now: 0 Human occurrences, 0 Wait arrivals",
       "⚠️ Final: the Run can't be restored, reopened, settled or answered. AgentEasel cancels the automatic work it still owes and its pending Human and Wait items, and asks T3 Code once to interrupt the workers without confirming they stop.",
@@ -63,7 +63,7 @@ it("the requester's confirmation archives exactly the reviewed Run started in Ag
   expect(world.t3.threads.threadStops).toHaveLength(1);
   await world.discord.createdMessages(3);
   expect(world.discord.created[2]!.content).toBe(
-    "✅ **Run #1 archived** — Improve search\nOwed automatic work and pending Human/Wait items cancelled · T3 Code asked once to interrupt workers (not confirmed) · nothing rolled back",
+    "✅ **Run EASEL-1 archived** — Improve search\nOwed automatic work and pending Human/Wait items cancelled · T3 Code asked once to interrupt workers (not confirmed) · nothing rolled back",
   );
   expect(statusCardsIn(world.discord)).toStrictEqual([]);
 });
@@ -83,7 +83,7 @@ it("a Run archived in AgentEasel meanwhile is not this action's Archive: the con
   expect(answer).toBe(REJECTED);
   await world.discord.createdMessages(3);
   expect(world.discord.created[2]!.content).toBe(
-    "❌ **Archive not accepted** — Run #1 · Improve search\nThis Run was already archived elsewhere.",
+    "❌ **Archive not accepted** — Run EASEL-1 · Improve search\nThis Run was already archived elsewhere.",
   );
   expect(world.t3.threads.threadStops).toHaveLength(1);
 });
@@ -143,7 +143,7 @@ it("after a restart that interrupted an accepted Archive's receipt, the reused c
 
   // Assert
   expect(answer).toBe(
-    "You already confirmed this review. AgentEasel archived Run #1 · Improve search.",
+    "You already confirmed this review. AgentEasel archived Run EASEL-1 · Improve search.",
   );
   expect(world.t3.threads.threadStops).toHaveLength(1);
   const settings = await reopened.getDiscordSettings();

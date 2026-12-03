@@ -69,8 +69,8 @@ it.effect("a timed-out rename releases its lane and coalesces unsent revisions",
     // Assert
     yield* f.factory.awaitWorkerTitles();
     expect(f.t3.threads.renames.map(({ title }) => title)).toStrictEqual([
-      "F#1 Entry worker · Intermediate",
-      "F#1 Entry worker · Improve search",
+      "EASEL-1 Entry worker · Intermediate",
+      "EASEL-1 Entry worker · Improve search",
     ]);
     expect(f.t3.threads.renames[1]?.clientRequestId).not.toBe(sent.clientRequestId);
   }),
@@ -105,7 +105,9 @@ it.effect(
 
       // Assert
       yield* f.factory.awaitWorkerTitles();
-      expect(f.t3.threads.threadTitle(worker.threadId)).toBe("F#1 Entry worker · Improve search");
+      expect(f.t3.threads.threadTitle(worker.threadId)).toBe(
+        "EASEL-1 Entry worker · Improve search",
+      );
       expect(f.t3.threads.renames[2]?.clientRequestId).not.toBe(sent.clientRequestId);
     }),
 );
@@ -138,7 +140,7 @@ it.effect(
       // Assert
       yield* f.factory.awaitWorkerTitles();
       expect(f.t3.threads.renames).toStrictEqual([sent, sent, sent]);
-      expect(f.t3.threads.threadTitle(worker.threadId)).toBe("F#1 Entry worker · Delayed");
+      expect(f.t3.threads.threadTitle(worker.threadId)).toBe("EASEL-1 Entry worker · Delayed");
     }),
 );
 
@@ -168,7 +170,9 @@ it.effect(
       // Assert
       yield* f.factory.awaitWorkerTitles();
       expect(f.t3.threads.renames).toStrictEqual([sent]);
-      expect(f.t3.threads.threadTitle(worker.threadId)).toBe("F#1 Entry worker · Improve search");
+      expect(f.t3.threads.threadTitle(worker.threadId)).toBe(
+        "EASEL-1 Entry worker · Improve search",
+      );
     }),
 );
 
@@ -224,8 +228,8 @@ it.effect("a refused retry preserves uncertainty from a dispatched rename", (c) 
     // Assert
     yield* reopened.awaitWorkerTitles();
     expect(f.t3.threads.renames.map((request) => request.title)).toStrictEqual([
-      "F#1 Entry worker · Intermediate",
-      "F#1 Entry worker · Improve search",
+      "EASEL-1 Entry worker · Intermediate",
+      "EASEL-1 Entry worker · Improve search",
     ]);
   }),
 );
@@ -259,7 +263,7 @@ it.effect("a later Run renames its worker while an earlier Run still has blocked
     assert(early.ok && later.ok);
     yield* f.factory.reconcileRuns();
     expect(f.t3.threads.launchCalls).toBe(24);
-    const held = holdRunRenames(f.world, "F#1 ", 4);
+    const held = holdRunRenames(f.world, "EASEL-1 ", 4);
     c.onTestFinished(held.release);
     assert((yield* f.factory.renameRun(early.value.id, { title: "Blocked" })).ok);
     yield* Effect.promise(() => held.reached);
@@ -278,7 +282,7 @@ it.effect("a newly bound worker renames while its sibling's rename reply is held
   Effect.gen(function* () {
     // Arrange
     const f = yield* preparedService(c, fanOutFlow);
-    const launch = holdWorkerLaunchReply(f.t3, "F#1 Second entry · Improve search");
+    const launch = holdWorkerLaunchReply(f.t3, "EASEL-1 Second entry · Improve search");
     c.onTestFinished(launch.release);
     const started = yield* f.factory.startRun(f.input);
     assert(started.ok);
@@ -300,11 +304,11 @@ it.effect("a newly bound worker renames while its sibling's rename reply is held
 
     // Assert
     yield* Effect.promise(() =>
-      expect.poll(() => f.t3.threads.threadTitle(threadId)).toBe("F#1 Second entry · Updated"),
+      expect.poll(() => f.t3.threads.threadTitle(threadId)).toBe("EASEL-1 Second entry · Updated"),
     );
     expect(f.t3.threads.renames).toStrictEqual([
       sent,
-      expect.objectContaining({ threadId, title: "F#1 Second entry · Updated" }),
+      expect.objectContaining({ threadId, title: "EASEL-1 Second entry · Updated" }),
     ]);
     expect(idle.pollUnsafe()).toBeUndefined();
   }),

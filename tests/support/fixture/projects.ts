@@ -14,6 +14,7 @@ import type { Host } from "./host.ts";
 export function projectsFixture({ factory, t3, home }: Host) {
   const added: { id: string; projectId: string }[] = [];
   const withdrawn: (typeof t3.projects.catalog)[number][] = [];
+  const renamed = new Map<string, string>();
   let selection: string | null = null;
 
   return {
@@ -53,6 +54,17 @@ export function projectsFixture({ factory, t3, home }: Host) {
         const { selectedProjectId } = requireSuccess(await factory.listProjects());
         requireSuccess(await factory.selectProject({ id: selectedProjectId }));
       },
+      async rename({ id, title }: { id: string; title: string }) {
+        const { projects } = requireSuccess(await factory.listProjects());
+        const project = projects.find((entry) => entry.id === id);
+        if (!project) throw new Error(`Project ${id} is not in AgentEasel's catalog.`);
+        t3.projects.catalog = t3.projects.catalog.map((entry) => {
+          if (entry.projectId !== project.projectId) return entry;
+          if (!renamed.has(entry.projectId)) renamed.set(entry.projectId, entry.title);
+          return { ...entry, title };
+        });
+        requireSuccess(await factory.recheckProjects());
+      },
       async withdraw({ id }: { id: string }) {
         const { projects } = requireSuccess(await factory.listProjects());
         const project = projects.find((entry) => entry.id === id);
@@ -67,6 +79,14 @@ export function projectsFixture({ factory, t3, home }: Host) {
       },
     },
     async reset() {
+      if (renamed.size > 0) {
+        t3.projects.catalog = t3.projects.catalog.map((entry) => {
+          const title = renamed.get(entry.projectId);
+          return title === undefined ? entry : { ...entry, title };
+        });
+        renamed.clear();
+        requireSuccess(await factory.recheckProjects());
+      }
       if (withdrawn.length > 0) {
         t3.projects.catalog = [...t3.projects.catalog, ...withdrawn.splice(0)];
         requireSuccess(await factory.recheckProjects());

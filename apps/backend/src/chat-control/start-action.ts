@@ -1,11 +1,12 @@
 import type { JSONSchema7, JSONValue } from "ai";
 import * as Effect from "effect/Effect";
-import type {
-  FactoryProject,
-  FlowDraft,
-  ProjectCatalog,
-  Result,
-  RunDetail,
+import {
+  runNumberText,
+  type FactoryProject,
+  type FlowDraft,
+  type ProjectCatalog,
+  type Result,
+  type RunDetail,
 } from "@agent-easel/contracts";
 import type { StartAuthorization } from "../runner/runner-start.ts";
 import { promptTitle } from "@agent-easel/domain-validation";
@@ -207,7 +208,7 @@ export function startAction(operations: StartOperations) {
     summary: (outcome) => {
       if (outcome.kind === "accepted") {
         const facts = outcome.facts as AcceptedFacts;
-        return `AgentEasel accepted Run ${facts.runNumber === null ? "" : `#${facts.runNumber} `}“${clip(facts.title, 200)}”.`;
+        return `AgentEasel accepted Run ${facts.runNumber === null ? "" : `${runNumberText(facts.runNumber)} `}“${clip(facts.title, 200)}”.`;
       }
       return `AgentEasel did not accept it: ${clip((outcome.facts as RejectedFacts).message, 300)}`;
     },

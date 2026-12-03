@@ -176,9 +176,17 @@ covers, extend the owning component or add a new one here (and on the Figma 🧩
 first, then use it; a one-off styled at the call site becomes the next consistency review.
 
 - **State tag**: StatusBadge, with the Run kinds or the Setting kinds above.
+- **Run number**: RunNumber (Figma Run/RunNumber), the one pill in the Run row, the compact row and the palette result: a muted
+  `EASEL-` prefix and the number semibold in the foreground colour, `text-2xs` on the accent fill with a border, sm radius,
+  tabular numbers and 3 px horizontal padding. It is never truncated. The Run top bar meta shows the same `EASEL-N` as plain text.
 - **Run row**: RunRow (Figma Run/RunRow), with Show ending for a Settled Run's recorded ending: a neutral
   StatusBadge with the Flag icon and the ending name on the meta line, after the Run number and before **Not in T3 Code**.
-  It is capped at 88 px in a 300 px sidebar and 64 px in a 224 px one, and shortens to its flag so **Not in T3 Code** beside it stays in full.
+  The Project name shrinks first. In a 300 px sidebar the badge keeps its label, capped at 88 px; below 260 px, including the
+  224 px minimum, it always shortens to its flag. Beside **Not in T3 Code**, it stays flag-only through 279 px.
+  At 224 px the text-only **Not in T3 Code** badge, full five-digit Run number and ending flag fit on one line.
+  At 300 px both the ending label and the availability wording fit with mouse or touch. Unavailable Settled rows
+  give the badges the full meta line below 360 px, or 390 px with a coarse pointer. Where the touch action
+  needs more space, it sits beside the title, below 390 px for unavailable Settled rows and 310 px for available ones.
 - **Problem, notice or explanation**: ProblemCard, one card per issue with its next step. Its
   tones are the Setting kinds Error, Attention, Info and Neutral, so a field tag and its card
   agree; an Error card is an `alert`, the others are `status`. Default density is the Settings

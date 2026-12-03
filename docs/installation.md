@@ -110,9 +110,9 @@ changes neither the backend bind, nor the data home, nor Tailscale Serve/Funnel 
 ## Optional skills
 
 Explicit Install, Repair and Reinstall in **Settings → Agent reporting** distribute
-the required AgentEasel Block skill and three optional skills to each supported harness
-home. You invoke the optional skills yourself, by name, in a harness session; workers
-do not need them and none runs on its own.
+the required AgentEasel Block skill and four optional skills to each supported harness
+home. Workers do not need the optional skills. You invoke three of them yourself, by name, in a
+harness session; `agenteasel-runs` is the deliberate exception and may load on its own.
 
 - `factory-start-run` starts a Run with AgentEasel. It resolves the conversation's
   Project, offers the global Flows and that Project's Flows, reviews the exact prompt (labelled agent-composed when it was written from the conversation), title and ordered images and asks for explicit
@@ -146,9 +146,31 @@ do not need them and none runs on its own.
   previewed settings are confirmed, and starts a Trigger check only when you ask. That
   confirmation is the skill's instruction, not a server check.
 
-The optional skills share one installation status, shown separately from reporting:
-the least current state among their copies. It never blocks reporting readiness or
-Start, and the target's message names the skills that are missing or outdated.
+- `agenteasel-runs` tells an ordinary session that `EASEL-N` is an AgentEasel Run. Read one
+  with `factory_read_run({"run":"EASEL-N"})`; a worker reads its own Run with
+  `factory_get_run({blockId})`; `factory_list_runs` finds Runs by words. A bare `#18` is a GitHub
+  issue unless the conversation is clearly about Runs. Write Runs as `EASEL-N` and issues as
+  `owner/repo#N` or `GH-N`. Without `factory-runtime` the skill says so instead of guessing.
+  Its one-line description lets the harness load it when a message mentions `EASEL-N`, so no
+  other session carries its text. This is an exception to "optional skills run only when you
+  invoke them by name": the other three keep `disable-model-invocation`.
+
+**Auto-trigger support.** Whether a harness loads `agenteasel-runs` from its description is the
+harness's decision, not an AgentEasel guarantee. Checked on 2026-12-03 with isolated scratch
+configuration and no credentials copied from real homes: **Claude Code 2.1.332** loaded the skill
+for a message mentioning `EASEL-18` and did not for an unrelated message. **Codex 0.172.0, Cursor
+2026.10.16 and Grok 1.0.89** were not verified: their isolated homes were not signed in, so the
+check could not run. Treat auto-loading there as unconfirmed; `factory_read_run` with `EASEL-N` works
+without the skill.
+
+**Settings → Agent reporting** lists the skills in a **Skills** group below the harnesses.
+`factory-block` is marked required, with its status shown per harness above. Each optional skill
+shows Current when every supported harness was checked and has a current copy. Outdated means a
+checked copy is missing or outdated. Unavailable means a supported harness could not be checked
+and no checked copy was missing or outdated. The row names affected harnesses and states.
+The rows have no actions: **Install**, **Reinstall** and **Repair** on a
+harness row write that harness's skills. An optional skill's state never blocks reporting
+readiness or Start, and the target's message names the skills that are missing or outdated.
 
 An optional-skill copy that is a symlink, special or hard-linked file is never read or replaced,
 and an unwritable optional-skill location is not written. The target names either problem with its
@@ -156,7 +178,8 @@ manual fix on every recheck, while the required reporting setup still completes.
 failed optional-skill replacement, such as a file locked by flags or an ACL, is named with its error
 until a later setup action writes that copy or AgentEasel restarts.
 
-Startup and app updates do not write harness files. Installed copies are compared with
+Startup and app updates do not write harness files, so an existing installation gains
+`agenteasel-runs` only through **Reinstall** or **Repair**. Installed copies are compared with
 the exact skill text of the running AgentEasel, so an update that changes an optional skill
 (such as the `factory-start-run` review line for generated titles) reports earlier copies
 as outdated until **Repair** or **Reinstall** replaces them. When an optional skill is
@@ -284,7 +307,7 @@ Save each Agent's worker settings (environment, provider, model and every option
 | Case | Required observed result |
 | --- | --- |
 | Install and attribution | Settings installs AgentEasel MCP into the disposable home, preserving unrelated entries; a fresh session shows the tool without bypassing native trust; a denied call yields no accepted result or downstream work; a call without the worker's Block id or with an unknown one yields no accepted result |
-| AgentEasel → worker | One top-level worker per Block with the captured provider, model and options; title `F#<number> <Block label> · <Run title>`; no Run conversation and no second launch after a lost acknowledgement |
+| AgentEasel → worker | One top-level worker per Block with the captured provider, model and options; title `EASEL-<number> <Block label> · <Run title>` (`<Block label> · <Run title>` for an unnumbered Run); no Run conversation and no second launch after a lost acknowledgement |
 | Report before completion | `ACCEPTED` arrives while the execution runs; an identical retry returns the same acknowledgement; a changed final becomes the new result; no chat message substitutes for the call |
 | Held release | The handoff stays held until the worker thread is finished (no active run or native request, settled delegated wait); backend restarts while held and after release yield one recipient, no duplicate work and a preserved acknowledgement |
 | Human step | One Human occurrence, answered in AgentEasel without a T3 Code thread; a correction revisits the same worker with a new activation and execution; another thread's reply cannot impersonate the Human |

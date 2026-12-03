@@ -105,9 +105,9 @@ it("after release a different-exit finished report hands off to that exit's Bloc
     "follow-up",
   ]);
   expect([...f.t3.threads.launches.values()].map((launch) => launch.payload.title)).toStrictEqual([
-    "F#1 Entry worker · Improve search",
-    "F#1 Parallel work · Improve search",
-    "F#1 Follow-up · Improve search",
+    "EASEL-1 Entry worker · Improve search",
+    "EASEL-1 Parallel work · Improve search",
+    "EASEL-1 Follow-up · Improve search",
   ]);
   expect(run.value.blocks.find((block) => block.blockId === "parallel-block")?.state).toBe(
     "working",

@@ -129,7 +129,8 @@ export const launchTools: Tool[] = [
       properties: {
         run: {
           type: "string",
-          description: "The Run's id, or its number as 12 or #12, from the Start receipt.",
+          description:
+            "The Run's id, or its number as EASEL-12 (12 also works), from the Start receipt.",
         },
         threadId: {
           type: "string",
@@ -324,7 +325,7 @@ async function startRun(factory: LaunchOperations, args: Record<string, unknown>
         workspace: flow.workspace,
       },
     },
-    note: "AgentEasel accepted this Run. Workers start asynchronously. Follow this Run with factory_read_run({run}) using its number or id; AgentEasel shows their progress.",
+    note: "AgentEasel accepted this Run. Workers start asynchronously. Follow this Run with factory_read_run({run}) using its Run id or number as EASEL-N; AgentEasel shows their progress.",
   });
 }
 
@@ -333,7 +334,7 @@ const subscribeNext: Partial<Record<OperationError["code"], string>> = {
     "No updates were bound. Tell the user this conversation cannot receive the Run's updates and follow the Run with factory_read_run.",
   conflict:
     "No updates were bound to this conversation. Follow the Run with factory_read_run; do not retry with another thread.",
-  not_found: "Use the Run id or number from the factory_start_run receipt.",
+  not_found: "Use the Run id or EASEL-N number from the factory_start_run receipt.",
 };
 
 async function subscribeRunUpdates(factory: LaunchOperations, args: Record<string, unknown>) {

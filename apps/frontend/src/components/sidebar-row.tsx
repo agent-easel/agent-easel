@@ -134,6 +134,7 @@ export function SidebarRow({
   children,
   label,
   description,
+  actionsBelowMeta,
 }: {
   id: string;
   title: string;
@@ -147,6 +148,7 @@ export function SidebarRow({
   /** Overrides the draft row's accessible name. A draft awaiting Start has no status name. */
   label?: string;
   description?: string;
+  actionsBelowMeta?: "compact" | "wide" | undefined;
 }) {
   const interaction = useRowInteractions(disabled, selected);
   const destination =
@@ -159,6 +161,7 @@ export function SidebarRow({
         <div
           {...interaction.trigger}
           data-sidebar-row={id}
+          data-actions-below-meta={actionsBelowMeta}
           className={cn(
             // Keep absolutely positioned screen-reader labels inside the list's scroll area.
             "group/row relative flex min-w-0 items-start rounded-md hover:bg-accent has-[a:focus-visible]:bg-accent",
@@ -173,7 +176,7 @@ export function SidebarRow({
                 {...interaction.link}
                 id={`run-row-${id}`}
                 onClick={onClick}
-                aria-label={kind === "draft" ? label : undefined}
+                aria-label={label}
                 aria-current={selected ? "page" : undefined}
                 aria-describedby={description ? `run-row-${id}-description` : undefined}
                 className="flex min-w-0 flex-1 flex-col gap-1 rounded-md px-2.5 py-1.5 text-foreground no-underline hover:no-underline"
@@ -202,7 +205,7 @@ export function SidebarRow({
                 variant="ghost"
                 size="icon-xs"
                 disabled={disabled}
-                className="mt-1 mr-1 hidden shrink-0 text-muted-foreground [@media(any-pointer:coarse)]:inline-flex"
+                className="top-5 right-0 mt-1 mr-1 hidden shrink-0 text-muted-foreground group-data-[actions-below-meta=compact]/row:@max-[309px]/sidebar:absolute group-data-[actions-below-meta=wide]/row:@max-[389px]/sidebar:absolute [@media(any-pointer:coarse)]:inline-flex"
                 onClick={(event) => {
                   event.preventDefault();
                   interaction.openAtRow();

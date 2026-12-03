@@ -40,6 +40,9 @@ export function reportingFixture({ factory, t3, home }: Host) {
         await rm(requiredSkill);
         await symlink(join(codex, "missing-skill"), requiredSkill);
       },
+      async removeRunsSkill() {
+        await rm(join(codex, "skills", "agenteasel-runs", "SKILL.md"));
+      },
       /** Replaces the optional Start a Run skill with a link, which Factory leaves for the owner. */
       async linkOptionalSkill() {
         const path = join(

@@ -8,16 +8,16 @@ import { RunOriginMeta } from "../components/run-origin.tsx";
 import { useSettings, useStudio } from "../settings-navigation.ts";
 import { useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type {
-  FactoryProject,
-  RunAttention,
-  RunDetail,
-  RunNavigationEntry,
-  SubflowInvocation,
+import {
+  runNumberText,
+  type FactoryProject,
+  type RunAttention,
+  type RunDetail,
+  type RunNavigationEntry,
+  type SubflowInvocation,
 } from "@agent-easel/contracts";
 import { ChevronRight, Ellipsis, Info, Moon, PanelRight, Unplug, Workflow } from "lucide-react";
 import { attentionPending, RunAttentionDetails } from "../components/run-attention.tsx";
-import { RunNumber } from "../components/run-number.tsx";
 import { SettingsLink, StudioLink } from "../components/app-link.tsx";
 import { StatusBadge } from "../components/status-badge.tsx";
 import { NotLiveMarker } from "../components/run-header-status.tsx";
@@ -486,7 +486,7 @@ function RunTopBar({
         <p className={cn(metaClass, "flex min-w-0 items-center gap-1.5 whitespace-nowrap")}>
           {run.number !== null && (
             <>
-              <RunNumber number={run.number} />
+              <span className="shrink-0 tabular-nums">{runNumberText(run.number)}</span>
               <span aria-hidden>·</span>
             </>
           )}

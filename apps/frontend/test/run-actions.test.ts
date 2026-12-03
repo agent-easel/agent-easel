@@ -200,7 +200,7 @@ it("a Settle confirmation waiting for the user leaves no Run busy", () => {
   expect(actions.getSnapshot().busyRunId).toBeUndefined();
 });
 
-it("Copy Run number puts the Run's #N reference on the clipboard", async () => {
+it("Copy Run number puts the Run's EASEL-N reference on the clipboard", async () => {
   // Arrange
   const { actions, ports } = runActionsWith();
 
@@ -208,7 +208,7 @@ it("Copy Run number puts the Run's #N reference on the clipboard", async () => {
   await actions.copy({ entry: { ...active, number: 125 } }, "number");
 
   // Assert
-  expect(ports.copy).toHaveBeenCalledWith("#125");
+  expect(ports.copy).toHaveBeenCalledWith("EASEL-125");
 });
 
 it("Copy Run ID puts the Run id on the clipboard", async () => {

@@ -173,11 +173,15 @@ and an absolute deadline 30 seconds after acceptance, and records its generation
 - **applied** at acceptance, without these checks or a title thread, when the whole prompt is one GitHub issue URL or
   reference (`https://github.com/<owner>/<repo>/issues/<number>`, `<owner>/<repo>#<number>` or `#<number>`) whose
   number is a positive GitHub issue number without leading zeros: such a prompt has no language to title in, so
-  AgentEasel titles the Run `Issue #<number>` with the model label **AgentEasel**, and its workers launch with that title.
+  AgentEasel titles the Run `owner/repo#N`, using the repository named in the prompt first,
+  then the Project repository for a bare `#N` when AgentEasel can resolve it on this host.
+  An unresolved repository, including a bare reference in a Project on a remote host, gives `GH-N`.
+  The model label is **AgentEasel**, and its workers launch with that title.
   No model ran, so the setting's diagnostic stays as it was. Any other reference is titled by a title thread.
 
 A title thread writes in the prompt's language, and in English when the prompt has no natural-language text, such as
-only a URL, issue reference or identifier.
+only a URL, issue reference or identifier. Its prompt asks for GitHub issues as `owner/repo#N`
+or `GH-N`, never bare `#N`. Manual and agent-written titles are kept verbatim.
 
 The checks run beside the other Start checks; their failure never refuses Start. A replayed Start returns its Run with
 the original provenance and generation and decides nothing again. A Run generates at most once and only at Start; there
@@ -582,7 +586,7 @@ fixed Human exits their old exits were mapped to.
   sidebar) to resize it; with the edge focused, Left/Right step 16 px and Home/End jump to the bounds.
   Double-click restores the responsive default, which a saved width otherwise replaces. Widths are saved per browser profile
   on this device.
-- The top bar shows the title and **#N · Project · Flow · Started …** (with a Trigger-started Run's origin; the
+- The top bar shows the title and **EASEL-N · Project · Flow · Started …** (with a Trigger-started Run's origin; the
   Flow name opens it in Studio while it exists). Settled and Archived replace **Started** with the lifecycle and
   its event time, when recorded, and **Settle requested …** replaces it while a confirmed Settle waits for its workers. A Snoozed Run shows **Snoozed · until new attention** after the title and keeps its
   work state on the row and Blocks. The top bar shows **Not live** with the latest observation while an Active Run's
@@ -590,7 +594,7 @@ fixed Human exits their old exits were mapped to.
   worker when the Project is available, then the inspector toggle and ···. The menu shares the sidebar row's
   availability and shortcuts: **Snooze** or **Restore**, **Settle**, **Rename**, and **Archive…** for Active Runs,
   and **Rename** and **Archive…** for Settled Runs. Both menus also offer a **Copy** submenu: **Run number** copies
-  `#N` (unavailable for a Run without a number) and **Run ID** copies the Run id; Copy needs no mutation access, and a
+  `EASEL-N` (unavailable for a Run without a number) and **Run ID** copies the Run id; Copy needs no mutation access, and a
   browser that withholds the clipboard shows **Copy unavailable here.** Archived Runs have no action menu. The timeline starts collapsed as one bar with the event count, such as **23 events**, and **Show timeline**. The inspector's **Workspace** section reads **Project checkout**, **Preparing worktree** with the base ref until T3 Code reports the worktree, **Worktree · branch · path**, or
   **Worktree not created**. A worktree T3 Code could not create is a Run-level Problem card, **T3 Code couldn’t create this Run’s
   worktree**. When a worker or the Run coordinator thread can fix it, the action is **Open in T3 Code ↗** and the next step is to fix it in T3 Code, then start the Run again; otherwise the action is **Settle…**. T3 Code's reason stays in Technical details. Retained Runs that queued a
@@ -612,8 +616,9 @@ time. Runs created before drafts carried a creation time use their start time an
 client's clock. Active rows show the project icon and name, execution indicator and time since the last
 Run activity, followed by the title. The execution indicator shows activity, never state: a spinner while an Agent works, a
 pause while it waits, and the neutral **Idle** ring when nothing works but something is pending; it never becomes a Problem
-glyph, since the **Problem** or **Needs input** chip shows the state. Idle is an icon state only, not a Run status. The [Run number](../GLOSSARY.md) appears as a `#N` pill after the project name in
-active and Settled rows, before the title in palette results, and first in the Run top bar meta line; Runs without a number show none.
+glyph, since the **Problem** or **Needs input** chip shows the state. Idle is an icon state only, not a Run status. The [Run number](../GLOSSARY.md) appears as an `EASEL-N` pill (a muted `EASEL-` and the number emphasised) after the project name in
+active and Settled rows and before the title in palette results, and as plain `EASEL-N` text first in the Run top bar meta line; Runs without a number show none.
+The number is never truncated.
 A third line appears for known branches, linked PRs or attention:
 a branch is the Run's bound worktree branch or a worker-reported one, each shown once. The line names every branch, separated by commas and truncated to its width, and a PR icon shows the number of distinct linked PRs.
 Branches and PRs are independent; neither requires the other and missing data has no placeholder or Flow fallback.
@@ -622,8 +627,9 @@ and settling or returning to Active, not unchanged observations, viewing or rena
 Missing projects keep readable history; an unavailable open Run stays open.
 
 A Settled row that recorded a Run result shows the reached ending's name as a neutral flag badge on its meta line, after the
-Run number and before **Not in T3 Code**. The badge is capped at 88 px in a 300 px sidebar and 64 px in a 224 px one, with an ellipsis, and the Project name truncates first.
-**Not in T3 Code** always shows in full: the ending badge shortens to its flag before it does. Below a 280 px sidebar, or 310 px beside the touch ⋯ button, a row that shows **Not in T3 Code** collapses the ending badge to the flag and hides the Project name, state icon and activity age so the meta line stays on one line; the preview keeps them. Beside the touch ⋯ button below 260 px the Project icon also gives way. On a Settled row **Not in T3 Code** shows only on the meta line. An Active row never shows the badge, including one that is stopping or
+Run number and before **Not in T3 Code**. The Project name truncates first. At 300 px the ending badge keeps its label, capped at 88 px with an ellipsis. Below 260 px it shortens to its flag. On rows with **Not in T3 Code** it stays flag-only below 280 px.
+At 224 px, an unavailable Project's Settled row keeps the full five-digit Run number, ending flag and **Not in T3 Code** on one line. The compact availability badge shows the wording alone. Below 360 px, or 390 px with a coarse pointer, the Project icon and name, state icon and activity age give their space to these badges and remain in the row preview. The touch ⋯ button sits beside the Run title in this range, and below 310 px for available Settled Runs.
+On a Settled row **Not in T3 Code** shows only on the meta line. An Active row never shows the ending badge, including one that is stopping or
 whose stop is unresolved, and a row never shows **Output missing**; that appears in the row's accessible description. The accessible name announces each fact once,
 for example "Settled, ended Merged, not in T3 Code". Rows and the preview read the same recorded result, so first load, live navigation and a reload agree.
 
@@ -644,9 +650,9 @@ menu items never opens a row preview.
   a badge, and Progress says it is waiting for T3 Code to confirm workers finished.
 - **Settled** (collapsed, with a count) holds Settled Runs as muted rows with the same meta line as Active rows, plus the ending badge; details remain in the side preview. **Snoozed** sits above it. Both groups stay pinned below the open list, which scrolls on its own; an expanded group's rows scroll within a capped height so open Runs stay visible. On a short window the groups shrink and scroll together, leaving the open list room for at least one Run. Each group appears only after navigation loads and while it contains Runs; hiding it preserves its expanded state. With no Runs, the list is one muted line, **No Runs yet**, the search field stays, and both groups stay hidden. Opening a Run in a collapsed group expands that group and scrolls its selected row into view. Archived Runs are not listed.
   **Search Runs** shows one list of matching Runs and drafts, newest first, with a match count and no group headers. Snoozed and Settled matches have muted titles and status icons unless selected; rows look the same as unfiltered rows, without highlighting. Drafts are titled from the first non-empty prompt line, or **Untitled draft**; Escape or × clears only the search.
-  - `#12` finds Run 12 only. A bare number such as `12` finds Run 12 and every Run with a branch that holds 12 as a whole number (`fix/issue-12`, `run-12-…`, `12-login`, but not `run-120-…` or `1234-login`), and the field's hint says so. Branches are the ones the row's branch line shows. Titles, Projects and Flows take no part in a number search, and a Run without a number never matches one.
+  - `EASEL-12`, `#EASEL-12` or `#12` (any letter case, leading zeros allowed) finds Run 12 only. A bare number such as `12` finds Run 12 and every Run with a branch that holds 12 as a whole number (`fix/issue-12`, `run-12-…`, `12-login`, but not `run-120-…` or `1234-login`), and the field's hint says so: "EASEL-12 finds Run 12 only. 12 also finds branches with 12." Branches are the ones the row's branch line shows. Titles, Projects and Flows take no part in a number search, and a Run without a number never matches one.
   - Any other search is case-insensitive and split on spaces: every term must appear in the title, Project name, Flow name or a branch, and terms may match different fields. Drafts match on their title and on the names of their Project and Flow when those still resolve.
-  - With no match the list explains that search looks at the Run number, title, Project, Flow and branch.
+  - With no match the list explains that search looks at the Run number, title, Project, Flow and branch, and that `EASEL-12` finds one Run number.
 - The **Project** filter, an icon button between search and New Run, narrows the open list, drafts, **Snoozed**, **Settled** and search results to one Project. It lists **All Projects**, the default, then alphabetically each Project with a Run or draft in the list, including Projects that are Not in T3 Code; a draft whose Project no longer resolves stays under All Projects. A chosen Project gives the button an indigo border and names the Project in its tooltip and accessible name, keeping the name it was chosen by while the Project's details are loading or missing. Without a search the list keeps its groups and keyboard navigation. The choice lasts for the session and is kept while navigation loads and when nothing matches; once navigation has loaded and no Run or draft belongs to the chosen Project, it returns to All Projects. Clearing the search keeps the Project.
 - **Needs you (N)** filters the list to exactly the Runs the desktop
   [Dock badge](desktop-and-clients.md#notifications-and-dock-badge) counts: Active, not Snoozed Runs with a pending Needs input

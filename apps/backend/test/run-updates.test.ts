@@ -75,9 +75,9 @@ it("a bound Run that newly needs input queues one update in its conversation wit
     environmentId: run.t3.connection.environmentId,
   });
   expect(update.message).toContain(
-    `AgentEasel Run #1 (id ${run.worker.runId}) needs input (1 matter).`,
+    `AgentEasel Run EASEL-1 (id ${run.worker.runId}) needs input (1 matter).`,
   );
-  expect(update.message).toContain('factory_read_run({"run":"#1"})');
+  expect(update.message).toContain('factory_read_run({"run":"EASEL-1"})');
   expect(update.message).not.toContain("Improve search");
 });
 
@@ -91,7 +91,7 @@ it("a bound Run's confirmed settlement queues one settlement update in its conve
 
   // Assert
   expect((await sent).message).toContain(
-    `AgentEasel Run #1 (id ${run.worker.runId}) settled automatically.`,
+    `AgentEasel Run EASEL-1 (id ${run.worker.runId}) settled automatically.`,
   );
 });
 

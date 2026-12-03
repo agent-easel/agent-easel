@@ -16,6 +16,7 @@ import { FACTORY_BLOCK_SKILL } from "../src/factory-block-skill.ts";
 import { FACTORY_START_RUN_SKILL } from "../src/factory-start-run-skill.ts";
 import { FACTORY_CONFIGURE_SKILL } from "../src/factory-configure-skill.ts";
 import { SETUP_FACTORY_SKILL } from "../src/setup-factory-skill.ts";
+import { AGENTEASEL_RUNS_SKILL } from "../src/agenteasel-runs-skill.ts";
 import { isolatedUserHome } from "./support/reporting-home.ts";
 
 const MCP_URL = "http://127.0.0.1:4310/mcp";
@@ -105,6 +106,14 @@ it.for([
     expect(await readFile(join(home, skills, "factory-configure", "SKILL.md"), "utf8")).toBe(
       FACTORY_CONFIGURE_SKILL,
     );
+    const installedRunsSkill = await readFile(
+      join(home, skills, "agenteasel-runs", "SKILL.md"),
+      "utf8",
+    );
+    expect(installedRunsSkill).toBe(AGENTEASEL_RUNS_SKILL);
+    const metadata = installedRunsSkill.split("---")[1];
+    expect(metadata).toMatch(/^description: .*EASEL-N/m);
+    expect(metadata).not.toContain("disable-model-invocation");
     expect(await readFile(join(canonicalSkills, "factory-block", "SKILL.md"), "utf8")).toBe(
       FACTORY_BLOCK_SKILL,
     );
@@ -116,6 +125,9 @@ it.for([
     );
     expect(await readFile(join(canonicalSkills, "factory-configure", "SKILL.md"), "utf8")).toBe(
       FACTORY_CONFIGURE_SKILL,
+    );
+    expect(await readFile(join(canonicalSkills, "agenteasel-runs", "SKILL.md"), "utf8")).toBe(
+      AGENTEASEL_RUNS_SKILL,
     );
   },
 );
@@ -1046,6 +1058,29 @@ it("a missing optional skill leaves reporting installed and offers Reinstall", a
     actions: { reinstall: true },
   });
   expect(result.value[0]!.message).toMatch(/Reinstall and start a fresh session/);
+});
+
+it("a missing agenteasel-runs copy is named per skill while reporting stays installed", async (context) => {
+  // Arrange
+  const { factory, home } = await installedReportingFixture(context);
+  await rm(join(home, "skills", "agenteasel-runs", "SKILL.md"));
+  await writeFile(join(home, "skills", "setup-factory", "SKILL.md"), "older skill");
+
+  // Act
+  const result = await factory.getReportingInstallations();
+
+  // Assert
+  assert(result.ok);
+  expect(result.value[0]).toMatchObject({
+    status: "installed",
+    actions: { reinstall: true },
+    optionalSkills: [
+      { name: "factory-start-run", state: "current" },
+      { name: "setup-factory", state: "outdated" },
+      { name: "factory-configure", state: "current" },
+      { name: "agenteasel-runs", state: "missing" },
+    ],
+  });
 });
 
 it("an outdated harness launch skill leaves reporting installed", async (context) => {

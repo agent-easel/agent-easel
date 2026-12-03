@@ -1,11 +1,13 @@
 import { confirmSettlement } from "./support/run-history.ts";
 import { test } from "./support/test.ts";
 import assert from "node:assert/strict";
+import type { Browser } from "@e2e-dev/web";
 import { expect, type App, type Screen } from "e2e";
 import { findArchivedRun, findRun, readHistoryRun } from "./support/run-history.ts";
 import { liveRun } from "./support/live.ts";
 import { shortcutMod } from "./support/keyboard-shortcuts.ts";
 import { prepareScenario } from "./support/scenarios.ts";
+import type { Fixture } from "./support/fixture/handle.ts";
 import {
   openSidebarAction,
   expectFlatSearch,
@@ -231,7 +233,7 @@ test("a search with no match explains which Run fields search looks at", async (
   const empty = screen.getByRole("navigation", "Open Runs").getByRole("status");
   await expect(empty).toContainText(`No Runs match "${query}"`);
   await expect(empty).toContainText(
-    "Search looks at the Run number, title, Project, Flow and branch. Use #12 for one Run number.",
+    "Search looks at the Run number, title, Project, Flow and branch. Use EASEL-12 for one Run number.",
   );
   await app.screenshot("sidebar-search-no-match");
 });
@@ -257,7 +259,9 @@ test("a chosen Project keeps the grouped list and outlasts clearing a number sea
   await expect(screen.getByRole("button", /^Settled \d+$/)).toBeVisible();
   await search.fill(`${number}`);
   await expect(
-    screen.getByText(`${number} also finds branches · #${number} finds Run ${number} only`),
+    screen.getByText(
+      `EASEL-${number} finds Run ${number} only. ${number} also finds branches with ${number}.`,
+    ),
   ).toBeVisible();
   await expect(
     screen.getByRole("navigation", "Open Runs").getByRole("link", /Search fix on its own branch/),
@@ -811,4 +815,81 @@ test("a route while Studio has unsaved edits asks first, and Keep editing keeps 
 
   // Assert
   await expect(screen.getByLabel("Flow name")).toHaveValue("Launch ready Flow routed");
+});
+
+const crowdedTitle = "Demo · Ended · Approved without the required release notes link";
+const crowdedProject = "Northwind customer onboarding and billing platform";
+
+async function crowdedSettledRow(app: App, screen: Screen, browser: Browser, fixture: Fixture) {
+  await browser.setViewport({ width: 1440, height: 1000 });
+  const { id, project } = await findRun(app.baseUrl, crowdedTitle);
+  await fixture.projects.rename({ id: project.id, title: crowdedProject });
+  await fixture.scenarios.renumber({ id, number: 10018 });
+  await app.open("/runs/new");
+  await screen.getByRole("button", /^Settled \d+$/).tap();
+  await expect(browser.locator(`#run-row-${id}`)).toContainText(crowdedProject);
+  return { id, ending: browser.locator(`#run-row-${id} [data-slot="status-badge"]`) };
+}
+
+function crowdedMetaFit(browser: Browser, id: string) {
+  return browser.evaluate<{ line: number; number: number; project: number; height: number }>(
+    `(() => {
+      const meta = document.getElementById(${JSON.stringify(`run-row-${id}`)}).firstElementChild;
+      const child = (text) => [...meta.children].find((node) => node.textContent === text);
+      const overflow = (node) => node.scrollWidth - node.clientWidth;
+      return {
+        line: overflow(meta),
+        number: overflow(child("EASEL-10018")),
+        project: overflow(child(${JSON.stringify(crowdedProject)})),
+        height: meta.getBoundingClientRect().height,
+      };
+    })()`,
+  );
+}
+
+test("at the 224 px sidebar a crowded Settled row keeps its whole EASEL number on one line, shortening the Project and the ending to its flag", async ({
+  app,
+  screen,
+  browser,
+  fixture,
+}) => {
+  // Arrange
+  const { id, ending } = await crowdedSettledRow(app, screen, browser, fixture);
+
+  // Act
+  await browser.evaluate(
+    "document.documentElement.style.setProperty('--factory-sidebar-width', '224px')",
+  );
+
+  // Assert
+  await expect(ending).toBeVisible();
+  await expect(ending.getByText("Approved")).toBeHidden();
+  const fit = await crowdedMetaFit(browser, id);
+  expect(fit).toMatchObject({ line: 0, number: 0 });
+  expect(fit.height).toBeLessThanOrEqual(18);
+  expect(fit.project).toBeGreaterThan(0);
+  await app.screenshot("run-number-crowded-224");
+});
+
+test("at the 300 px sidebar a crowded Settled row keeps its whole EASEL number and its ending label within 88 px", async ({
+  app,
+  screen,
+  browser,
+  fixture,
+}) => {
+  // Arrange
+  const { id, ending } = await crowdedSettledRow(app, screen, browser, fixture);
+
+  // Act
+  await browser.evaluate(
+    "document.documentElement.style.setProperty('--factory-sidebar-width', '300px')",
+  );
+
+  // Assert
+  await expect(ending.getByText("Approved")).toBeVisible();
+  expect((await ending.boundingBox())!.width).toBeLessThanOrEqual(88);
+  const fit = await crowdedMetaFit(browser, id);
+  expect(fit).toMatchObject({ line: 0, number: 0 });
+  expect(fit.height).toBeLessThanOrEqual(18);
+  await app.screenshot("run-number-crowded-300");
 });

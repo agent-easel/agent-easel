@@ -264,13 +264,15 @@ export function titleGenerationLaunched(world: ScenarioWorld, runId: string) {
     const run = await observeFor("observe the title thread", world, runId, (current) =>
       Boolean(current.titleGeneration?.threadLink),
     );
-    const launch = [...world.t3.threads.launches.values()].find((entry) =>
-      entry.payload.title.startsWith(`AgentEasel title · Run #${run.number} · `),
+    const launch = [...world.t3.threads.launches.values()].find(
+      (entry) =>
+        entry.payload.title ===
+        `AgentEasel title · ${run.number === null ? "" : `EASEL-${run.number} · `}${run.id}`,
     );
     if (!launch)
       stepFailed(
         "find the title thread",
-        `T3 Code recorded no title thread for Run #${run.number}.`,
+        `T3 Code recorded no title thread for ${run.number === null ? run.id : `Run EASEL-${run.number}`}.`,
       );
     return launch.payload;
   });
@@ -1546,7 +1548,7 @@ export const exactLimitCardFlow: ReadyFlowShape = (world) =>
       agentBlock("first", "A".repeat(100), agentId),
       agentBlock("second", "B".repeat(100), agentId),
       ...longNamedBlocks(agentId),
-      agentBlock("penultimate", "🧱".repeat(69), agentId),
+      agentBlock("penultimate", "🧱".repeat(68) + "Y", agentId),
       agentBlock("last", "X", agentId),
     ];
     return { blocks, flowInput: flowInput(...blocks.map((block) => block.id)), connections: [] };

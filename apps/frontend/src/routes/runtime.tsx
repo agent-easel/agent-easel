@@ -13,6 +13,7 @@ import { SettingsGroup, SettingsPage, SettingsRow } from "../components/settings
 import { StatusBadge } from "../components/status-badge.tsx";
 import {
   installable,
+  optionalSkillRows,
   providerName,
   targetNeedsAttention,
   targetStatus,
@@ -196,6 +197,7 @@ function ReportingResults({
           />
         ))}
       </SettingsGroup>
+      <SkillsGroup targets={targets} homes={homes} instanceNames={instanceNames} />
       {targets.map((target) => (
         <ReportingTargetProblem
           key={target.id}
@@ -213,6 +215,52 @@ function ReportingResults({
         />
       ))}
     </>
+  );
+}
+
+function SkillsGroup({
+  targets,
+  homes,
+  instanceNames,
+}: {
+  targets: readonly ReportingInstallation[];
+  homes: ReadonlyMap<string, number>;
+  instanceNames: ReadonlyMap<string, string | null>;
+}) {
+  const rows = optionalSkillRows(targets, (target) => {
+    const instances = displayNames(target, homes, instanceNames);
+    return instances
+      ? `${providerName(target.provider)} · ${instances}`
+      : providerName(target.provider);
+  });
+  return (
+    <SettingsGroup label="Skills">
+      <SettingsRow
+        title={<code className="font-mono">factory-block</code>}
+        description="Required · AgentEasel needs it to run Blocks · status shown per harness above"
+      />
+      {rows.map((row) => (
+        <SettingsRow
+          key={row.name}
+          title={<code className="font-mono">{row.name}</code>}
+          description={`Optional · ${row.scope} · never blocks Start`}
+          control={
+            <StatusBadge
+              role="status"
+              kind={
+                row.status === "Current"
+                  ? "success"
+                  : row.status === "Outdated"
+                    ? "attention"
+                    : "neutral"
+              }
+            >
+              {row.status}
+            </StatusBadge>
+          }
+        />
+      ))}
+    </SettingsGroup>
   );
 }
 
@@ -258,12 +306,6 @@ function TargetDescription({
       )}
       {target.provider === "antigravity" && target.status === "not-installed" && (
         <span className="block">{target.message}</span>
-      )}
-      {target.status === "installed" && target.launchSkill && target.launchSkill !== "current" && (
-        <span className="block">
-          Optional skills {target.launchSkill} · {targetAction(target)}{" "}
-          {target.launchSkill === "missing" ? "adds them" : "updates them"}
-        </span>
       )}
     </>
   );

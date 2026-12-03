@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { TriggerStartedRun } from "@agent-easel/contracts";
+import { runNumberText, type TriggerStartedRun } from "@agent-easel/contracts";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,7 +42,9 @@ export function StartedRuns({ runs }: { runs: readonly TriggerStartedRun[] }) {
                 void navigate({ to: "/runs/$runId", params: { runId: run.id }, search: {} })
               }
             >
-              {run.number === null ? run.title || "Run" : `#${run.number} ${run.title}`}
+              {run.number === null
+                ? run.title || "Run"
+                : `${runNumberText(run.number)} ${run.title}`}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

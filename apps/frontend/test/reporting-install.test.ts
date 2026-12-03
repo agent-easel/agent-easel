@@ -14,6 +14,7 @@ it("install all keeps successful and refused home attempts in the selected order
     status: "installed",
     message: "",
     launchSkill: "current",
+    optionalSkills: [],
     runtimeEvidence: "UNVERIFIED",
     actions: { install: false, repair: false, reinstall: true },
   } as const;

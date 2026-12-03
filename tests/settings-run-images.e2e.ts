@@ -11,6 +11,7 @@ import type {
 import { sha256Hex } from "../apps/backend/test/support/scenarios.ts";
 import { demoImages } from "../scripts/dev/seed-support.ts";
 import { withHeldRunImageListings } from "./support/run-images.ts";
+import { findArchivedRun } from "./support/run-history.ts";
 
 beforeEach(async ({ browser }) => {
   await browser.setViewport({ width: 1440, height: 900 });
@@ -97,17 +98,21 @@ test("Settings lists only images whose every Run is Settled or Archived", async 
 
 test("a Run image card opens its preview with every Run that uses it", async ({ app, screen }) => {
   // Arrange
+  const title = "Demo · Archived · Earlier navigation experiment";
+  const run = await findArchivedRun(app.baseUrl, title);
   await openRunImages(app, screen);
+  const card = screen.getByRole("button", "Preview compact-navigation.png");
 
   // Act
-  await screen.getByRole("button", "Preview compact-navigation.png").tap();
+  await expect(card).toContainText(`EASEL-${run.number}`);
+  await card.tap();
 
   // Assert
   const preview = screen.getByRole("region", "Preview of compact-navigation.png");
   await expect(preview).toContainText(/\d+ of \d+/);
   await expect(preview.getByRole("image", "compact-navigation.png")).toBeVisible();
   const usedBy = preview.getByRole("region", "Used by");
-  await expect(usedBy).toContainText("Demo · Archived · Earlier navigation experiment");
+  await expect(usedBy).toContainText(`EASEL-${run.number} ${title}`);
   await expect(usedBy).toContainText("Archived · ");
   await expect(usedBy).toContainText("Image 1");
   await expect(usedBy.getByRole("link", /^Open Run /).first()).toBeVisible();

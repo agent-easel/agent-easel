@@ -55,9 +55,11 @@ reporting protocol.
   one Agent still get separate workers. Captured execution settings are always complete: Start
   rejects a Flow that places an Agent without them through readiness, and decoding a Run's captured definitions fails rather than
   launch or recover a worker from a model-less revision.
-- A worker launches with `F#<number> <Block label> · <Run title>`, using the Run's title when
+- A worker launches with `EASEL-<number> <Block label> · <Run title>`, using the Run's title when
   its launch is recorded and the Agent Block from its captured Flow. A blank label is omitted,
-  and a numberless historical Run uses `F` as the prefix. AgentEasel collapses whitespace to
+  and a numberless historical Run uses `<Block label> · <Run title>` with no prefix
+  (only the Run title when the label is blank). A Subflow worker keeps its ` · <block_id>` suffix,
+  with room reserved inside the title limit. AgentEasel collapses whitespace to
   one line and clips on grapheme boundaries with an ellipsis, within 24 code points for
   the Block label and 200 for the entire title. Agent Blocks whose labels would be identical
   receive ordinals in captured Flow order. AgentEasel makes room for the ordinals within the label

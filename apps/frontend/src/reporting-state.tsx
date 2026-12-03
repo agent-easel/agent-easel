@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { CircleDashed, type LucideIcon } from "lucide-react";
-import type {
-  AgentDefinition,
-  ReportingInstallation,
-  ReportingRecheck,
+import {
+  OPTIONAL_SKILL_NAMES,
+  type AgentDefinition,
+  type ReportingInstallation,
+  type ReportingRecheck,
 } from "@agent-easel/contracts";
 import type { SettingKind } from "./components/status-badge.tsx";
 import { installReportingHomes } from "./reporting-install.ts";
@@ -325,6 +326,36 @@ const statuses: Record<ReportingInstallation["status"], TargetStatus> = {
   "needs-attention": { label: "Needs attention", kind: "attention" },
   unsupported: { label: "Not available", kind: "neutral" },
 };
+
+export function optionalSkillRows(
+  targets: readonly ReportingInstallation[],
+  harnessName: (target: ReportingInstallation) => string,
+) {
+  const harnesses = targets.filter(
+    (target) => target.kind === "instance" && target.status !== "unsupported",
+  );
+  return OPTIONAL_SKILL_NAMES.map((name) => {
+    const observations = harnesses.map((target) => ({
+      target,
+      state: target.optionalSkills.find((skill) => skill.name === name)?.state,
+    }));
+    const outdated = observations.some(({ state }) => state === "missing" || state === "outdated");
+    const unavailable =
+      !observations.length || observations.some(({ state }) => state === undefined);
+    const affected = observations.flatMap(({ target, state }) =>
+      state === "current" ? [] : [`${harnessName(target)} (${state ?? "unavailable"})`],
+    );
+    return {
+      name,
+      status: outdated ? "Outdated" : unavailable ? "Unavailable" : "Current",
+      scope: affected.length
+        ? affected.join(", ")
+        : unavailable
+          ? "no harness could be checked"
+          : "current in every supported harness",
+    } as const;
+  });
+}
 
 /** A harness row's status badge, including an install running or failed in this session. */
 export function targetStatus(

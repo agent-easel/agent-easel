@@ -198,9 +198,11 @@ export const makeFactoryService = (
             {
               getAgentCapabilities: definitions.getAgentCapabilities,
               getReportingInstallations: reporting.getReportingInstallations,
+              listProjects: projects.listProjects,
             },
             connection.snapshots,
             changes,
+            github,
           );
           const chatCredentials = yield* makeChatCredentials(credentialsDirectory);
           const discordGateway = yield* makeDiscordGateway(

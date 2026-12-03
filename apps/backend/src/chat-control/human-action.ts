@@ -9,7 +9,7 @@ import {
   type ChatOperation,
   type Proposed,
 } from "./actions.ts";
-import { referenceOf } from "../runner/run-overview.ts";
+import { referenceOf } from "../runner/run-reference.ts";
 import { invalid, type ChatToolOutcome, type MutationTool } from "./chat-tools.ts";
 import {
   exactTextProblem,
@@ -55,7 +55,7 @@ interface AnswerParameters {
 const inputSchema: JSONSchema7 = {
   type: "object",
   properties: {
-    run: { type: "string", description: "The Run's ID or number (12 or #12)." },
+    run: { type: "string", description: "The Run's ID or its number as EASEL-12 (12 also works)." },
     occurrenceId: {
       type: "string",
       description:
@@ -107,7 +107,7 @@ function answerArguments(input: unknown) {
   const { run, occurrenceId, answer, message, messageSource, supersedes, ...rest } =
     input as Record<string, unknown>;
   if (Object.keys(rest).length > 0) return `Unknown arguments: ${Object.keys(rest).join(", ")}.`;
-  if (!isName(run)) return "run must be the Run's ID or number from find_runs or read_run.";
+  if (!isName(run)) return "Use the Run id or its number as EASEL-12 from find_runs or read_run.";
   if (!isName(occurrenceId))
     return "occurrenceId must name the one pending Human occurrence read_run lists. When several are pending, ask the requester which one; never answer more than one.";
   if (supersedes !== undefined && typeof supersedes !== "string")

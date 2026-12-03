@@ -6,6 +6,7 @@ import {
 } from "@agent-easel/contracts";
 import { byCreation, draftTitle, type SavedRunDraft } from "./run-draft.ts";
 import { runBranches } from "./components/run-repositories.tsx";
+import { parseRunReference } from "./run-reference.ts";
 
 export type RunListProjectSelection = { readonly id: string; readonly title: string };
 
@@ -128,15 +129,16 @@ function searchMatcher(
   catalog: RunListCatalog | undefined,
 ) {
   if (!query) return () => true;
-  const numbered = /^#(\d+)$/.exec(query);
-  if (numbered)
-    return (entry: Entry) => "presentation" in entry && String(entry.number) === numbered[1];
-  if (/^\d+$/.test(query)) {
-    const token = new RegExp(`(?:^|\\D)${query}(?:\\D|$)`);
+  const reference = parseRunReference(query);
+  if (reference?.form === "prefixed")
+    return (entry: Entry) => "presentation" in entry && entry.number === reference.number;
+  if (reference) {
+    const token = new RegExp(`(?:^|\\D)${reference.digits}(?:\\D|$)`);
     return (entry: Entry) =>
       "presentation" in entry &&
       entry.number !== null &&
-      (String(entry.number) === query || runBranches(entry).some((branch) => token.test(branch)));
+      (entry.number === reference.number ||
+        runBranches(entry).some((branch) => token.test(branch)));
   }
   const terms = query.toLocaleLowerCase().split(/\s+/);
   const flowName = (id: string) => catalog?.flows.find((flow) => flow.id === id)?.name ?? "";

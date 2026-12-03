@@ -109,8 +109,9 @@ Run actions, sidebar navigation and the cheat sheet do not run over overlays or 
 New Run and Studio shortcuts can switch between the workspace dialogs using the
 unsaved-change guard. Settings opens over the composer or Studio, and Esc or ✕ returns to
 it with its draft kept. Nested dialogs, menus, the palette and cheat sheet block them.
-The palette binding still toggles the palette. A bare Run number or `#` followed by
-that number finds the exact Run number. Other searches match titles and keywords. Studio and Settings leave the underlying
+The palette binding still toggles the palette. A Run reference finds the exact Run number:
+`EASEL-12`, `#EASEL-12`, `12` or `#12`, in any letter case and with leading zeros (`EASEL-0012`). `EASEL12`,
+`E-12`, `GH-12` or `Run 12` are ordinary text searches. Other searches match titles and keywords. Studio and Settings leave the underlying
 Run composer and detail **inert**; see
 [Studio keyboard shortcuts](studio.md#keyboard-shortcuts).
 

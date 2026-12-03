@@ -1,4 +1,4 @@
-import type { RunNavigationEntry } from "@agent-easel/contracts";
+import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
 import { MutationGate } from "@/client-gate";
 import { useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -36,7 +36,7 @@ export function ArchiveRunDialog({
     ),
   ];
   const findAgain =
-    typeof entry?.number === "number" ? `#${entry.number} or its title` : "its title";
+    typeof entry?.number === "number" ? `${runNumberText(entry.number)} or its title` : "its title";
   const description = decisionNames.length
     ? `Archiving cancels the pending ${decisionNames.join(", ")} ${decisionNames.length === 1 ? "decision" : "decisions"}; find the Run again in the command palette by ${findAgain}.`
     : `Find this Run again in the command palette by ${findAgain}.`;

@@ -86,7 +86,7 @@ it("a session Start of a bare issue reference receives its accepted automatic ti
   expect(reply.run.title).toBe("#42");
   const run = await fixture.f.getRun(reply.run.id);
   assert(run.ok);
-  expect(run.value.title).toBe("Issue #42");
+  expect(run.value.title).toBe("GH-42");
 });
 
 it("the Project listing tells a conversation that Generate Run titles is on, so its review can say the title may be replaced", async (c) => {
@@ -356,6 +356,40 @@ it("Start warns about a closed issue URL and a merged closing PR for a local iss
     },
   });
   expect(await f.f.listRunNavigation()).toEqual({ ok: true, value: [] });
+});
+
+it.for(["EASEL-18", "#EASEL-18"])(
+  "Start does not treat %s as a GitHub issue",
+  async (reference, c) => {
+    // Arrange
+    const f = await prepared(c);
+    const repo = f.github.nameRepository(f.project.workspaceRoot, "example/project");
+    const closed = f.github.openIssue(repo, { number: 18, title: "Done" });
+    closed.open = false;
+
+    // Act
+    const started = await f.f.startTextRun({
+      ...startArguments(f),
+      input: "Continue " + reference,
+    });
+
+    // Assert
+    expect(started.ok).toBe(true);
+  },
+);
+
+it("Start warns when #18 names a closed GitHub issue", async (c) => {
+  // Arrange
+  const f = await prepared(c);
+  const repo = f.github.nameRepository(f.project.workspaceRoot, "example/project");
+  const closed = f.github.openIssue(repo, { number: 18, title: "Done" });
+  closed.open = false;
+
+  // Act
+  const started = await f.f.startTextRun({ ...startArguments(f), input: "Continue #18." });
+
+  // Assert
+  expect(started).toMatchObject({ ok: false, error: { issues: [{ code: "completed_issue" }] } });
 });
 
 const stageScreenshot = async (

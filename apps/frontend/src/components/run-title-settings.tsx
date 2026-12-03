@@ -1,15 +1,16 @@
 import { useEffect, useId, useState } from "react";
 import { Unplug } from "lucide-react";
-import type {
-  AgentCapabilities,
-  AgentModelCapability,
-  AgentModelOptionDescriptor,
-  AgentModelOptionValue,
-  AgentProviderCapability,
-  RunTitleDiagnostic,
-  RunTitleModel,
-  RunTitleSetting,
-  UpdateRunTitleSettingInput,
+import {
+  runNumberText,
+  type AgentCapabilities,
+  type AgentModelCapability,
+  type AgentModelOptionDescriptor,
+  type AgentModelOptionValue,
+  type AgentProviderCapability,
+  type RunTitleDiagnostic,
+  type RunTitleModel,
+  type RunTitleSetting,
+  type UpdateRunTitleSettingInput,
 } from "@agent-easel/contracts";
 import { buildOptions, optionAvailability, optionValue } from "@agent-easel/domain-validation";
 import { ChoiceMenu } from "@/components/choice-menu";
@@ -458,7 +459,8 @@ const diagnosticOutcomes: Record<RunTitleDiagnostic["outcome"], string> = {
 };
 
 function LatestResult({ diagnostic }: { diagnostic: RunTitleDiagnostic }) {
-  const run = diagnostic.runNumber === null ? "A Run" : `Run #${diagnostic.runNumber}`;
+  const run =
+    diagnostic.runNumber === null ? "A Run" : `Run ${runNumberText(diagnostic.runNumber)}`;
   return (
     <ProblemCard
       tone="neutral"

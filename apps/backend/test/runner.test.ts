@@ -77,8 +77,8 @@ it("after lost launch replies and a Run rename, restart binds each colliding wor
   expect(r.value.runCoordinator).toBeNull();
   expect(r.value.title).toBe("Polish search");
   expect([first.payload.title, second.payload.title]).toStrictEqual([
-    "F#1 Entry worker (1) · Improve search",
-    "F#1 Entry worker (2) · Improve search",
+    "EASEL-1 Entry worker (1) · Improve search",
+    "EASEL-1 Entry worker (2) · Improve search",
   ]);
   expect(
     r.value.blocks.map(({ blockId, threadId, executionId, recovery }) => [

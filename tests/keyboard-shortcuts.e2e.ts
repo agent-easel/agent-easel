@@ -84,9 +84,10 @@ test("explicit palette search opens archived history without listing it in sugge
   await expect(palette.getByRole("option", new RegExp(title))).toHaveCount(0);
 
   // Act
-  await search.fill(`#${run.number}`);
+  await search.fill(`EASEL-${run.number}`);
   const match = palette.getByRole("option", /Earlier navigation experiment/);
   await expect(match).toContainText("Archived");
+  await expect(match).toContainText(new RegExp(`EASEL-\\s*${run.number}\\b`));
   await browser.keyboard.press("Enter");
 
   // Assert

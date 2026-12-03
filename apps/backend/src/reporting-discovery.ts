@@ -59,6 +59,7 @@ const discoveryResult = (
     status: "needs-attention",
     message,
     launchSkill: null,
+    optionalSkills: [],
     runtimeEvidence: "UNVERIFIED",
   });
 
@@ -412,6 +413,7 @@ const targetFor = Effect.fn(function* (
       status: "unsupported",
       message: providerReporting(driver).explanation,
       launchSkill: null,
+      optionalSkills: [],
       runtimeEvidence: "UNVERIFIED",
     });
   }
@@ -422,6 +424,7 @@ const targetFor = Effect.fn(function* (
     provider: String(driver),
     instances: [id],
     launchSkill: null,
+    optionalSkills: [],
     runtimeEvidence: "UNVERIFIED" as const,
   };
   const targetAt = (directory: string, message: string) => {
