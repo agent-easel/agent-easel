@@ -3,7 +3,8 @@ import type { JSONSchema7, JSONValue } from "ai";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { Result, RunDetail } from "@agent-easel/contracts";
-import { referenceOf, runOverview } from "../runner/run-overview.ts";
+import { referenceOf, runNumberText } from "../runner/run-reference.ts";
+import { runOverview } from "../runner/run-overview.ts";
 import { RUN_SEARCH_MAX_WORDS, searchWords } from "../runner/run-search-words.ts";
 import type { ReadTool, ChatToolOutcome, ChatToolScope } from "./chat-tools.ts";
 import { conversationHandles, type ConversationHandles } from "./conversation-handles.ts";
@@ -68,7 +69,7 @@ const handleOwner = (scope: ChatToolScope) => ({
 
 /** How a later turn refers to a Run: its number, or its ID when it has none. */
 export const runReference = (run: Pick<RunIdentity, "id" | "number">) =>
-  run.number === null ? run.id : `#${run.number}`;
+  run.number === null ? run.id : runNumberText(run.number);
 
 const unavailable = failed("unavailable", "AgentEasel could not read this Run right now.");
 
@@ -97,14 +98,15 @@ const findRuns = (search: RunSearch, handles: ConversationHandles): ReadTool => 
 
   return {
     name: "find_runs",
-    description: `Find Runs in the Projects this thread permits, newest first, ${SEARCH_PAGE} per page, with ID, Run number, title, Project (name and repository path), Flow and state (active, snoozed, settled or archived). Search by words (each must appear in the Run title, Project name or path, or Flow name), optionally within one Project; without words it lists recent Runs. Archived Runs are left out unless includeArchived is true. An exact reference (Run ID, or Run number such as 12 or #12) finds that one Run in any state, Archived included. When more Runs match, "next" continues the same search; pass it as "continuation" alone. Several Runs can share a title: tell them apart by number and Project, and ask the requester which one is meant.`,
+    description: `Find Runs in the Projects this thread permits, newest first, ${SEARCH_PAGE} per page, with ID, Run number, title, Project (name and repository path), Flow and state (active, snoozed, settled or archived). Search by words (each must appear in the Run title, Project name or path, or Flow name), optionally within one Project; without words it lists recent Runs. Archived Runs are left out unless includeArchived is true. An exact reference (Run ID, or Run number as EASEL-12; 12 also works) finds that one Run in any state, Archived included. When more Runs match, "next" continues the same search; pass it as "continuation" alone. Several Runs can share a title: tell them apart by number and Project, and ask the requester which one is meant.`,
     inputSchema: {
       type: "object",
       properties: {
         text: { type: "string", maxLength: MAX_TEXT, description: "Words to search for." },
         reference: {
           type: "string",
-          description: "An exact Run ID or Run number (12 or #12). Use it without other arguments.",
+          description:
+            "An exact Run ID or its number as EASEL-12 (12 also works). Use it without other arguments.",
         },
         projectId: { type: "string", description: "Only Runs of this permitted Project." },
         includeArchived: {
@@ -165,7 +167,7 @@ function searchRequest(input: unknown): SearchRequest | string {
   if (args.reference !== undefined)
     return isText(args.reference) && alone("reference")
       ? { kind: "reference", reference: args.reference }
-      : "Pass reference alone, as a Run ID or a Run number such as 12 or #12.";
+      : "Pass reference alone, as a Run ID or a Run number as EASEL-12 (12 also works).";
   return searchQuery(args);
 }
 
@@ -333,11 +335,14 @@ const readRun = (
 
   return {
     name: "read_run",
-    description: `Read one Run of the Projects this thread permits, in any state, as AgentEasel has it now: its state, Blocks, latest results with where each went, pending Waits and deadlines, Needs input, Problems and pending Human occurrences with the arrival that brought each, all described by the definitions the Run captured at Start (later Flow edits do not change it). Read the overview by passing "run" (Run ID, or number such as 12 or #12) and optionally "page" when it has more overview pages. Long texts are sections listed with their size: read one by passing the overview's "read" handle, the section key and optionally "page" (${SECTION_PAGE} characters each). Keep accepted result, worker completion, handoff release and Run lifecycle distinct, and say when an observation is stale or unknown rather than calling it a Problem. Answering a Human occurrence through chat will need its complete context within a 32,000-character review; longer context stays readable here page by page.`,
+    description: `Read one Run of the Projects this thread permits, in any state, as AgentEasel has it now: its state, Blocks, latest results with where each went, pending Waits and deadlines, Needs input, Problems and pending Human occurrences with the arrival that brought each, all described by the definitions the Run captured at Start (later Flow edits do not change it). Read the overview by passing "run" (Run ID, or number as EASEL-12; 12 also works) and optionally "page" when it has more overview pages. Long texts are sections listed with their size: read one by passing the overview's "read" handle, the section key and optionally "page" (${SECTION_PAGE} characters each). Keep accepted result, worker completion, handoff release and Run lifecycle distinct, and say when an observation is stale or unknown rather than calling it a Problem. Answering a Human occurrence through chat will need its complete context within a 32,000-character review; longer context stays readable here page by page.`,
     inputSchema: {
       type: "object",
       properties: {
-        run: { type: "string", description: "Run ID or Run number (12 or #12) for the overview." },
+        run: {
+          type: "string",
+          description: "Run ID or its number as EASEL-12 (12 also works) for the overview.",
+        },
         read: { type: "string", description: "The read handle of an earlier overview." },
         section: { type: "string", description: "A section key that overview listed." },
         page: { type: "integer", minimum: 1, description: "Overview or section page; default 1." },

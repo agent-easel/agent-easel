@@ -7,7 +7,7 @@ import type {
   RunDetail,
 } from "@agent-easel/contracts";
 import { textResult } from "./authoring-tools.ts";
-import { referenceOf } from "./runner/run-overview.ts";
+import { referenceOf } from "./runner/run-reference.ts";
 import type { RunReadSource } from "./run-read-source.ts";
 
 export type RunActionOperations = Pick<
@@ -48,7 +48,7 @@ const ACTION_NOTICE =
 const runProperty = {
   type: "string",
   minLength: 1,
-  description: "The Run's id, or its number as 12 or #12, from factory_read_run.",
+  description: "The Run's id, or its number as EASEL-12 (12 also works), from factory_read_run.",
 } as const;
 
 const targetProperty = (kind: TargetKind, list: string) =>
@@ -144,7 +144,7 @@ async function resolved(
     );
   if (typeof args.run !== "string" || args.run.trim() === "")
     return invalid(
-      "Send the Run id, or its number as 12 or #12.",
+      "Send the Run id, or its number as EASEL-12 (12 also works).",
       `Call ${tool} again with the Run from factory_read_run.`,
     );
   const target = parsedTarget(args.target, kind);

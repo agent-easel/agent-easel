@@ -21,6 +21,7 @@ import { projectFaviconUrl } from "../../project-favicon.ts";
 import { dropTitleGeneration, readTitleGenerations } from "./title-generations.ts";
 import { queueWorkerTitleSync } from "./worker-titles.ts";
 import { runWordMatches } from "./run-word-matches.ts";
+import { parseRunReference } from "../run-reference.ts";
 
 export interface ArchivedRunRow {
   readonly id: string;
@@ -286,12 +287,12 @@ export function openRunNavigation(database: RunnerDatabase) {
     searchArchivedRuns(query: string): Effect.Effect<Result<readonly ArchivedRunMatch[]>, unknown> {
       const search = query.trim().toLowerCase();
       if (!search || search.startsWith(">")) return Effect.succeed({ ok: true, value: [] });
-      const number = /^#?(\d+)$/.exec(search)?.[1];
+      const number = parseRunReference(search)?.number;
       return database.transaction((sql) =>
         Effect.map(
           sql<ArchivedRunMatch>`SELECT r.id,r.number,r.title,p.title AS projectTitle
             FROM runs r JOIN tasks t ON t.id=r.task_id JOIN projects p ON p.id=t.project_id
-            WHERE r.archived_at IS NOT NULL ${number === undefined ? sql`` : sql`AND CAST(r.number AS TEXT)=${number}`}
+            WHERE r.archived_at IS NOT NULL ${number === undefined ? sql`` : sql`AND r.number=${number}`}
             ORDER BY r.created_at DESC,r.creation_key`,
           (rows) => ({
             ok: true as const,

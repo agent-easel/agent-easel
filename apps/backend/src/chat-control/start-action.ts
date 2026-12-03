@@ -30,6 +30,7 @@ import {
   textBlocks,
   type TextSource,
 } from "./review-text.ts";
+import { runNumberText } from "../runner/run-reference.ts";
 import { clip, inert } from "./status-cards.ts";
 
 /** The Factory operations a chat Start uses: the shared text Start and its reads. */
@@ -207,7 +208,7 @@ export function startAction(operations: StartOperations) {
     summary: (outcome) => {
       if (outcome.kind === "accepted") {
         const facts = outcome.facts as AcceptedFacts;
-        return `AgentEasel accepted Run ${facts.runNumber === null ? "" : `#${facts.runNumber} `}“${clip(facts.title, 200)}”.`;
+        return `AgentEasel accepted Run ${facts.runNumber === null ? "" : `${runNumberText(facts.runNumber)} `}“${clip(facts.title, 200)}”.`;
       }
       return `AgentEasel did not accept it: ${clip((outcome.facts as RejectedFacts).message, 300)}`;
     },

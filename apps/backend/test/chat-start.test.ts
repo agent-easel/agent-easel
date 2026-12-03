@@ -281,7 +281,7 @@ it("reusing a used phrase after acceptance starts no second Run and tells the re
 
   // Assert
   expect(await confirmationAnswered(world.discord, 1)).toBe(
-    "You already confirmed this review. AgentEasel accepted Run #1 “Improve search”.",
+    "You already confirmed this review. AgentEasel accepted Run EASEL-1 “Improve search”.",
   );
   expect(await runsOf(world.factory)).toHaveLength(1);
   expect(besidesReports(world.discord)).toHaveLength(3);
@@ -921,7 +921,7 @@ it("a later turn reads the proposal's accepted outcome from AgentEasel's facts i
   const confirmation = await proposedStart(world, "600000000000000001", 2);
   await confirmed(world.discord, confirmation, "610000000000000001", 1);
   await world.discord.createdWhere(isStatusCard, 1);
-  world.model.script({ text: "It started as Run #1." });
+  world.model.script({ text: "It started as Run EASEL-1." });
 
   // Act
   world.discord.deliver(invocation("600000000000000002", { content: "did it start?" }));
@@ -961,7 +961,7 @@ it("a UI-started Run gets no status card, while a chat-started Run in the same P
     expect.objectContaining({
       channelId: THREAD,
       content: expect.stringMatching(
-        new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*Run #2 · Improve search\\*\\* · 🟢 Active · 🔀 `),
+        new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*EASEL-2 · Improve search\\*\\* · 🟢 Active · 🔀 `),
       ),
     }),
   ]);

@@ -129,7 +129,8 @@ export const launchTools: Tool[] = [
       properties: {
         run: {
           type: "string",
-          description: "The Run's id, or its number as 12 or #12, from the Start receipt.",
+          description:
+            "The Run's id, or its number as EASEL-12 (12 also works), from the Start receipt.",
         },
         threadId: {
           type: "string",

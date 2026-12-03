@@ -97,11 +97,13 @@ it("explicit Run search finds archived history by title or exact number", async 
   // Act
   const byTitle = await f.searchArchivedRuns("NAVIGATION");
   const byNumber = await f.searchArchivedRuns(`#${number}`);
+  const byPrefixed = await f.searchArchivedRuns(`easel-${number}`);
 
   // Assert
   const result = { ok: true, value: [expect.objectContaining({ id: runId, number, title })] };
   expect(byTitle).toStrictEqual(result);
   expect(byNumber).toStrictEqual(result);
+  expect(byPrefixed).toStrictEqual(result);
   expect(await f.searchArchivedRuns("")).toStrictEqual({ ok: true, value: [] });
   expect(await f.searchArchivedRuns(`${number}0`)).toStrictEqual({ ok: true, value: [] });
 });

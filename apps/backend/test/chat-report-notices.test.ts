@@ -193,7 +193,7 @@ it("automatic settlement posts one plain completion notice to the requester in t
   const notice = await completionCreated(world.discord);
   expect(notice.channelId).toBe(THREAD);
   expect(prose(notice.content)).toBe(
-    `✅ ${REQUESTER_MENTION} **Run #1 · Improve search** finished.\nSettled automatically.\nReply here to inspect the result or choose what to do next.`,
+    `✅ ${REQUESTER_MENTION} **EASEL-1 · Improve search** finished.\nSettled automatically.\nReply here to inspect the result or choose what to do next.`,
   );
   expect(machineRecord(notice.content)).toStrictEqual({
     v: 1,
@@ -221,7 +221,7 @@ it("reaching Finish names the settlement and the exact ending, and neither the p
   // Assert
   const notice = await completionCreated(world.discord);
   expect(prose(notice.content)).toBe(
-    `✅ ${REQUESTER_MENTION} **Run #1 · Improve search** finished.\nSettled at Finish ending "Delivered".\nReply here to inspect the result or choose what to do next.`,
+    `✅ ${REQUESTER_MENTION} **EASEL-1 · Improve search** finished.\nSettled at Finish ending "Delivered".\nReply here to inspect the result or choose what to do next.`,
   );
   expect(machineRecord(notice.content)).toMatchObject({
     event: "completion",
@@ -374,7 +374,7 @@ it("regrant reports a later settlement without replaying a Run that settled duri
 
   // Assert
   const notice = await completionCreated(world.discord);
-  expect(notice.content).toContain("**Run #2 · Later authorized work** finished.");
+  expect(notice.content).toContain("**EASEL-2 · Later authorized work** finished.");
   expectNoticePing(world.discord, notice);
   expect(completions(world.discord)).toHaveLength(1);
 });
@@ -442,7 +442,7 @@ it("application replacement delivers the completion owed while Off and leaves th
   // Assert
   const recovered = await completionCreated(world.discord, 2);
   expect(recovered.applicationId).toBe(otherBot.applicationId);
-  expect(recovered.content).toContain("**Run #2 · Follow-up work** finished.");
+  expect(recovered.content).toContain("**EASEL-2 · Follow-up work** finished.");
   expect(completions(world.discord)).toStrictEqual([original, recovered]);
 });
 
@@ -547,7 +547,7 @@ it("a new Human step pings the requester once and points to a review in the thre
   const notice = await noticeCreated(world.discord);
   expect(prose(notice.content)).toMatch(
     new RegExp(
-      `^🙋 <@${PARTICIPANT_ID}> \\*\\*Run #1 · Improve search\\*\\* needs input\\n• Human step Review waits for an answer — ask here to answer it$`,
+      `^🙋 <@${PARTICIPANT_ID}> \\*\\*EASEL-1 · Improve search\\*\\* needs input\\n• Human step Review waits for an answer — ask here to answer it$`,
     ),
   );
   expect(notice.components).toEqual([]);
@@ -578,7 +578,7 @@ it("answering the Human step edits its notice in place to resolved, without a ne
   const shown = await messageShows(world.discord, notice, /· ✅ resolved\n/);
   expect(prose(shown.content)).toMatch(
     new RegExp(
-      "^🙋 \\*\\*Run #1 · Improve search\\*\\* needs input · ✅ resolved\\n• ~~Human step Review waits for an answer~~ ✅$",
+      "^🙋 \\*\\*EASEL-1 · Improve search\\*\\* needs input · ✅ resolved\\n• ~~Human step Review waits for an answer~~ ✅$",
     ),
   );
   expect(world.discord.created).toHaveLength(messages);
@@ -597,7 +597,7 @@ it("a native T3 Code request of a Snoozed Run posts a Needs input notice to answ
   const notice = await noticeCreated(world.discord);
   expect(prose(notice.content)).toMatch(
     new RegExp(
-      `^🙋 ${REQUESTER_MENTION} \\*\\*Run #1 · Improve search\\*\\* needs input\\n• Entry worker has a T3 Code request — answer it in T3 Code$`,
+      `^🙋 ${REQUESTER_MENTION} \\*\\*EASEL-1 · Improve search\\*\\* needs input\\n• Entry worker has a T3 Code request — answer it in T3 Code$`,
     ),
   );
   expect(machineRecord(notice.content)).toMatchObject({
@@ -641,7 +641,7 @@ it("a confirmed Settle that could not stop workers posts a Problem notice in the
   expect(notice.channelId).toBe(THREAD);
   expect(prose(notice.content)).toMatch(
     new RegExp(
-      `^⚠️ ${REQUESTER_MENTION} \\*\\*Run #1 · Improve search\\*\\* has a Problem\\n• Settle could not stop workers — check it in AgentEasel$`,
+      `^⚠️ ${REQUESTER_MENTION} \\*\\*EASEL-1 · Improve search\\*\\* has a Problem\\n• Settle could not stop workers — check it in AgentEasel$`,
     ),
   );
   expect(machineRecord(notice.content)).toMatchObject({
@@ -668,7 +668,7 @@ it("manual settlement after a failed Stop resolves the Problem notice and posts 
   const shown = await messageShows(world.discord, notice, /· ✅ resolved\n/);
   expect(prose(shown.content)).toMatch(
     new RegExp(
-      "^⚠️ \\*\\*Run #1 · Improve search\\*\\* has a Problem · ✅ resolved\\n• ~~Settle could not stop workers~~ ✅$",
+      "^⚠️ \\*\\*EASEL-1 · Improve search\\*\\* has a Problem · ✅ resolved\\n• ~~Settle could not stop workers~~ ✅$",
     ),
   );
   expectNoticePing(world.discord, await completionCreated(world.discord));
@@ -689,7 +689,7 @@ it("a notice pings only the requester and leaves mention syntax in Run, Flow, an
   // Assert
   const notice = await noticeCreated(world.discord);
   expect(notice.content).toContain(
-    `**Run #1 · @\u200beveryone @\u200bhere <@\u200b&123456789012345678> <@\u200b${PARTICIPANT_ID}>**`,
+    `**EASEL-1 · @\u200beveryone @\u200bhere <@\u200b&123456789012345678> <@\u200b${PARTICIPANT_ID}>**`,
   );
   expect(notice.content.split(REQUESTER_MENTION)).toHaveLength(2);
   expect(notice.content).toContain(
@@ -712,7 +712,7 @@ it("after Chat control was Off, one catch-up lists each matter still pending on 
   const notice = await noticeCreated(world.discord);
   expect(prose(notice.content)).toMatch(
     new RegExp(
-      `^📬 ${REQUESTER_MENTION} \\*\\*Run #1 · Improve search\\*\\* · while AgentEasel could not post in this thread:\\n• Entry worker has a T3 Code request — answer it in T3 Code\\n• Second entry: report missing — check it in AgentEasel$`,
+      `^📬 ${REQUESTER_MENTION} \\*\\*EASEL-1 · Improve search\\*\\* · while AgentEasel could not post in this thread:\\n• Entry worker has a T3 Code request — answer it in T3 Code\\n• Second entry: report missing — check it in AgentEasel$`,
     ),
   );
   expect(world.discord.created.slice(messages)).toStrictEqual([notice]);
@@ -917,13 +917,13 @@ it("Archive edits the pending matter's notice and the card, and posts one Archiv
   await messageShows(
     world.discord,
     pending,
-    /^🙋 \*\*Run #1 · Improve search\*\* needs input · ✅ resolved\n/,
+    /^🙋 \*\*EASEL-1 · Improve search\*\* needs input · ✅ resolved\n/,
   );
   await messageShows(world.discord, card, / · 🗄️ Archived · /);
   const notice = await archiveNoticeCreated(world.discord);
   expect(notice.channelId).toBe(THREAD);
   expect(prose(notice.content)).toBe(
-    `🗄️ ${REQUESTER_MENTION} **Run #1 · Improve search** was archived.\nArchive is final; its history stays readable in AgentEasel.`,
+    `🗄️ ${REQUESTER_MENTION} **EASEL-1 · Improve search** was archived.\nArchive is final; its history stays readable in AgentEasel.`,
   );
   expect(machineRecord(notice.content)).toStrictEqual({
     v: 1,
@@ -1027,7 +1027,7 @@ it("a Problem after regrant posts without replaying attention from the revoked i
   // Assert
   const notice = await noticeCreated(world.discord);
   expect(notice.content).toMatch(
-    new RegExp(`^⚠️ ${REQUESTER_MENTION} \\*\\*Run #1 · Improve search\\*\\* has a Problem\\n`),
+    new RegExp(`^⚠️ ${REQUESTER_MENTION} \\*\\*EASEL-1 · Improve search\\*\\* has a Problem\\n`),
   );
   expect(noticesIn(world.discord)).toStrictEqual([notice]);
 });

@@ -104,7 +104,7 @@ it("ordinary Block activity edits the Run's one status card in its originating t
   const shown = await messageShows(world.discord, card, /· ✅ Settled · /);
   expect(shown.channelId).toBe(THREAD);
   expect(shown.content).toBe(
-    "**Run #1 · Improve search** · ✅ Settled · 🔀 Single worker\n✅ Entry worker — finished",
+    "**EASEL-1 · Improve search** · ✅ Settled · 🔀 Single worker\n✅ Entry worker — finished",
   );
   expect(shown.content).not.toContain("Implemented the requested result.");
   expect(besidesReports(world.discord)).toHaveLength(messages);
@@ -121,13 +121,13 @@ it("a new card shows every captured Block in breadth-first graph order and menti
   // Assert
   const shown = await messageShows(world.discord, card, /⚙️ \*\*Second @\u200bhere\*\* — working/);
   expect(shown.content).toMatch(
-    /^(?:<@\d+> )?\*\*Run #1 · @\u200beveryone improve search\*\* · 🟢 Active · 🔀 Status card Flow\n⚙️ \*\*Entry worker\*\* — working(?: · not observed yet)?\n⚙️ \*\*Second @\u200bhere\*\* — working(?: · not observed yet)?\n○ Follow-up — not started\n○ Last Block — not started$/,
+    /^(?:<@\d+> )?\*\*EASEL-1 · @\u200beveryone improve search\*\* · 🟢 Active · 🔀 Status card Flow\n⚙️ \*\*Entry worker\*\* — working(?: · not observed yet)?\n⚙️ \*\*Second @\u200bhere\*\* — working(?: · not observed yet)?\n○ Follow-up — not started\n○ Last Block — not started$/,
   );
   const posted = world.discord
     .requested("POST", new RegExp(`^/api/v10/channels/${THREAD}/messages$`))
     .find((request) => isStatusCard(request.body as { content: string }));
   expect(posted?.body).toMatchObject({
-    content: expect.stringMatching(new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*Run #1 · `)),
+    content: expect.stringMatching(new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*EASEL-1 · `)),
     allowed_mentions: { parse: [], users: [PARTICIPANT_ID] },
   });
 });
@@ -359,7 +359,7 @@ it("a Run reaching Finish keeps the final Block states without naming the ending
   // Assert
   const shown = await messageShows(world.discord, card, /· ✅ Settled · /);
   expect(shown.content.split("\n")).toEqual([
-    "**Run #1 · Improve search** · ✅ Settled · 🔀 Racing endings",
+    "**EASEL-1 · Improve search** · ✅ Settled · 🔀 Racing endings",
     "✅ Entry worker — finished",
     "⏹️ Second entry — stopped",
   ]);
@@ -590,7 +590,7 @@ it("Snooze keeps the card reported, and a failing language model does not stop i
 
   // Assert
   assert(snoozed.ok, JSON.stringify(snoozed));
-  await messageShows(world.discord, card, /^\*\*Run #1 · Improve search\*\* · 💤 Snoozed · /);
+  await messageShows(world.discord, card, /^\*\*EASEL-1 · Improve search\*\* · 💤 Snoozed · /);
   expect(world.model.requests).toHaveLength(requests);
 });
 
@@ -687,7 +687,7 @@ it("a regrant creates the card an Active Run never got because its destination w
     expect.objectContaining({
       channelId: THREAD,
       content: expect.stringMatching(
-        new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*Run #1 · Improve search\\*\\* · 🟢 Active · `),
+        new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*EASEL-1 · Improve search\\*\\* · 🟢 Active · `),
       ),
     }),
   ]);
@@ -724,7 +724,7 @@ it("after the Discord application is replaced, only the Active Run gets a new ca
   expect(replacement).toStrictEqual([
     expect.objectContaining({
       channelId: THREAD,
-      content: expect.stringContaining(`${NOTICE}\n\n**Run #2 · Keep going** · 🟢 Active · `),
+      content: expect.stringContaining(`${NOTICE}\n\n**EASEL-2 · Keep going** · 🟢 Active · `),
     }),
   ]);
   expect([quiet.card.content, active.card.content]).toStrictEqual(oldCards);

@@ -256,9 +256,9 @@ export async function runsOf(factory: Pick<AgentEasel, "listRunNavigation">) {
 }
 
 const STATUS_CARD =
-  /^(?:<@\d+> )?(?:_[^\n]+_\n\n)?\*\*Run [^\n]+\*\* · (?:🟢 Active|💤 Snoozed|✅ Settled|🗄️ Archived) · 🔀 /;
+  /^(?:<@\d+> )?(?:_[^\n]+_\n\n)?\*\*[^\n]+\*\* · (?:🟢 Active|💤 Snoozed|✅ Settled|🗄️ Archived) · 🔀 /;
 /** A status card or notice: its first line names the Run in bold, after an emoji for notices. */
-const RUN_REPORT = /^(?:_[^\n]+_\n\n)?(?:\S+ (?:<@\d+> )?)?\*\*Run \S+ · [^\n]+\*\* /;
+const RUN_REPORT = /^(?:_[^\n]+_\n\n)?(?:\S+ (?:<@\d+> )?)?\*\*\S+ · [^\n]+\*\* /;
 
 /** Whether Discord shows `message` as a Run's status card: its first line names the Run. */
 export const isStatusCard = (message: Pick<CreatedMessage, "content">) =>
@@ -287,7 +287,7 @@ export const createdBesidesReports = (discord: ControlledDiscord, count: number)
 export const HUMAN_CONTEXT = "Review this change.\nCheck the empty state.";
 
 /**
- * An operating Chat control over a Run started in Factory (Run #1) of the Human review Flow, whose
+ * An operating Chat control over a Run started in Factory (EASEL-1) of the Human review Flow, whose
  * Review waits on its pending occurrence with the worker's result `context`.
  */
 export async function answeringWorld(c: TestContext, context = HUMAN_CONTEXT) {
@@ -322,7 +322,7 @@ export async function occurrenceOf(factory: Pick<AgentEasel, "getRun">, runId: s
 }
 
 /**
- * An operating Chat control over a working Run started in Factory (Run #1 “Improve search”) whose
+ * An operating Chat control over a working Run started in Factory (EASEL-1 “Improve search”) whose
  * worker thread is bound, so Archive requests its interruption.
  */
 export async function archivingWorld(c: TestContext) {
