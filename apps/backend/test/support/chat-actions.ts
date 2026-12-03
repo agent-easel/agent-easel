@@ -286,10 +286,6 @@ export const createdBesidesReports = (discord: ControlledDiscord, count: number)
 
 export const HUMAN_CONTEXT = "Review this change.\nCheck the empty state.";
 
-/**
- * An operating Chat control over a Run started in Factory (EASEL-1) of the Human review Flow, whose
- * Review waits on its pending occurrence with the worker's result `context`.
- */
 export async function answeringWorld(c: TestContext, context = HUMAN_CONTEXT) {
   const world = await startingWorld(c, humanReviewFlow);
   const worker = await workerAtWork(world.world, world.input);
@@ -321,10 +317,6 @@ export async function occurrenceOf(factory: Pick<AgentEasel, "getRun">, runId: s
   };
 }
 
-/**
- * An operating Chat control over a working Run started in Factory (EASEL-1 “Improve search”) whose
- * worker thread is bound, so Archive requests its interruption.
- */
 export async function archivingWorld(c: TestContext) {
   const world = await startingWorld(c);
   const worker = await workerAtWork(world.world, world.input);

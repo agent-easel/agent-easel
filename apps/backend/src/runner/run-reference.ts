@@ -6,7 +6,6 @@ export type RunReference = {
   readonly digits: string;
 };
 
-/** Reads `EASEL-N`, `#EASEL-N`, `N` or the legacy `#N`; anything else is not a Run number. */
 export function parseRunReference(value: string): RunReference | null {
   const match = RUN_REFERENCE.exec(value.trim());
   if (!match) return null;
@@ -19,5 +18,4 @@ export function referenceOf(value: string): { id: string } | { number: number } 
   return parsed === null ? { id: value.trim() } : { number: parsed.number };
 }
 
-/** The one notation AgentEasel writes for a Run number. */
 export const runNumberText = (number: number) => `EASEL-${number}`;
