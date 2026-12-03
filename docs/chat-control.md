@@ -414,7 +414,11 @@ destination for the Run and records no Discord identifier with it.
 repository path, or the Flow name, optionally within one Project; without words it lists recent Runs.
 Results come newest created first, ten per page, with the number of Runs matching now. Active,
 Snoozed and Settled Runs are included; Archived Runs only when the requester asks for them. An exact
-Run ID or number (`12` or `#12`) finds that one Run in any state, Archived included. Runs of
+Run ID or number (`EASEL-12`; `12` and `#12` also work) finds that one Run in any state, Archived
+included. Every Run reference in Chat control, here and in the other tools, uses the same grammar as
+Factory MCP: it ignores case and leading zeros, and accepts `EASEL-12`, `#EASEL-12`, `12` and `#12`.
+`EASEL18`, `EASEL 18`, `E-18`, `run-18` and `Run 18` are not Run references. Tool descriptions and
+messages advertise only `EASEL-12` and the Run ID. Runs of
 independent clones can share a title and a Project name; the number and repository path tell them
 apart, and the model asks instead of choosing.
 
@@ -744,7 +748,10 @@ delivery is independent of the Run's card.
 ### Status cards
 
 Each chat-started Run has one status card in its originating thread, which AgentEasel edits as the Run
-changes. Its header shows the Run's number, title, lifecycle and Flow. A confirmed Settle still
+changes. Its header shows the Run's number, title, lifecycle and Flow. Chat control writes a Run's
+number as `EASEL-18`: compact headers and lists read `EASEL-18 · title`, and prose keeps the word
+"Run" (`AgentEasel accepted Run EASEL-18 “…”.`). Cards and notices already delivered with the old
+`#18` wording are rewritten on their next refresh; nothing is backfilled. A confirmed Settle still
 stopping workers or an unresolved settlement Problem appears below the header. Each Block from
 the captured Flow revision has one row, in breadth-first order from the Flow input's targets.
 Any remaining Blocks follow in canvas order from left to right, then top to bottom, with Block ID

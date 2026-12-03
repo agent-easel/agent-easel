@@ -14,7 +14,7 @@ import {
   unsupportedArgument,
   type RunReadOperations,
 } from "./run-read-tools.ts";
-import { referenceOf } from "./runner/run-overview.ts";
+import { referenceOf } from "./runner/run-reference.ts";
 
 export type RunLifecycleOperations = Pick<
   FactoryOperations,
@@ -32,7 +32,8 @@ type LifecycleTool =
 const RUN_PROPERTY = {
   type: "string",
   minLength: 1,
-  description: "The Run's id, or its number as 12 or #12, as factory_read_run accepts it.",
+  description:
+    "The Run's id, or its number as EASEL-12 (12 also works), as factory_read_run accepts it.",
 } as const;
 
 export const runLifecycleTools: Tool[] = [
@@ -129,7 +130,7 @@ const ARGUMENTS: Record<LifecycleTool, Record<string, (value: unknown) => Valida
 function runIssues(value: unknown): ValidationIssue[] {
   return typeof value === "string" && value.trim() !== ""
     ? []
-    : [issue("run", "Send the Run id, or its number as 12 or #12.")];
+    : [issue("run", "Send the Run id, or its number as EASEL-12 (12 also works).")];
 }
 
 const argumentIssues = (tool: LifecycleTool, args: Record<string, unknown>) => {

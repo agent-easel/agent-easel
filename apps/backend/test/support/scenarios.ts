@@ -1546,7 +1546,7 @@ export const exactLimitCardFlow: ReadyFlowShape = (world) =>
       agentBlock("first", "A".repeat(100), agentId),
       agentBlock("second", "B".repeat(100), agentId),
       ...longNamedBlocks(agentId),
-      agentBlock("penultimate", "🧱".repeat(69), agentId),
+      agentBlock("penultimate", "🧱".repeat(68) + "Y", agentId),
       agentBlock("last", "X", agentId),
     ];
     return { blocks, flowInput: flowInput(...blocks.map((block) => block.id)), connections: [] };

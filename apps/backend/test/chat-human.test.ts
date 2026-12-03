@@ -42,7 +42,7 @@ it("a Human answer proposal reviews the Run, the exact occurrence with its compl
     new RegExp(
       [
         "^🙋 \\*\\*Answer a Human step\\?\\*\\*",
-        `📌 Run #1 · Improve search · 📁 ${world.project.title} · \`${world.project.workspaceRoot}\``,
+        `📌 Run EASEL-1 · Improve search · 📁 ${world.project.title} · \`${world.project.workspaceRoot}\``,
         "🧩 Review · waiting since <t:\\d+:R>",
         "↪️ From Entry worker · exit Done",
         "📄 Full context:",
@@ -136,7 +136,7 @@ it("the requester's confirmation answers exactly the reviewed occurrence of a Ru
   expect(handoffs).toHaveLength(1);
   await world.discord.createdMessages(3);
   expect(world.discord.created[2]!.content).toBe(
-    "✅ **Approve accepted** — 🧩 Review · Run #1 · Improve search",
+    "✅ **Approve accepted** — 🧩 Review · Run EASEL-1 · Improve search",
   );
   expect(statusCardsIn(world.discord)).toStrictEqual([]);
 });
@@ -163,7 +163,7 @@ it("an identical answer given in AgentEasel meanwhile is not this action's: the 
   expect(answer).toBe(REJECTED);
   await world.discord.createdMessages(3);
   expect(world.discord.created[2]!.content).toBe(
-    "❌ **Answer not accepted** — 🧩 Review · Run #1 · Improve search\nThis occurrence was already answered or cancelled elsewhere.",
+    "❌ **Answer not accepted** — 🧩 Review · Run EASEL-1 · Improve search\nThis occurrence was already answered or cancelled elsewhere.",
   );
   expect(
     (await occurrenceOf(world.factory, world.runId, world.occurrence.id)).handoffs,

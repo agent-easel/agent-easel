@@ -28,7 +28,7 @@ export const name = (text: string | null | undefined) =>
 const runTitle = (text: string) => inert(clip(text, TITLE_LIMIT));
 /** A card's or notice's bold Run line start: reference and title. */
 export const runHeading = (reference: string, title: string) =>
-  `**Run ${reference} · ${runTitle(title)}**`;
+  `**${reference} · ${runTitle(title)}**`;
 /**
  * A relative Discord timestamp ("in 5 minutes", "2 hours ago"): every reader's client renders it
  * in their own time zone, with the exact time on hover.

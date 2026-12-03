@@ -358,6 +358,32 @@ it("Start warns about a closed issue URL and a merged closing PR for a local iss
   expect(await f.f.listRunNavigation()).toEqual({ ok: true, value: [] });
 });
 
+it("Start never mistakes a Run reference for a GitHub issue, while #N still means an issue", async (c) => {
+  // Arrange
+  const f = await prepared(c);
+  const repo = f.github.nameRepository(f.project.workspaceRoot, "example/project");
+  const closed = f.github.openIssue(repo, { number: 18, title: "Done" });
+  closed.open = false;
+
+  // Act
+  const runReference = await f.f.startTextRun({
+    ...startArguments(f),
+    input: "Continue EASEL-18 and #EASEL-18.",
+  });
+  const issueReference = await f.f.startTextRun({
+    ...startArguments(f),
+    requestId: "issue-reference",
+    input: "Continue #18.",
+  });
+
+  // Assert
+  expect(runReference.ok).toBe(true);
+  expect(issueReference).toMatchObject({
+    ok: false,
+    error: { issues: [{ code: "completed_issue" }] },
+  });
+});
+
 const stageScreenshot = async (
   client: Awaited<ReturnType<typeof factoryMcpClient>>,
   image: { name: string; data: Uint8Array },

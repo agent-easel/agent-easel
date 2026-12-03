@@ -6,7 +6,7 @@ import type { ContractSnapshots } from "./connection.ts";
 import { newId } from "./ids.ts";
 import { periodicWorker } from "./periodic.ts";
 import { failure } from "./result.ts";
-import { referenceOf } from "./runner/run-overview.ts";
+import { referenceOf, runNumberText } from "./runner/run-reference.ts";
 import { T3Failure } from "./t3/connection.ts";
 import type { T3Threads } from "./t3/threads.ts";
 import { now } from "./time.ts";
@@ -53,7 +53,7 @@ function updateText(
   delivery: Pick<OwedRow, "event" | "settlement" | "run_id" | "number">,
   matters: { needsInput: number; problems: number },
 ) {
-  const reference = delivery.number === null ? delivery.run_id : `#${delivery.number}`;
+  const reference = delivery.number === null ? delivery.run_id : runNumberText(delivery.number);
   const parts = [
     ...(matters.needsInput > 0
       ? [`needs input (${count(matters.needsInput, "1 matter", "matters")})`]
@@ -91,7 +91,7 @@ function subscriptionArguments(input: unknown) {
   const issues = [
     ...(typeof run === "string" && run.trim() !== ""
       ? []
-      : [issue("run", "run", "Send the Run id, or its number as 12 or #12.")]),
+      : [issue("run", "run", "Send the Run id, or its number as EASEL-12 (12 also works).")]),
     ...(typeof threadId === "string" && threadId.trim() !== "" && threadId.length <= MAX_THREAD_ID
       ? []
       : [

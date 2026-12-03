@@ -8,7 +8,7 @@ import {
   type ChatOperation,
   type Proposed,
 } from "./actions.ts";
-import { referenceOf } from "../runner/run-overview.ts";
+import { referenceOf, runNumberText } from "../runner/run-reference.ts";
 import { invalid, type ChatToolOutcome, type MutationTool } from "./chat-tools.ts";
 import { refused, reviewMessages, runLine } from "./review-text.ts";
 import { runSearch, type RunIdentity } from "./run-search.ts";
@@ -34,7 +34,7 @@ interface ArchiveParameters {
 const inputSchema: JSONSchema7 = {
   type: "object",
   properties: {
-    run: { type: "string", description: "The Run's ID or number (12 or #12)." },
+    run: { type: "string", description: "The Run's ID or its number as EASEL-12 (12 also works)." },
     supersedes: {
       type: "string",
       description:
@@ -138,7 +138,7 @@ export function archiveAction(sql: SqlClient.SqlClient, operations: ArchiveOpera
       const run = runLine(facts.runNumber, facts.title);
       if (outcome.kind === "accepted")
         return [
-          `✅ **Run ${facts.runNumber === null ? "" : `#${facts.runNumber} `}archived** — ${inert(clip(facts.title, 300))}`,
+          `✅ **Run ${facts.runNumber === null ? "" : `${runNumberText(facts.runNumber)} `}archived** — ${inert(clip(facts.title, 300))}`,
           "Owed automatic work and pending Human/Wait items cancelled · T3 Code asked once to interrupt workers (not confirmed) · nothing rolled back",
         ].join("\n");
       return [

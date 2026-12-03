@@ -1,5 +1,6 @@
 import type { ChatToolOutcome, ChatToolScope } from "./chat-tools.ts";
 import { characters, messageParts } from "./interpretation.ts";
+import { runNumberText } from "../runner/run-reference.ts";
 import { clip, inert } from "./status-cards.ts";
 
 /** Where exact action text (a Start prompt, a Human answer message) came from. */
@@ -34,7 +35,7 @@ export const refused = (error: string, message: string): ChatToolOutcome => ({
 
 /** How reviews and receipts name a Run: its number and title. */
 export const runLine = (number: number | null, title: string) =>
-  `Run ${number === null ? "" : `#${number} · `}${inert(clip(title, 300))}`;
+  `Run ${number === null ? "" : `${runNumberText(number)} · `}${inert(clip(title, 300))}`;
 
 /**
  * A review's blocks (lines, code blocks) as Discord messages: consecutive blocks share a message
