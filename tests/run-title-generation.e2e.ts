@@ -210,7 +210,7 @@ test("an approved client sees Generate Run titles and its latest diagnostic read
   await expect(generation.getByRole("switch")).toHaveCount(0);
   const latest = screen
     .getByRole("status")
-    .filter({ hasText: /Run #\d+ kept its first-line title/ });
+    .filter({ hasText: /Run EASEL-\d+ kept its first-line title/ });
   await expect(latest.getByText(/Title generation was skipped ·/)).toBeVisible();
   await latest.getByRole("button", "Technical details").tap();
   await expect(latest.getByText(/T3 Code does not offer gpt-6\.1-luna for Codex\./)).toBeVisible();

@@ -69,21 +69,24 @@ const listOf = (
     catalog: { projects: [northwind, atlas, matchJob], flows: [{ id: "ship", name: "Ship it" }] },
   });
 
-it("a #N search finds only the Run with that exact number", () => {
-  // Arrange
-  const runs = [
-    run("twelve", "2026-11-03T00:00:00Z", { number: 12 }),
-    run("hundred-twenty", "2026-11-02T00:00:00Z", { number: 120 }),
-    run("branch", "2026-11-01T00:00:00Z", { number: 3, boundBranch: "fix/issue-12" }),
-  ];
+it.each(["EASEL-12", "easel-0012", "#EASEL-12", "#12"])(
+  "the search %j finds only the Run with that exact number",
+  (search) => {
+    // Arrange
+    const runs = [
+      run("twelve", "2026-11-03T00:00:00Z", { number: 12 }),
+      run("hundred-twenty", "2026-11-02T00:00:00Z", { number: 120 }),
+      run("branch", "2026-11-01T00:00:00Z", { number: 3, boundBranch: "fix/issue-12" }),
+    ];
 
-  // Act
-  const list = listOf(runs, view({ search: "#12" }));
+    // Act
+    const list = listOf(runs, view({ search }));
 
-  // Assert
-  expect(ids(list.open)).toEqual(["twelve"]);
-  expect(list.matches).toBe(1);
-});
+    // Assert
+    expect(ids(list.open)).toEqual(["twelve"]);
+    expect(list.matches).toBe(1);
+  },
+);
 
 it("a bare number finds that Run number and branches holding it as a whole number token, newest first", () => {
   // Arrange

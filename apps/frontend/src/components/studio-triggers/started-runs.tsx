@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { TextLink } from "@/components/ui/text-link";
 import { AppLink } from "../app-link.tsx";
+import { runNumberText } from "../../run-reference.ts";
 
 // Lifts the link above a list row's stretched title link.
 const className = "relative z-10";
@@ -42,7 +43,9 @@ export function StartedRuns({ runs }: { runs: readonly TriggerStartedRun[] }) {
                 void navigate({ to: "/runs/$runId", params: { runId: run.id }, search: {} })
               }
             >
-              {run.number === null ? run.title || "Run" : `#${run.number} ${run.title}`}
+              {run.number === null
+                ? run.title || "Run"
+                : `${runNumberText(run.number)} ${run.title}`}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

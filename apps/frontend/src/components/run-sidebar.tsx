@@ -57,6 +57,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { ActivityAge, SidebarRow, SidebarRowsProvider } from "./sidebar-row.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
 import { RunNumber } from "./run-number.tsx";
+import { parseRunReference, runNumberText } from "../run-reference.ts";
 import { GeneratingTitle } from "./run-title-generation.tsx";
 import { RunOriginPreview } from "./run-origin.tsx";
 import {
@@ -186,11 +187,7 @@ export function RunSidebar({ path }: { path: string }) {
         <ProjectFilter project={project} projects={projects} />
         <NewRunButton current={path === "/runs/new"} />
       </div>
-      {/^\d+$/.test(query) && (
-        <p className="px-3 pb-2 text-2xs text-muted-foreground">
-          {query} also finds branches · #{query} finds Run {query} only
-        </p>
-      )}
+      <BareNumberHint query={query} />
       {needsYou && <NeedsYouFilter count={open.length} />}
       {[loadError, actionError]
         .filter((message) => message !== "")
@@ -224,6 +221,17 @@ export function RunSidebar({ path }: { path: string }) {
         <DraftRenameDialog draft={renamingDraft} onClose={() => setRenamingDraft(undefined)} />
       )}
     </section>
+  );
+}
+
+function BareNumberHint({ query }: { query: string }) {
+  const reference = parseRunReference(query);
+  if (reference?.form !== "bare") return null;
+  return (
+    <p className="px-3 pb-2 text-2xs text-muted-foreground">
+      {runNumberText(reference.number)} finds Run {reference.number} only. {reference.digits} also
+      finds branches with {reference.digits}.
+    </p>
   );
 }
 
@@ -406,7 +414,7 @@ function navigationEmptyState(
   if (!matches)
     return {
       title: `No Runs match "${search}"${projectName ? ` in ${projectName}` : ""}`,
-      body: "Search looks at the Run number, title, Project, Flow and branch. Use #12 for one Run number.",
+      body: "Search looks at the Run number, title, Project, Flow and branch. Use EASEL-12 for one Run number.",
     };
   if (!open && !search) return { title: "Nothing open", body: "You're all caught up." };
   return undefined;
@@ -696,10 +704,9 @@ function RunRow({
 type RunEnding = RunNavigationEntry["result"];
 
 const notInT3Narrow = {
-  gap: "@max-[279px]/sidebar:gap-1.5 [@media(any-pointer:coarse)]:@max-[309px]/sidebar:gap-1.5",
+  gap: "@max-[309px]/sidebar:gap-1.5",
   hidden: "@max-[279px]/sidebar:hidden [@media(any-pointer:coarse)]:@max-[309px]/sidebar:hidden",
   srOnly: "@max-[279px]/sidebar:sr-only [@media(any-pointer:coarse)]:@max-[309px]/sidebar:sr-only",
-  hiddenBesideTouchActions: "[@media(any-pointer:coarse)]:@max-[259px]/sidebar:hidden",
 };
 
 function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEnding }) {
@@ -712,7 +719,7 @@ function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEndin
         notInT3 && notInT3Narrow.gap,
       )}
     >
-      <span className={cn("shrink-0", notInT3 && notInT3Narrow.hiddenBesideTouchActions)}>
+      <span className={cn("shrink-0", notInT3 && notInT3Narrow.hidden)}>
         <ProjectIcon icon={run.project.projectIcon} faviconUrl={run.project.faviconUrl} inline />
       </span>
       <span className={cn("min-w-0 shrink-[999] truncate", notInT3 && notInT3Narrow.srOnly)}>
@@ -788,13 +795,12 @@ function RunRowAnnouncement({ run, ending }: { run: RunNavigationEntry; ending: 
 
 function EndingBadge({ name, iconOnlyWhenNarrow }: { name: string; iconOnlyWhenNarrow: boolean }) {
   return (
-    <StatusBadge
-      kind="neutral"
-      icon={Flag}
-      aria-hidden
-      className="max-w-16 min-w-0 shrink @min-[260px]/sidebar:max-w-22"
-    >
-      <span className={cn(iconOnlyWhenNarrow && notInT3Narrow.hidden)}>{name}</span>
+    <StatusBadge kind="neutral" icon={Flag} aria-hidden className="max-w-22 min-w-0 shrink">
+      <span
+        className={cn("@max-[259px]/sidebar:hidden", iconOnlyWhenNarrow && notInT3Narrow.hidden)}
+      >
+        {name}
+      </span>
     </StatusBadge>
   );
 }
