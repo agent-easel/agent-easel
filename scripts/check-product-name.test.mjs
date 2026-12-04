@@ -11,8 +11,10 @@ const files = {
 };
 
 await test("flags the old product name outside the allowlist and repository URLs", () => {
+  // Act
   const found = findOldProductName(Object.keys(files), (file) => files[file]);
 
+  // Assert
   assert.deepEqual(
     found.map((line) => line.split(": ")[0]),
     ["docs/a.md:1", "docs/c.md:1"],

@@ -81,7 +81,7 @@ function invalidDefaults(platform: ShortcutPlatform) {
 it.each(["desktop", "browser"] as const)(
   "%s defaults can all be restored without reservation or conflict",
   (platform) => {
-    // Arrange / Act
+    // Act
     const errors = invalidDefaults(platform);
 
     // Assert
@@ -187,7 +187,7 @@ it("duplicate stored chords are reported and cannot execute two commands", () =>
 it.each(["invalid JSON", '{"version":99,"bindings":{}}'])(
   "unreadable storage is rejected: %s",
   (raw) => {
-    // Arrange / Act
+    // Act
     const restored = parseShortcutStorage(raw, "browser");
 
     // Assert

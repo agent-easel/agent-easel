@@ -22,17 +22,38 @@ function withRow(png, y, shift) {
 }
 
 void test("compositing dither below the threshold is unchanged", () => {
-  assert.equal(compareImages(view(), withRow(view(), 5, 6)).changedPixels, 0);
+  // Arrange
+  const before = view();
+  const after = withRow(view(), 5, 6);
+
+  // Act
+  const result = compareImages(before, after);
+
+  // Assert
+  assert.equal(result.changedPixels, 0);
 });
 
 void test("a 1px border colour change is detected", () => {
-  assert.equal(compareImages(view(), withRow(view(), 5, 20)).changedPixels, 40);
+  // Arrange
+  const before = view();
+  const after = withRow(view(), 5, 20);
+
+  // Act
+  const result = compareImages(before, after);
+
+  // Assert
+  assert.equal(result.changedPixels, 40);
 });
 
 void test("the before and after panels keep their colour", () => {
+  // Arrange
   const before = view();
   const after = withRow(view(), 5, 20);
+
+  // Act
   const result = compareImages(before, after);
+
+  // Assert
   assert.deepEqual([...result.before.subarray(0, 4)], [...DARK, 255]);
   assert.deepEqual(
     [...result.after.subarray(5 * 40 * 4, 5 * 40 * 4 + 3)],

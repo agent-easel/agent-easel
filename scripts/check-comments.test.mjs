@@ -36,11 +36,11 @@ await test("fails explicitly when a fatal syntax error prevents complete comment
   // Arrange
   const source = ")\n// later comment\n";
 
+  // Act
+  const scan = () => inventory("scripts/broken.ts", source);
+
   // Assert
-  assert.throws(
-    () => inventory("scripts/broken.ts", source),
-    /scripts\/broken\.ts:1:1 \[parse-error\]/,
-  );
+  assert.throws(scan, /scripts\/broken\.ts:1:1 \[parse-error\]/);
 });
 
 await test("dispatches CLI commands when invoked through a symlinked entry point", (t) => {

@@ -216,7 +216,7 @@ it("each wire keeps graph order, its source's first input port and its exit's na
   // Act
   const wires = exitWires(graph, "curved", geometry, undefined);
 
-  // Assert: wire keys and ELK ids are internal; these are the rendered results.
+  // Assert
   expect(wires).toMatchObject([
     {
       wire: {

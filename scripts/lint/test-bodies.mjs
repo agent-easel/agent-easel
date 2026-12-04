@@ -122,9 +122,65 @@ const noFocusedOrSkipped = {
   },
 };
 
+const aaaOrder = ["Arrange", "Act", "Assert"];
+
+function aaaLabelsInBody(node, sourceCode) {
+  const comments = sourceCode.getCommentsInside(node);
+  const found = [];
+  for (const comment of comments) {
+    if (comment.type !== "Line") continue;
+    const trimmed = comment.value.trim();
+    if (aaaOrder.includes(trimmed)) {
+      found.push(trimmed);
+    }
+  }
+  return found;
+}
+
+function aaaViolation(labels) {
+  const actCount = labels.filter((label) => label === "Act").length;
+  if (actCount > 1) {
+    return "Use a single // Act block per test; split multiple behaviors into separate tests.";
+  }
+  const hasAct = labels.includes("Act");
+  const hasAssert = labels.includes("Assert");
+  if (!hasAct || !hasAssert) {
+    return "Structure unit tests with explicit // Arrange, // Act, and // Assert blocks.";
+  }
+  const arrangeIndex = labels.indexOf("Arrange");
+  const actIndex = labels.indexOf("Act");
+  const assertIndex = labels.lastIndexOf("Assert");
+  if ((arrangeIndex !== -1 && arrangeIndex > actIndex) || actIndex > assertIndex) {
+    return "Keep // Arrange, // Act, and // Assert blocks in order.";
+  }
+  return null;
+}
+
+const requireAaa = {
+  create(context) {
+    function checkBody(node) {
+      if (node.body.type !== "BlockStatement") return;
+      const call = node.parent;
+      if (call.type !== "CallExpression" || !call.arguments.includes(node)) return;
+      const identifier = testIdentifier(call.callee);
+      if (!identifier || !isMatchingTestImport(identifier, context.sourceCode, testOnlyNames)) {
+        return;
+      }
+      const message = aaaViolation(aaaLabelsInBody(node.body, context.sourceCode));
+      if (message) context.report({ node, message });
+    }
+
+    return {
+      ArrowFunctionExpression: checkBody,
+      FunctionExpression: checkBody,
+    };
+  },
+};
+
 export default {
   rules: {
     "straight-line": straightLine,
     "no-focused-or-skipped": noFocusedOrSkipped,
+    "require-aaa": requireAaa,
   },
 };

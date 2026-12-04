@@ -138,6 +138,13 @@ export default defineConfig({
         },
       },
       {
+        files: ["**/*.test.{js,mjs,ts,tsx}"],
+        jsPlugins: [{ name: "test-bodies", specifier: "./scripts/lint/test-bodies.mjs" }],
+        rules: {
+          "test-bodies/require-aaa": "error",
+        },
+      },
+      {
         files: ["packages/*/src/**", "apps/frontend/src/**"],
         rules: { "import/no-nodejs-modules": "error" },
       },

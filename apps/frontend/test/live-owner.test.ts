@@ -57,7 +57,7 @@ it("after a reconnect mutations wait until every held scope applies a new snapsh
   // Act
   live.sessions[1]?.subscriptions[0]?.message(checked("later"));
 
-  // Assert: the cached value stays visible, but a change is not a snapshot.
+  // Assert
   expect(live.owner.view(connectionScope.key)).toMatchObject({
     value: { state: "ready", checkedAt: null },
     synchronized: false,
