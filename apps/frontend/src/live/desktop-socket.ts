@@ -1,5 +1,6 @@
 import { livePortMessage } from "@agent-easel/contracts/desktop-bridge";
 import { desktopBridge } from "../desktop-bridge.ts";
+import { randomId } from "../lib/ids.ts";
 
 type LiveDelivery =
   | { readonly type: "open" }
@@ -29,7 +30,7 @@ class DesktopLiveSocket extends EventTarget {
   onclose: ((event: CloseEvent) => void) | null = null;
 
   private port: MessagePort | null = null;
-  private readonly nonce = crypto.randomUUID();
+  private readonly nonce = randomId();
 
   constructor(url: string | URL) {
     super();

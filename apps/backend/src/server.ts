@@ -55,7 +55,12 @@ import { runtimeMcpHandler } from "./runtime-mcp.ts";
 import { remoteAccessController } from "./remote-listener.ts";
 import { serverUpdateRoutes, type ApplicationUpdates } from "./server-update-routes.ts";
 import { startLiveTransport, type LiveTransport } from "./live-transport.ts";
-import { routeTable, type RouteEntries, type RouteTable } from "./route-table.ts";
+import {
+  routeTable,
+  type HostOnlyRouteEntries,
+  type RouteEntries,
+  type RouteTable,
+} from "./route-table.ts";
 
 export type { ApplicationUpdates } from "./server-update-routes.ts";
 
@@ -311,7 +316,9 @@ function connectionRoutes(factory: AgentEasel): RouteEntries<typeof connectionOp
  * credentials and access policy, its Test may be charged, and its check and On/Off switch connect
  * to Discord: approved clients can neither read nor change it.
  */
-function chatControlRoutes(factory: AgentEasel): RouteEntries<typeof chatControlOperations> {
+function chatControlRoutes(
+  factory: AgentEasel,
+): HostOnlyRouteEntries<typeof chatControlOperations> {
   return {
     getChatModelSettings: {
       hostOnly: true,

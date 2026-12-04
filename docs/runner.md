@@ -299,7 +299,7 @@ worker reports.
   sending nothing and resuming no worker.
 
 Report metadata retains fingerprints and references, not a second message archive.
-[Block ids](t3-integration.md#factory-mcp-and-block-ids) defines the tool contract.
+[Block ids](t3-integration.md#agenteasel-mcp-and-block-ids) defines the tool contract.
 
 ## Worker thread completion
 
@@ -388,7 +388,7 @@ not secure erasure.
 
 ### Worker provenance
 
-Every Handoff, and the launch or send it becomes, records the [worker provenance](../GLOSSARY.md#worker-provenance)
+Every Handoff, and the launch or send it becomes, records the [worker provenance](../GLOSSARY.md)
 of the message it carries: the worker's thread binding and, when known, the Block activation whose result the message
 is, within the Handoff's Run. An accepted Final result sets both: its activation, and the Block's bound worker or, for a
 Continuation's result, the thread its prompt ran on. A Human occurrence reads both from the incoming delivery it was
@@ -421,7 +421,7 @@ settled natively while a Continuation is sent or a message waits.
 
 ### Revisit instructions
 
-An Agent block's [Revisit instruction](../GLOSSARY.md#revisit-instruction), captured with the Flow revision at Start,
+An Agent block's [Revisit instruction](../GLOSSARY.md), captured with the Flow revision at Start,
 goes to every visit of that Block after the first: returns with an Agent's result, Human answers, Wait arrivals and Condition
 selections. It is
 composed only where such an arrival becomes a repeated activation of the Agent block. The shared send builder that
@@ -523,7 +523,7 @@ Before an arrival is recorded, AgentEasel checks that the captured block is stil
 
 ### Condition arrivals
 
-A [Condition arrival](../GLOSSARY.md#condition-arrival) is one distinct delivery a Condition accepts. Its number counts from 1
+A [Condition arrival](../GLOSSARY.md) is one distinct delivery a Condition accepts. Its number counts from 1
 per Run and Condition, shared by every incoming wire and worker, and is never reset: not by a Human answer, restart, automatic
 settlement or the Run's return to Active. Start records each captured Condition's count at 0.
 
@@ -574,12 +574,12 @@ only later Runs.
 
 ### Reaching an ending
 
-A Handoff into an [ending](../GLOSSARY.md#ending) is created, held and released like any Handoff: a Final result's waits
+A Handoff into an [ending](../GLOSSARY.md) is created, held and released like any Handoff: a Final result's waits
 for its source worker thread to finish, and a Human answer's, Wait forwarding's, Condition selection's or pass-through's is
 released when created. Its recipient is the Finish block, which has no worker and is not a Block of the Run's reads; Run
 detail lists the delivery among its intents. Accepting a released one sends nothing to T3 Code and is one guarded transaction
 under the owner, open gate, live authorization context and, unless the release is durable, the release generation. It
-records the [Run result](../GLOSSARY.md#run-result), closes the handoff gate for good, cancels every other delivery into an
+records the [Run result](../GLOSSARY.md), closes the handoff gate for good, cancels every other delivery into an
 ending that is still pending and a pending [Run title generation](#run-title-generations), appends one `ending-reached`
 event naming the ending, acknowledges the delivery and advances the generation. A replay of the accepted delivery answers its original acceptance. A failure before commit records
 nothing and the next dispatch pass retries, as for a Condition.

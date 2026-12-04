@@ -40,6 +40,8 @@ export default defineConfig({
         dependsOn: [
           "format:check",
           "check:e2e-configs",
+          "check:migrations",
+          "check:repo-invariants",
           "check:product-name",
           "check:scenarios",
           "gate:fallow",
@@ -130,7 +132,10 @@ export default defineConfig({
       {
         files: ["**/*.test.{js,mjs,ts,tsx}", "tests/*.e2e.ts"],
         jsPlugins: [{ name: "test-bodies", specifier: "./scripts/lint/test-bodies.mjs" }],
-        rules: { "test-bodies/straight-line": "error" },
+        rules: {
+          "test-bodies/straight-line": "error",
+          "test-bodies/no-focused-or-skipped": "error",
+        },
       },
       {
         files: ["packages/*/src/**", "apps/frontend/src/**"],
@@ -169,7 +174,13 @@ export default defineConfig({
       },
       {
         files: ["apps/frontend/src/**"],
+        jsPlugins: [{ name: "frontend-rules", specifier: "./scripts/lint/frontend-rules.mjs" }],
         rules: {
+          "frontend-rules/no-native-select": "error",
+          "frontend-rules/no-arbitrary-font-size": "error",
+          "frontend-rules/no-raw-color-utility": "error",
+          "frontend-rules/no-crypto-random-uuid": "error",
+          "frontend-rules/no-lucide-namespace-import": "error",
           "no-restricted-imports": [
             "error",
             {
@@ -181,6 +192,19 @@ export default defineConfig({
                     "The browser uses shared contracts and its transport, not host implementation.",
                 },
               ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["apps/backend/src/chat-control/**"],
+        rules: {
+          "no-restricted-globals": [
+            "error",
+            {
+              name: "process",
+              message:
+                "Chat control must not read server environment variables such as OPENAI_* or ANTHROPIC_*.",
             },
           ],
         },

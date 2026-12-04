@@ -191,7 +191,7 @@ The MCP server an AgentEasel server serves at `/mcp` on its host-local listener.
 _Avoid_: bridge (the retired stdio copy installed per harness).
 
 **T3 Code Run update**:
-A short queued message AgentEasel sends to the T3 Code conversation that started a Run through `factory_start_run`, after the user opted in at the Start review and AgentEasel found that conversation's own Start call in T3 Code's activity record. It names only the Run and the event: new Needs input or Problem attention, or a confirmed settlement. See [T3 Code Run updates](docs/t3-integration.md#t3-run-updates).
+A short queued message AgentEasel sends to the T3 Code conversation that started a Run through `factory_start_run`, after the user opted in at the Start review and AgentEasel found that conversation's own Start call in T3 Code's activity record. It names only the Run and the event: new Needs input or Problem attention, or a confirmed settlement. See [T3 Code Run updates](docs/t3-integration.md#t3-code-run-updates).
 _Avoid_: notification (the desktop's), originating thread (Chat control's Discord thread).
 
 **Block activation**:

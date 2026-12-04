@@ -98,7 +98,7 @@ notice and recovery are described with it.
 
 ## Ownership
 
-Every Flow and Agent is a [global Flow or global Agent](../GLOSSARY.md#global-flow--global-agent) or is owned by one
+Every Flow and Agent is a [global Flow or global Agent](../GLOSSARY.md) or is owned by one
 Project, referenced by its AgentEasel Project identity, so two clones of one repository are distinct owners and a rename or move
 in T3 Code keeps ownership. The owning Project belongs to the definition, not to its revisions: a save appends a revision and never
 changes it, and Runs capture revisions without an owner. The [ADR](adr/0001-project-ownership-instead-of-per-project-flow-overlays.md)
@@ -260,7 +260,7 @@ as a disabled row tagged **No AgentEasel reporting**, so it cannot be chosen. Ne
 
 The Worker is optional. **Remove worker** in **More actions** is the deliberate way back to Needs a model. When the draft has Project overrides, the action asks to remove them with the Worker. Confirming removes both from the draft, and **Save** stores those changes in the next revision. A save whose environment, provider or model is not chosen stores
 no execution settings rather than a partial one, so an Agent can be saved before T3 Code offers a supported provider. Such an
-Agent shows [**Needs a model**](../GLOSSARY.md#needs-a-model) in the Agent list, in the block library, on the block
+Agent shows [**Needs a model**](../GLOSSARY.md) in the Agent list, in the block library, on the block
 inspector's worker line (which links to the Agent) and as a neutral tag on its Flow canvas blocks, never presented as an
 execution state; its Worker picker reads **Needs a model** in the attention color with the attention border, one Warning card
 reads **Needs a model** — "Flows that use this Agent can’t start until it has one.", it opens
@@ -272,7 +272,7 @@ and a `modelOptions` list) or an explicit `null`, so an omitted key or a partial
 `modelOptions`, is a validation error. A `null` execution skips the reporting-support check.
 
 **Project overrides.** A global Agent's Worker picker lists **Project overrides** under the Worker settings
-([Project override](../GLOSSARY.md#project-override), [ADR](adr/0002-project-overrides-of-global-agent-execution-settings.md)):
+([Project override](../GLOSSARY.md), [ADR](adr/0002-project-overrides-of-global-agent-execution-settings.md)):
 one row per Project, its name in brand cyan (the attention color while the Project is unavailable), its display summary and a
 remove icon button. A row opens the override in its dialog to edit it, and the remove button takes it out of the draft.
 **Override for a Project…**, one left-aligned row with its plus icon, opens a centred dialog with the same label/control rows,
@@ -377,7 +377,7 @@ shows on the panel only), and its footer **Remove block**. It holds no explanato
 **Agent** picker with the Agent's model summary and **Open Agent**, **On revisit** (**Keep context** or **Fresh context**), **Revisit instruction (optional)**, **Exits** with each exit's targets and **Hide** /
 **Show**, and **Local exits** with **Add local exit**. The picker lists only the Agents this Flow may place, those without a model disabled at the bottom.
 Prompts, execution settings and exits belong to the Agent, and two blocks may share a definition. Besides Flow-local and hidden exits, a block's
-one override is its optional [Revisit instruction](../GLOSSARY.md#revisit-instruction): two blocks sharing a reviewer Agent can play different loop roles, such as a single check and a
+one override is its optional [Revisit instruction](../GLOSSARY.md): two blocks sharing a reviewer Agent can play different loop roles, such as a single check and a
 correction loop, without duplicating the Agent and letting the copies drift apart. It is deliberately narrow: there is no first-visit block prompt and no execution, model or exit-definition
 override, so any other variant is a new or duplicated Agent. Clicking empty canvas, ✕ or Escape closes the panel. Blocks show kind, Agent, an input port and one port per exit with the exit's
 name in the secondary text colour, and multiple incoming connections each anchor to their own
@@ -400,7 +400,7 @@ opens its settings with a **Starts** target select. The Agent blocks it connects
 
 A Flow can also have one **Finish block** (**FINISH** / **Finish** / *N* endings). It is optional: **Finish** in the library's Steps adds it
 while the Flow has none, at the drop point or, when activated, right of the other blocks, and selects it. It is moved like a block, and
-**Remove block** in its settings removes it with its endings and their wires; ⌘Z restores them. A Flow without one has no endings. Each [ending](../GLOSSARY.md#ending) is a row with its own labelled input port on the
+**Remove block** in its settings removes it with its endings and their wires; ⌘Z restores them. A Flow without one has no endings. Each [ending](../GLOSSARY.md) is a row with its own labelled input port on the
 left edge, in ending order: the one exception to one input port per incoming wire, so several wires converge on their ending's port. Without
 endings the block reads **No endings** with the hint **Add endings in its settings**. Selecting it opens **Finish** settings: a short
 explanation, one card per ending with **Name**, **Description**, **Output** (**None**, **Optional** or **Required**), **Output desc.** (hidden
@@ -469,7 +469,7 @@ select; sources change only by wiring. **Needs 2 sources** marks its source port
 the error colour, with the issue in the readiness list. The Flow input cannot connect to it. The rules are in
 [Validation](#validation).
 
-**Subflow.** A [Subflow](../GLOSSARY.md#subflow) places another saved Flow by its `flowId` (`kind: "subflow"`). Its exits are the referenced Flow's Finish endings by ending ID, so renaming an ending keeps every wire while removing an ending leaves a repairable broken wire (`subflow_exit_missing`); it has no Flow-local exits, hidden exits, Revisit instruction or workspace override (the top-level Run workspace applies). On the canvas, an expandable Subflow renders as a [`SubflowGroup`](design-system.md#which-component-for-which-pattern): a read-only in-place preview of the referenced Flow showing its inner Flow input (**Incoming message**) wired to its targets, its inner blocks and Finish, drawn-only ending routes to the outer right border, interactive outer left and right ports and a **Collapse** control in its header. Collapsing turns it into a compact block card with **Expand** and **Open Flow**; cyclic, over-budget, missing or unset Subflows auto-collapse with an error badge. Selecting a Subflow opens its settings panel with **Name**, the **Flow** picker (placeable Flows with cycle candidates disabled), **Open Flow**, read-only disclosures (**Workspace**, **Revision**, **Blocks inside**), **Exits** with target selects and ending expectations, **Broken wires** (one-click **Remove** repair) and **Issues inside** (linking directly to each affected nested Flow). The **Flow input** may connect to Subflows as well as Agent blocks, and Subflow exits may connect to any block or parent Finish ending. Removing a Flow is still allowed when another Flow places it: referencing parent Flows report `subflow_flow_missing` and keep their repairable wires.
+**Subflow.** A [Subflow](../GLOSSARY.md) places another saved Flow by its `flowId` (`kind: "subflow"`). Its exits are the referenced Flow's Finish endings by ending ID, so renaming an ending keeps every wire while removing an ending leaves a repairable broken wire (`subflow_exit_missing`); it has no Flow-local exits, hidden exits, Revisit instruction or workspace override (the top-level Run workspace applies). On the canvas, an expandable Subflow renders as a [`SubflowGroup`](design-system.md#which-component-for-which-pattern): a read-only in-place preview of the referenced Flow showing its inner Flow input (**Incoming message**) wired to its targets, its inner blocks and Finish, drawn-only ending routes to the outer right border, interactive outer left and right ports and a **Collapse** control in its header. Collapsing turns it into a compact block card with **Expand** and **Open Flow**; cyclic, over-budget, missing or unset Subflows auto-collapse with an error badge. Selecting a Subflow opens its settings panel with **Name**, the **Flow** picker (placeable Flows with cycle candidates disabled), **Open Flow**, read-only disclosures (**Workspace**, **Revision**, **Blocks inside**), **Exits** with target selects and ending expectations, **Broken wires** (one-click **Remove** repair) and **Issues inside** (linking directly to each affected nested Flow). The **Flow input** may connect to Subflows as well as Agent blocks, and Subflow exits may connect to any block or parent Finish ending. Removing a Flow is still allowed when another Flow places it: referencing parent Flows report `subflow_flow_missing` and keep their repairable wires.
 
 **Condition.** A Condition routes each arrival by its arrival number at that block: an ordered list of rules
 **From arrival *N* onward → *output***, each with its own stably identified, named output, followed by the fixed, mandatory
@@ -591,7 +591,7 @@ browser close and reload use the standard browser warning. A fresh link to a mis
 
 ## Triggers
 
-**Studio → Triggers** (`/studio/triggers`) manages the [Triggers](../GLOSSARY.md#trigger) that start Flows for a
+**Studio → Triggers** (`/studio/triggers`) manages the [Triggers](../GLOSSARY.md) that start Flows for a
 Project's GitHub issues. What a check reads, admits and starts, and the decisions behind it, are described in
 [Starting from a Trigger](runs.md#starting-from-a-trigger). Approved clients have the same full management as the
 host; readiness, review and checks always run on the AgentEasel host with its `gh` login.
@@ -613,7 +613,7 @@ Turning a switch on opens the [review](#reviewing-what-starts); turning it off s
   repository, which widens what can start, so saving it goes through the review and **Apply and check**. AgentEasel
   accepts a changed repository only while it is the one the Project's folder names at save time.
 - **GitHub issue query**, prefilled `label:factory:ready author:@me`. It must contain exactly one positive `label:`
-  qualifier, shown below the field as the [ready label](../GLOSSARY.md#ready-label) that the worker removes when it
+  qualifier, shown below the field as the [ready label](../GLOSSARY.md) that the worker removes when it
   claims the issue, together with the login `@me` resolves to right now. Save refuses a query without exactly one
   usable label, with a comma list, negation or `no:label` as the ready label, with OR or parentheses around it, or with a
   scope qualifier (`repo:`, `org:`, `user:`, `is:`, `state:`, `type:`, `project:`); AgentEasel always adds the
@@ -839,7 +839,7 @@ issues use `workspace.*` paths. A save that omits `workspace` keeps the saved se
 Blocks have stable IDs, position and name. On create or save, positions are optional for every block, the Flow input and the Finish block. If any position is omitted, the backend arranges the whole graph with the same ELK layout as [Auto-arrange](#automatic-layout-and-canvas-view), replacing even the supplied positions. Fully positioned graphs are saved as given. Saved graphs always include all positions; Studio sends them all, so its saves preserve the draft's layout.
 
 An Agent block adds `agentId`, `hiddenExitIds` (inherited exit IDs it hides), `localExits`, `revisitInstruction` and `revisitContext`. `revisitInstruction` is its
-[Revisit instruction](../GLOSSARY.md#revisit-instruction): plain text up to 120,000 characters, optional on create and save, stored trimmed,
+[Revisit instruction](../GLOSSARY.md): plain text up to 120,000 characters, optional on create and save, stored trimmed,
 and empty when omitted or whitespace-only. `revisitContext` is `"keep"` (the default when omitted) or `"fresh"`, choosing whether later visits continue the existing provider session or start a fresh session on the worker thread without earlier context. Readiness never requires either or warns about them, even on a block that cannot be revisited. A Human block has
 no exit fields. A Wait block adds `duration`: `{amount, unit}` with any finite number as `amount` and `unit` `minutes`,
 `hours` or `days`, or `null` while the draft has none; a Continuation adds `prompt` (stored trimmed, up to 120,000 characters, empty only in a draft). Each has one fixed, unnamed exit with ID `output`. An exit is `{id, name, description, messageRequired}`, with IDs scoped to their block; runtime consumers enforce a non-empty message when
@@ -856,7 +856,7 @@ Every graph carries exactly one `flowInput`: a canvas `position` and the `target
 #### Finish block
 
 A saved graph carries at most one `finish`: a canvas `position` and its ordered `endings`, each
-`{id, name, description, output, outputDescription}` ([Ending](../GLOSSARY.md#ending)). `output` is `none`, `optional` or
+`{id, name, description, output, outputDescription}` ([Ending](../GLOSSARY.md)). `output` is `none`, `optional` or
 `required`; `outputDescription` says what the output should contain and is empty when unset. A wire into an ending is
 `{sourceBlockId, exitId, targetBlockId: "finish", targetEndingId}`; the API uses `targetEndingId` to distinguish an ending
 from an ordinary Block target, including a Block whose ID is `finish`. Any exit or output may enter an ending, including Human **Approve** and **Request changes**, Wait and

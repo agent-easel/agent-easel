@@ -120,7 +120,7 @@ harness session; `agenteasel-runs` is the deliberate exception and may load on i
   that confirmation is the skill's instruction, not a server check. While
   **Generate Run titles** is on, its review adds one line saying the title may be
   replaced by a generated title. In a T3 Code thread that reports its `currentThreadId`,
-  the review also offers [T3 Code Run updates](t3-integration.md#t3-run-updates) to this
+  the review also offers [T3 Code Run updates](t3-integration.md#t3-code-run-updates) to this
   conversation, names that destination and says each update can start a model turn;
   after an explicit opt-in the skill binds them once the Run is accepted, and
   otherwise the user asks for the Run's status with `factory_read_run`.
@@ -128,7 +128,7 @@ harness session; `agenteasel-runs` is the deliberate exception and may load on i
   explores the repository and its tracker, proposes an "in progress" label (default
   `factory:in-progress`), shows a draft of every change and writes only after you
   confirm. It makes the claim operation in the repository's tracker document remove the
-  [ready label](../GLOSSARY.md#ready-label) named in the Run's start data (`factory:ready`
+  [ready label](../GLOSSARY.md) named in the Run's start data (`factory:ready`
   when it names none) and add the "in progress" label, documents the ready label, and
   creates `factory:ready` and the "in progress" label in the tracker when they are missing.
   It creates no [Trigger](studio.md#triggers) itself; its report offers to create one with

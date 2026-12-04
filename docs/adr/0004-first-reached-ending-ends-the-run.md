@@ -1,7 +1,7 @@
 # The first reached ending ends the Run; Subflow results are the invoked Flow's endings
 
-A Flow declares its intended outcomes as named endings on its one [Finish block](../../GLOSSARY.md#finish-block).
-The first delivery into an ending that the Run accepts becomes the Run's one [Run result](../../GLOSSARY.md#run-result),
+A Flow declares its intended outcomes as named endings on its one [Finish block](../../GLOSSARY.md).
+The first delivery into an ending that the Run accepts becomes the Run's one [Run result](../../GLOSSARY.md),
 closes the handoff gate for good, and stops and settles the Run through the confirmed manual-settlement path, authorized
 by the Flow and recorded as `finish` ([Reaching an ending](../runner.md#reaching-an-ending)). Factory stops every other
 branch without asking, cancels their pending work and never returns the Run to Active. A Flow without endings, and a Run

@@ -85,8 +85,8 @@ T3 Code owns the fetch and checkout during [worktree preparation](runner.md#run-
 - **Captured definitions.** The Run keeps its immutable input and references the Flow revision it started with, including
   its workspace setting, and the revision of every Agent that Flow references, frozen at Start. Every read and every later activation, also after restart,
   uses those revisions: the full graph and each Agent's prompt, settings and labels, a global Agent's settings being its
-  [Project override](../GLOSSARY.md#project-override) for the Run's Project when it has one. Captured execution settings are always
-  complete: Start rejects a Flow that places an Agent that [Needs a model](../GLOSSARY.md#needs-a-model) through its
+  [Project override](../GLOSSARY.md) for the Run's Project when it has one. Captured execution settings are always
+  complete: Start rejects a Flow that places an Agent that [Needs a model](../GLOSSARY.md) through its
   readiness (`agent_model_required`), and a launch or recovery never reads a model-less revision. Agent edits need no Flow save: the next
   Start uses the current saved Agents. Later edits and removals affect only future Runs, and so do later owner changes
   and the owning Project becoming unavailable. Captured definitions carry no owner, so Run detail and the Run list
@@ -252,7 +252,7 @@ runtime tools to watch progress. It follows the Run with `factory_read_run` and 
 
 ### Starting from a Trigger
 
-A [Trigger](../GLOSSARY.md#trigger) starts Runs for a Project's GitHub issues without anyone composing them.
+A [Trigger](../GLOSSARY.md) starts Runs for a Project's GitHub issues without anyone composing them.
 It is set up and managed in [Studio → Triggers](studio.md#triggers); this section describes what a check does.
 
 - **Check.** A check of a GitHub Issues Trigger first confirms that its Project is still host-local, its Flow exists, is
@@ -315,7 +315,7 @@ It is set up and managed in [Studio → Triggers](studio.md#triggers); this sect
   fenced by the acceptance re-check, so no Start is accepted afterwards. Runs it already started keep running and keep
   their origin.
 
-**Started from.** A Trigger-started Run stores its [Run origin](../GLOSSARY.md#run-origin) when Start accepts it: the
+**Started from.** A Trigger-started Run stores its [Run origin](../GLOSSARY.md) when Start accepts it: the
 Trigger's name and id, the repository, the issue's number, id and URL, and its title as captured at Start. The top bar
 meta line shows **Started from Trigger “name” · repo#N** (the repository name without its owner), the Run overview in the inspector has a **Started from**
 section with the Trigger name and the issue linked to its stored URL, and the sidebar hover card adds the same line.
@@ -522,7 +522,7 @@ fixed Human exits their old exits were mapped to.
   same panel under **‹ Overview Esc**, its icon, name, reference and state: its Attention card first, without a status row or
   Technical details (answers and Problem actions work here), its working report,
   the results handed off to an Agent block (**Received**), activations, the Agent block's
-  [Revisit instruction](../GLOSSARY.md#revisit-instruction) and fresh-context revisit setting as captured at Start (read-only, and only when set;
+  [Revisit instruction](../GLOSSARY.md) and fresh-context revisit setting as captured at Start (read-only, and only when set;
   the execution canvas never shows them, and the exact composed turn stays in the worker thread), exits with each one's
   consequence (**ends branch** or **→ *Block***), and its T3 Code thread, execution, pending Problem reasons and observation under a
   closed **Technical details** section at the bottom. Pressing the Flow input's
@@ -848,7 +848,7 @@ worker of the message it answered. An authorized participant can also answer one
 ## Waits
 
 Each delivery released to a Wait becomes its own arrival: AgentEasel keeps its message and the
-[worker provenance](../GLOSSARY.md#worker-provenance) it carries (the T3 Code thread and, when known, the Block activation that produced it) and fixes an absolute deadline, counted from the
+[worker provenance](../GLOSSARY.md) it carries (the T3 Code thread and, when known, the Block activation that produced it) and fixes an absolute deadline, counted from the
 moment the incoming handoff was released, after the source worker's thread finished, not from the report. Parallel arrivals
 and repeated visits keep their own messages and deadlines and never join. At its deadline AgentEasel forwards the arrival on its
 own, with no open window and no worker: every recipient of the Wait's output gets the unchanged message, and an unconnected
