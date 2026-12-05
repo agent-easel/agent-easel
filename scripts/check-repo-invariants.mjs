@@ -107,11 +107,19 @@ export function checkMarkdownLinks(fileMap) {
   return issues;
 }
 
-function findSectionRangePins(path, section, deps) {
+const exactVersionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+function findInexactPins(path, section, deps, workspaceNames) {
   const issues = [];
-  for (const [dep, range] of Object.entries(deps ?? {})) {
-    if (typeof range === "string" && (range.startsWith("^") || range.startsWith("~"))) {
-      issues.push(`${path}: ${section}.${dep} must use an exact pin, found "${range}"`);
+  for (const [dep, specifier] of Object.entries(deps ?? {})) {
+    const valid = workspaceNames.has(dep)
+      ? specifier === "workspace:*"
+      : typeof specifier === "string" && exactVersionPattern.test(specifier);
+    if (!valid) {
+      const expected = workspaceNames.has(dep) ? '"workspace:*"' : "an exact version";
+      issues.push(
+        `${path}: ${section}.${dep} must use ${expected}, found ${JSON.stringify(specifier)}`,
+      );
     }
   }
   return issues;
@@ -133,9 +141,12 @@ export function checkPackageInvariants(packages, manifestVersion) {
     );
   }
 
+  const workspaceNames = new Set(
+    [...packages.values()].map((pkg) => pkg.name).filter((name) => typeof name === "string"),
+  );
   for (const [path, pkg] of packages.entries()) {
     for (const section of depSections) {
-      issues.push(...findSectionRangePins(path, section, pkg[section]));
+      issues.push(...findInexactPins(path, section, pkg[section], workspaceNames));
     }
   }
   return issues;

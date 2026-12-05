@@ -5,6 +5,7 @@ import { APPEARANCE_COLOR_TOKENS } from "@agent-easel/contracts";
 
 function extractCssBlock(css: string, selector: string): string {
   const start = css.indexOf(selector);
+  if (start === -1) throw new Error(`styles.css has no "${selector}" block`);
   const openBrace = css.indexOf("{", start);
   let depth = 0;
   for (let index = openBrace; index < css.length; index++) {
@@ -14,7 +15,7 @@ function extractCssBlock(css: string, selector: string): string {
       if (depth === 0) return css.slice(openBrace + 1, index);
     }
   }
-  return "";
+  throw new Error(`styles.css "${selector}" block is not closed`);
 }
 
 function declaredCustomProperties(block: string): Set<string> {
@@ -53,4 +54,15 @@ it("every contract appearance color token is defined in Dark, Light, and @theme 
   expect(missingInLight).toStrictEqual([]);
   expect(missingInTheme).toStrictEqual([]);
   expect(extraInTheme).toStrictEqual([]);
+});
+
+it("token extraction rejects a stylesheet whose Light block is missing", () => {
+  // Arrange
+  const css = ":root {\n  --surface: #000;\n}\n";
+
+  // Act
+  const extractLight = () => extractCssBlock(css, ':root[data-appearance="light"] {');
+
+  // Assert
+  expect(extractLight).toThrow('styles.css has no ":root[data-appearance="light"] {" block');
 });

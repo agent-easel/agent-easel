@@ -48,5 +48,48 @@ await test("flags desktop version drift and non-exact dependency ranges", () => 
   // Assert
   assert.equal(issues.length, 2);
   assert.match(issues[0], /version mismatch/);
-  assert.match(issues[1], /exact pin/);
+  assert.match(issues[1], /electron must use an exact version, found "\^35\.0\.0"/);
+});
+
+await test("rejects floating external ranges and tags but accepts exact versions and workspace links", () => {
+  // Arrange
+  const packages = new Map([
+    [
+      "package.json",
+      {
+        name: "root",
+        version: "1.0.1",
+        devDependencies: { a: ">=4.1.2", b: "*", c: "4.x", d: "latest", e: "~1.2.3" },
+      },
+    ],
+    [
+      "packages/contracts/package.json",
+      { name: "@agent-easel/contracts", dependencies: { effect: "4.1.2", pre: "1.0.0-beta.3" } },
+    ],
+    [
+      "apps/backend/package.json",
+      {
+        name: "@agent-easel/backend",
+        dependencies: { "@agent-easel/contracts": "workspace:*", outside: "workspace:*" },
+      },
+    ],
+    [
+      "apps/frontend/package.json",
+      { name: "@agent-easel/frontend", dependencies: { "@agent-easel/contracts": "workspace:^" } },
+    ],
+  ]);
+
+  // Act
+  const issues = checkPackageInvariants(packages, "1.0.1");
+
+  // Assert
+  assert.deepEqual(issues, [
+    'package.json: devDependencies.a must use an exact version, found ">=4.1.2"',
+    'package.json: devDependencies.b must use an exact version, found "*"',
+    'package.json: devDependencies.c must use an exact version, found "4.x"',
+    'package.json: devDependencies.d must use an exact version, found "latest"',
+    'package.json: devDependencies.e must use an exact version, found "~1.2.3"',
+    'apps/backend/package.json: dependencies.outside must use an exact version, found "workspace:*"',
+    'apps/frontend/package.json: dependencies.@agent-easel/contracts must use "workspace:*", found "workspace:^"',
+  ]);
 });

@@ -89,8 +89,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Beta builds a main commit, so its first parent is the released history.
       - env:
           FACTORY_COMMENT_BASE: HEAD~1
+          FACTORY_MIGRATION_BASE: HEAD~1
         run: pnpm check
 
   journeys:

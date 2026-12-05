@@ -63,22 +63,52 @@ const noRawColorUtility = {
   },
 };
 
+const browserGlobals = new Set(["globalThis", "window", "self"]);
+
+function staticPropertyName(node) {
+  if (!node.computed) return node.property.type === "Identifier" ? node.property.name : undefined;
+  const key = node.property;
+  if (key.type === "Literal" && typeof key.value === "string") return key.value;
+  if (key.type === "TemplateLiteral" && key.expressions.length === 0) {
+    return key.quasis[0].value.cooked;
+  }
+  return undefined;
+}
+
+function isGlobalCryptoObject(node) {
+  if (node.type === "Identifier") return node.name === "crypto";
+  return (
+    node.type === "MemberExpression" &&
+    node.object.type === "Identifier" &&
+    browserGlobals.has(node.object.name) &&
+    staticPropertyName(node) === "crypto"
+  );
+}
+
 const noCryptoRandomUuid = {
   create(context) {
+    const report = (node) =>
+      context.report({
+        node,
+        message:
+          "Use randomId() from src/lib/ids.ts instead of crypto.randomUUID(), which requires a secure context.",
+      });
     return {
       MemberExpression(node) {
-        const isCrypto = node.object.type === "Identifier" && node.object.name === "crypto";
-        const isRandomUuid =
-          !node.computed &&
-          node.property.type === "Identifier" &&
-          node.property.name === "randomUUID";
-        if (isCrypto && isRandomUuid) {
-          context.report({
-            node,
-            message:
-              "Use randomId() from src/lib/ids.ts instead of crypto.randomUUID(), which requires a secure context.",
-          });
-        }
+        if (isGlobalCryptoObject(node.object) && staticPropertyName(node) === "randomUUID")
+          report(node);
+      },
+      VariableDeclarator(node) {
+        if (node.id.type !== "ObjectPattern" || !node.init || !isGlobalCryptoObject(node.init))
+          return;
+        const destructured = node.id.properties.some(
+          (property) =>
+            property.type === "Property" &&
+            (property.computed
+              ? property.key.type === "Literal" && property.key.value === "randomUUID"
+              : property.key.type === "Identifier" && property.key.name === "randomUUID"),
+        );
+        if (destructured) report(node);
       },
     };
   },

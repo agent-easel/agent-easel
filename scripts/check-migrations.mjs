@@ -6,38 +6,71 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const migrationsRelDir = "apps/backend/src/migrations";
 const migrationNamePattern = /^\d{3}_[a-z0-9_]+\.sql$/;
-const explicitTransactionPattern =
-  /^(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE|TRANSACTION))?|COMMIT|END\s+TRANSACTION|ROLLBACK)\b/i;
-const createTriggerPattern = /^CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i;
+const transactionKeywords = new Set(["BEGIN", "COMMIT", "END", "ROLLBACK"]);
+const quoteClosers = { "'": "'", '"': '"', "`": "`", "[": "]" };
+const commentOrQuotedTextPattern =
+  /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`(?:[^`]|``)*`?|\[[^\]]*\]?/g;
 
-function stripSqlNoise(chunk) {
-  return chunk
-    .replace(/--[^\n]*/g, "")
-    .replace(/'(?:''|[^'])*'/g, "''")
-    .trim();
+function blankCommentsAndQuotedText(sql) {
+  return sql.replace(commentOrQuotedTextPattern, (match) =>
+    match[0] in quoteClosers ? `${match[0]}${quoteClosers[match[0]]}` : " ",
+  );
 }
 
-function validateTriggerChunk(clean) {
-  const match = /\bEND\s*;?\s*$/i.exec(clean);
-  if (!match) return "trigger chunk must end with END";
-  const bodyBeforeEnd = clean.slice(0, match.index);
-  const openBegins = (bodyBeforeEnd.match(/\bBEGIN\b/gi) ?? []).length;
-  if (openBegins === 0) return "trigger chunk missing BEGIN";
-  return null;
+function isTriggerStart(words) {
+  const [first, second, third] = words;
+  if (first !== "CREATE") return false;
+  return (
+    second === "TRIGGER" || ((second === "TEMP" || second === "TEMPORARY") && third === "TRIGGER")
+  );
 }
 
-function validateChunk(clean) {
-  if (!clean) return null;
-  if (explicitTransactionPattern.test(clean)) {
-    return "must not contain explicit BEGIN/COMMIT/ROLLBACK statements";
+function trackTriggerBody(statement, word) {
+  if (word === "CASE") statement.caseDepth++;
+  else if (word === "END" && statement.caseDepth > 0) statement.caseDepth--;
+  else if (word === "BEGIN" && !statement.opened) {
+    statement.opened = true;
+    statement.inBody = true;
+  } else if (word === "END" && statement.inBody) {
+    statement.inBody = false;
+    statement.closed = true;
   }
-  if (createTriggerPattern.test(clean)) {
-    return validateTriggerChunk(clean);
+}
+
+function addWord(statement, word) {
+  statement.words.push(word);
+  if (statement.words.length <= 3 && isTriggerStart(statement.words)) statement.trigger = true;
+  if (statement.trigger) trackTriggerBody(statement, word);
+}
+
+function splitStatementsKeepingTriggerBodies(sql) {
+  const statements = [];
+  let current = null;
+  for (const [token] of blankCommentsAndQuotedText(sql).matchAll(/[A-Za-z_][A-Za-z0-9_$]*|;/g)) {
+    if (token === ";") {
+      if (!current?.inBody) current = null;
+      continue;
+    }
+    if (!current || current.closed) {
+      current = { words: [], trigger: false, caseDepth: 0, opened: false, closed: false };
+      statements.push(current);
+    }
+    addWord(current, token.toUpperCase());
   }
-  const withoutTrailingSemicolon = clean.endsWith(";") ? clean.slice(0, -1) : clean;
-  if (withoutTrailingSemicolon.includes(";")) {
+  return statements;
+}
+
+function validateChunk(sql) {
+  const statements = splitStatementsKeepingTriggerBodies(sql);
+  if (statements.some((statement) => transactionKeywords.has(statement.words[0]))) {
+    return "must not contain explicit BEGIN/COMMIT/END/ROLLBACK statements";
+  }
+  if (statements.length > 1) {
     return "multiple SQL statements in one chunk (separate with -- statement-breakpoint)";
   }
+  const [statement] = statements;
+  if (statement?.trigger && !statement.opened) return "trigger chunk missing BEGIN";
+  if (statement?.trigger && !statement.closed) return "trigger chunk must end with END";
   return null;
 }
 
@@ -60,7 +93,7 @@ export function validateMigrationFiles(entries) {
 
     const chunks = sql.split(/^-- statement-breakpoint\s*$/m);
     for (let index = 0; index < chunks.length; index++) {
-      const error = validateChunk(stripSqlNoise(chunks[index]));
+      const error = validateChunk(chunks[index]);
       if (error) {
         issues.push(`${name} (chunk ${index + 1}): ${error}`);
       }
@@ -69,27 +102,38 @@ export function validateMigrationFiles(entries) {
   return issues;
 }
 
-function resolveBaseCommit(cwd) {
-  const envBase = process.env.FACTORY_COMMENT_BASE;
-  if (envBase && !/^0+$/.test(envBase)) return envBase;
+function git(cwd, args) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+
+export function resolveMigrationBase(cwd, env = process.env) {
+  const explicit = env.FACTORY_MIGRATION_BASE;
+  const ref = explicit && !/^0+$/.test(explicit) ? explicit : "origin/main";
+  const source = ref === explicit ? `FACTORY_MIGRATION_BASE=${explicit}` : "origin/main";
   try {
-    return execFileSync("git", ["merge-base", "origin/main", "HEAD"], {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    return git(cwd, ["merge-base", ref, "HEAD"]);
   } catch {
-    return null;
+    throw new Error(
+      `Cannot compare migrations with released history: ${source} has no merge base with HEAD. ` +
+        "Fetch main (git fetch origin main) or set FACTORY_MIGRATION_BASE to a released commit.",
+    );
   }
 }
 
 export function findMutatedReleasedMigrations(cwd, baseCommit) {
-  if (!baseCommit) return [];
-  const raw = execFileSync(
-    "git",
-    ["diff", "--name-status", "--diff-filter=MD", baseCommit, "--", migrationsRelDir],
-    { cwd, encoding: "utf8" },
-  );
+  const raw = git(cwd, [
+    "diff",
+    "--name-status",
+    "--no-renames",
+    "--diff-filter=a",
+    baseCommit,
+    "--",
+    migrationsRelDir,
+  ]);
   return raw
     .split("\n")
     .filter(Boolean)
@@ -105,11 +149,18 @@ function loadMigrations(cwd) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const formatIssues = validateMigrationFiles(loadMigrations(rootDir));
-  const mutationIssues = findMutatedReleasedMigrations(rootDir, resolveBaseCommit(rootDir));
-  const allIssues = [...formatIssues, ...mutationIssues];
-  if (allIssues.length > 0) {
-    console.error(`Migration check failed:\n${allIssues.map((line) => `  ${line}`).join("\n")}`);
-    process.exit(1);
+  try {
+    const formatIssues = validateMigrationFiles(loadMigrations(rootDir));
+    const mutationIssues = findMutatedReleasedMigrations(rootDir, resolveMigrationBase(rootDir));
+    const allIssues = [...formatIssues, ...mutationIssues];
+    if (allIssues.length > 0) {
+      console.error(`Migration check failed:\n${allIssues.map((line) => `  ${line}`).join("\n")}`);
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    console.error(
+      `Migration check failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
   }
 }

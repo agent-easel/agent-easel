@@ -77,6 +77,7 @@ export default defineConfig({
         cache: false,
       },
       "lint:comments": { command: "node scripts/check-comments.mjs", cache: false },
+      "check:migrations": { command: "node scripts/check-migrations.mjs", cache: false },
       // Tests and the build start only after the static checks pass: they would compete with
       // them for CPU, and a static failure makes their result moot.
       "gate:dynamic": { command: "true", dependsOn: ["test", "build"], cache: false },

@@ -122,36 +122,25 @@ const noFocusedOrSkipped = {
   },
 };
 
-const aaaOrder = ["Arrange", "Act", "Assert"];
+const aaaLabels = new Set(["Arrange", "Act", "Assert"]);
 
 function aaaLabelsInBody(node, sourceCode) {
-  const comments = sourceCode.getCommentsInside(node);
-  const found = [];
-  for (const comment of comments) {
-    if (comment.type !== "Line") continue;
-    const trimmed = comment.value.trim();
-    if (aaaOrder.includes(trimmed)) {
-      found.push(trimmed);
-    }
-  }
-  return found;
+  return sourceCode
+    .getCommentsInside(node)
+    .filter((comment) => comment.type === "Line" && aaaLabels.has(comment.value.trim()))
+    .map((comment) => comment.value.trim());
 }
 
 function aaaViolation(labels) {
-  const actCount = labels.filter((label) => label === "Act").length;
-  if (actCount > 1) {
+  if (labels.filter((label) => label === "Act").length > 1) {
     return "Use a single // Act block per test; split multiple behaviors into separate tests.";
   }
-  const hasAct = labels.includes("Act");
-  const hasAssert = labels.includes("Assert");
-  if (!hasAct || !hasAssert) {
+  if (!labels.includes("Act") || !labels.includes("Assert")) {
     return "Structure unit tests with explicit // Arrange, // Act, and // Assert blocks.";
   }
-  const arrangeIndex = labels.indexOf("Arrange");
-  const actIndex = labels.indexOf("Act");
-  const assertIndex = labels.lastIndexOf("Assert");
-  if ((arrangeIndex !== -1 && arrangeIndex > actIndex) || actIndex > assertIndex) {
-    return "Keep // Arrange, // Act, and // Assert blocks in order.";
+  const sequence = labels.join(",");
+  if (sequence !== "Act,Assert" && sequence !== "Arrange,Act,Assert") {
+    return "Use one optional // Arrange, then one // Act and one // Assert block, in that order.";
   }
   return null;
 }
@@ -159,7 +148,6 @@ function aaaViolation(labels) {
 const requireAaa = {
   create(context) {
     function checkBody(node) {
-      if (node.body.type !== "BlockStatement") return;
       const call = node.parent;
       if (call.type !== "CallExpression" || !call.arguments.includes(node)) return;
       const identifier = testIdentifier(call.callee);

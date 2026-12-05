@@ -1,9 +1,9 @@
 # The first reached ending ends the Run; Subflow results are the invoked Flow's endings
 
-A Flow declares its intended outcomes as named endings on its one [Finish block](../../GLOSSARY.md).
-The first delivery into an ending that the Run accepts becomes the Run's one [Run result](../../GLOSSARY.md),
+A Flow declares its intended outcomes as named endings on its one Finish block.
+The first delivery into an ending that the Run accepts becomes the Run's one Run result ([Glossary](../../GLOSSARY.md)),
 closes the handoff gate for good, and stops and settles the Run through the confirmed manual-settlement path, authorized
-by the Flow and recorded as `finish` (Reaching an ending). Factory stops every other
+by the Flow and recorded as `finish`. Factory stops every other
 branch without asking, cancels their pending work and never returns the Run to Active. A Flow without endings, and a Run
 that ends without reaching one, behaves as before.
 
@@ -28,6 +28,43 @@ the invocation's work, private branches included, had finished. When Subflow is 
 
 No Subflow field is stored by the Finish block delivery.
 
+## Implementation constraints
+
+- The Finish block is optional: a Flow whose Runs need a result, and a Flow a Subflow invokes, adds it; any other Flow
+  leaves it out. When present it counts toward the limit for authored Flows. In version-3 imports and exports, Finish
+  counts when it has endings.
+  Version-1 and version-2 imports and already-saved Flows can keep up to 500 ordinary Blocks. An ending delivery has its
+  own target identity, so an ordinary Block with the ID `finish` keeps its wires and runtime history. Canvas selection
+  and layout identify the Finish block and its ports separately from ordinary Blocks.
+- Accepting a Handoff into an ending, like one at a Condition, sends nothing to T3 and commits atomically. A failed
+  attempt commits nothing and leaves the Handoff pending for the next pass, so it is never noted as uncertain T3 work.
+  The acceptance records the result and closes the gate in one transaction; the Runner then starts the stop-and-settle,
+  also after a restart between the two commits.
+- The settlement reason is `finish` once the Run reached an ending, even when a user's Settle recorded the attempt
+  first. A Run with a result records its first stop attempt even when its authorization context was replaced: that
+  pass cannot stop the workers and raises **Settle could not stop workers** instead of leaving the Run Active without a
+  Problem.
+- The result's author is the block that wrote the message. A Wait, a Condition and a Continuation pass-through forward
+  an arrival's message unchanged, so the author is found by following that consecutive forwarding back to its source.
+- An Agent exit wired straight to a Required ending is message-required in that Flow only. The Agent definition
+  keeps its own setting. A wire to an intervening Block does not impose the ending's message requirement. Human,
+  Wait and Condition outputs can reach a Required ending with blank text, which is recorded as missing.
+- A Finish block nothing placed goes one layout layer gap right of the rightmost Flow input or block, level with the
+  Flow input and within the canvas limits. Migration 124 hides the empty Finish blocks migration 114 had given every
+  Flow revision, and format 1 and 2 imports arrive without one.
+
+## Considered Options
+
+- **Wait for the other branches before settling**: rejected. The Run could stay Active long after its outcome was known,
+  and a late branch could contradict a result that is already shown.
+- **Several results per Run, or a later report replacing the result**: rejected. Run views and `factory_get_run` would
+  need ordering and versioning rules, and "the result" would no longer have one answer.
+- **Return marks on terminal exits with a completion barrier (#119)**: superseded. Marks on exits split one Flow's
+  outcome across Agent exits, returned several messages through one output, and let a private Human, Wait or failed
+  branch hold an already selected result indefinitely. Endings give the invoked Flow and a standalone Run the same
+  single, named outcome.
+- **Ending outcome types or colours (success, failure)**: rejected, as [#143](https://github.com/agent-easel/agent-easel/issues/143)
+  removed exit classification and coloured wires; the ending's name carries its meaning.
 
 ## Consequences
 
