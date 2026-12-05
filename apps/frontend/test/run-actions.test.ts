@@ -82,7 +82,7 @@ it.each([
     expected: none,
   },
 ])("$name", ({ subject, conditions, expected }) => {
-  // Arrange / Act
+  // Act
   const availability = runActionAvailability(subject, conditions);
 
   // Assert

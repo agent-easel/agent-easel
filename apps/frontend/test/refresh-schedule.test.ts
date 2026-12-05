@@ -59,7 +59,7 @@ it("a hidden page stops reading and reads again as soon as it is visible", async
   page.setVisible(true);
   await vi.advanceTimersByTimeAsync(1000);
 
-  // Assert: one immediate read before hiding, none while hidden, then immediate and interval.
+  // Assert
   expect(whileHidden).toBe(1);
   expect(pending).toHaveLength(3);
 });

@@ -1,0 +1,202 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, posix, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const rootDir = fileURLToPath(new URL("../", import.meta.url));
+const depSections = ["dependencies", "devDependencies", "optionalDependencies"];
+const markdownLinkPattern = /!?\[(?:[^\]\\]|\\.)*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+function slugifyHeading(text) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[`*_~]/g, "")
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s/g, "-");
+}
+
+function extractAnchors(markdown) {
+  const anchors = new Set();
+  const counts = new Map();
+  let inFence = false;
+  for (const line of markdown.split("\n")) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
+    if (!match) continue;
+    const base = slugifyHeading(match[1]);
+    const count = counts.get(base) ?? 0;
+    counts.set(base, count + 1);
+    anchors.add(count === 0 ? base : `${base}-${count}`);
+  }
+  return anchors;
+}
+
+function stripCodeFromMarkdown(markdown) {
+  let inFence = false;
+  const withoutCode = markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        return "";
+      }
+      return inFence ? "" : line.replace(/`[^`]*`/g, "");
+    })
+    .join("\n");
+  return withoutCode.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+function isExternalLink(target) {
+  return /^(?:https?:|mailto:|tel:|data:|#?$)/i.test(target);
+}
+
+function validateLinkTarget(sourceFile, rawTarget, files, anchorCache) {
+  if (rawTarget.startsWith("#")) {
+    const anchor = rawTarget.slice(1).toLowerCase();
+    const anchors = anchorCache.get(sourceFile);
+    return anchors && anchors.has(anchor)
+      ? null
+      : `${sourceFile}: broken anchor link (${rawTarget})`;
+  }
+  if (isExternalLink(rawTarget)) return null;
+
+  const [pathPart, fragment] = rawTarget.split("#");
+  const cleanPath = pathPart.split("?")[0];
+  if (!cleanPath) return null;
+
+  const resolved = posix.normalize(posix.join(posix.dirname(sourceFile), cleanPath));
+  if (resolved.startsWith("..")) {
+    return `${sourceFile}: link escapes repository (${rawTarget})`;
+  }
+  if (!files.has(resolved)) {
+    return `${sourceFile}: broken file link (${rawTarget} -> ${resolved})`;
+  }
+  if (fragment) {
+    const anchors = anchorCache.get(resolved);
+    if (anchors && !anchors.has(fragment.toLowerCase())) {
+      return `${sourceFile}: broken anchor (${rawTarget})`;
+    }
+  }
+  return null;
+}
+
+export function checkMarkdownLinks(fileMap) {
+  const files = new Set(fileMap.keys());
+  const anchorCache = new Map();
+  for (const [path, content] of fileMap.entries()) {
+    if (path.endsWith(".md") && typeof content === "string") {
+      anchorCache.set(path, extractAnchors(content));
+    }
+  }
+
+  const issues = [];
+  for (const [path, content] of fileMap.entries()) {
+    if (!path.endsWith(".md") || path === "CHANGELOG.md" || typeof content !== "string") continue;
+    const stripped = stripCodeFromMarkdown(content);
+    for (const match of stripped.matchAll(markdownLinkPattern)) {
+      const error = validateLinkTarget(path, match[1], files, anchorCache);
+      if (error) issues.push(error);
+    }
+  }
+  return issues;
+}
+
+const exactVersionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+function findInexactPins(path, section, deps, workspaceNames) {
+  const issues = [];
+  for (const [dep, specifier] of Object.entries(deps ?? {})) {
+    const valid = workspaceNames.has(dep)
+      ? specifier === "workspace:*"
+      : typeof specifier === "string" && exactVersionPattern.test(specifier);
+    if (!valid) {
+      const expected = workspaceNames.has(dep) ? '"workspace:*"' : "an exact version";
+      issues.push(
+        `${path}: ${section}.${dep} must use ${expected}, found ${JSON.stringify(specifier)}`,
+      );
+    }
+  }
+  return issues;
+}
+
+export function checkPackageInvariants(packages, manifestVersion) {
+  const issues = [];
+  const rootPkg = packages.get("package.json");
+  const desktopPkg = packages.get("apps/desktop/package.json");
+
+  if (rootPkg && desktopPkg && rootPkg.version !== desktopPkg.version) {
+    issues.push(
+      `version mismatch: package.json (${rootPkg.version}) !== apps/desktop/package.json (${desktopPkg.version})`,
+    );
+  }
+  if (rootPkg && manifestVersion && rootPkg.version !== manifestVersion) {
+    issues.push(
+      `version mismatch: package.json (${rootPkg.version}) !== .release-please-manifest.json (${manifestVersion})`,
+    );
+  }
+
+  const workspaceNames = new Set(
+    [...packages.values()].map((pkg) => pkg.name).filter((name) => typeof name === "string"),
+  );
+  for (const [path, pkg] of packages.entries()) {
+    for (const section of depSections) {
+      issues.push(...findInexactPins(path, section, pkg[section], workspaceNames));
+    }
+  }
+  return issues;
+}
+
+function trackedFiles(cwd) {
+  return execFileSync("git", ["ls-files", "-z"], { cwd, encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean);
+}
+
+function loadRepoState(cwd) {
+  const tracked = trackedFiles(cwd);
+  const fileMap = new Map();
+  const packages = new Map();
+
+  for (const rel of tracked) {
+    const abs = resolve(cwd, rel);
+    if (!existsSync(abs)) continue;
+    if (rel.endsWith(".md")) {
+      fileMap.set(rel, readFileSync(abs, "utf8"));
+    } else {
+      fileMap.set(rel, null);
+    }
+    if (rel === "package.json" || /^(?:apps|packages)\/[^/]+\/package\.json$/.test(rel)) {
+      packages.set(rel, JSON.parse(readFileSync(abs, "utf8")));
+    }
+  }
+  for (const rel of tracked) {
+    let dir = dirname(rel);
+    while (dir && dir !== ".") {
+      fileMap.set(relative(cwd, resolve(cwd, dir)), null);
+      dir = dirname(dir);
+    }
+  }
+
+  const manifest = JSON.parse(readFileSync(resolve(cwd, ".release-please-manifest.json"), "utf8"));
+  return { fileMap, packages, manifestVersion: manifest["."] };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { fileMap, packages, manifestVersion } = loadRepoState(rootDir);
+  const issues = [
+    ...checkPackageInvariants(packages, manifestVersion),
+    ...checkMarkdownLinks(fileMap),
+  ];
+  if (issues.length > 0) {
+    console.error(
+      `Repository invariant check failed:\n${issues.map((line) => `  ${line}`).join("\n")}`,
+    );
+    process.exit(1);
+  }
+}

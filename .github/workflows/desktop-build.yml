@@ -120,9 +120,11 @@ jobs:
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.electron }}
+      # Beta and Release build main commits, so the first parent is the released history.
       - if: inputs.run-checks
         env:
           FACTORY_COMMENT_BASE: HEAD~1
+          FACTORY_MIGRATION_BASE: HEAD~1
         run: pnpm check
       - name: Check controlled UI journeys
         if: inputs.run-checks

@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Quality gate run before every push. See docs/quality-gates.md.
+# Quality gate run before every push (`pnpm check`, the `gate:check` task in vite.config.ts).
 # Never bypass it with --no-verify; fix the failure instead.
 set -eu
 

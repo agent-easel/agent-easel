@@ -36,7 +36,7 @@ function testIdentifier(callee) {
   }
 }
 
-function isTestImport(identifier, sourceCode) {
+function isMatchingTestImport(identifier, sourceCode, allowedNames) {
   for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
     const binding = scope.set.get(identifier.name);
     if (!binding) continue;
@@ -51,11 +51,14 @@ function isTestImport(identifier, sourceCode) {
     return (
       (specifier.type === "ImportDefaultSpecifier" && source === "node:test") ||
       (specifier.type === "ImportSpecifier" &&
-        ["it", "test"].includes(specifier.imported.name ?? specifier.imported.value))
+        allowedNames.includes(specifier.imported.name ?? specifier.imported.value))
     );
   }
   return false;
 }
+
+const testOnlyNames = ["it", "test"];
+const describeOrTestNames = ["it", "test", "describe"];
 
 const straightLine = {
   create(context) {
@@ -65,7 +68,9 @@ const straightLine = {
       const call = node.parent;
       if (call.type !== "CallExpression" || !call.arguments.includes(node)) return;
       const identifier = testIdentifier(call.callee);
-      if (identifier && isTestImport(identifier, context.sourceCode)) bodies.add(node);
+      if (identifier && isMatchingTestImport(identifier, context.sourceCode, testOnlyNames)) {
+        bodies.add(node);
+      }
     }
 
     function reportControlFlow(node) {
@@ -94,4 +99,76 @@ const straightLine = {
   },
 };
 
-export default { rules: { "straight-line": straightLine } };
+const focusedOrSkipped = new Set(["only", "skip"]);
+
+const noFocusedOrSkipped = {
+  create(context) {
+    return {
+      MemberExpression(node) {
+        const prop = node.computed ? node.property.value : node.property.name;
+        if (!focusedOrSkipped.has(prop)) return;
+        const identifier = testIdentifier(node.object);
+        if (
+          identifier &&
+          isMatchingTestImport(identifier, context.sourceCode, describeOrTestNames)
+        ) {
+          context.report({
+            node,
+            message: `Do not commit focused or skipped tests (.${prop}). Fix or remove the test instead.`,
+          });
+        }
+      },
+    };
+  },
+};
+
+const aaaLabels = new Set(["Arrange", "Act", "Assert"]);
+
+function aaaLabelsInBody(node, sourceCode) {
+  return sourceCode
+    .getCommentsInside(node)
+    .filter((comment) => comment.type === "Line" && aaaLabels.has(comment.value.trim()))
+    .map((comment) => comment.value.trim());
+}
+
+function aaaViolation(labels) {
+  if (labels.filter((label) => label === "Act").length > 1) {
+    return "Use a single // Act block per test; split multiple behaviors into separate tests.";
+  }
+  if (!labels.includes("Act") || !labels.includes("Assert")) {
+    return "Structure unit tests with explicit // Arrange, // Act, and // Assert blocks.";
+  }
+  const sequence = labels.join(",");
+  if (sequence !== "Act,Assert" && sequence !== "Arrange,Act,Assert") {
+    return "Use one optional // Arrange, then one // Act and one // Assert block, in that order.";
+  }
+  return null;
+}
+
+const requireAaa = {
+  create(context) {
+    function checkBody(node) {
+      const call = node.parent;
+      if (call.type !== "CallExpression" || !call.arguments.includes(node)) return;
+      const identifier = testIdentifier(call.callee);
+      if (!identifier || !isMatchingTestImport(identifier, context.sourceCode, testOnlyNames)) {
+        return;
+      }
+      const message = aaaViolation(aaaLabelsInBody(node.body, context.sourceCode));
+      if (message) context.report({ node, message });
+    }
+
+    return {
+      ArrowFunctionExpression: checkBody,
+      FunctionExpression: checkBody,
+    };
+  },
+};
+
+export default {
+  rules: {
+    "straight-line": straightLine,
+    "no-focused-or-skipped": noFocusedOrSkipped,
+    "require-aaa": requireAaa,
+  },
+};

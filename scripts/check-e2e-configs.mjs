@@ -29,7 +29,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.error(
       `Ad-hoc e2e config files are not allowed:\n${found.map((file) => `  ${file}`).join("\n")}\n` +
         "Delete them. Capture evidence with `pnpm e2e:evidence` and run the affected journeys " +
-        "with `pnpm test:e2e:affected`; see docs/quality-gates.md.",
+        "with `pnpm test:e2e:affected`. Shared journeys live in tests/*.e2e.ts and use e2e.config.ts.",
     );
     process.exit(1);
   }

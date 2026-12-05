@@ -17,20 +17,29 @@ releaseNotes: "<ul><li>T3 Factory is now AgentEasel.</li></ul>"
 const attached = { "latest-mac.yml": bridge, "beta-mac.yml": bridge };
 
 await test("a release that carries the frozen bridge metadata under both names passes", () => {
-  assert.deepEqual(checkBridgeMetadata(bridge, attached), []);
+  // Act
+  const problems = checkBridgeMetadata(bridge, attached);
+
+  // Assert
+  assert.deepEqual(problems, []);
 });
 
 await test("a release without the frozen bridge metadata fails", () => {
+  // Act
   const problems = checkBridgeMetadata(bridge, { "latest-mac.yml": bridge });
 
+  // Assert
   assert.deepEqual(problems, ["beta-mac.yml is not attached to the release"]);
 });
 
 await test("a release whose bridge metadata was replaced by AgentEasel's own fails", () => {
+  // Arrange
   const own = bridge.replaceAll("../v0.12.0/T3.Factory-0.12.0", "AgentEasel-1.0.0");
 
+  // Act
   const problems = checkBridgeMetadata(bridge, { ...attached, "latest-mac.yml": own });
 
+  // Assert
   assert.deepEqual(problems, ["latest-mac.yml differs from .github/release/bridge-mac.yml"]);
 });
 
@@ -48,11 +57,16 @@ const unusable = {
 
 for (const [problem, frozen] of Object.entries(unusable)) {
   await test(`frozen metadata with ${problem} fails`, () => {
-    assert.notDeepEqual(checkBridgeMetadata(frozen, attached), []);
+    // Act
+    const problems = checkBridgeMetadata(frozen, attached);
+
+    // Assert
+    assert.notDeepEqual(problems, []);
   });
 }
 
 await test("AgentEasel's own metadata addresses its Release downloads with the Release's notes", () => {
+  // Arrange
   const built = `version: 1.0.0
 files:
   - url: AgentEasel-1.0.0-arm64.zip
@@ -67,12 +81,14 @@ releaseDate: '2026-12-02T10:00:00.000Z'
 `;
   const base = "https://github.com/agent-easel/agenteasel/releases/download/v1.0.0";
 
+  // Act
   const metadata = ownMetadata(built, {
     downloadBase: base,
     releaseName: "AgentEasel 1.0.0",
     releaseNotes: '<ul><li>First "AgentEasel" release</li></ul>',
   });
 
+  // Assert
   assert.match(metadata, new RegExp(`^ {2}- url: ${base}/AgentEasel-1.0.0-arm64.zip$`, "m"));
   assert.match(metadata, new RegExp(`^ {2}- url: ${base}/AgentEasel-1.0.0-arm64.dmg$`, "m"));
   assert.match(metadata, new RegExp(`^path: ${base}/AgentEasel-1.0.0-arm64.zip$`, "m"));
@@ -87,6 +103,7 @@ const release = (tag_name, { prerelease = false, draft = false, own = true } = {
 });
 
 await test("stable reads the newest Release and beta the newest Release or beta build", () => {
+  // Arrange
   const releases = [
     release("v1.1.0", { draft: true }),
     release("v1.0.1-beta.9", { prerelease: true }),
@@ -94,11 +111,20 @@ await test("stable reads the newest Release and beta the newest Release or beta 
     release("v0.12.0", { own: false }),
   ];
 
-  assert.deepEqual(feedTags(releases), { latest: "v1.0.0", beta: "v1.0.1-beta.9" });
+  // Act
+  const tags = feedTags(releases);
+
+  // Assert
+  assert.deepEqual(tags, { latest: "v1.0.0", beta: "v1.0.1-beta.9" });
 });
 
 await test("a Release newer than the last beta build reaches beta installations", () => {
+  // Arrange
   const releases = [release("v1.0.1"), release("v1.0.1-beta.9", { prerelease: true })];
 
-  assert.deepEqual(feedTags(releases), { latest: "v1.0.1", beta: "v1.0.1" });
+  // Act
+  const tags = feedTags(releases);
+
+  // Assert
+  assert.deepEqual(tags, { latest: "v1.0.1", beta: "v1.0.1" });
 });

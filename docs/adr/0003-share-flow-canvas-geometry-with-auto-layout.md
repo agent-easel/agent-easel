@@ -2,8 +2,7 @@
 
 Studio Auto-arrange and backend authoring use the same graph and geometry in ELK. The layout
 runs without a browser or changes to the input graph, so the backend can supply missing positions
-and both consumers can use the result. The [Studio contract](../studio.md#automatic-layout-and-canvas-view)
-describes when positions and routes change.
+and both consumers can use the result.
 
 ELK anchors wires at the canvas's actual exit rows, including unavailable endpoints of saved
 wires. A crowded input side grows the block height and keeps its existing exit anchors fixed,

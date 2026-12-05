@@ -40,6 +40,8 @@ export default defineConfig({
         dependsOn: [
           "format:check",
           "check:e2e-configs",
+          "check:migrations",
+          "check:repo-invariants",
           "check:product-name",
           "check:scenarios",
           "gate:fallow",
@@ -75,6 +77,7 @@ export default defineConfig({
         cache: false,
       },
       "lint:comments": { command: "node scripts/check-comments.mjs", cache: false },
+      "check:migrations": { command: "node scripts/check-migrations.mjs", cache: false },
       // Tests and the build start only after the static checks pass: they would compete with
       // them for CPU, and a static failure makes their result moot.
       "gate:dynamic": { command: "true", dependsOn: ["test", "build"], cache: false },
@@ -130,7 +133,17 @@ export default defineConfig({
       {
         files: ["**/*.test.{js,mjs,ts,tsx}", "tests/*.e2e.ts"],
         jsPlugins: [{ name: "test-bodies", specifier: "./scripts/lint/test-bodies.mjs" }],
-        rules: { "test-bodies/straight-line": "error" },
+        rules: {
+          "test-bodies/straight-line": "error",
+          "test-bodies/no-focused-or-skipped": "error",
+        },
+      },
+      {
+        files: ["**/*.test.{js,mjs,ts,tsx}"],
+        jsPlugins: [{ name: "test-bodies", specifier: "./scripts/lint/test-bodies.mjs" }],
+        rules: {
+          "test-bodies/require-aaa": "error",
+        },
       },
       {
         files: ["packages/*/src/**", "apps/frontend/src/**"],
@@ -169,7 +182,13 @@ export default defineConfig({
       },
       {
         files: ["apps/frontend/src/**"],
+        jsPlugins: [{ name: "frontend-rules", specifier: "./scripts/lint/frontend-rules.mjs" }],
         rules: {
+          "frontend-rules/no-native-select": "error",
+          "frontend-rules/no-arbitrary-font-size": "error",
+          "frontend-rules/no-raw-color-utility": "error",
+          "frontend-rules/no-crypto-random-uuid": "error",
+          "frontend-rules/no-lucide-namespace-import": "error",
           "no-restricted-imports": [
             "error",
             {
@@ -181,6 +200,19 @@ export default defineConfig({
                     "The browser uses shared contracts and its transport, not host implementation.",
                 },
               ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["apps/backend/src/chat-control/**"],
+        rules: {
+          "no-restricted-globals": [
+            "error",
+            {
+              name: "process",
+              message:
+                "Chat control must not read server environment variables such as OPENAI_* or ANTHROPIC_*.",
             },
           ],
         },

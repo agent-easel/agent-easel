@@ -4,7 +4,7 @@ version: 1.0
 issues: false
 
 user_settings:
-  # Wait until a draft PR is marked ready for review (matches docs/quality-gates.md).
+  # Wait until a draft PR is marked ready for review.
   review_drafts: false
   min_severity: minor
   # Report blockers, majors, minors corroborated by two reviewers or a repo rule,

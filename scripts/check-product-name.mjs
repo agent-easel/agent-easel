@@ -18,14 +18,13 @@ export const allowlist = [
   { path: /^scripts\/check-product-name\.test\.mjs$/, why: "this gate" },
   { path: /^GLOSSARY\.md$/, why: "lists the names to avoid" },
   { path: /^apps\/desktop\/scripts\/probe-package\.mjs$/, why: "comment about the old data home" },
-  { path: /^(apps\/frontend\/src\/styles\.css|docs\/design-system\.md)$/, why: "Figma file title" },
-  { path: /^docs\/quality-gates\.md$/, why: "describes this gate" },
+  { path: /^apps\/frontend\/src\/styles\.css$/, why: "Figma file title" },
   {
     path: /^apps\/landing\/(vercel\.json|test\/deployment\.test\.mjs)$/,
     why: "redirect from the old domain",
   },
   {
-    path: /^(packages\/contracts\/src\/portable-document\.ts|docs\/studio\.md|tests\/subflow-import\.e2e\.ts|apps\/(backend|frontend)\/test\/(definition-(import|export)\.test\.ts|support\/definition-import\.ts))$/,
+    path: /^(packages\/contracts\/src\/portable-document\.ts|tests\/subflow-import\.e2e\.ts|apps\/(backend|frontend)\/test\/(definition-(import|export)\.test\.ts|support\/definition-import\.ts))$/,
     why: "export format id that import still accepts",
   },
 ];
