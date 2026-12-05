@@ -1,0 +1,26 @@
+# AgentEasel Glossary
+
+AgentEasel is the only product name (never "Factory" or "T3 Factory"; write "T3 Code" in full, never bare "T3"). The word `factory` survives only in legacy identifiers (`factory-runtime`, `factory_*`, `factory-*`, `FACTORY_*`, `factory://`, `persist:factory-ui`, `factory-source`, `factoryVersion`).
+
+## Canonical terms & semantic boundaries
+
+- **Project**: A local repository clone represented by a T3 Code project. Independent clones are distinct Projects even with the same remote.
+- **Owning Project**: The single Project a Flow or Agent belongs to (stored on identity, not revisions; `null` = Global). _Avoid_: scope, assignment, local, shared.
+- **Flow**: User-defined graph of blocks and exits. Incomplete drafts may be saved; readiness is a separate Start gate.
+- **Agent**: Reusable prompt + optional execution settings + exits. Global Agents may carry per-Project execution overrides inside revisions.
+- **Run**: One execution instance (`EASEL-N` in UI/search; `#N` stays issue/PR notation). Freezes root Flow + referenced Agent revisions at Start; later edits/removals never rewrite history.
+- **Block / Worker**: One step in a Run; reuses its T3 Code thread across revisits. Reports identify their Block by AgentEasel's Block id, never model-supplied guesses.
+- **Ending / Run result**: First reached Finish ending ends the Run (`finish` settlement) and records at most one immutable Run result. _Avoid_: End block.
+- **Settled / Archived**: Automatic settlement may reopen on a late report; manual settlement and Archive never reopen. Archive interrupts workers once without confirming termination or undoing edits. _Avoid_: Stop Run.
+- **Needs input / Problem**: Attention states on a Run. Never claim a silent worker is "waiting for your reply" (AgentEasel does not parse T3 chat). _Avoid_: Inbox.
+- **Trigger / Ready label**: Read-only `gh` poller starting Runs from matching issues. `factory:ready` marks an issue for Trigger admission; workers own tracker claims (`factory:in-progress`), AgentEasel never writes GitHub comments/state except ready-label admission.
+- **Originating thread**: The T3 or Discord thread where a Run started; reporting location is not execution ownership.
+- **Authorization context**: Exact credential/target context recorded for delivery resolution; not proof of execution readiness.
+- **Lane**: Per-Run in-memory mutation serializer, not a persistence guarantee.
+- **Diagnostic log**: Opt-in host-local redacted setup/integration log (auto-off after 24 h). _Avoid_: debug log, telemetry.
+
+## Retired concepts (historical stored data only)
+
+- **Run coordinator / Run conversation**: Replaced by Run-owned per-Block worker threads; never reintroduce.
+- **Conversation waiting**: Replaced by Wait blocks and native thread attention.
+- **Run closure**: Replaced by Settled and Archived states.
