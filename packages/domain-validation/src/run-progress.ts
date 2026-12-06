@@ -10,6 +10,7 @@ import {
   type SubflowInvocationState,
 } from "@agent-easel/contracts";
 import { effectiveExits } from "./block-exits.ts";
+import { joinSlots } from "./join.ts";
 
 export type ProgressState = "working" | "waiting" | "finished" | "problem" | "stopped";
 
@@ -66,6 +67,7 @@ interface Node {
   readonly row: Unnumbered<BlockRow>;
   readonly cause: Cause;
   readonly sequence?: number;
+  readonly visit?: number;
 }
 
 const blockStates: Record<RunBlock["state"], ProgressState> = {
@@ -298,10 +300,15 @@ class Reader {
     });
   }
 
-  subflowNodes(): Node[] {
-    return (this.run.subflows ?? []).flatMap(({ blockId, defaultInvocation: invocation }) => {
-      const block = this.blocks.get(blockId);
-      if (!block || !invocation) return [];
+  subflowNodes(listed: readonly SubflowInvocation[]): Node[] {
+    const invocations = new Map<string, SubflowInvocation>();
+    for (const { defaultInvocation } of this.run.subflows ?? [])
+      if (defaultInvocation) invocations.set(defaultInvocation.id, defaultInvocation);
+    for (const invocation of listed)
+      if (!invocations.has(invocation.id)) invocations.set(invocation.id, invocation);
+    return [...invocations.values()].flatMap((invocation) => {
+      const block = this.blocks.get(invocation.placementBlockId);
+      if (block?.kind !== "subflow") return [];
       const ending = invocation.ending;
       return [
         {
@@ -317,6 +324,7 @@ class Reader {
             invocation: { id: invocation.id, flowId: invocation.flowId },
           },
           cause: invocation.incomingIntentId ? this.intentCause(invocation.incomingIntentId) : null,
+          visit: invocation.number,
         },
       ];
     });
@@ -388,8 +396,9 @@ const joinRow = (block: FlowBlock) =>
 function numbered(nodes: readonly Node[]): Map<string, BlockRow> {
   const counts = new Map<string, number>();
   const rows = new Map<string, BlockRow>();
-  for (const { row } of [...nodes].sort((a, b) => byTime(a.row, b.row))) {
-    const visit = (counts.get(row.blockId) ?? 0) + 1;
+  for (const node of [...nodes].sort((a, b) => byTime(a.row, b.row))) {
+    const { row } = node;
+    const visit = node.visit ?? (counts.get(row.blockId) ?? 0) + 1;
     counts.set(row.blockId, visit);
     rows.set(row.key, { ...row, visit });
   }
@@ -403,35 +412,82 @@ function latestVisits(rows: ReadonlyMap<string, BlockRow>) {
   return latest;
 }
 
+function enclosingSubflow(
+  invocationId: string | undefined,
+  parents: ReadonlyMap<string, string | null>,
+  rows: ReadonlyMap<string, BlockRow>,
+) {
+  const seen = new Set<string>();
+  for (let id = invocationId; id && !seen.has(id); id = parents.get(id) ?? undefined) {
+    seen.add(id);
+    const row = rows.get(`subflow:${id}`);
+    if (row) return row;
+  }
+  return undefined;
+}
+
 function matterVisit(
   matter: RunDetail["attention"][number],
   rows: ReadonlyMap<string, BlockRow>,
   latest: ReadonlyMap<string, BlockRow>,
+  parents: ReadonlyMap<string, string | null>,
 ) {
   if (matter.settledAt || !matter.blockId) return undefined;
   return (
-    rows.get(`subflow:${matter.invocationId}`) ??
+    enclosingSubflow(matter.invocationId, parents, rows) ??
     rows.get(`human:${matter.occurrenceId}`) ??
     latest.get(matter.blockId)
   );
 }
 
-function withAttention(run: RunDetail, rows: ReadonlyMap<string, BlockRow>): BlockRow[] {
+function withAttention(
+  run: RunDetail,
+  rows: ReadonlyMap<string, BlockRow>,
+  invocations: readonly SubflowInvocation[],
+): BlockRow[] {
   const latest = latestVisits(rows);
+  const parents = new Map<string, string | null>();
+  for (const invocation of [
+    ...invocations,
+    ...(run.subflows ?? []).flatMap((placement) => placement.defaultInvocation ?? []),
+  ])
+    parents.set(invocation.id, invocation.parentInvocationId);
   const marks = new Map<string, RunAttentionPresentation>();
   const mark = (row: BlockRow | undefined, presentation: RunAttentionPresentation) => {
     if (!row || (presentation === "needs-input" && run.settlement)) return;
     if (marks.get(row.key) !== "problem") marks.set(row.key, presentation);
   };
   for (const matter of run.attention)
-    mark(matterVisit(matter, rows, latest), attentionPresentation(matter.kind));
+    mark(matterVisit(matter, rows, latest, parents), attentionPresentation(matter.kind));
   for (const block of run.blocks)
-    if (awaitsReviewInT3(block)) mark(latest.get(block.blockId), "needs-input");
+    if (awaitsReviewInT3(block))
+      mark(
+        latest.get(block.blockId) ?? enclosingSubflow(block.invocationId, parents, rows),
+        "needs-input",
+      );
   return [...rows.values()].map((row) => ({ ...row, attention: marks.get(row.key) ?? null }));
+}
+
+function handoffCauses(
+  run: RunDetail,
+  reader: Reader,
+  rows: ReadonlyMap<string, BlockRow>,
+  blockId: string,
+): ReadonlySet<string> | null {
+  const keys = new Set<string>();
+  for (const intent of run.intents) {
+    if (intent.blockId !== blockId || intent.targetEndingId !== null || intent.kind !== "handoff")
+      continue;
+    const cause = reader.intentCause(intent.id);
+    if (!cause || "start" in cause || !rows.has(cause.key)) return null;
+    keys.add(cause.key);
+  }
+  return keys.size ? keys : null;
 }
 
 function wiredCause(
   run: RunDetail,
+  reader: Reader,
   rows: ReadonlyMap<string, BlockRow>,
   row: Pick<BlockRow, "key" | "blockId" | "at">,
 ): string | null {
@@ -442,21 +498,52 @@ function wiredCause(
         : [],
     ),
   );
-  let cause: BlockRow | null = null;
-  for (const candidate of rows.values())
-    if (
+  const handoffs = handoffCauses(run, reader, rows, row.blockId);
+  const candidates = [...rows.values()].filter(
+    (candidate) =>
       sources.has(candidate.blockId) &&
+      (!handoffs || handoffs.has(candidate.key)) &&
       candidate.key !== row.key &&
-      candidate.at <= row.at &&
-      (!cause || byTime(cause, candidate) < 0)
-    )
-      cause = candidate;
-  return cause?.key ?? null;
+      candidate.at <= row.at,
+  );
+  if (new Set(candidates.map((candidate) => candidate.blockId)).size !== 1) return null;
+  return candidates.sort(byTime).at(-1)!.key;
 }
 
 type Causes = ReadonlyMap<string, readonly string[]>;
 
-function layout(scope: readonly BlockRow[], causes: Causes, causeOf: ReadonlyMap<string, string>) {
+function arrivalsInto(
+  run: RunDetail,
+  reader: Reader,
+  rows: ReadonlyMap<string, BlockRow>,
+  blockId: string,
+): readonly string[] | null {
+  const keys = handoffCauses(run, reader, rows, blockId);
+  if (!keys) return null;
+  const arrived = new Set([...keys].map((key) => rows.get(key)!.blockId));
+  const slots = joinSlots(run.definitions.flow.graph, blockId);
+  return slots.length && slots.every((slot) => arrived.has(slot.sourceBlockId)) ? [...keys] : null;
+}
+
+function joinArrivals(run: RunDetail, reader: Reader, rows: ReadonlyMap<string, BlockRow>) {
+  const byBlock = new Map<string, readonly string[] | null>();
+  const arrivals = new Map<string, readonly string[]>();
+  for (const row of rows.values()) {
+    if (row.kind !== "join") continue;
+    if (!byBlock.has(row.blockId))
+      byBlock.set(row.blockId, arrivalsInto(run, reader, rows, row.blockId));
+    const keys = byBlock.get(row.blockId);
+    if (keys) arrivals.set(row.key, keys);
+  }
+  return arrivals;
+}
+
+function layout(
+  scope: readonly BlockRow[],
+  causes: Causes,
+  causeOf: ReadonlyMap<string, string>,
+  arrivals: Causes,
+) {
   const members = new Map(scope.map((row) => [row.key, row]));
   const grouped = new Set<string>();
   const items: ProgressRow[] = [];
@@ -469,12 +556,27 @@ function layout(scope: readonly BlockRow[], causes: Causes, causeOf: ReadonlyMap
       .sort(byTime);
   const branch = (first: BlockRow) => {
     const rows: BlockRow[] = [];
+    const inBranch = new Set<string>();
     const pending = [first];
-    for (let row = pending.pop(); row; row = pending.pop()) {
-      if (grouped.has(row.key)) continue;
-      grouped.add(row.key);
-      rows.push(row);
-      pending.push(...followers(row.key));
+    const drain = () => {
+      for (let row = pending.pop(); row; row = pending.pop()) {
+        if (grouped.has(row.key)) continue;
+        grouped.add(row.key);
+        inBranch.add(row.key);
+        rows.push(row);
+        pending.push(...followers(row.key));
+      }
+    };
+    drain();
+    for (let joined = true; joined;) {
+      joined = false;
+      for (const [key, sources] of arrivals) {
+        const join = members.get(key);
+        if (!join || grouped.has(key) || !sources.every((source) => inBranch.has(source))) continue;
+        pending.push(join);
+        drain();
+        joined = true;
+      }
     }
     return rows;
   };
@@ -494,7 +596,7 @@ function layout(scope: readonly BlockRow[], causes: Causes, causeOf: ReadonlyMap
         kind: "parallel",
         key: `parallel:${key}`,
         at: next[0]!.at,
-        branches: branches.map((rows) => layout(rows, causes, causeOf)),
+        branches: branches.map((rows) => layout(rows, causes, causeOf, arrivals)),
       });
     }
   };
@@ -506,7 +608,10 @@ function layout(scope: readonly BlockRow[], causes: Causes, causeOf: ReadonlyMap
   return items.sort(byTime);
 }
 
-export function progressTimeline(run: RunDetail): readonly ProgressRow[] {
+export function progressTimeline(
+  run: RunDetail,
+  invocations: readonly SubflowInvocation[] = [],
+): readonly ProgressRow[] {
   const reader = new Reader(run);
   const joinsNamedByActivationCauses = reader.joinNodes();
   const nodes = [
@@ -516,7 +621,7 @@ export function progressTimeline(run: RunDetail): readonly ProgressRow[] {
     ...reader.waitNodes(),
     ...reader.continuationNodes(),
     ...reader.conditionNodes(),
-    ...reader.subflowNodes(),
+    ...reader.subflowNodes(invocations),
   ];
   const rows = numbered(nodes);
   const causes = new Map<string, string[]>();
@@ -529,12 +634,17 @@ export function progressTimeline(run: RunDetail): readonly ProgressRow[] {
           ? cause.key
           : row.kind === "join"
             ? null
-            : wiredCause(run, rows, row);
+            : wiredCause(run, reader, rows, row);
     if (key === null) continue;
     causeOf.set(row.key, key);
     causes.set(key, [...(causes.get(key) ?? []), row.key]);
   }
-  return layout(withAttention(run, rows), causes, causeOf);
+  return layout(
+    withAttention(run, rows, invocations),
+    causes,
+    causeOf,
+    joinArrivals(run, reader, rows),
+  );
 }
 
 export function subflowRun(run: RunDetail, invocation: SubflowInvocation): RunDetail {

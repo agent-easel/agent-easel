@@ -698,3 +698,525 @@ it("a visit whose cause the Run read does not record follows the latest visit of
   ]);
   expect(rows).toHaveLength(2);
 });
+
+const subflowPlacement = (id: string, name: string, flowId = "release-flow"): FlowBlock => ({
+  id,
+  name,
+  position: { x: 0, y: 0 },
+  kind: "subflow",
+  flowId,
+});
+
+const subflowInvocation = (
+  id: string,
+  number: number,
+  minute: number,
+  change: Partial<SubflowInvocation> = {},
+): SubflowInvocation => ({
+  id,
+  number,
+  flowId: "release-flow",
+  placementBlockId: "release",
+  parentInvocationId: null,
+  state: "returned",
+  input: "Release it",
+  carriesStartImages: false,
+  arrivedAt: at(minute),
+  completedAt: null,
+  blocks: [],
+  stops: [],
+  ending: null,
+  ...change,
+});
+
+function subflowDetail(
+  outer: readonly FlowBlock[],
+  inner: readonly FlowBlock[],
+  change: Partial<RunDetail>,
+): RunDetail {
+  const base = run(outer, change);
+  return {
+    ...base,
+    definitions: {
+      ...base.definitions,
+      subflows: [
+        {
+          ...base.definitions.flow,
+          id: "release-flow",
+          name: "Release flow",
+          graph: {
+            ...base.definitions.flow.graph,
+            blocks: [...inner],
+            flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+          },
+        },
+      ],
+    },
+  };
+}
+
+const placementSummary = (
+  blockId: string,
+  defaultInvocation: SubflowInvocation,
+  total: number,
+): NonNullable<RunDetail["subflows"]>[number] => ({
+  blockId,
+  templateBlockId: blockId,
+  parentInvocationId: defaultInvocation.parentInvocationId,
+  total,
+  queued: 0,
+  defaultInvocation,
+});
+
+it("a Subflow row shown for a placement's later invocation carries that invocation's visit number", () => {
+  // Arrange
+  const third = subflowInvocation("inv-3", 3, 9, { state: "active" });
+  const detail = subflowDetail([subflowPlacement("release", "Release")], [], {
+    subflows: [placementSummary("release", third, 3)],
+  });
+
+  // Act
+  const rows = progressTimeline(detail);
+
+  // Assert
+  expect(rows).toMatchObject([
+    { kind: "subflow", key: "subflow:inv-3", visit: 3, invocation: { id: "inv-3" } },
+  ]);
+  expect(rows).toHaveLength(1);
+});
+
+it("each invocation a placement's invocation page lists is its own Subflow visit with its own reference", () => {
+  // Arrange
+  const first = subflowInvocation("inv-1", 1, 2, {
+    incomingIntentId: "to-release-1",
+    ending: {
+      endingId: "shipped",
+      endingName: "Shipped",
+      output: null,
+      outputMissing: false,
+      sourceBlockId: "inv-1/tag",
+      exitId: "tagged",
+      authorBlockId: "inv-1/tag",
+      origin: null,
+      deliveryId: "ending-1",
+      acceptedAt: at(4),
+      delivery: "released",
+      releasedAt: at(4),
+      cancelledAt: null,
+      recipientCount: 1,
+      recipients: [],
+    },
+    blocks: [
+      { ...recorded("inv-1/tag", "finished"), templateBlockId: "tag", invocationId: "inv-1" },
+    ],
+  });
+  const second = subflowInvocation("inv-2", 2, 7, {
+    state: "active",
+    incomingIntentId: "to-release-2",
+    blocks: [
+      { ...recorded("inv-2/tag", "working"), templateBlockId: "tag", invocationId: "inv-2" },
+    ],
+  });
+  const detail = subflowDetail(
+    [agentBlock("plan", "Plan", ["Done"]), subflowPlacement("release", "Release")],
+    [agentBlock("tag", "Tag", ["Tagged"])],
+    {
+      blocks: [recorded("plan", "working"), recorded("release", "working"), ...second.blocks],
+      subflows: [placementSummary("release", second, 2)],
+      activations: [
+        activation("plan-1", "plan", 1, "start:plan"),
+        activation("tag-1", "inv-1/tag", 3, "start:inv-1/tag"),
+        activation("plan-2", "plan", 5, "subflow:inv-1/recipient:plan"),
+        { ...activation("tag-2", "inv-2/tag", 8, "start:inv-2/tag"), phase: "delegating" },
+      ],
+      reports: [
+        { ...report("plan-1", "plan", 2, "done"), recipients: ["release"] },
+        { ...report("plan-2", "plan", 6, "done"), recipients: ["release"] },
+      ],
+      intents: [
+        intent("to-release-1", "release", { reportId: "report-plan-1", sourceBlockId: "plan" }),
+        intent("to-release-2", "release", { reportId: "report-plan-2", sourceBlockId: "plan" }),
+      ],
+    },
+  );
+
+  // Act
+  const rows = progressTimeline(detail, [second, first]);
+  const earlier = progressTimeline(subflowRun(detail, first));
+
+  // Assert
+  expect(rows).toMatchObject([
+    { key: "agent:plan-1", visit: 1 },
+    {
+      kind: "subflow",
+      key: "subflow:inv-1",
+      visit: 1,
+      state: "finished",
+      exit: { id: "shipped", name: "Shipped" },
+      invocation: { id: "inv-1", flowId: "release-flow" },
+    },
+    { key: "agent:plan-2", visit: 2 },
+    {
+      kind: "subflow",
+      key: "subflow:inv-2",
+      visit: 2,
+      state: "working",
+      invocation: { id: "inv-2", flowId: "release-flow" },
+    },
+  ]);
+  expect(rows).toHaveLength(4);
+  expect(earlier).toMatchObject([{ key: "agent:tag-1", blockId: "inv-1/tag", state: "finished" }]);
+  expect(earlier).toHaveLength(1);
+});
+
+it("Needs input on a Block two Subflow levels deep marks each enclosing Subflow row and keeps its origin", () => {
+  // Arrange
+  const outer = subflowInvocation("inv-a", 1, 1, {
+    state: "active",
+    blocks: [
+      { ...recorded("inv-a/deploy", "working"), templateBlockId: "deploy", invocationId: "inv-a" },
+    ],
+  });
+  const inner = subflowInvocation("inv-b", 1, 2, {
+    state: "active",
+    flowId: "deploy-flow",
+    placementBlockId: "inv-a/deploy",
+    parentInvocationId: "inv-a",
+    blocks: [
+      {
+        ...recorded("inv-b/approve", "waiting"),
+        templateBlockId: "approve",
+        invocationId: "inv-b",
+      },
+    ],
+  });
+  const base = subflowDetail(
+    [subflowPlacement("release", "Release")],
+    [subflowPlacement("deploy", "Deploy", "deploy-flow")],
+    {
+      blocks: [recorded("release", "working"), ...outer.blocks, ...inner.blocks],
+      subflows: [placementSummary("release", outer, 1), placementSummary("inv-a/deploy", inner, 1)],
+      humanOccurrences: [
+        {
+          id: "approve-1",
+          blockId: "inv-b/approve",
+          incomingIntentId: "to-approve",
+          state: "pending",
+          context: null,
+          appearedAt: at(3),
+          settledAt: null,
+          exitId: null,
+          chatConfirmationUntil: null,
+        },
+      ],
+      attention: [
+        {
+          ...attention("inv-b/approve", "human"),
+          invocationId: "inv-b",
+          occurrenceId: "approve-1",
+        },
+      ],
+    },
+  );
+  const releaseFlow = base.definitions.subflows![0]!;
+  const detail: RunDetail = {
+    ...base,
+    definitions: {
+      ...base.definitions,
+      subflows: [
+        releaseFlow,
+        {
+          ...releaseFlow,
+          id: "deploy-flow",
+          name: "Deploy flow",
+          graph: { ...releaseFlow.graph, blocks: [humanBlock("approve", "Approve")] },
+        },
+      ],
+    },
+  };
+
+  // Act
+  const top = progressTimeline(detail);
+  const middle = progressTimeline(subflowRun(detail, outer));
+  const deepest = progressTimeline(subflowRun(detail, inner));
+
+  // Assert
+  expect(top).toMatchObject([{ key: "subflow:inv-a", attention: "needs-input" }]);
+  expect(middle).toMatchObject([{ key: "subflow:inv-b", attention: "needs-input" }]);
+  expect(deepest).toMatchObject([{ key: "human:approve-1", attention: "needs-input" }]);
+  expect(detail.attention).toMatchObject([
+    { blockId: "inv-b/approve", invocationId: "inv-b", occurrenceId: "approve-1" },
+  ]);
+});
+
+it("a Subflow row needs input while a Block inside its invocation awaits review in T3", () => {
+  // Arrange
+  const overdue: RunBlock = {
+    ...recorded("inv-1/tag", "working"),
+    templateBlockId: "tag",
+    invocationId: "inv-1",
+    progressOverdue: true,
+  };
+  const invocation = subflowInvocation("inv-1", 1, 1, { state: "active", blocks: [overdue] });
+  const detail = subflowDetail(
+    [subflowPlacement("release", "Release")],
+    [agentBlock("tag", "Tag", ["Tagged"])],
+    {
+      blocks: [recorded("release", "working"), overdue],
+      subflows: [placementSummary("release", invocation, 1)],
+      activations: [activation("tag-1", "inv-1/tag", 2, "start:inv-1/tag")],
+    },
+  );
+
+  // Act
+  const top = progressTimeline(detail);
+  const inner = progressTimeline(subflowRun(detail, invocation));
+
+  // Assert
+  expect(top).toMatchObject([{ key: "subflow:inv-1", attention: "needs-input" }]);
+  expect(inner).toMatchObject([{ key: "agent:tag-1", attention: "needs-input" }]);
+});
+
+const wire = (sourceBlockId: string, exitId: string, targetBlockId: string) => ({
+  sourceBlockId,
+  exitId,
+  targetBlockId,
+});
+
+function wired(
+  blocks: readonly FlowBlock[],
+  connections: RunDetail["definitions"]["flow"]["graph"]["connections"],
+  change: Partial<RunDetail>,
+): RunDetail {
+  const base = run(blocks, change);
+  return {
+    ...base,
+    definitions: {
+      ...base.definitions,
+      flow: {
+        ...base.definitions.flow,
+        graph: { ...base.definitions.flow.graph, connections: [...connections] },
+      },
+    },
+  };
+}
+
+const forwardedJoin = (blockId: string): RunDetail["joins"][number] => ({
+  blockId,
+  round: 2,
+  sources: 2,
+  arrived: 0,
+  queued: 0,
+  latest: { round: 1, outcome: "forwarded", at: at(0) },
+});
+
+it("a Join every source of which arrived from one parallel branch stays in that branch while a converging Join stays outside", () => {
+  // Arrange
+  const detail = wired(
+    [
+      agentBlock("plan", "Plan", ["Done"]),
+      agentBlock("a", "Build", ["Done"]),
+      agentBlock("b", "Docs", ["Done"]),
+      agentBlock("x", "Backend", ["Done"]),
+      agentBlock("y", "Frontend", ["Done"]),
+      joinBlock("inner", "Build merge"),
+      agentBlock("after", "Verify", ["Done"]),
+      joinBlock("all", "Final merge"),
+      agentBlock("ship", "Ship", ["Done"]),
+    ],
+    [
+      wire("plan", "done", "a"),
+      wire("plan", "done", "b"),
+      wire("a", "done", "x"),
+      wire("a", "done", "y"),
+      wire("x", "done", "inner"),
+      wire("y", "done", "inner"),
+      wire("inner", "output", "after"),
+      wire("after", "done", "all"),
+      wire("b", "done", "all"),
+      wire("all", "output", "ship"),
+    ],
+    {
+      activations: [
+        activation("plan-1", "plan", 1, "start:plan"),
+        activation("a-1", "a", 3, "report:report-plan-1/recipient:a"),
+        activation("b-1", "b", 3, "report:report-plan-1/recipient:b"),
+        activation("x-1", "x", 5, "report:report-a-1/recipient:x"),
+        activation("y-1", "y", 5, "report:report-a-1/recipient:y"),
+        activation("after-1", "after", 9, "join:round-inner/recipient:after"),
+        activation("ship-1", "ship", 12, "join:round-all/recipient:ship"),
+      ],
+      reports: [
+        report("plan-1", "plan", 2, "done"),
+        report("a-1", "a", 4, "done"),
+        report("b-1", "b", 4, "done"),
+        report("x-1", "x", 6, "done"),
+        report("y-1", "y", 7, "done"),
+        report("after-1", "after", 10, "done"),
+      ],
+      intents: [
+        intent("x-inner", "inner", { reportId: "report-x-1", sourceBlockId: "x" }),
+        intent("y-inner", "inner", { reportId: "report-y-1", sourceBlockId: "y" }),
+        intent("b-all", "all", { reportId: "report-b-1", sourceBlockId: "b" }),
+        intent("after-all", "all", { reportId: "report-after-1", sourceBlockId: "after" }),
+      ],
+      joins: [forwardedJoin("inner"), forwardedJoin("all")],
+      events: [
+        runEvent(1, "join-round-forwarded", "inner", 8, {
+          causeId: "round-inner",
+          join: { round: 1 },
+        }),
+        runEvent(2, "join-round-forwarded", "all", 11, {
+          causeId: "round-all",
+          join: { round: 1 },
+        }),
+      ],
+    },
+  );
+
+  // Act
+  const rows = progressTimeline(detail);
+
+  // Assert
+  expect(rows).toMatchObject([
+    { key: "agent:plan-1" },
+    {
+      kind: "parallel",
+      key: "parallel:agent:plan-1",
+      branches: [
+        [
+          { key: "agent:a-1" },
+          { kind: "parallel", branches: [[{ key: "agent:x-1" }], [{ key: "agent:y-1" }]] },
+          { kind: "join", key: "join:inner:1", arrived: 2, sources: 2 },
+          { key: "agent:after-1" },
+        ],
+        [{ key: "agent:b-1" }],
+      ],
+    },
+    { kind: "join", key: "join:all:1", arrived: 2, sources: 2 },
+    { key: "agent:ship-1" },
+  ]);
+  expect(rows).toHaveLength(4);
+});
+
+it("a converging Join that so far has arrivals from one branch only stays outside the parallel group", () => {
+  // Arrange
+  const detail = wired(
+    [
+      agentBlock("plan", "Plan", ["Done"]),
+      agentBlock("a", "Build", ["Done"]),
+      agentBlock("b", "Docs", ["Done"]),
+      joinBlock("all", "Merge"),
+    ],
+    [
+      wire("plan", "done", "a"),
+      wire("plan", "done", "b"),
+      wire("a", "done", "all"),
+      wire("b", "done", "all"),
+    ],
+    {
+      blocks: [recorded("b", "working"), recorded("all", "waiting")],
+      activations: [
+        activation("plan-1", "plan", 1, "start:plan"),
+        activation("a-1", "a", 3, "report:report-plan-1/recipient:a"),
+        activation("b-1", "b", 3, "report:report-plan-1/recipient:b"),
+      ],
+      reports: [report("plan-1", "plan", 2, "done"), report("a-1", "a", 4, "done")],
+      intents: [intent("a-all", "all", { reportId: "report-a-1", sourceBlockId: "a" })],
+      joins: [{ blockId: "all", round: 1, sources: 2, arrived: 1, queued: 0, latest: null }],
+      events: [runEvent(1, "handoff-created", "all", 5, { causeId: "a-all" })],
+    },
+  );
+
+  // Act
+  const rows = progressTimeline(detail);
+
+  // Assert
+  expect(rows).toMatchObject([
+    { key: "agent:plan-1" },
+    { kind: "parallel", branches: [[{ key: "agent:a-1" }], [{ key: "agent:b-1" }]] },
+    { kind: "join", key: "join:all:1", arrived: 1, sources: 2 },
+  ]);
+  expect(rows).toHaveLength(3);
+});
+
+const conditionBlock = (id: string, name: string): FlowBlock => ({
+  id,
+  name,
+  position: { x: 0, y: 0 },
+  kind: "condition",
+  rules: [],
+  otherwise: { id: "otherwise" },
+});
+
+function branchesIntoCondition(intents: RunDetail["intents"]): RunDetail {
+  return wired(
+    [
+      agentBlock("plan", "Plan", ["Done"]),
+      agentBlock("a", "Build", ["Done"]),
+      agentBlock("b", "Docs", ["Done"]),
+      conditionBlock("gate", "Gate"),
+    ],
+    [
+      wire("plan", "done", "a"),
+      wire("plan", "done", "b"),
+      wire("a", "done", "gate"),
+      wire("b", "done", "gate"),
+    ],
+    {
+      activations: [
+        activation("plan-1", "plan", 1, "start:plan"),
+        activation("a-1", "a", 3, "report:report-plan-1/recipient:a"),
+        activation("b-1", "b", 4, "report:report-plan-1/recipient:b"),
+      ],
+      reports: [
+        report("plan-1", "plan", 2, "done"),
+        report("a-1", "a", 5, "done"),
+        report("b-1", "b", 5, "done"),
+      ],
+      intents,
+      events: [
+        runEvent(1, "condition-selected", "gate", 6, {
+          causeId: "arrival-1",
+          condition: { arrivalNumber: 1, outputId: "otherwise" },
+        }),
+      ],
+    },
+  );
+}
+
+it("a Condition visit wired from Blocks in different branches is not attached to either when no Handoff tells which", () => {
+  // Arrange
+  const detail = branchesIntoCondition([]);
+
+  // Act
+  const rows = progressTimeline(detail);
+
+  // Assert
+  expect(rows).toMatchObject([
+    { key: "agent:plan-1" },
+    { kind: "parallel", branches: [[{ key: "agent:a-1" }], [{ key: "agent:b-1" }]] },
+    { kind: "visit", key: "condition:arrival-1" },
+  ]);
+  expect(rows).toHaveLength(3);
+});
+
+it("a Condition visit stays in the branch its Handoffs all came from", () => {
+  // Arrange
+  const detail = branchesIntoCondition([
+    intent("a-gate", "gate", { reportId: "report-a-1", sourceBlockId: "a" }),
+  ]);
+
+  // Act
+  const rows = progressTimeline(detail);
+
+  // Assert
+  expect(rows).toMatchObject([
+    { key: "agent:plan-1" },
+    {
+      kind: "parallel",
+      branches: [[{ key: "agent:a-1" }, { key: "condition:arrival-1" }], [{ key: "agent:b-1" }]],
+    },
+  ]);
+  expect(rows).toHaveLength(2);
+});
