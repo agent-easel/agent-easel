@@ -1,0 +1,5 @@
+<resources>
+  <!-- Dark tokens: background (zinc-950) and card (zinc-900). -->
+  <color name="background">#FF09090B</color>
+  <color name="card">#FF18181B</color>
+</resources>

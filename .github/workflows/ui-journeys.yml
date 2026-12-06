@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       run: ${{ steps.select.outputs.run }}
+      phone: ${{ steps.select.outputs.phone }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,9 +65,16 @@ jobs:
     with:
       sha: ${{ github.sha }}
 
+  phone:
+    needs: select
+    if: needs.select.outputs.phone == 'true'
+    uses: ./.github/workflows/phone-journeys.yml
+    with:
+      sha: ${{ github.sha }}
+
   result:
     name: Controlled UI journeys
-    needs: [select, journeys]
+    needs: [select, journeys, phone]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -76,14 +84,15 @@ jobs:
           SELECT_RESULT: ${{ needs.select.result }}
           RUN_JOURNEYS: ${{ needs.select.outputs.run }}
           JOURNEYS_RESULT: ${{ needs.journeys.result }}
+          RUN_PHONE: ${{ needs.select.outputs.phone }}
+          PHONE_RESULT: ${{ needs.phone.result }}
         run: |
-          if [[ "$SELECT_RESULT" == success ]] && {
-            [[ "$RUN_JOURNEYS" == false && "$JOURNEYS_RESULT" == skipped ]] ||
-            [[ "$RUN_JOURNEYS" == true && "$JOURNEYS_RESULT" == success ]]
-          }; then
-            echo "Controlled UI journeys: run=$RUN_JOURNEYS, result=$JOURNEYS_RESULT"
+          passed() { [[ "$1" == false && "$2" == skipped ]] || [[ "$1" == true && "$2" == success ]]; }
+          if [[ "$SELECT_RESULT" == success ]] &&
+            passed "$RUN_JOURNEYS" "$JOURNEYS_RESULT" && passed "$RUN_PHONE" "$PHONE_RESULT"; then
+            echo "Controlled UI journeys: run=$RUN_JOURNEYS, result=$JOURNEYS_RESULT; phone=$RUN_PHONE, result=$PHONE_RESULT"
           else
-            echo "::error::Controlled UI journeys did not pass: selection=$SELECT_RESULT, run=$RUN_JOURNEYS, journeys=$JOURNEYS_RESULT"
+            echo "::error::Controlled UI journeys did not pass: selection=$SELECT_RESULT, run=$RUN_JOURNEYS, journeys=$JOURNEYS_RESULT, phone=$RUN_PHONE, phone journeys=$PHONE_RESULT"
             exit 1
           fi
       # A docs-only success does not certify a tree for Beta.
