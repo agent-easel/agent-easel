@@ -1,0 +1,37 @@
+import { useCallback } from "react";
+import type { RunNavigationEntry } from "@agent-easel/contracts";
+import { useNavigation } from "nitro-ui-navigation";
+import type { RunStack } from "../screens/run-routes.ts";
+import type { RunNavigationSnapshot } from "./run-navigation.ts";
+import { useRuns } from "./use-runs.ts";
+
+export function useRunRows(): RunNavigationSnapshot & {
+  readonly now: string;
+  readonly openRun: (run: RunNavigationEntry) => void;
+  readonly onAction: (id: string) => void;
+  readonly goBack: () => void;
+} {
+  const navigation = useNavigation<RunStack>();
+  const { rows, error, fetchedAt, refreshing } = useRuns();
+  const openRun = useCallback(
+    (run: RunNavigationEntry) => navigation.navigate("RunDetail", { runId: run.id }),
+    [navigation],
+  );
+  const onAction = useCallback(
+    (id: string) => {
+      if (id === "search") navigation.navigate("RunSearch");
+    },
+    [navigation],
+  );
+  const goBack = useCallback(() => navigation.goBack(), [navigation]);
+  return {
+    rows,
+    error,
+    fetchedAt,
+    refreshing,
+    now: fetchedAt ?? new Date().toISOString(),
+    openRun,
+    onAction,
+    goBack,
+  };
+}

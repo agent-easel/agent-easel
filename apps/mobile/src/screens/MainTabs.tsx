@@ -1,13 +1,18 @@
-import { ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
+import type { ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { createBottomTabNavigator, createStackNavigator } from "nitro-ui-navigation";
-import { View } from "nitro-ui-renderer";
+import type { ReactNode } from "react";
 import bell from "../assets/icons/bell.svg";
 import history from "../assets/icons/history.svg";
 import search from "../assets/icons/search.svg";
 import workflow from "../assets/icons/workflow.svg";
+import { InboxScreen } from "../inbox/InboxScreen.tsx";
+import { RunDetailScreen } from "../runs/RunDetailScreen.tsx";
+import { RunSearchScreen } from "../runs/RunSearchScreen.tsx";
+import { RunsScreen } from "../runs/RunsScreen.tsx";
 import { Color } from "../theme/tokens.ts";
 import { LibraryStack } from "./library/LibraryStack.tsx";
+import type { RunRoutes } from "./run-routes.ts";
 
 type TabName = "Inbox" | "Runs" | "Library" | "Search";
 
@@ -26,39 +31,65 @@ const TAB_ACTIONS: ScreenHeaderAction[] = ios ? [] : [SEARCH_ACTION];
 
 const Tab = createBottomTabNavigator<Record<TabName, undefined>>();
 
-function tabStack(title: Exclude<TabName, "Library">, actions: ScreenHeaderAction[]) {
-  const Stack = createStackNavigator<Record<string, undefined>>();
-  function TabRoot() {
-    return (
-      <View layout={{ flex: 1 }} style={{ background: Color.background }}>
-        <ScreenHeader title={title} largeTitle tintColor={Color.foreground} actions={actions} />
-      </View>
-    );
-  }
-  return function TabStack() {
-    return (
-      <Stack.Navigator screenOptions={{ headerShown: ios, headerTintColor: Color.foreground }}>
-        <Stack.Screen name={title} component={TabRoot} options={{ title }} />
-      </Stack.Navigator>
-    );
-  };
+const RunStack = createStackNavigator<RunRoutes>();
+
+function runScreenOptions(title: string) {
+  return { title, headerShown: ios, headerTintColor: Color.foreground };
 }
 
-const InboxStack = tabStack("Inbox", INBOX_ACTIONS);
-const RunsStack = tabStack("Runs", TAB_ACTIONS);
-const SearchStack = tabStack("Search", []);
+function RunTabRoot({ list }: { readonly list?: RunTabList }) {
+  return (
+    <RunStack.Navigator screenOptions={{ headerShown: ios, headerTintColor: Color.foreground }}>
+      {list ? (
+        <RunStack.Screen name={list.name} options={runScreenOptions(list.title)}>
+          {list.screen}
+        </RunStack.Screen>
+      ) : null}
+      <RunStack.Screen name="RunSearch" options={runScreenOptions("Search Runs")}>
+        {() => <RunSearchScreen />}
+      </RunStack.Screen>
+      <RunStack.Screen name="RunDetail" options={runScreenOptions("Run")}>
+        {() => <RunDetailScreen />}
+      </RunStack.Screen>
+    </RunStack.Navigator>
+  );
+}
+
+type RunTabList = {
+  readonly name: "InboxList" | "RunsList";
+  readonly title: string;
+  readonly screen: () => ReactNode;
+};
+
+const InboxTab = () => (
+  <RunTabRoot
+    list={{
+      name: "InboxList",
+      title: "Inbox",
+      screen: () => <InboxScreen actions={INBOX_ACTIONS} />,
+    }}
+  />
+);
+
+const RunsTab = () => (
+  <RunTabRoot
+    list={{ name: "RunsList", title: "Runs", screen: () => <RunsScreen actions={TAB_ACTIONS} /> }}
+  />
+);
+
+const SearchTab = () => <RunTabRoot />;
 
 export function MainTabs() {
   return (
     <Tab.Navigator>
       <Tab.Screen
         name="Inbox"
-        component={InboxStack}
+        component={InboxTab}
         options={{ tabBarIcon: Platform.select({ ios: { sfSymbol: "bell" }, android: bell }) }}
       />
       <Tab.Screen
         name="Runs"
-        component={RunsStack}
+        component={RunsTab}
         options={{
           tabBarIcon: Platform.select({
             ios: { sfSymbol: "clock.arrow.circlepath" },
@@ -74,7 +105,7 @@ export function MainTabs() {
         }}
       />
       {ios ? (
-        <Tab.Screen name="Search" component={SearchStack} options={{ tabBarRole: "search" }} />
+        <Tab.Screen name="Search" component={SearchTab} options={{ tabBarRole: "search" }} />
       ) : null}
     </Tab.Navigator>
   );
