@@ -2,11 +2,17 @@ import { ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { createBottomTabNavigator, createStackNavigator } from "nitro-ui-navigation";
 import { View } from "nitro-ui-renderer";
+import type { ReactNode } from "react";
+import { InboxScreen } from "../inbox/InboxScreen.tsx";
 import bell from "../assets/icons/bell.svg";
 import history from "../assets/icons/history.svg";
 import search from "../assets/icons/search.svg";
 import workflow from "../assets/icons/workflow.svg";
+import { RunDetailScreen } from "../runs/RunDetailScreen.tsx";
+import { RunSearchScreen } from "../runs/RunSearchScreen.tsx";
+import { RunsScreen } from "../runs/RunsScreen.tsx";
 import { Color } from "../theme/tokens.ts";
+import type { RunRoutes } from "./run-routes.ts";
 
 type TabName = "Inbox" | "Runs" | "Library" | "Search";
 
@@ -24,6 +30,12 @@ const INBOX_ACTIONS: ScreenHeaderAction[] = ios
 const TAB_ACTIONS: ScreenHeaderAction[] = ios ? [] : [SEARCH_ACTION];
 
 const Tab = createBottomTabNavigator<Record<TabName, undefined>>();
+
+const RunStack = createStackNavigator<RunRoutes>();
+
+function runScreenOptions(title: string) {
+  return { title, headerShown: ios, headerTintColor: Color.foreground };
+}
 
 function tabStack(title: TabName, actions: ScreenHeaderAction[]) {
   const Stack = createStackNavigator<Record<string, undefined>>();
@@ -43,22 +55,61 @@ function tabStack(title: TabName, actions: ScreenHeaderAction[]) {
   };
 }
 
-const InboxStack = tabStack("Inbox", INBOX_ACTIONS);
-const RunsStack = tabStack("Runs", TAB_ACTIONS);
+function RunTabRoot({ list }: { readonly list?: RunTabList }) {
+  return (
+    <RunStack.Navigator screenOptions={{ headerShown: ios, headerTintColor: Color.foreground }}>
+      {list ? (
+        <RunStack.Screen name={list.name} options={runScreenOptions(list.title)}>
+          {list.screen}
+        </RunStack.Screen>
+      ) : null}
+      <RunStack.Screen name="RunSearch" options={runScreenOptions("Search Runs")}>
+        {() => <RunSearchScreen />}
+      </RunStack.Screen>
+      <RunStack.Screen name="RunDetail" options={runScreenOptions("Run")}>
+        {() => <RunDetailScreen />}
+      </RunStack.Screen>
+    </RunStack.Navigator>
+  );
+}
+
+type RunTabList = {
+  readonly name: "InboxList" | "RunsList";
+  readonly title: string;
+  readonly screen: () => ReactNode;
+};
+
+const InboxTab = () => (
+  <RunTabRoot
+    list={{
+      name: "InboxList",
+      title: "Inbox",
+      screen: () => <InboxScreen actions={INBOX_ACTIONS} />,
+    }}
+  />
+);
+
+const RunsTab = () => (
+  <RunTabRoot
+    list={{ name: "RunsList", title: "Runs", screen: () => <RunsScreen actions={TAB_ACTIONS} /> }}
+  />
+);
+
+const SearchTab = () => <RunTabRoot />;
+
 const LibraryStack = tabStack("Library", TAB_ACTIONS);
-const SearchStack = tabStack("Search", []);
 
 export function MainTabs() {
   return (
     <Tab.Navigator>
       <Tab.Screen
         name="Inbox"
-        component={InboxStack}
+        component={InboxTab}
         options={{ tabBarIcon: Platform.select({ ios: { sfSymbol: "bell" }, android: bell }) }}
       />
       <Tab.Screen
         name="Runs"
-        component={RunsStack}
+        component={RunsTab}
         options={{
           tabBarIcon: Platform.select({
             ios: { sfSymbol: "clock.arrow.circlepath" },
@@ -74,7 +125,7 @@ export function MainTabs() {
         }}
       />
       {ios ? (
-        <Tab.Screen name="Search" component={SearchStack} options={{ tabBarRole: "search" }} />
+        <Tab.Screen name="Search" component={SearchTab} options={{ tabBarRole: "search" }} />
       ) : null}
     </Tab.Navigator>
   );

@@ -1,7 +1,14 @@
 import { useMemo } from "react";
 import { Platform } from "nitro-ui-core";
 import { isLiquidGlassSupported, LiquidGlassView } from "nitro-ui-glass";
-import { Image, TapGestureRecognizer, Text, View, type ImageProps } from "nitro-ui-renderer";
+import {
+  Image,
+  TapGestureRecognizer,
+  Text,
+  View,
+  type ColorValue,
+  type ImageProps,
+} from "nitro-ui-renderer";
 import { Color, Spacing } from "../theme/tokens.ts";
 
 const HEIGHT = 52;
@@ -63,7 +70,7 @@ function ButtonIcon({
 }: {
   icon: ImageProps["image"];
   size: number;
-  tint: string;
+  tint: ColorValue;
 }) {
   return (
     <View layout={{ width: 18, height: 18 }}>

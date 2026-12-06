@@ -13,6 +13,7 @@ AgentEasel is the only product name (never "Factory" or "T3 Factory"; write "T3 
 - **Ending / Run result**: First reached Finish ending ends the Run (`finish` settlement) and records at most one immutable Run result. _Avoid_: End block.
 - **Settled / Archived**: Automatic settlement may reopen on a late report; manual settlement and Archive never reopen. Archive interrupts workers once without confirming termination or undoing edits. _Avoid_: Stop Run.
 - **Needs input / Problem**: Attention states on a Run. Never claim a silent worker is "waiting for your reply" (AgentEasel does not parse T3 chat). _Avoid_: Inbox.
+- **Inbox**: The phone app's home tab, which groups Runs into Needs you (pending Needs input or Problem), Working (Active) and New results (a Run result the phone has not seen yet). It is a screen name, never a Run state: the state stays Needs input.
 - **Trigger / Ready label**: Read-only `gh` poller starting Runs from matching issues. `factory:ready` marks an issue for Trigger admission; workers own tracker claims (`factory:in-progress`), AgentEasel never writes GitHub comments/state except ready-label admission.
 - **Originating thread**: The T3 or Discord thread where a Run started; reporting location is not execution ownership.
 - **Authorization context**: Exact credential/target context recorded for delivery resolution; not proof of execution readiness.
