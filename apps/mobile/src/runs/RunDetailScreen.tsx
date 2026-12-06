@@ -4,7 +4,7 @@ import { Platform } from "nitro-ui-core";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import back from "../assets/icons/arrow-left.svg";
-import { markRunViewed } from "../inbox/last-viewed.ts";
+import { lastViewed } from "../inbox/native-last-viewed.ts";
 import { RunNumber } from "../components/RunNumber.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
@@ -22,8 +22,8 @@ export function RunDetailScreen() {
   const runId = runIdOf(useRoute().params);
   const run = useMemo(() => rows.find((row) => row.id === runId) ?? null, [rows, runId]);
   useEffect(() => {
-    if (run && runId) markRunViewed(runId);
-  }, [run, runId]);
+    if (runId) void lastViewed.mark(runId);
+  }, [runId]);
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <ScreenHeader

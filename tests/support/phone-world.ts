@@ -60,9 +60,16 @@ class PhoneWorld {
 }
 
 export const worldTest = pairingLinkTest.extend<
-  { pairPhone: () => Promise<void> },
+  { pairPhone: () => Promise<void>; freshPhone: void },
   { phoneWorld: PhoneWorld }
 >({
+  freshPhone: [
+    async ({ device }, use) => {
+      await device.installApp(undefined, { reinstall: true });
+      await use();
+    },
+    { auto: true },
+  ],
   phoneWorld: [
     async ({ device, platform }, use) => {
       const { address, stop } = await startWorld();

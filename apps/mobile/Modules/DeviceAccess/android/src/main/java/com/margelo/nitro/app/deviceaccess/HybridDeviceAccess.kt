@@ -1,5 +1,6 @@
 package com.margelo.nitro.app.deviceaccess
 
+import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import com.margelo.nitro.core.Callback
@@ -10,7 +11,10 @@ import org.json.JSONObject
 // The credential only moves between the TLS connection and the Keystore-sealed store; JavaScript never receives it.
 class HybridDeviceAccess : HybridDeviceAccessSpec() {
   companion object : HybridDeviceAccessSpec.Companion {
+    private const val PREFERENCES = "app.agenteasel.mobile.local"
+
     private val context get() = AndroidHost.context.applicationContext
+    private val localValues get() = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
     override val deviceLabel: String
       get() = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
@@ -29,6 +33,13 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
       Promise.parallel { ConnectionStore.updateRecord(context, record) }
 
     override fun forget(): Promise<Unit> = Promise.parallel { ConnectionStore.forget(context) }
+
+    // Phone-local view state, kept apart from the Keystore-sealed pairing store. A reinstall clears it with the app data.
+    override fun readLocal(key: String): String? = localValues.getString(key, null)
+
+    override fun writeLocal(key: String, value: String) {
+      localValues.edit().putString(key, value).commit()
+    }
 
     override fun takeLink(): String? = IncomingLinks.take()
 

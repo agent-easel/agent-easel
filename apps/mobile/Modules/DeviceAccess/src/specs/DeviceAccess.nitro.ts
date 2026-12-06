@@ -18,6 +18,8 @@ export declare class DeviceAccess extends HybridObject {
   static stored(): Promise<StoredConnection | undefined>;
   static updateRecord(record: string): Promise<boolean>;
   static forget(): Promise<void>;
+  static readLocal(key: string): string | undefined;
+  static writeLocal(key: string, value: string): void;
   static takeLink(): string | undefined;
   static setLinkListener(listener: ((link: string) => void) | undefined): void;
 }

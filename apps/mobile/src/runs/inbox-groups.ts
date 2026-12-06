@@ -12,7 +12,7 @@ export interface InboxView {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const NEW_RESULTS_WINDOW_DAYS = 7;
+export const NEW_RESULTS_WINDOW_MS = 7 * DAY_MS;
 
 const newestFirst = (a: RunNavigationEntry, b: RunNavigationEntry) =>
   Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt);
@@ -28,7 +28,7 @@ const settledSince = (row: RunNavigationEntry, view: InboxView) => {
 };
 
 const withinRecentWindow = (row: RunNavigationEntry, view: InboxView) =>
-  Date.parse(view.now) - Date.parse(row.lastActivityAt) <= NEW_RESULTS_WINDOW_DAYS * DAY_MS;
+  Date.parse(view.now) - Date.parse(row.lastActivityAt) <= NEW_RESULTS_WINDOW_MS;
 
 export function groupInboxRuns(rows: readonly RunNavigationEntry[], view: InboxView): InboxGroups {
   const needsYou = rows.filter(needsOwner);

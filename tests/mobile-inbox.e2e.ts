@@ -8,6 +8,30 @@ const SETTLED = "Clearer onboarding copy";
 const STOPPED = "Search result filters";
 
 test(
+  "the phone remembers a Run it viewed across an app restart",
+  { ...phoneOnly, timeout: 300_000 },
+  async ({ app, device, pairPhone, screen }) => {
+    await pairPhone();
+    await expect(screen.getByText("NEW RESULTS · 1")).toBeVisible({ timeout: 60_000 });
+
+    await screen.getByText(SETTLED).tap();
+    await expect(
+      screen.getByText("Progress, Result and Input are not on the phone yet."),
+    ).toBeVisible();
+
+    await device.closeApp();
+    await app.open();
+
+    await expect(screen.getByText("NEEDS YOU · 1")).toBeVisible({ timeout: 60_000 });
+    await expect(screen.getByText("NEW RESULTS")).toBeHidden();
+    await expect(screen.getByText(SETTLED)).toBeHidden();
+
+    await screen.getByRole("tab", { name: "Runs" }).tap();
+    await expect(screen.getByText(SETTLED)).toBeVisible();
+  },
+);
+
+test(
   "the Inbox groups its Runs by what each one asks for",
   { ...phoneOnly, timeout: 300_000 },
   async ({ pairPhone, screen }) => {

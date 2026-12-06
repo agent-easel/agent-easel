@@ -4,6 +4,8 @@ internal import UIKit
 
 // The credential only moves between the TLS session and the Keychain; JavaScript never receives it.
 final class HybridDeviceAccess: HybridDeviceAccessSpec {
+  private static let localValues = UserDefaults(suiteName: "app.agenteasel.mobile.local") ?? .standard
+
   static var deviceLabel: String {
     UIDevice.current.name
   }
@@ -30,6 +32,15 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
 
   static func forget() throws -> any Promise<Void> {
     .async { ConnectionStore.forget() }
+  }
+
+  // Phone-local view state, kept apart from the pairing store. A reinstall clears it with the app container.
+  static func readLocal(key: String) throws -> String? {
+    localValues.string(forKey: key)
+  }
+
+  static func writeLocal(key: String, value: String) throws {
+    localValues.set(value, forKey: key)
   }
 
   static func takeLink() throws -> String? {

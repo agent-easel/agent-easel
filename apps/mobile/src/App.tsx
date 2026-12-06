@@ -6,6 +6,7 @@ import { Appearance } from "nitro-ui-renderer";
 import { nativeServerAccess } from "./access/native-server-access.ts";
 import { PairingContext } from "./access/pairing-context.ts";
 import { PairingSession } from "./access/pairing-session.ts";
+import { lastViewed } from "./inbox/native-last-viewed.ts";
 import { ConnectScreen } from "./screens/ConnectScreen.tsx";
 import { EnterAddressScreen } from "./screens/EnterAddressScreen.tsx";
 import { MainTabs } from "./screens/MainTabs.tsx";
@@ -48,6 +49,7 @@ export function App({ onReady }: { onReady: () => void }) {
     void session
       .restore()
       .catch(() => undefined)
+      .then(() => lastViewed.sync().catch(() => undefined))
       .then(() => {
         setInitialRoute(routeFor(session.state) ?? "Connect");
         const pending = DeviceAccess.takeLink();
