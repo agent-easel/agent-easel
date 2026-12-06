@@ -46,10 +46,12 @@
   "devDependencies": {
     "@e2e-dev/web": "0.16.1",
     "@types/node": "24.19.2",
+    "@types/pngjs": "6.0.5",
     "concurrently": "10.0.7",
     "e2e": "0.24.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "fallow": "3.45.0",
+    "jsqr": "1.4.0",
     "pixelmatch": "8.0.0",
     "pngjs": "7.0.0",
     "typescript": "7.0.2",

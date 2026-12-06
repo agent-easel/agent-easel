@@ -73,6 +73,24 @@ export interface RemoteAccessStatus {
   readonly problem: string | null;
 }
 
+export const PHONE_PAIRING_LINK = "agenteasel://pair";
+export const PHONE_PAIRING_LIFETIME_MS = 5 * 60_000;
+export interface PhonePairingPayload {
+  readonly addresses: readonly string[];
+  readonly fingerprint: string;
+  readonly token: string;
+}
+export interface PhonePairing {
+  readonly payload: string;
+  readonly address: string;
+  readonly expiresAt: string;
+}
+export interface RedeemPhonePairingInput {
+  readonly token: string;
+  readonly label: string;
+  readonly platform: ClientPlatform;
+}
+
 /** Operations implemented by the Factory facade. */
 export const clientAccessOperations = {
   requestClientAccess: operation<RequestClientAccessInput, ClientAccessGrant>()({
@@ -124,5 +142,14 @@ export const clientAccessServerOperations = {
     method: "GET",
     path: "/api/host/remote-access/certificate",
     answer: "text",
+  }),
+  createPhonePairing: operation<never, PhonePairing>()({
+    method: "POST",
+    path: "/api/host/phone-pairing",
+  }),
+  redeemPhonePairing: operation<RedeemPhonePairingInput, ClientAccessGrant>()({
+    method: "POST",
+    path: "/api/client-access/phone-pairing",
+    body: "json",
   }),
 };

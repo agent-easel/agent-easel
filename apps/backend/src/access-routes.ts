@@ -5,15 +5,18 @@ import {
   clientAccessServerOperations,
   type ClientAccessGrant,
   type ClientScope,
+  type PhonePairing,
   type ProtocolDescriptor,
   type RemoteAccessStatus,
   type Result,
 } from "@agent-easel/contracts";
+import { phonePairingLink, validatePhonePairingRedemption } from "@agent-easel/domain-validation";
 import { credentialCookie, requestCredential, type RequestLimiter } from "./client-transport.ts";
 import { resultResponse, standardBody } from "./http-support.ts";
 import type { RouteEntries } from "./route-table.ts";
 import type { AgentEasel } from "./open-factory.ts";
 import type { LiveTransport } from "./live-transport.ts";
+import type { PhonePairingCodes } from "./phone-pairing.ts";
 import { failure } from "./result.ts";
 
 /** Host-local control of the approved-client listener. */
@@ -36,7 +39,6 @@ const pemResponse = (pem: string | null) =>
         },
       });
 
-/** A browser receives only the HttpOnly cookie; a desktop client stores the returned secret. */
 function grantResponse(result: Result<ClientAccessGrant>) {
   if (!result.ok) return resultResponse(result);
   const { client, credential } = result.value;
@@ -54,6 +56,50 @@ function grantResponse(result: Result<ClientAccessGrant>) {
   );
 }
 
+async function createPhonePairing(
+  remote: RemoteAccessControl,
+  codes: PhonePairingCodes,
+): Promise<Result<PhonePairing>> {
+  const { enabled, problem, addresses, certificateFingerprint } = await remote.status();
+  if (!enabled || problem || !certificateFingerprint || addresses.length === 0)
+    return failure("conflict", "Turn on remote access before pairing a phone.");
+  const { token, expiresAt } = codes.issue();
+  return {
+    ok: true,
+    value: {
+      payload: phonePairingLink({ addresses, fingerprint: certificateFingerprint, token }),
+      address: addresses[0]!,
+      expiresAt: new Date(expiresAt).toISOString(),
+    },
+  };
+}
+
+async function redeemPhonePairing(
+  factory: AgentEasel,
+  codes: PhonePairingCodes,
+  input: unknown,
+): Promise<Result<ClientAccessGrant>> {
+  const redemption = validatePhonePairingRedemption(input);
+  if (!redemption.ok) return redemption;
+  const { token, label, platform } = redemption.value;
+  const consumed = codes.consume(token);
+  if (!consumed)
+    return failure(
+      "unauthorized",
+      "This pairing code expired or was already used. Choose New code on the AgentEasel host and scan again.",
+    );
+  const requested = await factory.requestClientAccess({ label, kind: "phone", platform });
+  if (!requested.ok) consumed.restore();
+  return requested;
+}
+
+const tooManyRequests = () =>
+  Effect.succeed(
+    resultResponse(
+      failure("conflict", "Too many access requests from this device. Wait a minute."),
+    ),
+  );
+
 /** Client-access and host-owner routes; product routes stay in `server.ts`. */
 export function accessRoutes(
   factory: AgentEasel,
@@ -61,6 +107,7 @@ export function accessRoutes(
   remote: RemoteAccessControl,
   limiter: RequestLimiter,
   live: Pick<LiveTransport, "closeClient">,
+  pairingCodes: PhonePairingCodes,
 ): RouteEntries<typeof clientAccessOperations & typeof clientAccessServerOperations> {
   const promised =
     (operation: () => Promise<Result<unknown>>) =>
@@ -114,11 +161,23 @@ export function accessRoutes(
               Effect.promise(() => factory.requestClientAccess(input)),
               grantResponse,
             )
-          : Effect.succeed(
-              resultResponse(
-                failure("conflict", "Too many access requests from this device. Wait a minute."),
-              ),
-            ),
+          : tooManyRequests(),
+    },
+    redeemPhonePairing: {
+      surface: "remote",
+      public: true,
+      body: standardBody,
+      handle: ({ input, peer }) =>
+        limiter.allow(peer)
+          ? Effect.map(
+              Effect.promise(() => redeemPhonePairing(factory, pairingCodes, input)),
+              grantResponse,
+            )
+          : tooManyRequests(),
+    },
+    createPhonePairing: {
+      surface: "host",
+      handle: promised(() => createPhonePairing(remote, pairingCodes)),
     },
     getPublicCertificate: {
       surface: "remote",

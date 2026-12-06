@@ -273,8 +273,11 @@ export {
   FACTORY_MINIMUM_PEER_PROTOCOL,
   FACTORY_MINIMUM_SERVER_PROTOCOL,
   FACTORY_PROTOCOL,
+  parsePhonePairingLink,
+  phonePairingLink,
   protocolCompatibility,
   validateClientAccessRequest,
+  validatePhonePairingRedemption,
 } from "./client-access.ts";
 export {
   imageSignatureMime,
