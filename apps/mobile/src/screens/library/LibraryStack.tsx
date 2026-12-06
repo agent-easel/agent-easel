@@ -21,6 +21,7 @@ import {
   type DetailRow,
   type FlowListRow,
 } from "../../library/presentation.ts";
+import back from "../../assets/icons/arrow-left.svg";
 import search from "../../assets/icons/search.svg";
 import { Color, Radius, Spacing } from "../../theme/tokens.ts";
 
@@ -43,6 +44,8 @@ const HEADER_ACTIONS: ScreenHeaderAction[] = ios ? [] : [SEARCH_ACTION];
 const cardRadius = ios ? 22 : Radius.xl;
 
 const Stack = createStackNavigator<LibraryRoutes>();
+
+const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
 
 const LibraryDataContext = createContext<{
   snapshot: LibrarySnapshot | null;
@@ -186,84 +189,115 @@ function DetailLines({ rows }: { rows: readonly DetailRow[] }) {
   );
 }
 
-function LibraryHome() {
+function ListCard<Item extends { id: string }>({
+  items,
+  loaded,
+  empty,
+  render,
+}: {
+  items: readonly Item[];
+  loaded: boolean;
+  empty: string;
+  render: (item: Item) => ReactNode;
+}) {
+  return (
+    <CardShell>
+      <SeparatedRows items={items} keyOf={(item) => item.id} render={render} />
+      {loaded && items.length === 0 ? (
+        <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
+          {empty}
+        </Text>
+      ) : null}
+    </CardShell>
+  );
+}
+
+function FlowList({ flows, loaded }: { flows: readonly FlowListRow[]; loaded: boolean }) {
   const navigation = useNavigation<StackNavigationProp<LibraryRoutes>>();
+  return (
+    <ListCard
+      items={flows}
+      loaded={loaded}
+      empty="No Flows yet"
+      render={(row) => (
+        <Row
+          title={row.name}
+          meta={row.meta}
+          trailing={row.runs}
+          onPress={() => navigation.navigate("FlowDetail", { flowId: row.id })}
+        />
+      )}
+    />
+  );
+}
+
+function AgentList({ agents, loaded }: { agents: readonly AgentListRow[]; loaded: boolean }) {
+  const navigation = useNavigation<StackNavigationProp<LibraryRoutes>>();
+  return (
+    <ListCard
+      items={agents}
+      loaded={loaded}
+      empty="No Agents yet"
+      render={(row) => (
+        <Row
+          title={row.name}
+          meta={row.meta}
+          onPress={() => navigation.navigate("AgentDetail", { agentId: row.id })}
+        />
+      )}
+    />
+  );
+}
+
+function LibraryStatus({ loaded, error }: { loaded: boolean; error: string | null }) {
+  if (error)
+    return (
+      <Text fontSize={15} color={Color.destructive}>
+        {error}
+      </Text>
+    );
+  if (loaded) return null;
+  return (
+    <Text fontSize={15} color={Color.mutedForeground}>
+      Loading Library…
+    </Text>
+  );
+}
+
+function LibraryHome() {
   const { snapshot, error } = useLibraryData();
   const [segment, setSegment] = useState<Segment>("flows");
   const onSegment = useCallback((id: string) => {
     setSegment(id as Segment);
   }, []);
-  const flows = snapshot?.flows ?? [];
-  const agents = snapshot?.agents ?? [];
+  const loaded = snapshot !== null;
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
-      <ScreenHeader title="Library" tintColor={Color.foreground} actions={HEADER_ACTIONS} />
-      <View
-        layout={{
-          paddingHorizontal: Spacing[4],
-          paddingTop: ios ? Spacing[2] : Spacing[3],
-          paddingBottom: Spacing[3],
-        }}
+      <ScreenHeader
+        title="Library"
+        largeTitle
+        tintColor={Color.foreground}
+        actions={HEADER_ACTIONS}
+      />
+      <ScrollView
+        layout={{ flex: 1 }}
+        contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
       >
-        <SegmentedControl segments={SEGMENTS} selectedId={segment} onSelect={onSegment} />
-      </View>
-      <ScrollView layout={{ flex: 1 }}>
         <ScrollViewContent
           layout={{
             paddingHorizontal: Spacing[4],
+            paddingTop: ios ? Spacing[2] : Spacing[3],
             paddingBottom: Spacing[10],
             gap: Spacing[4],
           }}
         >
-          {error ? (
-            <Text fontSize={15} color={Color.destructive}>
-              {error}
-            </Text>
-          ) : null}
-          {!snapshot && !error ? (
-            <Text fontSize={15} color={Color.mutedForeground}>
-              Loading Library…
-            </Text>
-          ) : null}
-          <SectionHeading label="FLOWS" />
-          <CardShell>
-            <SeparatedRows
-              items={flows}
-              keyOf={(row: FlowListRow) => row.id}
-              render={(row) => (
-                <Row
-                  title={row.name}
-                  meta={row.meta}
-                  trailing={row.runs}
-                  onPress={() => navigation.navigate("FlowDetail", { flowId: row.id })}
-                />
-              )}
-            />
-            {snapshot && flows.length === 0 ? (
-              <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
-                No Flows yet
-              </Text>
-            ) : null}
-          </CardShell>
-          <SectionHeading label="AGENTS" />
-          <CardShell>
-            <SeparatedRows
-              items={agents}
-              keyOf={(row: AgentListRow) => row.id}
-              render={(row) => (
-                <Row
-                  title={row.name}
-                  meta={row.meta}
-                  onPress={() => navigation.navigate("AgentDetail", { agentId: row.id })}
-                />
-              )}
-            />
-            {snapshot && agents.length === 0 ? (
-              <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
-                No Agents yet
-              </Text>
-            ) : null}
-          </CardShell>
+          <SegmentedControl segments={SEGMENTS} selectedId={segment} onSelect={onSegment} />
+          <LibraryStatus loaded={loaded} error={error} />
+          {segment === "flows" ? (
+            <FlowList flows={snapshot?.flows ?? []} loaded={loaded} />
+          ) : (
+            <AgentList agents={snapshot?.agents ?? []} loaded={loaded} />
+          )}
         </ScrollViewContent>
       </ScrollView>
     </View>
@@ -279,7 +313,7 @@ function DetailHeader({ title }: { title: string }) {
       navigation={
         ios
           ? { id: "back", label: "Back", sfSymbol: "chevron.left" }
-          : { id: "back", label: "Back" }
+          : { id: "back", label: "Back", icon: back }
       }
       onAction={(id) => {
         if (id === "back") navigation.goBack();
@@ -295,7 +329,10 @@ function FlowDetailScreen({ route }: { route: { params: LibraryRoutes["FlowDetai
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <DetailHeader title={flow?.name ?? "Flow"} />
-      <ScrollView layout={{ flex: 1 }}>
+      <ScrollView
+        layout={{ flex: 1 }}
+        contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
+      >
         <ScrollViewContent layout={{ padding: Spacing[4], gap: Spacing[3] }}>
           <SectionHeading label="BLOCKS" />
           <CardShell>
@@ -321,7 +358,10 @@ function AgentDetailScreen({ route }: { route: { params: LibraryRoutes["AgentDet
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <DetailHeader title={agent?.name ?? "Agent"} />
-      <ScrollView layout={{ flex: 1 }}>
+      <ScrollView
+        layout={{ flex: 1 }}
+        contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
+      >
         <ScrollViewContent layout={{ padding: Spacing[4], gap: Spacing[4] }}>
           <View layout={{ gap: Spacing[2] }}>
             <SectionHeading label="EXECUTION" />

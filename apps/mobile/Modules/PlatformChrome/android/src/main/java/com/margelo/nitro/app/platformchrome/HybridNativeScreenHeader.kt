@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.view.ContextThemeWrapper
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import com.google.android.material.R as MaterialR
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.color.MaterialColors
@@ -91,6 +92,7 @@ private constructor(
     val current = navigation
     if (current == null) {
       toolbar.navigationIcon = null
+      relayout()
       return
     }
     toolbar.navigationContentDescription = current.label
@@ -101,9 +103,23 @@ private constructor(
         if (navigation !== current) return@onMain
         toolbar.navigationIcon = image.makeDrawable()
         toolbar.setNavigationIconTint(tint(current.tintColor))
+        relayout()
       }
     }
     result.catch { error -> onMain { GlobalErrorHandler.reportError(ErrorSource.UI_CALLBACK, error) } }
+  }
+
+  // The renderer lays the toolbar out only when its frame changes, so the navigation button
+  // added after the icon loads would otherwise stay 0x0: invisible and untappable.
+  private fun relayout() {
+    val width = toolbar.width
+    val height = toolbar.height
+    if (width == 0 || height == 0) return
+    toolbar.measure(
+      View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+    )
+    toolbar.layout(toolbar.left, toolbar.top, toolbar.right, toolbar.bottom)
   }
 
   private fun loadIcon(loader: HybridImageLoaderSpec, item: MenuItem, owner: Array<HeaderAction>) {
