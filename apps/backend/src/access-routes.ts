@@ -40,7 +40,7 @@ const pemResponse = (pem: string | null) =>
 function grantResponse(result: Result<ClientAccessGrant>) {
   if (!result.ok) return resultResponse(result);
   const { client, credential } = result.value;
-  if (client.kind === "desktop") return resultResponse(result, 201);
+  if (client.kind !== "browser") return resultResponse(result, 201);
   return HttpServerResponse.jsonUnsafe(
     { ok: true, value: { client, credential: "" } },
     {

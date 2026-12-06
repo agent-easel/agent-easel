@@ -1,7 +1,13 @@
 import { clientAccessServerOperations, operationPath } from "@agent-easel/contracts";
 import { MutationGate } from "@/client-gate";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
-import type { ClientAccessStatus, FactoryClient, RemoteAccessStatus } from "@agent-easel/contracts";
+import type {
+  ClientAccessStatus,
+  ClientKind,
+  ClientPlatform,
+  FactoryClient,
+  RemoteAccessStatus,
+} from "@agent-easel/contracts";
 import { CircleX, KeyRound, type LucideIcon } from "lucide-react";
 import { dayAndTime } from "../time-format.ts";
 import { Button } from "@/components/ui/button";
@@ -243,6 +249,18 @@ const deviceStatus = {
   { kind: SettingKind; label: string; icon?: LucideIcon }
 >;
 
+const deviceKind: Record<ClientKind, string> = {
+  desktop: "Desktop app",
+  browser: "Browser",
+  phone: "Phone app",
+};
+const devicePlatform: Record<ClientPlatform, string> = { ios: "iOS", android: "Android" };
+
+const deviceDescription = (client: FactoryClient) =>
+  client.platform
+    ? `${deviceKind[client.kind]} · ${devicePlatform[client.platform]}`
+    : deviceKind[client.kind];
+
 function deviceTime(client: FactoryClient) {
   if (client.status === "revoked" && client.decidedAt)
     return ` · revoked ${dayAndTime(client.decidedAt)}`;
@@ -291,7 +309,7 @@ function DeviceList({
               }
               description={
                 <>
-                  {client.kind === "browser" ? "Browser" : "Desktop app"}
+                  {deviceDescription(client)}
                   {client.status === "pending" ? (
                     <>
                       {" "}

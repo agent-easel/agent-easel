@@ -26,7 +26,10 @@ it("upgrading v0.2.0 keeps clients and definitions, as global Flows and Agents, 
   const factory = await fixture.h.open({ t3: fixture.t3, connectionRetryMs: 60_000 });
 
   // Assert
-  expect(await factory.listClients()).toStrictEqual({ ok: true, value: fixture.clients });
+  expect(await factory.listClients()).toStrictEqual({
+    ok: true,
+    value: fixture.clients.map((client) => ({ ...client, platform: null })),
+  });
   const approved = await factory.getClientAccess(fixture.approvedCredential);
   assert(approved.ok);
   expect(approved.value.status).toBe("approved");

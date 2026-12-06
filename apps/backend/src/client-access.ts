@@ -6,6 +6,7 @@ import type {
   ClientAccessState,
   ClientAccessStatus,
   ClientKind,
+  ClientPlatform,
   FactoryClient,
   HostLifecycle,
   Result,
@@ -24,6 +25,7 @@ interface GrantRow {
   readonly id: string;
   readonly label: string;
   readonly kind: ClientKind;
+  readonly platform: ClientPlatform | null;
   readonly status: ClientAccessStatus;
   readonly secret_hash: string;
   readonly verification_code: string;
@@ -36,6 +38,7 @@ const toClient = (row: GrantRow): FactoryClient => ({
   id: row.id,
   label: row.label,
   kind: row.kind,
+  platform: row.platform,
   status: row.status,
   verificationCode: row.verification_code,
   requestedAt: row.requested_at,
@@ -137,8 +140,9 @@ export const makeClientAccess = Effect.gen(function* () {
           const secret = randomBytes(32).toString("base64url");
           const [row] = yield* sql<GrantRow>`
             INSERT INTO client_grants
-              (id, label, kind, status, secret_hash, verification_code, requested_at)
-            VALUES (${id}, ${parsed.value.label}, ${parsed.value.kind}, 'pending',
+              (id, label, kind, platform, status, secret_hash, verification_code, requested_at)
+            VALUES (${id}, ${parsed.value.label}, ${parsed.value.kind},
+              ${parsed.value.kind === "phone" ? parsed.value.platform : null}, 'pending',
               ${hashSecret(secret)}, ${verificationCode()}, ${yield* now})
             RETURNING *`;
           return { ok: true, value: { client: toClient(row!), credential: `${id}.${secret}` } };

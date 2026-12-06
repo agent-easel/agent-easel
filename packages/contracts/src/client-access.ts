@@ -1,12 +1,13 @@
 import { operation } from "./operation.ts";
 
-/** A desktop installation or one browser profile; the label is a display hint, never authority. */
-export type ClientKind = "desktop" | "browser";
+export type ClientKind = "desktop" | "browser" | "phone";
+export type ClientPlatform = "ios" | "android";
 export type ClientAccessStatus = "pending" | "approved" | "denied" | "revoked";
 export interface FactoryClient {
   readonly id: string;
   readonly label: string;
   readonly kind: ClientKind;
+  readonly platform?: ClientPlatform | null;
   readonly status: ClientAccessStatus;
   /** Shown on the requesting device and the host so the owner approves the right request. */
   readonly verificationCode: string;
@@ -14,10 +15,9 @@ export interface FactoryClient {
   readonly decidedAt: string | null;
   readonly lastSeenAt: string | null;
 }
-export interface RequestClientAccessInput {
-  readonly label: string;
-  readonly kind: ClientKind;
-}
+export type RequestClientAccessInput =
+  | { readonly label: string; readonly kind: "desktop" | "browser" }
+  | { readonly label: string; readonly kind: "phone"; readonly platform: ClientPlatform };
 /** The secret credential is returned exactly once, to the requesting client. */
 export interface ClientAccessGrant {
   readonly client: FactoryClient;

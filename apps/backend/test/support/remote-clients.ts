@@ -4,12 +4,19 @@ import { Agent, request } from "node:https";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ClientKind, FactoryClient, Result, ServerUpdateAction } from "@agent-easel/contracts";
+import type {
+  ClientKind,
+  ClientPlatform,
+  FactoryClient,
+  Result,
+  ServerUpdateAction,
+} from "@agent-easel/contracts";
 import { FACTORY_MINIMUM_SERVER_PROTOCOL, FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 import { loadConfiguration } from "../../src/config.ts";
 import { startServer, type ApplicationUpdates, type ServerOptions } from "../../src/server.ts";
 import { prepared } from "./prepared-runner.ts";
 import { installFirstReportingTarget, reportingFixture } from "./reporting.ts";
+import type { ReadyFlowShape } from "./scenarios.ts";
 import type { LiveEndpoint } from "./live.ts";
 
 interface Reply<A = unknown> {
@@ -32,6 +39,7 @@ class RemoteClient {
     private readonly trustAnchor: string,
     readonly kind: ClientKind,
     readonly protocol = { protocol: FACTORY_PROTOCOL, minimum: FACTORY_MINIMUM_SERVER_PROTOCOL },
+    readonly platform?: ClientPlatform,
   ) {
     this.agent = new Agent({ keepAlive: true, ca: trustAnchor });
   }
@@ -185,10 +193,10 @@ class RemoteClient {
     const reply = await this.send<{ client: FactoryClient; credential: string }>(
       "POST",
       "/api/client-access/requests",
-      { label, kind: this.kind },
+      { label, kind: this.kind, ...(this.platform ? { platform: this.platform } : {}) },
     );
     assert(reply.body.ok);
-    if (this.kind === "desktop") this.credential = reply.body.value.credential;
+    if (this.kind !== "browser") this.credential = reply.body.value.credential;
     else this.cookie = String(reply.headers["set-cookie"]).split(";")[0]!;
     this.id = reply.body.value.client.id;
     return reply.body.value.client;
@@ -303,6 +311,11 @@ export async function remoteServer(
       clients.push(client);
       return client;
     },
+    phone(platform: ClientPlatform, protocol?: RemoteClient["protocol"]) {
+      const client = new RemoteClient(remoteBase, trustAnchor(), "phone", protocol, platform);
+      clients.push(client);
+      return client;
+    },
     /** The owner's host-local panel on the loopback listener. */
     async host<A = unknown>(method: string, path: string, body?: unknown): Promise<Reply<A>> {
       const response = await fetch(hostBase() + path, {
@@ -329,6 +342,12 @@ export async function remoteServer(
       assert((await this.host("POST", `/api/host/clients/${requested.id}/approve`)).body.ok);
       return client;
     },
+    async approvedPhone(label: string, platform: ClientPlatform) {
+      const phone = this.phone(platform);
+      const requested = await phone.requestAccess(label);
+      assert((await this.host("POST", `/api/host/clients/${requested.id}/approve`)).body.ok);
+      return phone;
+    },
     async restart() {
       await server.close();
       server = await startServer(configured, { uiDirectory: null, ...serverOptions });
@@ -337,8 +356,8 @@ export async function remoteServer(
 }
 
 /** A ready single-Agent Flow on a server whose approved desktop client can Start it remotely. */
-export async function remotePrepared(context: TestContext) {
-  const fixture = await prepared(context);
+export async function remotePrepared(context: TestContext, shape?: ReadyFlowShape) {
+  const fixture = await prepared(context, shape);
   await fixture.f.close();
   const server = await remoteServer(context, {
     home: fixture.h.processHome,
