@@ -7,6 +7,7 @@ import history from "../assets/icons/history.svg";
 import search from "../assets/icons/search.svg";
 import workflow from "../assets/icons/workflow.svg";
 import { Color } from "../theme/tokens.ts";
+import { LibraryStack } from "./library/LibraryStack.tsx";
 
 type TabName = "Inbox" | "Runs" | "Library" | "Search";
 
@@ -25,7 +26,7 @@ const TAB_ACTIONS: ScreenHeaderAction[] = ios ? [] : [SEARCH_ACTION];
 
 const Tab = createBottomTabNavigator<Record<TabName, undefined>>();
 
-function tabStack(title: TabName, actions: ScreenHeaderAction[]) {
+function tabStack(title: Exclude<TabName, "Library">, actions: ScreenHeaderAction[]) {
   const Stack = createStackNavigator<Record<string, undefined>>();
   function TabRoot() {
     return (
@@ -45,7 +46,6 @@ function tabStack(title: TabName, actions: ScreenHeaderAction[]) {
 
 const InboxStack = tabStack("Inbox", INBOX_ACTIONS);
 const RunsStack = tabStack("Runs", TAB_ACTIONS);
-const LibraryStack = tabStack("Library", TAB_ACTIONS);
 const SearchStack = tabStack("Search", []);
 
 export function MainTabs() {

@@ -62,30 +62,30 @@ export function App({ onReady }: { onReady: () => void }) {
   }, [initialRoute, onReady]);
 
   if (!initialRoute) return null;
-  if (paired)
-    return (
-      <NavigationContainer key="main">
-        <MainTabs />
-      </NavigationContainer>
-    );
   return (
     <PairingContext value={session}>
-      <NavigationContainer key="pairing">
-        <Root.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
-          <Root.Screen name="Connect" component={ConnectScreen} />
-          <Root.Screen name="Scan" component={ScanScreen} />
-          <Root.Screen
-            name="EnterAddress"
-            component={EnterAddressScreen}
-            options={{
-              headerShown: Platform.OS === "ios",
-              title: "Enter address",
-              headerTintColor: Color.foreground,
-            }}
-          />
-          <Root.Screen name="Pairing" component={PairingScreen} />
-        </Root.Navigator>
-      </NavigationContainer>
+      {paired ? (
+        <NavigationContainer key="main">
+          <MainTabs />
+        </NavigationContainer>
+      ) : (
+        <NavigationContainer key="pairing">
+          <Root.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
+            <Root.Screen name="Connect" component={ConnectScreen} />
+            <Root.Screen name="Scan" component={ScanScreen} />
+            <Root.Screen
+              name="EnterAddress"
+              component={EnterAddressScreen}
+              options={{
+                headerShown: Platform.OS === "ios",
+                title: "Enter address",
+                headerTintColor: Color.foreground,
+              }}
+            />
+            <Root.Screen name="Pairing" component={PairingScreen} />
+          </Root.Navigator>
+        </NavigationContainer>
+      )}
     </PairingContext>
   );
 }
