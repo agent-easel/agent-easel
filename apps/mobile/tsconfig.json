@@ -1,0 +1,5 @@
+{
+  "extends": "nitro-ui-cli/tsconfig.json",
+  "compilerOptions": { "allowImportingTsExtensions": true },
+  "include": ["src"]
+}

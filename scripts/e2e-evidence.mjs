@@ -91,7 +91,7 @@ const engine = web({ initScripts: [${JSON.stringify(SETTLE_ANIMATIONS)}] });
 export default {
   ...base,
   tests: ${JSON.stringify(specPath)},
-  targets: base.targets.map((target) => ({ ...target, engine })),
+  targets: base.targets.filter((target) => target.name === "web").map((target) => ({ ...target, engine })),
 };
 `,
   );

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { selectAffectedJourneys, shouldRunUiJourneys } from "./select-ui-journeys.mjs";
+import {
+  selectAffectedJourneys,
+  shouldRunPhoneJourneys,
+  shouldRunUiJourneys,
+} from "./select-ui-journeys.mjs";
 
 await test("documentation and review-only changes skip journeys", () => {
   // Arrange
@@ -211,4 +215,71 @@ await test("a mapped feature runs the full suite when its spec mapping is stale"
 
   // Assert
   assert.equal(selected, null);
+});
+
+await test("phone app changes skip the desktop journeys", () => {
+  // Arrange
+  const paths = [
+    "apps/mobile/src/screens/ConnectScreen.tsx",
+    "apps/mobile/ios/NitroUI/LaunchScreen.storyboard",
+    "tests/mobile-connect.e2e.ts",
+    "tests/support/mobile.ts",
+    "docs/testing.md",
+  ];
+
+  // Act
+  const run = shouldRunUiJourneys(paths);
+
+  // Assert
+  assert.equal(run, false);
+});
+
+await test("phone app changes run the phone journeys", () => {
+  // Arrange
+  const paths = ["apps/mobile/android/app/src/main/res/values/splash.xml"];
+
+  // Act
+  const run = shouldRunPhoneJourneys(paths);
+
+  // Assert
+  assert.equal(run, true);
+});
+
+await test("desktop and documentation changes skip the phone journeys", () => {
+  // Arrange
+  const paths = ["apps/frontend/src/main.tsx", "apps/backend/src/server.ts", "docs/testing.md"];
+
+  // Act
+  const run = shouldRunPhoneJourneys(paths);
+
+  // Assert
+  assert.equal(run, false);
+});
+
+for (const path of [
+  "e2e.config.ts",
+  "packages/contracts/src/run-number.ts",
+  "package.json",
+  "pnpm-lock.yaml",
+  ".github/workflows/phone-journeys.yml",
+]) {
+  await test(`shared input ${path} runs the phone journeys`, () => {
+    // Act
+    const run = shouldRunPhoneJourneys([path]);
+
+    // Assert
+    assert.equal(run, true);
+  });
+}
+
+await test("local selection maps phone app changes to every phone journey", () => {
+  // Arrange
+  const specs = new Set(["tests/mobile-connect.e2e.ts", "tests/smoke.e2e.ts"]);
+  const paths = ["apps/mobile/src/App.tsx", "tests/support/mobile.ts"];
+
+  // Act
+  const selected = selectAffectedJourneys(paths, specs);
+
+  // Assert
+  assert.deepEqual(selected, ["tests/mobile-connect.e2e.ts"]);
 });

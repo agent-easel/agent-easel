@@ -130,7 +130,7 @@ jobs:
         if: inputs.run-checks
         run: |
           pnpm e2e:prepare
-          pnpm exec e2e run --trace retain-on-failure --output .e2e/release/journeys
+          pnpm exec e2e run --target web --trace retain-on-failure --output .e2e/release/journeys
       - name: Check macOS keyboard shortcuts
         if: inputs.channel == 'beta'
         run: pnpm test:e2e tests/keyboard-shortcuts.e2e.ts --retries 0 --trace retain-on-failure --output .e2e/release/macos-shortcuts
