@@ -227,6 +227,17 @@ export function resolveAgentModel(
 export { connectionKey } from "./flow.ts";
 export { joinSlots, type JoinSlot } from "./join.ts";
 export {
+  progressTimeline,
+  subflowRun,
+  type ProgressExit,
+  type ProgressJoin,
+  type ProgressParallel,
+  type ProgressRow,
+  type ProgressState,
+  type ProgressSubflow,
+  type ProgressVisit,
+} from "./run-progress.ts";
+export {
   agentCaptureBytes,
   compositionReadiness,
   findingsPage,
