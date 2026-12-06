@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - apps/mobile/Modules/*
   - packages/*
 # Keep plugins on the Vite implementation bundled with Vite+.
 allowBuilds:
@@ -13,3 +14,5 @@ overrides:
   # GHSA-g3hv-75wg-m249: upgrade affected desktop build-tool dependencies only.
   app-builder-lib>minimatch: 11.0.4
   "@electron/universal>minimatch": 11.0.4
+patchedDependencies:
+  nitro-ui-navigation@0.3.0: patches/nitro-ui-navigation@0.3.0.patch

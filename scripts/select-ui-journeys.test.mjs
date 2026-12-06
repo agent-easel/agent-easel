@@ -224,6 +224,8 @@ await test("phone app changes skip the desktop journeys", () => {
     "apps/mobile/ios/NitroUI/LaunchScreen.storyboard",
     "tests/mobile-connect.e2e.ts",
     "tests/support/mobile.ts",
+    "tests/support/phone-trust.ts",
+    "patches/nitro-ui-navigation@0.3.0.patch",
     "docs/testing.md",
   ];
 
@@ -234,12 +236,25 @@ await test("phone app changes skip the desktop journeys", () => {
   assert.equal(run, false);
 });
 
-await test("phone app changes run the phone journeys", () => {
+for (const path of [
+  "apps/mobile/android/app/src/main/res/values/splash.xml",
+  "patches/nitro-ui-navigation@0.3.0.patch",
+]) {
+  await test(`phone app change ${path} runs the phone journeys`, () => {
+    // Act
+    const run = shouldRunPhoneJourneys([path]);
+
+    // Assert
+    assert.equal(run, true);
+  });
+}
+
+await test("a patch to a desktop dependency runs the desktop journeys", () => {
   // Arrange
-  const paths = ["apps/mobile/android/app/src/main/res/values/splash.xml"];
+  const paths = ["patches/react-dom@19.3.0.patch"];
 
   // Act
-  const run = shouldRunPhoneJourneys(paths);
+  const run = shouldRunUiJourneys(paths);
 
   // Assert
   assert.equal(run, true);

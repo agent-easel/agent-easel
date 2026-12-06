@@ -116,8 +116,10 @@ const byTime = (a: { readonly at: string; readonly key: string }, b: typeof a) =
 class Reader {
   readonly blocks: ReadonlyMap<string, FlowBlock>;
   readonly joinRounds = new Map<string, string>();
+  readonly run: RunDetail;
 
-  constructor(readonly run: RunDetail) {
+  constructor(run: RunDetail) {
+    this.run = run;
     this.blocks = new Map(run.definitions.flow.graph.blocks.map((block) => [block.id, block]));
   }
 

@@ -57,7 +57,7 @@ export function recordedServerUpdates() {
   };
 }
 
-async function remoteFactory(protocol: { protocol: number; minimumPeerProtocol: number }) {
+export async function remoteFactory(protocol?: { protocol: number; minimumPeerProtocol: number }) {
   const home = await mkdtemp(join(tmpdir(), "factory-remote-ui-"));
   const config = await loadConfiguration({
     FACTORY_HOME: home,
@@ -73,7 +73,7 @@ async function remoteFactory(protocol: { protocol: number; minimumPeerProtocol: 
     git: new ControlledGit(),
     github: unavailableGitHub,
     connectionRetryMs: 1000,
-    protocol,
+    ...(protocol && { protocol }),
     applicationVersion: "9.0.0",
   });
   return {

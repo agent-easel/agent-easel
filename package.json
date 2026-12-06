@@ -20,6 +20,7 @@
     "test:e2e": "pnpm e2e:prepare && e2e run --target web",
     "test:e2e:ios": "pnpm --filter @agent-easel/mobile build:ios && e2e run --target ios tests/mobile-*.e2e.ts",
     "test:e2e:android": "pnpm --filter @agent-easel/mobile build:android && e2e run --target android tests/mobile-*.e2e.ts",
+    "e2e:phone-trust": "pnpm e2e:prepare && node --conditions=factory-source tests/support/phone-trust.ts",
     "test:e2e:affected": "node scripts/select-ui-journeys.mjs --affected --run",
     "desktop:package": "pnpm build && pnpm --filter @agent-easel/desktop package",
     "desktop:package:release": "pnpm build && pnpm --filter @agent-easel/desktop package --release",

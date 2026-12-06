@@ -1,33 +1,52 @@
+import { ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { createBottomTabNavigator, createStackNavigator } from "nitro-ui-navigation";
 import { View } from "nitro-ui-renderer";
 import bell from "../assets/icons/bell.svg";
 import history from "../assets/icons/history.svg";
+import search from "../assets/icons/search.svg";
 import workflow from "../assets/icons/workflow.svg";
 import { Color } from "../theme/tokens.ts";
 
-const TABS = ["Inbox", "Runs", "Library"] as const;
+type TabName = "Inbox" | "Runs" | "Library" | "Search";
 
-const Tab = createBottomTabNavigator<Record<(typeof TABS)[number], undefined>>();
+const ios = Platform.OS === "ios";
 
-function Placeholder() {
-  return <View layout={{ flex: 1 }} style={{ background: Color.background }} />;
-}
+const SEARCH_ACTION: ScreenHeaderAction = { id: "search", label: "Search", icon: search };
 
-function tabStack(title: string) {
+const INBOX_ACTIONS: ScreenHeaderAction[] = ios
+  ? [
+      { id: "settings", label: "Settings", sfSymbol: "gearshape" },
+      { id: "new-run", label: "New Run", sfSymbol: "plus", tintColor: Color.primary },
+    ]
+  : [SEARCH_ACTION];
+
+const TAB_ACTIONS: ScreenHeaderAction[] = ios ? [] : [SEARCH_ACTION];
+
+const Tab = createBottomTabNavigator<Record<TabName, undefined>>();
+
+function tabStack(title: TabName, actions: ScreenHeaderAction[]) {
   const Stack = createStackNavigator<Record<string, undefined>>();
+  function TabRoot() {
+    return (
+      <View layout={{ flex: 1 }} style={{ background: Color.background }}>
+        <ScreenHeader title={title} largeTitle tintColor={Color.foreground} actions={actions} />
+      </View>
+    );
+  }
   return function TabStack() {
     return (
-      <Stack.Navigator screenOptions={{ headerTintColor: Color.foreground }}>
-        <Stack.Screen name={title} component={Placeholder} options={{ title }} />
+      <Stack.Navigator screenOptions={{ headerShown: ios, headerTintColor: Color.foreground }}>
+        <Stack.Screen name={title} component={TabRoot} options={{ title }} />
       </Stack.Navigator>
     );
   };
 }
 
-const InboxStack = tabStack("Inbox");
-const RunsStack = tabStack("Runs");
-const LibraryStack = tabStack("Library");
+const InboxStack = tabStack("Inbox", INBOX_ACTIONS);
+const RunsStack = tabStack("Runs", TAB_ACTIONS);
+const LibraryStack = tabStack("Library", TAB_ACTIONS);
+const SearchStack = tabStack("Search", []);
 
 export function MainTabs() {
   return (
@@ -54,6 +73,9 @@ export function MainTabs() {
           tabBarIcon: Platform.select({ ios: { sfSymbol: "square.on.square" }, android: workflow }),
         }}
       />
+      {ios ? (
+        <Tab.Screen name="Search" component={SearchStack} options={{ tabBarRole: "search" }} />
+      ) : null}
     </Tab.Navigator>
   );
 }
