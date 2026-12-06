@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "../api.ts";
 import { useRefreshSchedule } from "../refresh-schedule.ts";
 import { fieldAria } from "./field-state.ts";
+import { PairPhoneButton } from "./pair-phone-dialog.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsDetailRow, SettingsGroup, SettingsPage, SettingsRow } from "./settings-page.tsx";
 import { StatusBadge, type SettingKind } from "./status-badge.tsx";
@@ -209,6 +210,9 @@ function RemoteAccessGroup({
               </Button>
             }
           />
+        )}
+        {fingerprint && addresses.length > 0 && (
+          <SettingsRow title="Phone app" control={<PairPhoneButton />} />
         )}
       </SettingsGroup>
       {remote?.problem && (
