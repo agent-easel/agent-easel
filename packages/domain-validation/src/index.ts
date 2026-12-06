@@ -274,10 +274,12 @@ export {
   FACTORY_MINIMUM_SERVER_PROTOCOL,
   FACTORY_PROTOCOL,
   parsePhonePairingLink,
+  parseServerAddress,
   phonePairingLink,
   protocolCompatibility,
   validateClientAccessRequest,
   validatePhonePairingRedemption,
+  type ServerAddress,
 } from "./client-access.ts";
 export {
   imageSignatureMime,

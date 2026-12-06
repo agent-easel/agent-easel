@@ -9,7 +9,7 @@ const LIQUID_GLASS_CAPSULE_RADIUS = HEIGHT / 2;
 
 type ButtonProps = {
   label: string;
-  icon: ImageProps["image"];
+  icon?: ImageProps["image"];
   iconSize?: number;
   variant: "primary" | "secondary";
   onPress?: () => void;
@@ -25,6 +25,7 @@ export function Button({ label, icon, iconSize = 18, variant, onPress }: ButtonP
   const ios = Platform.OS === "ios";
   const fill = primary ? Color.primary : ios ? Color.secondaryFill : undefined;
   const background = ios && isLiquidGlassSupported ? undefined : fill;
+  const foreground = primary ? Color.primaryForeground : Color.foreground;
   return (
     <LiquidGlassView
       interactive
@@ -47,21 +48,26 @@ export function Button({ label, icon, iconSize = 18, variant, onPress }: ButtonP
         background,
       }}
     >
-      <View layout={{ width: 18, height: 18 }}>
-        <Image
-          image={icon}
-          layout={{ width: iconSize, height: iconSize }}
-          style={{ tintColor: primary ? Color.primaryForeground : Color.foreground }}
-        />
-      </View>
-      <Text
-        fontSize={17}
-        fontWeight="semibold"
-        color={primary ? Color.primaryForeground : Color.foreground}
-        numberOfLines={1}
-      >
+      {icon ? <ButtonIcon icon={icon} size={iconSize} tint={foreground} /> : null}
+      <Text fontSize={17} fontWeight="semibold" color={foreground} numberOfLines={1}>
         {label}
       </Text>
     </LiquidGlassView>
+  );
+}
+
+function ButtonIcon({
+  icon,
+  size,
+  tint,
+}: {
+  icon: ImageProps["image"];
+  size: number;
+  tint: string;
+}) {
+  return (
+    <View layout={{ width: 18, height: 18 }}>
+      <Image image={icon} layout={{ width: size, height: size }} style={{ tintColor: tint }} />
+    </View>
   );
 }

@@ -100,6 +100,28 @@ export function phonePairingLink({ addresses, fingerprint, token }: PhonePairing
   return `${PHONE_PAIRING_LINK}?${query.toString()}`;
 }
 
+const colonFingerprint = (hex: string) => hex.toUpperCase().match(/../g)!.join(":");
+
+export interface ServerAddress {
+  readonly origin: string;
+  readonly expectedFingerprint: string | null;
+}
+
+export function parseServerAddress(address: string): ServerAddress | undefined {
+  const text = address.trim();
+  if (!URL.canParse(text)) return undefined;
+  const url = new URL(text);
+  if (url.protocol !== "https:" || url.username || url.password) return undefined;
+  const expected = /^#sha256=([0-9A-Fa-f:]{64,95})$/.exec(url.hash)?.[1]?.replaceAll(":", "");
+  return {
+    origin: url.origin,
+    expectedFingerprint:
+      expected && pairingFingerprint.test(expected.toUpperCase())
+        ? colonFingerprint(expected)
+        : null,
+  };
+}
+
 export function parsePhonePairingLink(link: string): PhonePairingPayload | undefined {
   const [base, search] = link.trim().split("?", 2);
   if (base !== PHONE_PAIRING_LINK || search === undefined) return undefined;
@@ -111,7 +133,7 @@ export function parsePhonePairingLink(link: string): PhonePairingPayload | undef
     URL.canParse(address) && new URL(address).protocol === "https:";
   if (addresses.length === 0 || !addresses.every(secure)) return undefined;
   if (!pairingFingerprint.test(fingerprint) || !pairingToken.test(token)) return undefined;
-  return { addresses, fingerprint: fingerprint.match(/../g)!.join(":"), token };
+  return { addresses, fingerprint: colonFingerprint(fingerprint), token };
 }
 
 export function validatePhonePairingRedemption(input: unknown): Result<RedeemPhonePairingInput> {

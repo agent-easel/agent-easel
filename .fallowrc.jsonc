@@ -8,6 +8,8 @@
     // e2e journeys and the app server e2e.config.ts launches by path.
     "tests/*.e2e.ts",
     "tests/support/server.ts",
+    // The phone pairing journeys start this disposable host by path.
+    "tests/support/phone-pairing-host.ts",
     // Desktop: Electron loads the preload and utility-process entries by path, and
     // electron-builder reads its configuration file by name.
     "apps/desktop/src/backend-host.ts",
@@ -21,7 +23,7 @@
   // Vite serves apps/frontend/public at the site root, which fallow does not resolve.
   "ignoreUnresolvedImports": ["/appearance.js"],
   // System binaries invoked via child_process rather than npm packages.
-  "ignoreBinaries": ["chflags", "clang++", "tailscale"],
+  "ignoreBinaries": ["adb", "chflags", "clang++", "tailscale"],
   "rules": {
     // Treat every enabled advisory rule as an error, including direct `fallow` runs.
     "unused-dev-dependencies": "error",

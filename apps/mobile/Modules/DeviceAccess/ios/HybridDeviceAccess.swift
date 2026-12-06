@@ -1,0 +1,79 @@
+internal import Foundation
+internal import NitroModules
+internal import UIKit
+
+// The credential only moves between the TLS session and the Keychain; JavaScript never receives it.
+final class HybridDeviceAccess: HybridDeviceAccessSpec {
+  static var deviceLabel: String {
+    UIDevice.current.name
+  }
+
+  static func presentedFingerprint(origin: String) throws -> any Promise<String> {
+    .async { try await PinnedTransport.presentedFingerprint(origin: origin) }
+  }
+
+  static func send(request: PinnedRequest) throws -> any Promise<PinnedResponse> {
+    .async { try await exchange(request) }
+  }
+
+  static func stored() throws -> any Promise<StoredConnection?> {
+    .async {
+      ConnectionStore.read().map {
+        StoredConnection(origins: $0.origins, fingerprint: $0.fingerprint, record: $0.record)
+      }
+    }
+  }
+
+  static func updateRecord(record: String) throws -> any Promise<Bool> {
+    .async { try ConnectionStore.updateRecord(record) }
+  }
+
+  static func forget() throws -> any Promise<Void> {
+    .async { ConnectionStore.forget() }
+  }
+
+  static func takeLink() throws -> String? {
+    IncomingLinks.take()
+  }
+
+  static func setLinkListener(listener: (any Callback<(String), Void>)?) throws {
+    IncomingLinks.listen(listener)
+  }
+
+  private static func exchange(_ request: PinnedRequest) async throws -> PinnedResponse {
+    var headers = request.headers.filter { $0.key.lowercased() != "authorization" }
+    if request.credential == .attach {
+      guard let secret = ConnectionStore.read(), secret.fingerprint == request.fingerprint,
+        secret.origins.contains(request.origin)
+      else { throw AccessError.noCredential }
+      headers["Authorization"] = "Bearer \(secret.credential)"
+    }
+    let reply = try await PinnedTransport.send(
+      origin: request.origin,
+      fingerprint: request.fingerprint,
+      method: request.method,
+      path: request.path,
+      headers: headers,
+      body: request.body
+    )
+    guard request.credential == .capture, reply.status == 201 else {
+      return PinnedResponse(status: Double(reply.status), body: String(decoding: reply.body, as: UTF8.self))
+    }
+    return PinnedResponse(status: Double(reply.status), body: try capture(reply.body, from: request))
+  }
+
+  private static func capture(_ body: Data, from request: PinnedRequest) throws -> String {
+    guard var grant = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+      var value = grant["value"] as? [String: Any],
+      let credential = value["credential"] as? String, !credential.isEmpty,
+      let origins = request.storeOrigins, origins.contains(request.origin),
+      let record = request.storeRecord
+    else { throw AccessError.noCredential }
+    try ConnectionStore.write(
+      StoredSecret(origins: origins, fingerprint: request.fingerprint, record: record, credential: credential)
+    )
+    value["credential"] = ""
+    grant["value"] = value
+    return String(decoding: try JSONSerialization.data(withJSONObject: grant), as: UTF8.self)
+  }
+}

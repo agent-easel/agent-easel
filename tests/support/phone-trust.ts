@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { remoteFactory } from "./fixture/remote-access.ts";
+import { stopOnSignal } from "./stop-on-signal.ts";
 
 const ANDROID_CERTIFICATE = "/sdcard/Download/agenteasel-fixture-ca.pem";
 
@@ -39,18 +40,8 @@ console.log(
   ),
 );
 
-async function stop() {
+stopOnSignal(async () => {
   if (values.android)
-    run("adb", ["-s", values.android, "reverse", "--remove", `tcp:${address!.port}`]);
+    run("adb", ["-s", values.android, "reverse", "--remove", `tcp:${address.port}`]);
   await factory.close();
-  process.exit(0);
-}
-for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.once(signal, () => {
-    void stop().catch((cause: unknown) => {
-      process.stderr.write(
-        `${new Error("Phone trust fixture shutdown failed.", { cause }).stack}\n`,
-      );
-      process.exit(1);
-    });
-  });
+}, "Phone trust fixture shutdown failed.");

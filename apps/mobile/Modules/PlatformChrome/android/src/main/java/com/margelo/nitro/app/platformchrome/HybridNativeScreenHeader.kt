@@ -37,6 +37,7 @@ private constructor(
       onAction?.callOnUI(action.id)
       true
     }
+    toolbar.setNavigationOnClickListener { navigation?.let { onAction?.callOnUI(it.id) } }
   }
 
   override var title: String = ""
@@ -60,6 +61,12 @@ private constructor(
       updateMenu()
     }
 
+  override var navigation: HeaderAction? = null
+    set(value) {
+      field = value
+      updateNavigation()
+    }
+
   override var onAction: Callback<(id: String) -> Unit>? = null
 
   private fun tint(color: Double?): Int {
@@ -78,6 +85,25 @@ private constructor(
       item.iconTintList = ColorStateList.valueOf(tint(action.tintColor))
       action.icon?.let { loadIcon(it, item, current) }
     }
+  }
+
+  private fun updateNavigation() {
+    val current = navigation
+    if (current == null) {
+      toolbar.navigationIcon = null
+      return
+    }
+    toolbar.navigationContentDescription = current.label
+    val loader = current.icon ?: return
+    val result = loader.loadImage()
+    result.then { image ->
+      onMain {
+        if (navigation !== current) return@onMain
+        toolbar.navigationIcon = image.makeDrawable()
+        toolbar.setNavigationIconTint(tint(current.tintColor))
+      }
+    }
+    result.catch { error -> onMain { GlobalErrorHandler.reportError(ErrorSource.UI_CALLBACK, error) } }
   }
 
   private fun loadIcon(loader: HybridImageLoaderSpec, item: MenuItem, owner: Array<HeaderAction>) {

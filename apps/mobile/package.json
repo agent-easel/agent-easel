@@ -10,10 +10,13 @@
     "android": "nitro-ui android",
     "build:ios": "sh scripts/build-ios-simulator.sh",
     "build:android": "nitro-ui android --build-only --release",
-    "test": "node --test test/*.test.ts",
+    "test": "node --conditions=factory-source --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
   },
   "dependencies": {
+    "@agent-easel/contracts": "workspace:*",
+    "@agent-easel/domain-validation": "workspace:*",
+    "app-deviceaccess": "workspace:*",
     "app-platformchrome": "workspace:*",
     "nitro-ui-cli": "0.3.0",
     "nitro-ui-core": "0.3.0",

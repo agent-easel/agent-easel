@@ -34,6 +34,10 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
     didSet { needsUpdate = true }
   }
 
+  var navigation: HeaderAction? {
+    didSet { needsUpdate = true }
+  }
+
   var onAction: (any Callback<String, Void>)?
 
   func afterUpdate() throws {
@@ -51,6 +55,7 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
       screen.navigationController?.navigationBar.prefersLargeTitles = true
     }
     item.rightBarButtonItems = actions.reversed().map(barButtonItem)
+    item.leftBarButtonItem = navigation.map(barButtonItem)
   }
 
   private func barButtonItem(for action: HeaderAction) -> UIBarButtonItem {

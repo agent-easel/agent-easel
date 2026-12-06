@@ -1,0 +1,24 @@
+diff --git a/src/buildOptions.ts b/src/buildOptions.ts
+index bf080497053b659939b81575e580ec4c22058cc1..29393192fde7164877aa217c5b71d13cc0d83fc4 100644
+--- a/src/buildOptions.ts
++++ b/src/buildOptions.ts
+@@ -17,6 +17,7 @@ export function buildOptions(entry: string, options: BundleOptions): InputOption
+     platform: 'neutral',
+     resolve: {
+       mainFields: ['module', 'main'],
++      conditionNames: ['factory-source'],
+     },
+     transform: {
+       // Selects React's development or production build.
+diff --git a/src/dev.ts b/src/dev.ts
+index 7628312c03e7dc44cde53bda8f23678b2960ab02..11507414881d00abc16b66bc472944636b278832 100644
+--- a/src/dev.ts
++++ b/src/dev.ts
+@@ -69,6 +69,7 @@ const startEngine = async (platform: BundlePlatform, bundle: BundleState) => {
+     platform: 'neutral',
+     resolve: {
+       mainFields: ['module', 'main'],
++      conditionNames: ['factory-source'],
+     },
+     onLog(level, log, handler) {
+       // Rolldown would otherwise turn it into a missing global at runtime.

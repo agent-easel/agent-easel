@@ -33,6 +33,7 @@ function isPhoneOwned(path) {
     phoneJourneyFile.test(path) ||
     path === "tests/support/mobile.ts" ||
     path === "tests/support/phone-trust.ts" ||
+    path.startsWith("tests/support/phone-pairing") ||
     path.startsWith("patches/nitro-ui-") ||
     path === ".github/workflows/phone-journeys.yml"
   );
@@ -47,6 +48,12 @@ const phoneSharedInputs = new Set([
   ".github/workflows/ui-journeys.yml",
 ]);
 
+const phoneSharedTrees = [
+  "packages/contracts/",
+  "packages/domain-validation/",
+  "tests/support/fixture/",
+];
+
 export function shouldRunUiJourneys(paths) {
   return paths.length === 0 || !paths.every((path) => isProse(path) || isPhoneOwned(path));
 }
@@ -56,7 +63,9 @@ export function shouldRunPhoneJourneys(paths) {
     paths.length === 0 ||
     paths.some(
       (path) =>
-        isPhoneOwned(path) || phoneSharedInputs.has(path) || path.startsWith("packages/contracts/"),
+        isPhoneOwned(path) ||
+        phoneSharedInputs.has(path) ||
+        phoneSharedTrees.some((tree) => path.startsWith(tree)),
     )
   );
 }

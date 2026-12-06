@@ -225,6 +225,8 @@ await test("phone app changes skip the desktop journeys", () => {
     "tests/mobile-connect.e2e.ts",
     "tests/support/mobile.ts",
     "tests/support/phone-trust.ts",
+    "tests/support/phone-pairing.ts",
+    "tests/support/phone-pairing-host.ts",
     "patches/nitro-ui-navigation@0.3.0.patch",
     "docs/testing.md",
   ];
@@ -274,6 +276,8 @@ await test("desktop and documentation changes skip the phone journeys", () => {
 for (const path of [
   "e2e.config.ts",
   "packages/contracts/src/run-number.ts",
+  "packages/domain-validation/src/client-access.ts",
+  "tests/support/fixture/remote-access.ts",
   "package.json",
   "pnpm-lock.yaml",
   ".github/workflows/phone-journeys.yml",

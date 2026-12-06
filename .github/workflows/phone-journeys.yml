@@ -29,6 +29,8 @@ jobs:
           cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: pnpm install --frozen-lockfile
+      - name: Build the pairing fixture
+        run: pnpm e2e:prepare
       - name: Build the simulator app
         run: pnpm --filter @agent-easel/mobile build:ios
       - name: Boot an iPhone simulator
@@ -77,6 +79,8 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
           echo "$ANDROID_HOME/cmake/$CMAKE_VERSION/bin" >> "$GITHUB_PATH"
+      - name: Build the pairing fixture
+        run: pnpm e2e:prepare
       - name: Build the emulator APK
         run: pnpm --filter @agent-easel/mobile build:android --abi x86_64
       - name: Enable KVM for the emulator

@@ -1,10 +1,14 @@
 import { Platform } from "nitro-ui-core";
-import { Text, View, useSafeAreaInsets } from "nitro-ui-renderer";
+import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
+import { Text, View } from "nitro-ui-renderer";
+import { usePairing } from "../access/pairing-context.ts";
 import keyboard from "../assets/icons/keyboard.svg";
 import search from "../assets/icons/search.svg";
 import { Button } from "../components/Button.tsx";
+import { CenteredScreen, ScreenBody, ScreenTitle } from "../components/CenteredScreen.tsx";
 import { LogoMark } from "../components/LogoMark.tsx";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
+import { useFollowPairing, type Routes } from "./routes.ts";
 
 const CONNECT_STEPS = [
   "Open AgentEasel on your computer",
@@ -12,39 +16,40 @@ const CONNECT_STEPS = [
   "Click “Pair a phone” to show the code",
 ] as const;
 
-type ConnectScreenProps = {
-  onScan?: () => void;
-  onEnterAddress?: () => void;
-};
-
-export function ConnectScreen({ onScan, onEnterAddress }: ConnectScreenProps) {
-  const insets = useSafeAreaInsets();
+export function ConnectScreen() {
+  const { state } = usePairing();
+  useFollowPairing(state);
+  const navigation = useNavigation<StackNavigationProp<Routes>>();
+  const message = state.step === "idle" ? state.message : undefined;
   const ios = Platform.OS === "ios";
   return (
-    <View
-      layout={{
-        flex: 1,
-        alignItems: "center",
-        gap: Spacing[4],
-        paddingTop: insets.top + Spacing[2],
-        paddingBottom: insets.bottom + Spacing[2],
-        paddingHorizontal: Spacing[6],
-      }}
-      style={{ background: Color.background }}
+    <CenteredScreen
+      actions={
+        <>
+          {message ? (
+            <Text fontSize={15} textAlign="center" color={Color.attention}>
+              {message}
+            </Text>
+          ) : null}
+          <Button
+            variant="primary"
+            label="Scan pairing code"
+            icon={search}
+            iconSize={16}
+            onPress={() => navigation.navigate("Scan")}
+          />
+          <Button
+            variant="secondary"
+            label="Enter address"
+            icon={keyboard}
+            onPress={() => navigation.navigate("EnterAddress")}
+          />
+        </>
+      }
     >
-      <View layout={{ flex: 1 }} />
       <LogoMark size={79.36} />
-      <Text
-        fontSize={ios ? 28 : 26}
-        fontWeight={ios ? "bold" : "regular"}
-        textAlign="center"
-        color={Color.foreground}
-      >
-        Connect to AgentEasel
-      </Text>
-      <Text fontSize={16} textAlign="center" color={Color.mutedForeground}>
-        The app talks to AgentEasel on your computer. Your Runs stay there.
-      </Text>
+      <ScreenTitle>Connect to AgentEasel</ScreenTitle>
+      <ScreenBody>The app talks to AgentEasel on your computer. Your Runs stay there.</ScreenBody>
       <View
         layout={{ alignSelf: "stretch", gap: 14, padding: Spacing[4], borderWidth: 1 }}
         style={{
@@ -69,15 +74,6 @@ export function ConnectScreen({ onScan, onEnterAddress }: ConnectScreenProps) {
           </View>
         ))}
       </View>
-      <View layout={{ flex: 1 }} />
-      <Button
-        variant="primary"
-        label="Scan pairing code"
-        icon={search}
-        iconSize={16}
-        onPress={onScan}
-      />
-      <Button variant="secondary" label="Enter address" icon={keyboard} onPress={onEnterAddress} />
-    </View>
+    </CenteredScreen>
   );
 }

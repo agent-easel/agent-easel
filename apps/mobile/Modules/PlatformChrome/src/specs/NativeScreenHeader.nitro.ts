@@ -25,5 +25,6 @@ export declare class NativeScreenHeader extends View {
   largeTitle: boolean;
   tintColor: number | undefined;
   actions: HeaderAction[];
+  navigation: HeaderAction | undefined;
   onAction?: (id: string) => void;
 }

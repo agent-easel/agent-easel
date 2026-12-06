@@ -32,6 +32,7 @@ interface NativeScreenHeaderProps extends SharedViewProps {
   largeTitle: boolean;
   tintColor: ColorValue | undefined;
   actions: ScreenHeaderAction[];
+  navigation: ScreenHeaderAction | undefined;
   onAction: ((id: string) => void) | undefined;
 }
 
@@ -62,6 +63,9 @@ const NativeScreenHeaderHost = registerView(
     actions: (view: NativeScreenHeaderSpec, actions: ScreenHeaderAction[]) => {
       view.actions = actions.map(nativeAction);
     },
+    navigation: (view: NativeScreenHeaderSpec, navigation: ScreenHeaderAction | undefined) => {
+      view.navigation = navigation === undefined ? undefined : nativeAction(navigation);
+    },
     onAction: (view: NativeScreenHeaderSpec, onAction: ((id: string) => void) | undefined) => {
       view.onAction = onAction;
     },
@@ -75,6 +79,7 @@ export interface ScreenHeaderProps {
   largeTitle?: boolean;
   tintColor?: ColorValue;
   actions?: ScreenHeaderAction[];
+  navigation?: ScreenHeaderAction;
   onAction?: (id: string) => void;
 }
 
@@ -83,6 +88,7 @@ export function ScreenHeader({
   largeTitle = false,
   tintColor,
   actions = [],
+  navigation,
   onAction,
 }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
@@ -92,6 +98,7 @@ export function ScreenHeader({
       largeTitle={largeTitle}
       tintColor={tintColor}
       actions={actions}
+      navigation={navigation}
       onAction={onAction}
       layout={
         Platform.OS === "android"

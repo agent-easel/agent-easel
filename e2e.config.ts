@@ -1,6 +1,7 @@
 import type { E2EConfig } from "e2e";
 import { mobile } from "@e2e-dev/mobile";
 import { web } from "@e2e-dev/web";
+import { PASTED_LINK_SECRET, readPastedLink } from "./tests/support/phone-pairing-shared.ts";
 
 const phone = {
   bundleId: "app.agenteasel.mobile",
@@ -17,6 +18,7 @@ const phone = {
 export default {
   tests: "tests/*.e2e.ts",
   workers: 1,
+  secrets: { [PASTED_LINK_SECRET]: readPastedLink },
   targets: [
     {
       name: "web",
