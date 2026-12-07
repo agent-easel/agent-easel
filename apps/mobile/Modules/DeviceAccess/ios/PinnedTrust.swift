@@ -126,7 +126,7 @@ enum PinnedTransport {
     method: String,
     path: String,
     headers: [String: String],
-    body: String?
+    body: Data?
   ) async throws -> (status: Int, body: Data) {
     guard let base = URL(string: origin), base.scheme == "https", path.hasPrefix("/"),
       let url = URL(string: origin + path), url.host == base.host, url.port == base.port
@@ -137,7 +137,7 @@ enum PinnedTransport {
     var request = URLRequest(url: url)
     request.httpMethod = method
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    request.httpBody = body?.data(using: .utf8)
+    request.httpBody = body
     do {
       let (data, response) = try await session.data(for: request)
       guard let http = response as? HTTPURLResponse else { throw AccessError.unreachable }

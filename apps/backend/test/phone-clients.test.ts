@@ -1,14 +1,18 @@
 import { assert, expect, it } from "@effect/vitest";
-import type {
-  FactoryClient,
-  JoinDetail,
-  RunAttention,
-  RunDetail,
-  RunNavigationEntry,
-  SubflowInvocationPage,
+import {
+  runImageUrl,
+  type FactoryClient,
+  type JoinDetail,
+  type RunAttention,
+  type RunDetail,
+  type RunImage,
+  type RunNavigationEntry,
+  type StartRunInput,
+  type SubflowInvocationPage,
 } from "@agent-easel/contracts";
 import { FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 import { remotePrepared, remoteServer } from "./support/remote-clients.ts";
+import { sha256Hex, solidPng } from "./support/scenarios.ts";
 import { nestedJoinCardFlow } from "./support/status-cards.ts";
 
 it("a phone asking for access waits for the host owner as a phone with its platform", async (c) => {
@@ -168,6 +172,139 @@ it("disconnecting needs the caller's own approved credential", async (c) => {
   const listed = await server.host<readonly FactoryClient[]>("GET", "/api/host/clients");
   assert(listed.body.ok);
   expect(listed.body.value.find(({ id }) => id === waiting.id)?.status).toBe("pending");
+});
+
+const PICKED = solidPng(180, 90, 60);
+const PICKED_DIGEST = sha256Hex(PICKED);
+const PICKED_INFO = {
+  sha256: PICKED_DIGEST,
+  mimeType: "image/png",
+  sizeBytes: PICKED.byteLength,
+};
+
+type Host = Awaited<ReturnType<typeof remoteServer>>;
+type Phone = Awaited<ReturnType<Host["approvedPhone"]>>;
+type Draft = Awaited<ReturnType<typeof remotePrepared>>;
+
+const draftOf = ({ projectId, flowId, title, createdAt }: Draft["input"]) => ({
+  projectId,
+  flowId,
+  title,
+  createdAt,
+});
+
+const phoneStart = (
+  draft: ReturnType<typeof draftOf>,
+  requestId: string,
+  text: string,
+  images: readonly RunImage[],
+): StartRunInput => ({
+  requestId,
+  projectId: draft.projectId,
+  flowId: draft.flowId,
+  segments: [
+    { type: "text", text },
+    ...images.map((image) => ({ type: "image" as const, imageId: image.imageId })),
+  ],
+  images,
+  title: draft.title,
+  titleProvenance: "automatic",
+  createdAt: draft.createdAt,
+});
+
+const stageWithPhone = (phone: Phone, data: Uint8Array) =>
+  phone.sendBytes("PUT", `/api/run-images/${sha256Hex(data)}`, {
+    contentType: "image/png",
+    data,
+  });
+
+const manifest = (imageId: string): RunImage => ({
+  imageId,
+  sha256: PICKED_DIGEST,
+  name: "photo-1.png",
+  mimeType: "image/png",
+  sizeBytes: PICKED.byteLength,
+});
+
+it("an approved phone stages an image and starts a Run that attaches it", async (c) => {
+  // Arrange
+  const { server, input } = await remotePrepared(c);
+  const phone = await server.approvedPhone("iPhone 17", "ios");
+
+  // Act
+  const staged = await stageWithPhone(phone, PICKED);
+  const started = await phone.send<RunDetail>(
+    "POST",
+    "/api/runs",
+    phoneStart(draftOf(input), "phone-start:1", "Match the attached mock.", [manifest("picked-1")]),
+  );
+
+  // Assert
+  expect(JSON.parse(staged.data.toString("utf8"))).toStrictEqual({ ok: true, value: PICKED_INFO });
+  assert(started.body.ok, JSON.stringify(started.body));
+  expect(started.status).toBe(201);
+  expect(started.body.value.images).toStrictEqual([manifest("picked-1")]);
+  expect(started.body.value.input).toBe(
+    "Match the attached mock.[Image 1: photo-1.png]\n\nAttached images: [Image 1: photo-1.png]",
+  );
+  const served = await phone.asset(runImageUrl(PICKED_DIGEST, "start-1"));
+  expect(served.status).toBe(200);
+  expect(served.data.equals(Buffer.from(PICKED))).toBe(true);
+});
+
+it("Start again on the phone re-stages the Run's frozen bytes and starts a second Run", async (c) => {
+  // Arrange
+  const { server, input } = await remotePrepared(c);
+  const phone = await server.approvedPhone("Pixel 10", "android");
+  await stageWithPhone(phone, PICKED);
+  const draft = draftOf(input);
+  const first = await phone.send<RunDetail>(
+    "POST",
+    "/api/runs",
+    phoneStart(draft, "phone-start:first", "Replay the attached mock.", [manifest("picked-1")]),
+  );
+  assert(first.body.ok, JSON.stringify(first.body));
+
+  // Act
+  const frozen = await phone.asset(runImageUrl(PICKED_DIGEST, "read-back"));
+  const restaged = await stageWithPhone(phone, frozen.data);
+  const again = await phone.send<RunDetail>(
+    "POST",
+    "/api/runs",
+    phoneStart(draft, "phone-start:again", "Replay the attached mock.", [manifest("replay-1")]),
+  );
+
+  // Assert
+  expect(frozen.status).toBe(200);
+  expect(frozen.data.equals(Buffer.from(PICKED))).toBe(true);
+  expect(restaged.status).toBe(200);
+  expect(JSON.parse(restaged.data.toString("utf8"))).toStrictEqual({
+    ok: true,
+    value: PICKED_INFO,
+  });
+  assert(again.body.ok, JSON.stringify(again.body));
+  expect(again.body.value.id).not.toBe(first.body.value.id);
+  expect(again.body.value.images).toStrictEqual([manifest("replay-1")]);
+  expect(again.body.value.input).toBe(first.body.value.input);
+});
+
+it("a phone that was never approved stages nothing and starts nothing", async (c) => {
+  // Arrange
+  const { server, input } = await remotePrepared(c);
+  const waiting = server.phone("ios");
+  await waiting.requestAccess("iPhone 17");
+
+  // Act
+  const staged = await stageWithPhone(waiting, PICKED);
+  const started = await waiting.send(
+    "POST",
+    "/api/runs",
+    phoneStart(draftOf(input), "phone-start:x", "Hi.", []),
+  );
+
+  // Assert
+  expect([staged.status, started.status]).toStrictEqual([401, 401]);
+  expect((await server.factory.getRunImageInfo(PICKED_DIGEST)).ok).toBe(false);
 });
 
 it("a phone at protocol 29 disconnects itself while a protocol 28 desktop is still served", async (c) => {

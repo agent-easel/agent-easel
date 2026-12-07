@@ -3,6 +3,7 @@ import type { RunDetail } from "@agent-easel/contracts";
 export interface InputImageRow {
   readonly label: string;
   readonly name: string;
+  readonly sha256: string;
   readonly sizeBytes: number;
 }
 
@@ -47,6 +48,7 @@ export function inputView(run: RunDetail, options: InputViewOptions): InputView 
     images: run.images.map((image, index) => ({
       label: imageLabel(image.name, index),
       name: image.name,
+      sha256: image.sha256,
       sizeBytes: image.sizeBytes,
     })),
     rows,

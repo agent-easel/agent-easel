@@ -1,11 +1,7 @@
 import { DeviceAccess } from "app-deviceaccess";
 import { Platform } from "nitro-ui-core";
-import {
-  AccessFailure,
-  type AccessFailureKind,
-  type PinnedRequest,
-  type ServerAccess,
-} from "./server-access.ts";
+import { bridgeServerAccess, type DeviceBridge } from "./native-bridge.ts";
+import { AccessFailure, type AccessFailureKind, type ServerAccess } from "./server-access.ts";
 
 const failureKinds: readonly AccessFailureKind[] = ["untrusted", "unreachable", "no-credential"];
 
@@ -23,21 +19,19 @@ async function native<A>(call: () => Promise<A>): Promise<A> {
   }
 }
 
-export const nativeServerAccess: ServerAccess = {
+const bridge: DeviceBridge = {
+  send: (request) => native(() => DeviceAccess.send(request)),
+  sendBinary: (request, body) => native(() => DeviceAccess.sendBinary(request, body)),
+};
+
+export const nativeServerAccess: ServerAccess = bridgeServerAccess({
+  ...bridge,
   get deviceLabel() {
     return DeviceAccess.deviceLabel;
   },
   platform: Platform.OS === "android" ? "android" : "ios",
   presentedFingerprint: (origin) => native(() => DeviceAccess.presentedFingerprint(origin)),
-  send: ({ store, headers, ...request }: PinnedRequest) =>
-    native(() =>
-      DeviceAccess.send({
-        ...request,
-        headers: { ...headers },
-        ...(store ? { storeOrigins: [...store.origins], storeRecord: store.record } : {}),
-      }),
-    ),
   stored: () => native(() => DeviceAccess.stored()),
   updateRecord: (record) => native(() => DeviceAccess.updateRecord(record)),
   forget: () => native(() => DeviceAccess.forget()),
-};
+});

@@ -57,7 +57,12 @@ await test("the prompt is what the worker was sent, image references included", 
   // Assert
   assert.equal(view.prompt, "Look at [Image 1: settings-mock.png] before changing the row.");
   assert.deepEqual(view.images, [
-    { label: "Image 1: settings-mock.png", name: "settings-mock.png", sizeBytes: 4321 },
+    {
+      label: "Image 1: settings-mock.png",
+      name: "settings-mock.png",
+      sha256: IMAGE.sha256,
+      sizeBytes: 4321,
+    },
   ]);
 });
 

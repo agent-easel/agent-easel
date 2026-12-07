@@ -115,6 +115,7 @@ export function announcePhoneFixture(
   control: PhoneControl,
   runs: Readonly<Record<string, string>>,
   listenerMissing: string,
+  extra: Record<string, unknown> = {},
 ): void {
   const remote = server.remoteAccess.address();
   if (!remote) throw new Error(listenerMissing);
@@ -124,6 +125,7 @@ export function announcePhoneFixture(
       remotePort: remote.port,
       controlPort: control.port,
       runs,
+      ...extra,
     })}\n`,
   );
 }

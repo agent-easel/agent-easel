@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Base64
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.renderer.AndroidHost
@@ -28,6 +29,18 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
       Promise.parallel { PinnedTransport.presentedFingerprint(origin) }
 
     override fun send(request: PinnedRequest): Promise<PinnedResponse> = Promise.parallel { exchange(request) }
+
+    // The same exchange carrying an image: its bytes go and come as Base64 text.
+    override fun sendBinary(request: PinnedRequest, body: String): Promise<PinnedResponse> =
+      Promise.parallel {
+      // Only a JSON answer carries a credential, so the bytes path never captures one.
+      if (request.credential == CredentialUse.CAPTURE) throw AccessException("invalid-request")
+      val sent = if (body.isEmpty()) ByteArray(0) else Base64.decode(body, Base64.DEFAULT)
+      val reply = deliver(request, sent)
+      PinnedResponse(reply.status.toDouble(), Base64.encodeToString(reply.body, Base64.NO_WRAP))
+    }
+
+    override fun pickImage(): Promise<PickedImage?> = ImagePicker.pick()
 
     override fun stored(): Promise<StoredConnection?> = Promise.parallel {
       ConnectionStore.read(context)?.let { StoredConnection(it.origins.toTypedArray(), it.fingerprint, it.record) }
@@ -61,6 +74,13 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
     override fun setLinkListener(listener: Callback<(link: String) -> Unit>?) = IncomingLinks.listen(listener)
 
     private fun exchange(request: PinnedRequest): PinnedResponse {
+      val reply = deliver(request, request.body?.toByteArray(Charsets.UTF_8))
+      if (request.credential != CredentialUse.CAPTURE || reply.status != 201)
+        return PinnedResponse(reply.status.toDouble(), reply.body.decodeToString())
+      return PinnedResponse(reply.status.toDouble(), capture(reply.body.decodeToString(), request))
+    }
+
+    private fun deliver(request: PinnedRequest, body: ByteArray?): PinnedReply {
       val headers = request.headers.filterKeys { !it.equals("authorization", ignoreCase = true) }.toMutableMap()
       if (request.credential == CredentialUse.ATTACH) {
         val secret = ConnectionStore.read(context)
@@ -68,10 +88,14 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
           throw AccessException("no-credential")
         headers["Authorization"] = "Bearer ${secret.credential}"
       }
-      val reply = PinnedTransport.send(request.origin, request.fingerprint, request.method, request.path, headers, request.body)
-      if (request.credential != CredentialUse.CAPTURE || reply.status != 201)
-        return PinnedResponse(reply.status.toDouble(), reply.body)
-      return PinnedResponse(reply.status.toDouble(), capture(reply.body, request))
+      return PinnedTransport.send(
+        request.origin,
+        request.fingerprint,
+        request.method,
+        request.path,
+        headers,
+        body,
+      )
     }
 
     private fun capture(body: String, request: PinnedRequest): String {

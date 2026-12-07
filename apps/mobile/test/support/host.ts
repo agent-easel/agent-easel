@@ -1,6 +1,7 @@
 import type { ClientAccessStatus, ClientPlatform, Result } from "@agent-easel/contracts";
 import {
   AccessFailure,
+  type PinnedBytesResponse,
   type PinnedRequest,
   type PinnedResponse,
   type ServerAccess,
@@ -127,6 +128,11 @@ export class Host implements ServerAccess {
       status: 201,
       body: JSON.stringify({ ...granted, value: { ...granted.value, credential: "" } }),
     };
+  }
+
+  async sendBytes(request: PinnedRequest): Promise<PinnedBytesResponse> {
+    const reply = await this.send(request);
+    return { status: reply.status, body: new TextEncoder().encode(reply.body) };
   }
 
   private answer(request: PinnedRequest, credential: string | undefined): Promise<PinnedResponse> {

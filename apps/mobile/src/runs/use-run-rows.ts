@@ -9,6 +9,7 @@ export function useRunRows(): RunNavigationSnapshot & {
   readonly now: string;
   readonly openRun: (run: RunNavigationEntry) => void;
   readonly onAction: (id: string) => void;
+  readonly newRun: () => void;
   readonly goBack: () => void;
 } {
   const navigation = useNavigation<RunStack>();
@@ -17,12 +18,14 @@ export function useRunRows(): RunNavigationSnapshot & {
     (run: RunNavigationEntry) => navigation.navigate("RunDetail", { runId: run.id }),
     [navigation],
   );
+  const newRun = useCallback(() => navigation.navigate("NewRun", undefined), [navigation]);
   const onAction = useCallback(
     (id: string) => {
       if (id === "search") navigation.navigate("RunSearch");
       if (id === "settings") navigation.navigate("Connection");
+      if (id === "new-run") newRun();
     },
-    [navigation],
+    [navigation, newRun],
   );
   const goBack = useCallback(() => navigation.goBack(), [navigation]);
   return {
@@ -33,6 +36,7 @@ export function useRunRows(): RunNavigationSnapshot & {
     now: fetchedAt ?? new Date().toISOString(),
     openRun,
     onAction,
+    newRun,
     goBack,
   };
 }

@@ -2,17 +2,43 @@ import type { ReactNode } from "react";
 import { ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import { useTap } from "./use-tap.ts";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
 
 const ios = Platform.OS === "ios";
 
 const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
 
+function NewRunButton({ onPress }: { readonly onPress: () => void }) {
+  const tap = useTap(onPress);
+  return (
+    <View
+      gestureRecognizers={tap}
+      layout={{
+        position: "absolute",
+        right: Spacing[4],
+        bottom: Spacing[6],
+        flexDirection: "row",
+        alignItems: "center",
+        gap: Spacing[2],
+        paddingHorizontal: Spacing[5],
+        height: 52,
+      }}
+      style={{ background: Color.primary, cornerRadius: Radius.pill }}
+    >
+      <Text fontSize={17} lineHeight={22} fontWeight="semibold" color={Color.primaryForeground}>
+        + New Run
+      </Text>
+    </View>
+  );
+}
+
 export function RunListScreen({
   title,
   actions,
   error,
   onAction,
+  newRun,
   gap = Spacing[3],
   children,
 }: {
@@ -20,6 +46,7 @@ export function RunListScreen({
   readonly actions?: ScreenHeaderAction[];
   readonly error: string | null;
   readonly onAction?: (id: string) => void;
+  readonly newRun?: () => void;
   readonly gap?: number;
   readonly children: ReactNode;
 }) {
@@ -63,6 +90,7 @@ export function RunListScreen({
           </View>
         </ScrollViewContent>
       </ScrollView>
+      {newRun && !ios ? <NewRunButton onPress={newRun} /> : null}
     </View>
   );
 }

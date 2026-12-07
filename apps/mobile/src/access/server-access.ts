@@ -9,6 +9,7 @@ export interface PinnedRequest {
   readonly path: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: string;
+  readonly bodyBytes?: Uint8Array;
   readonly credential: CredentialUse;
   readonly store?: { readonly origins: readonly string[]; readonly record: string };
 }
@@ -16,6 +17,11 @@ export interface PinnedRequest {
 export interface PinnedResponse {
   readonly status: number;
   readonly body: string;
+}
+
+export interface PinnedBytesResponse {
+  readonly status: number;
+  readonly body: Uint8Array;
 }
 
 export interface StoredConnection {
@@ -40,6 +46,7 @@ export interface ServerAccess {
   readonly platform: ClientPlatform;
   presentedFingerprint(origin: string): Promise<string>;
   send(request: PinnedRequest): Promise<PinnedResponse>;
+  sendBytes(request: PinnedRequest): Promise<PinnedBytesResponse>;
   stored(): Promise<StoredConnection | undefined>;
   updateRecord(record: string): Promise<boolean>;
   forget(): Promise<void>;

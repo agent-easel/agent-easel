@@ -1,5 +1,10 @@
 import { Android, iOS, type HybridObject } from "nitro-core";
-import type { PinnedRequest, PinnedResponse, StoredConnection } from "./PinnedExchange";
+import type {
+  PickedImage,
+  PinnedRequest,
+  PinnedResponse,
+  StoredConnection,
+} from "./PinnedExchange";
 
 export * from "#nitro/DeviceAccess";
 
@@ -15,6 +20,8 @@ export declare class DeviceAccess extends HybridObject {
   static readonly deviceLabel: string;
   static presentedFingerprint(origin: string): Promise<string>;
   static send(request: PinnedRequest): Promise<PinnedResponse>;
+  static sendBinary(request: PinnedRequest, body: string): Promise<PinnedResponse>;
+  static pickImage(): Promise<PickedImage | undefined>;
   static stored(): Promise<StoredConnection | undefined>;
   static updateRecord(record: string): Promise<boolean>;
   static forget(): Promise<void>;

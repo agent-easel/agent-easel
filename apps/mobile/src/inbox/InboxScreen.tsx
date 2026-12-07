@@ -10,7 +10,7 @@ import { Color, Spacing } from "../theme/tokens.ts";
 import { useLastViewed } from "./use-last-viewed.ts";
 
 export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
-  const { rows, error, now, fetchedAt, openRun, onAction } = useRunRows();
+  const { rows, error, now, fetchedAt, openRun, onAction, newRun } = useRunRows();
   const viewed = useLastViewed();
   const groups = useMemo(
     () => groupInboxRuns(rows, { now, lastViewedAt: (runId) => viewed.at.get(runId) }),
@@ -22,6 +22,7 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
       actions={actions}
       error={error}
       onAction={onAction}
+      newRun={newRun}
       gap={Spacing[5]}
     >
       <InboxGroup title="Needs you" runs={groups.needsYou} now={now} openRun={openRun} />

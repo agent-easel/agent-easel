@@ -60,7 +60,6 @@ test(
     await detailSegment(platform, screen, "Input").tap();
     await expect(screen.getByText("PROMPT")).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByText(/Compare \[Image 1: settings-mock\.png\]/)).toBeVisible();
-    await expect(screen.getByText("Image 1: settings-mock.png").last()).toBeVisible();
     await expect(screen.getByText(/Start again with this input/)).toBeVisible();
     await app.screenshot("run-detail-input");
   },

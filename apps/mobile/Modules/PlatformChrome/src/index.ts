@@ -4,3 +4,4 @@ export {
   type SegmentedControlProps,
   type SegmentOption,
 } from "./SegmentedControl";
+export { DashedBorder, type DashedBorderProps } from "./DashedBorder";

@@ -1,3 +1,4 @@
+import { DashedBorder } from "app-platformchrome";
 import { useMemo } from "react";
 import type {
   ProgressJoin,
@@ -151,9 +152,8 @@ function ParallelGroup({
           gap: Spacing[3],
           marginBottom: Spacing[4],
           padding: Spacing[3],
-          borderWidth: 1,
         }}
-        style={{ borderColor: Color.border, cornerRadius: Radius.lg }}
+        style={{ cornerRadius: Radius.lg }}
       >
         <View layout={{ flexDirection: "row", alignItems: "center", gap: Spacing[2] }}>
           <Text fontSize={11} lineHeight={14} fontWeight="semibold" color={Color.subtleForeground}>
@@ -176,6 +176,7 @@ function ParallelGroup({
             <TimelineEntries rows={lane} onOpenSubflow={onOpenSubflow} />
           </View>
         ))}
+        <DashedBorder color={Color.border} cornerRadius={Radius.lg} />
       </View>
     </View>
   );

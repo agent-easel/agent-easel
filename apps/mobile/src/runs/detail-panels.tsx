@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { RunDetail } from "@agent-easel/contracts";
 import type { ProgressRow, ProgressSubflow } from "@agent-easel/domain-validation";
 import { Text, View } from "nitro-ui-renderer";
+import { useTap } from "../components/use-tap.ts";
 import { nativeClipboard } from "../access/native-clipboard.ts";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
 import {
@@ -15,6 +16,7 @@ import {
   OpenLink,
   RowDivider,
 } from "./detail-parts.tsx";
+import { ImageTile } from "./ImageTile.tsx";
 import { inputView, type InputViewOptions } from "./input-view.ts";
 import { progressRows, type RunDetailBundle } from "./run-detail.ts";
 import { resultView } from "./result-view.ts";
@@ -108,7 +110,38 @@ export function ResultPanel({ run }: { run: RunDetail }) {
   );
 }
 
-export function InputPanel({ run, options }: { run: RunDetail; options: InputViewOptions }) {
+function StartAgainButton({ onPress }: { readonly onPress: () => void }) {
+  const tap = useTap(onPress);
+  return (
+    <View
+      gestureRecognizers={tap}
+      layout={{
+        alignSelf: "stretch",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: Spacing[2],
+        height: 48,
+        borderWidth: 1,
+      }}
+      style={{ background: Color.accent, borderColor: Color.border, cornerRadius: Radius.pill }}
+    >
+      <Text fontSize={15} lineHeight={20} fontWeight="semibold" color={Color.foreground}>
+        ↺ Start again with this input
+      </Text>
+    </View>
+  );
+}
+
+export function InputPanel({
+  run,
+  options,
+  onStartAgain,
+}: {
+  run: RunDetail;
+  options: InputViewOptions;
+  onStartAgain: () => void;
+}) {
   const view = inputView(run, options);
   return (
     <View layout={{ alignSelf: "stretch", gap: Spacing[3] }}>
@@ -139,21 +172,7 @@ export function InputPanel({ run, options }: { run: RunDetail; options: InputVie
             }}
           >
             {view.images.map((image) => (
-              <View
-                key={image.label}
-                layout={{
-                  width: 150,
-                  height: 44,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  paddingHorizontal: Spacing[2],
-                }}
-                style={{ background: Color.accent, cornerRadius: Radius.md }}
-              >
-                <Text fontSize={11} lineHeight={14} color={Color.mutedForeground} numberOfLines={2}>
-                  {image.label}
-                </Text>
-              </View>
+              <ImageTile key={image.label} sha256={image.sha256} size={96} />
             ))}
           </View>
         ) : null}
@@ -171,17 +190,7 @@ export function InputPanel({ run, options }: { run: RunDetail; options: InputVie
           </View>
         ) : null}
       </DetailCard>
-      <View layout={{ alignSelf: "stretch" }} style={{ opacity: 0.5 }}>
-        <Text
-          layout={{ alignSelf: "stretch", paddingVertical: Spacing[3] }}
-          textAlign="center"
-          fontSize={15}
-          fontWeight="semibold"
-          color={Color.mutedForeground}
-        >
-          ↺ Start again with this input
-        </Text>
-      </View>
+      <StartAgainButton onPress={onStartAgain} />
     </View>
   );
 }

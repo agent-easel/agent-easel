@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { FlowGraphInput, PromptSegment } from "../../packages/contracts/src/index.ts";
 import {
   agentBlock,
@@ -104,6 +106,9 @@ const shippedFlow = await oneWorkerFlow("Shipped detail");
 const quietFlow = await oneWorkerFlow("Quiet detail");
 
 const mockImage = solidPng(210, 120, 40);
+const phonePhoto = solidPng(40, 180, 90);
+const photoPath = join(fixture.home, "phone-photo.png");
+await writeFile(photoPath, phonePhoto);
 const imageManifest = {
   imageId: "image-1",
   sha256: sha256Hex(mockImage),
@@ -211,5 +216,6 @@ announcePhoneFixture(
   control,
   runs,
   "The phone detail host's remote access listener did not start.",
+  { photoPath, photoDigest: sha256Hex(phonePhoto) },
 );
 stopPhoneFixture(fixture, control, "Phone detail host shutdown failed.");

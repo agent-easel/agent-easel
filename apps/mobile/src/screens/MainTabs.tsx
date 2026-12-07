@@ -9,6 +9,7 @@ import settings from "../assets/icons/settings.svg";
 import workflow from "../assets/icons/workflow.svg";
 import { ConnectionScreen } from "./ConnectionScreen.tsx";
 import { InboxScreen } from "../inbox/InboxScreen.tsx";
+import { NewRunScreen } from "../runs/NewRunScreen.tsx";
 import { RunDetailScreen } from "../runs/RunDetailScreen.tsx";
 import { RunSearchScreen } from "../runs/RunSearchScreen.tsx";
 import { SubflowTimelineScreen } from "../runs/SubflowTimelineScreen.tsx";
@@ -61,6 +62,17 @@ function RunTabRoot({ list }: { readonly list?: RunTabList }) {
       </RunStack.Screen>
       <RunStack.Screen name="SubflowTimeline" options={runScreenOptions("Subflow")}>
         {() => <SubflowTimelineScreen />}
+      </RunStack.Screen>
+      <RunStack.Screen
+        name="NewRun"
+        options={{
+          headerShown: false,
+          presentation: "modal",
+          sheetAllowedDetents: [0.9],
+          sheetGrabberVisible: true,
+        }}
+      >
+        {() => <NewRunScreen />}
       </RunStack.Screen>
     </RunStack.Navigator>
   );

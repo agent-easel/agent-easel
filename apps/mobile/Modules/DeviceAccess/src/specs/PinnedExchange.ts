@@ -17,6 +17,14 @@ export interface PinnedResponse {
   body: string;
 }
 
+export interface PickedImage {
+  name: string;
+  mimeType: string;
+  sha256: string;
+  sizeBytes: number;
+  data: string;
+}
+
 export interface StoredConnection {
   origins: string[];
   fingerprint: string;

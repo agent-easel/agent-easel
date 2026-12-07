@@ -4,6 +4,7 @@ import {
   type OperationError,
   type OperationOutput,
   type OperationParameterValues,
+  type RawBody,
   type Result,
 } from "@agent-easel/contracts";
 import { FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
@@ -49,30 +50,58 @@ function parseResult(body: string): Result<unknown> | undefined {
   }
 }
 
+function requestOf<D extends OperationDefinition>(
+  definition: D,
+  endpoint: ServerEndpoint,
+  options: CallOptions<D>,
+): PinnedRequest {
+  const values = (options.values ?? []) as OperationParameterValues<D>;
+  const staged = definition.body === "bytes" ? (options.input as RawBody) : undefined;
+  return {
+    origin: endpoint.origin,
+    fingerprint: endpoint.fingerprint,
+    method: definition.method,
+    path: operationPath(definition, ...values),
+    headers: {
+      accept:
+        definition.answer === "bytes"
+          ? "image/png, image/jpeg, image/gif, image/webp"
+          : "application/json",
+      "x-factory-protocol": String(FACTORY_PROTOCOL),
+      "x-factory-protocol-minimum": String(PHONE_MINIMUM_SERVER_PROTOCOL),
+      ...(definition.method === "GET" ? {} : { "x-factory-request": "1" }),
+      ...(definition.body === "json" ? { "content-type": "application/json" } : {}),
+      ...(staged === undefined ? {} : { "content-type": staged.mimeType }),
+    },
+    ...(definition.body === "json" ? { body: JSON.stringify(options.input) } : {}),
+    ...(staged === undefined ? {} : { bodyBytes: staged.data }),
+    credential: options.credential ?? "none",
+    ...(options.store ? { store: options.store } : {}),
+  };
+}
+
+const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+export async function callOperationBytes<D extends OperationDefinition>(
+  access: ServerAccess,
+  endpoint: ServerEndpoint,
+  definition: D,
+  options: CallOptions<D> = {},
+): Promise<Uint8Array> {
+  const reply = await access.sendBytes(requestOf(definition, endpoint, options));
+  if (reply.status >= 200 && reply.status < 300) return reply.body;
+  const result = parseResult(text(reply.body));
+  if (result && !result.ok) throw new OperationFailure(result.error);
+  throw new UnexpectedReply();
+}
+
 export async function callOperation<D extends OperationDefinition>(
   access: ServerAccess,
   endpoint: ServerEndpoint,
   definition: D,
   options: CallOptions<D> = {},
 ): Promise<OperationOutput<D>> {
-  const values = (options.values ?? []) as OperationParameterValues<D>;
-  const json = definition.body === "json";
-  const reply = await access.send({
-    origin: endpoint.origin,
-    fingerprint: endpoint.fingerprint,
-    method: definition.method,
-    path: operationPath(definition, ...values),
-    headers: {
-      accept: "application/json",
-      "x-factory-protocol": String(FACTORY_PROTOCOL),
-      "x-factory-protocol-minimum": String(PHONE_MINIMUM_SERVER_PROTOCOL),
-      ...(definition.method === "GET" ? {} : { "x-factory-request": "1" }),
-      ...(json ? { "content-type": "application/json" } : {}),
-    },
-    ...(json ? { body: JSON.stringify(options.input) } : {}),
-    credential: options.credential ?? "none",
-    ...(options.store ? { store: options.store } : {}),
-  });
+  const reply = await access.send(requestOf(definition, endpoint, options));
   const result = parseResult(reply.body);
   if (!result) throw new UnexpectedReply();
   if (!result.ok) throw new OperationFailure(result.error);

@@ -53,7 +53,8 @@ private class PinnedTrustManager(private val fingerprint: String?) : X509TrustMa
   override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 }
 
-class PinnedReply(val status: Int, val body: String)
+// The status and raw bytes of one reply; text answers are decoded by the caller that needs text.
+class PinnedReply(val status: Int, val body: ByteArray)
 
 object PinnedTransport {
   private const val TIMEOUT_MS = 15_000
@@ -93,23 +94,24 @@ object PinnedTransport {
     method: String,
     path: String,
     headers: Map<String, String>,
-    body: String?,
+    body: ByteArray?,
   ): PinnedReply {
     val trust = PinnedTrustManager(fingerprint)
     val connection = open(origin, path, trust)
     try {
       connection.requestMethod = method
       for ((name, value) in headers) connection.setRequestProperty(name, value)
-      if (body != null) {
-        val bytes = body.toByteArray(Charsets.UTF_8)
+      // Uploading is what makes HttpURLConnection a body request: declaring an upload for a request with
+      // no bytes, such as reading an image, silently turns its method into POST.
+      if (body != null && body.isNotEmpty()) {
         connection.doOutput = true
-        connection.setFixedLengthStreamingMode(bytes.size)
-        connection.outputStream.use { it.write(bytes) }
+        connection.setFixedLengthStreamingMode(body.size)
+        connection.outputStream.use { it.write(body) }
       }
       val status = connection.responseCode
       val stream = if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream
-      val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-      return PinnedReply(status, text)
+      val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+      return PinnedReply(status, bytes)
     } catch (error: AccessException) {
       throw error
     } catch (error: SSLException) {

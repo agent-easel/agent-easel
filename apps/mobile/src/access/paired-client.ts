@@ -1,6 +1,7 @@
 import type { OperationDefinition, OperationOutput } from "@agent-easel/contracts";
 import {
   callOperation,
+  callOperationBytes,
   OperationFailure,
   type CallOptions,
   type ServerEndpoint,
@@ -21,21 +22,19 @@ export function watchPairedRejections(watcher: PairedRejection): () => void {
 const refused = (cause: unknown) =>
   cause instanceof OperationFailure && cause.error.code === "unauthorized";
 
-export async function callPaired<D extends OperationDefinition>(
+async function callOnEveryOrigin<D extends OperationDefinition, T>(
   access: ServerAccess,
   definition: D,
-  options: CallOptions<D> = {},
-): Promise<OperationOutput<D>> {
+  options: CallOptions<D>,
+  answer: (endpoint: ServerEndpoint) => Promise<T>,
+): Promise<T> {
   const stored = await access.stored();
   if (!stored) throw new AccessFailure("no-credential");
   let unreachable: AccessFailure | undefined;
   for (const origin of stored.origins) {
     const endpoint: ServerEndpoint = { origin, fingerprint: stored.fingerprint };
     try {
-      return await callOperation(access, endpoint, definition, {
-        ...options,
-        credential: options.credential ?? "attach",
-      });
+      return await answer(endpoint);
     } catch (cause) {
       if (cause instanceof AccessFailure && cause.kind === "unreachable") {
         unreachable ??= cause;
@@ -47,4 +46,31 @@ export async function callPaired<D extends OperationDefinition>(
     }
   }
   throw unreachable ?? new AccessFailure("unreachable");
+}
+
+const attached = <D extends OperationDefinition>(options: CallOptions<D>) => ({
+  ...options,
+  credential: options.credential ?? ("attach" as const),
+});
+
+export async function callPaired<D extends OperationDefinition>(
+  access: ServerAccess,
+  definition: D,
+  options: CallOptions<D> = {},
+): Promise<OperationOutput<D>> {
+  const call = attached(options);
+  return callOnEveryOrigin(access, definition, call, (endpoint) =>
+    callOperation(access, endpoint, definition, call),
+  );
+}
+
+export function callPairedBytes<D extends OperationDefinition>(
+  access: ServerAccess,
+  definition: D,
+  options: CallOptions<D> = {},
+): Promise<Uint8Array> {
+  const call = attached(options);
+  return callOnEveryOrigin(access, definition, call, (endpoint) =>
+    callOperationBytes(access, endpoint, definition, call),
+  );
 }

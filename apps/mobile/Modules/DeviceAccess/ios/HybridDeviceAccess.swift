@@ -18,6 +18,20 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
     .async { try await exchange(request) }
   }
 
+  // The same exchange carrying an image: its bytes go and come as Base64 text.
+  static func sendBinary(request: PinnedRequest, body: String) throws -> any Promise<PinnedResponse> {
+    .async {
+      // Only a JSON answer carries a credential, so the bytes path never captures one.
+      guard request.credential != .capture else { throw AccessError.invalidRequest }
+      let reply = try await deliver(request, body: Data(base64Encoded: body))
+      return PinnedResponse(status: Double(reply.status), body: reply.body.base64EncodedString())
+    }
+  }
+
+  static func pickImage() throws -> any Promise<PickedImage?> {
+    .async { try await ImagePicker.pick() }
+  }
+
   static func stored() throws -> any Promise<StoredConnection?> {
     .async {
       ConnectionStore.read().map {
@@ -61,6 +75,17 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
   }
 
   private static func exchange(_ request: PinnedRequest) async throws -> PinnedResponse {
+    let reply = try await deliver(request, body: request.body?.data(using: .utf8))
+    guard request.credential == .capture, reply.status == 201 else {
+      return PinnedResponse(status: Double(reply.status), body: String(decoding: reply.body, as: UTF8.self))
+    }
+    return PinnedResponse(status: Double(reply.status), body: try capture(reply.body, from: request))
+  }
+
+  private static func deliver(
+    _ request: PinnedRequest,
+    body: Data?
+  ) async throws -> (status: Int, body: Data) {
     var headers = request.headers.filter { $0.key.lowercased() != "authorization" }
     if request.credential == .attach {
       guard let secret = ConnectionStore.read(), secret.fingerprint == request.fingerprint,
@@ -68,18 +93,14 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
       else { throw AccessError.noCredential }
       headers["Authorization"] = "Bearer \(secret.credential)"
     }
-    let reply = try await PinnedTransport.send(
+    return try await PinnedTransport.send(
       origin: request.origin,
       fingerprint: request.fingerprint,
       method: request.method,
       path: request.path,
       headers: headers,
-      body: request.body
+      body: body
     )
-    guard request.credential == .capture, reply.status == 201 else {
-      return PinnedResponse(status: Double(reply.status), body: String(decoding: reply.body, as: UTF8.self))
-    }
-    return PinnedResponse(status: Double(reply.status), body: try capture(reply.body, from: request))
   }
 
   private static func capture(_ body: Data, from request: PinnedRequest) throws -> String {

@@ -16,6 +16,7 @@ import {
   backNavigation,
 } from "./detail-shell.tsx";
 import { runDetailMeta, runDetailStatus } from "./detail-summary.ts";
+import { startAgainDraft } from "./start-draft.ts";
 import { refreshRunDetail } from "./native-run-detail.ts";
 import type { RunDetailBundle } from "./run-detail.ts";
 import { dayAndTime } from "./time-labels.ts";
@@ -43,11 +44,13 @@ function RunDetailBody({
   error,
   projectTitle,
   onOpenSubflow,
+  onStartAgain,
 }: {
   bundle: RunDetailBundle;
   error: string | null;
   projectTitle: string | null;
   onOpenSubflow: (invocationId: string) => void;
+  onStartAgain: () => void;
 }) {
   const [tab, setTab] = useState("progress");
   const run = bundle.detail;
@@ -71,7 +74,11 @@ function RunDetailBody({
       ) : null}
       {tab === "result" ? <ResultPanel run={run} /> : null}
       {tab === "input" ? (
-        <InputPanel run={run} options={{ projectTitle, time: dayAndTime }} />
+        <InputPanel
+          run={run}
+          options={{ projectTitle, time: dayAndTime }}
+          onStartAgain={onStartAgain}
+        />
       ) : null}
     </>
   );
@@ -101,6 +108,12 @@ export function RunDetailScreen() {
           projectTitle={projectTitle}
           onOpenSubflow={(invocationId) =>
             navigation.navigate("SubflowTimeline", { runId, scope: invocationId })
+          }
+          onStartAgain={() =>
+            navigation.navigate("NewRun", {
+              draft: startAgainDraft(bundle.detail),
+              again: true,
+            })
           }
         />
       ) : (
