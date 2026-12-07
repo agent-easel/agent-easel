@@ -1,7 +1,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import type { FactoryClient, Result } from "../../packages/contracts/src/index.ts";
+import type { App, Locator, Screen } from "e2e";
+import type { FactoryClient, PhonePairing, Result } from "../../packages/contracts/src/index.ts";
 import { test as phone } from "./mobile.ts";
 
 export async function startPhoneHost<A>(
@@ -84,6 +85,38 @@ export async function decidePendingPhone(
   );
 }
 
+export class PhoneHostWorld {
+  constructor(
+    protected readonly address: {
+      readonly hostPort: number;
+      readonly controlPort: number;
+    },
+  ) {}
+
+  protected call<A>(path: string, method: "GET" | "POST" = "GET") {
+    return phoneHostCall<A>(`http://127.0.0.1:${String(this.address.hostPort)}`, path, method);
+  }
+
+  pairingCode(): Promise<string> {
+    return this.call<PhonePairing>("/api/host/phone-pairing", "POST").then(
+      (pairing) => pairing.payload,
+    );
+  }
+
+  approvePhone(): Promise<FactoryClient> {
+    return decidePendingPhone(`http://127.0.0.1:${String(this.address.hostPort)}`, "approve");
+  }
+
+  protected async control(path: string, body: Record<string, string>): Promise<void> {
+    const response = await fetch(`http://127.0.0.1:${String(this.address.controlPort)}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path} answered ${String(response.status)}.`);
+  }
+}
+
 export const pairingLinkTest = phone.extend<{ openPairingLink: (link: string) => Promise<void> }>({
   openPairingLink: async ({ device, platform, screen }, use) => {
     await use(async (link) => {
@@ -98,3 +131,40 @@ export const pairingLinkTest = phone.extend<{ openPairingLink: (link: string) =>
     });
   },
 });
+
+const becomesVisible = async (locator: Locator, timeout: number) =>
+  locator.waitFor({ state: "visible", timeout }).then(
+    () => true,
+    () => false,
+  );
+
+const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const phoneIsUnpaired = async (screen: Screen) => {
+  for (let probe = 0; probe < 50; probe += 1) {
+    if (await becomesVisible(screen.getByText("Inbox").first(), 200)) return false;
+    if (await becomesVisible(screen.getByText("Connect to AgentEasel"), 200)) return true;
+  }
+  throw new Error("The phone app showed neither the Inbox nor the pairing screen.");
+};
+
+export async function pairPhoneTo(
+  world: PhoneHostWorld,
+  app: App,
+  screen: Screen,
+  openPairingLink: (link: string) => Promise<void>,
+): Promise<void> {
+  await app.open();
+  if (!(await phoneIsUnpaired(screen))) return;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await openPairingLink(await world.pairingCode());
+    if (!(await becomesVisible(screen.getByText(/Too many access requests/), 3_000))) {
+      await world.approvePhone();
+      await screen.getByText("Inbox").first().waitFor({ state: "visible", timeout: 40_000 });
+      return;
+    }
+    await waitMs(62_000);
+    await app.open();
+  }
+  throw new Error("The host kept refusing this phone's access requests.");
+}

@@ -6,6 +6,8 @@ import { Color, Radius, Spacing } from "../theme/tokens.ts";
 
 const ios = Platform.OS === "ios";
 
+const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
+
 export function RunListScreen({
   title,
   actions,
@@ -30,7 +32,10 @@ export function RunListScreen({
         actions={actions}
         onAction={onAction}
       />
-      <ScrollView layout={{ flex: 1 }}>
+      <ScrollView
+        layout={{ flex: 1 }}
+        contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
+      >
         <ScrollViewContent layout={{ alignSelf: "stretch" }}>
           <View
             layout={{

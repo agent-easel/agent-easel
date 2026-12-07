@@ -5,6 +5,7 @@ export type RunRoutes = {
   RunsList: undefined;
   RunSearch: undefined;
   RunDetail: { readonly runId: string };
+  SubflowTimeline: { readonly runId: string; readonly scope: string };
 };
 
 export type RunStack = StackNavigationProp<RunRoutes>;

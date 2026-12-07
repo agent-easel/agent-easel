@@ -2,8 +2,7 @@ import { runOperations, type RunNavigationEntry } from "@agent-easel/contracts";
 import { nativeServerAccess } from "../access/native-server-access.ts";
 import { callPaired } from "../access/paired-client.ts";
 import { AccessFailure } from "../access/server-access.ts";
-
-export const RUN_REFRESH_MS = 5_000;
+import { RUN_REFRESH_MS } from "./refresh.ts";
 
 export interface RunNavigationSnapshot {
   readonly rows: readonly RunNavigationEntry[];

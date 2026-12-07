@@ -43,6 +43,15 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
     localValues.set(value, forKey: key)
   }
 
+  // Copying is the phone's own pasteboard, so the Run's text never leaves the device.
+  static func copyText(text: String) throws {
+    UIPasteboard.general.string = text
+  }
+
+  static func copiedText() throws -> String? {
+    UIPasteboard.general.string
+  }
+
   static func takeLink() throws -> String? {
     IncomingLinks.take()
   }

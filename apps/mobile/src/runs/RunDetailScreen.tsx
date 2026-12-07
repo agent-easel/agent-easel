@@ -1,89 +1,111 @@
-import { useEffect, useMemo } from "react";
-import { ScreenHeader } from "app-platformchrome";
+import { useState } from "react";
+import { RUN_NUMBER_PREFIX } from "@agent-easel/contracts";
+import { SegmentedControl } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
-import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
-import back from "../assets/icons/arrow-left.svg";
-import { lastViewed } from "../inbox/native-last-viewed.ts";
+import ellipsis from "../assets/icons/ellipsis.svg";
 import { RunNumber } from "../components/RunNumber.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
-import { Color, Radius, Spacing } from "../theme/tokens.ts";
 import type { RunStack } from "../screens/run-routes.ts";
-import { runRowStatus } from "./run-row.ts";
+import { InputPanel, ProgressPanel, ResultPanel } from "./detail-panels.tsx";
+import {
+  DetailHeading,
+  DetailPlaceholder,
+  DetailShell,
+  StaleNotice,
+  backNavigation,
+} from "./detail-shell.tsx";
+import { runDetailMeta, runDetailStatus } from "./detail-summary.ts";
+import { refreshRunDetail } from "./native-run-detail.ts";
+import type { RunDetailBundle } from "./run-detail.ts";
+import { dayAndTime } from "./time-labels.ts";
+import { useMarkRunViewed } from "./use-mark-viewed.ts";
+import { useRunDetail } from "./use-run-detail.ts";
 import { useRuns } from "./use-runs.ts";
 
 const ios = Platform.OS === "ios";
 
-const runIdOf = (params: unknown) => (params as { readonly runId?: string } | undefined)?.runId;
+const SEGMENTS = [
+  { id: "progress", label: "Progress" },
+  { id: "result", label: "Result" },
+  { id: "input", label: "Input" },
+];
+
+const REFRESH_ACTION = ios
+  ? [{ id: "refresh", label: "Refresh now", sfSymbol: "arrow.clockwise" }]
+  : [{ id: "refresh", label: "Refresh now", icon: ellipsis }];
+
+const numberLabel = (number: number | null) =>
+  number === null ? "Run" : `${RUN_NUMBER_PREFIX}${String(number)}`;
+
+function RunDetailBody({
+  bundle,
+  error,
+  projectTitle,
+  onOpenSubflow,
+}: {
+  bundle: RunDetailBundle;
+  error: string | null;
+  projectTitle: string | null;
+  onOpenSubflow: (invocationId: string) => void;
+}) {
+  const [tab, setTab] = useState("progress");
+  const run = bundle.detail;
+  return (
+    <>
+      <DetailHeading
+        leading={run.number === null ? undefined : <RunNumber number={run.number} />}
+        trailing={<StatusBadge kind={runDetailStatus(run)} />}
+        title={run.title}
+        meta={runDetailMeta(run, projectTitle)}
+      />
+      {error ? <StaleNotice error={error} /> : null}
+      <SegmentedControl segments={SEGMENTS} selectedId={tab} onSelect={setTab} />
+      {tab === "progress" ? (
+        <ProgressPanel
+          bundle={bundle}
+          scope={[]}
+          empty="Nothing has happened in this Run yet."
+          onOpenSubflow={(row) => onOpenSubflow(row.invocation.id)}
+        />
+      ) : null}
+      {tab === "result" ? <ResultPanel run={run} /> : null}
+      {tab === "input" ? (
+        <InputPanel run={run} options={{ projectTitle, time: dayAndTime }} />
+      ) : null}
+    </>
+  );
+}
+
+const paramsOf = (params: unknown) =>
+  (params as { readonly runId?: string } | undefined)?.runId ?? "";
 
 export function RunDetailScreen() {
   const navigation = useNavigation<RunStack>();
+  const runId = paramsOf(useRoute().params);
+  const { bundle, error } = useRunDetail(runId);
   const { rows } = useRuns();
-  const runId = runIdOf(useRoute().params);
-  const run = useMemo(() => rows.find((row) => row.id === runId) ?? null, [rows, runId]);
-  useEffect(() => {
-    if (runId) void lastViewed.mark(runId);
-  }, [runId]);
+  useMarkRunViewed(runId);
+  const projectTitle = rows.find((row) => row.id === runId)?.project.title ?? null;
   return (
-    <View layout={{ flex: 1 }} style={{ background: Color.background }}>
-      <ScreenHeader
-        title="Run"
-        tintColor={Color.foreground}
-        navigation={ios ? undefined : { id: "back", label: "Back", icon: back }}
-        onAction={() => navigation.goBack()}
-      />
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent layout={{ alignSelf: "stretch" }}>
-          <View
-            layout={{
-              gap: Spacing[3],
-              paddingTop: ios ? Spacing[6] : Spacing[4],
-              paddingHorizontal: Spacing[4],
-              paddingBottom: Spacing[8],
-            }}
-          >
-            {run ? (
-              <View
-                layout={{
-                  alignSelf: "stretch",
-                  gap: Spacing[2],
-                  padding: Spacing[4],
-                  borderWidth: 1,
-                }}
-                style={{
-                  background: Color.card,
-                  borderColor: Color.border,
-                  cornerRadius: Radius.xl,
-                }}
-              >
-                <View
-                  layout={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  {run.number === null ? <View /> : <RunNumber number={run.number} />}
-                  <StatusBadge kind={runRowStatus(run)} />
-                </View>
-                <Text fontSize={22} lineHeight={28} fontWeight="semibold" color={Color.foreground}>
-                  {run.title}
-                </Text>
-                <Text fontSize={13} color={Color.mutedForeground}>
-                  {`${run.flowName} · ${run.project.title}`}
-                </Text>
-                <Text fontSize={13} color={Color.subtleForeground}>
-                  Progress, Result and Input are not on the phone yet.
-                </Text>
-              </View>
-            ) : (
-              <Text fontSize={13} color={Color.mutedForeground}>
-                This Run is no longer listed.
-              </Text>
-            )}
-          </View>
-        </ScrollViewContent>
-      </ScrollView>
-    </View>
+    <DetailShell
+      title={ios ? "Run" : numberLabel(bundle?.detail.number ?? null)}
+      actions={REFRESH_ACTION}
+      navigation={ios ? undefined : backNavigation}
+      onAction={() => void refreshRunDetail(runId)}
+    >
+      {bundle ? (
+        <RunDetailBody
+          bundle={bundle}
+          error={error}
+          projectTitle={projectTitle}
+          onOpenSubflow={(invocationId) =>
+            navigation.navigate("SubflowTimeline", { runId, scope: invocationId })
+          }
+        />
+      ) : (
+        <DetailPlaceholder text={error ? `Could not open this Run: ${error}` : "Loading Run…"} />
+      )}
+    </DetailShell>
   );
 }
