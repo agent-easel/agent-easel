@@ -88,16 +88,9 @@ class PhoneDetailWorld extends PhoneHostWorld {
 }
 
 export const detailTest = pairingLinkTest.extend<
-  { pairPhone: () => Promise<void>; freshPhone: void },
+  { pairPhone: () => Promise<void> },
   { phoneDetail: PhoneDetailWorld }
 >({
-  freshPhone: [
-    async ({ device }, use) => {
-      await device.installApp(undefined, { reinstall: true });
-      await use();
-    },
-    { auto: true },
-  ],
   phoneDetail: [
     async ({ device, platform }, use) => {
       const { address, stop } = await startDetailHost();

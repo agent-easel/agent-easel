@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { phoneOnly } from "./support/mobile.ts";
+import { phoneOnly, reinstallPhone } from "./support/mobile.ts";
 import { pairingTest as test } from "./support/phone-pairing.ts";
 
 const WAITING = "Waiting for approval…";
@@ -7,7 +7,7 @@ const WAITING = "Waiting for approval…";
 test(
   "a phone paired from a deep link waits for approval, lands on Inbox, stays paired and starts clean after reinstall",
   { ...phoneOnly, timeout: 180_000 },
-  async ({ app, device, screen, pairingHost, openPairingLink }) => {
+  async ({ app, device, platform, screen, pairingHost, openPairingLink }) => {
     await app.open();
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
 
@@ -23,7 +23,7 @@ test(
     await expect(screen.getByText("Inbox").first()).toBeVisible();
     await expect(screen.getByText("Connect to AgentEasel")).toBeHidden();
 
-    await device.installApp(undefined, { reinstall: true });
+    await reinstallPhone(device, platform);
     await app.open();
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
   },

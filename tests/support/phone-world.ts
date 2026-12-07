@@ -70,16 +70,9 @@ const useWorld = async (
 };
 
 export const worldTest = pairingLinkTest.extend<
-  { pairPhone: () => Promise<void>; freshPhone: void },
+  { pairPhone: () => Promise<void> },
   { phoneWorld: PhoneWorld }
 >({
-  freshPhone: [
-    async ({ device }, use) => {
-      await device.installApp(undefined, { reinstall: true });
-      await use();
-    },
-    { auto: true },
-  ],
   phoneWorld: [
     async ({ device, platform }, use) => useWorld(device, platform, use),
     { scope: "worker" },
@@ -90,16 +83,9 @@ export const worldTest = pairingLinkTest.extend<
 });
 
 export const offlineWorldTest = pairingLinkTest.extend<
-  { pairPhone: () => Promise<void>; freshPhone: void },
+  { pairPhone: () => Promise<void> },
   { phoneOffline: PhoneWorld }
 >({
-  freshPhone: [
-    async ({ device }, use) => {
-      await device.installApp(undefined, { reinstall: true });
-      await use();
-    },
-    { auto: true },
-  ],
   phoneOffline: [
     async ({ device, platform }, use) => useWorld(device, platform, use),
     { scope: "worker" },

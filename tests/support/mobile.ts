@@ -2,16 +2,37 @@ import { execFileSync } from "node:child_process";
 import { basename } from "node:path";
 import type { Screen } from "e2e";
 import { expect } from "e2e";
-import { test as device } from "@e2e-dev/mobile";
+import { test as device, type Device } from "@e2e-dev/mobile";
 
-export const test = device.extend<object, { phoneBuild: void }>({
-  phoneBuild: [
+export const reinstallPhone = async (device: Device, platform: string) => {
+  try {
+    await device.installApp(undefined, { reinstall: true });
+  } catch (error) {
+    if (
+      platform !== "ios" ||
+      !(error instanceof Error) ||
+      !/xcrun timed out after \d+ms/.test(error.message)
+    ) {
+      throw error;
+    }
+    await device.installApp(undefined, { reinstall: true });
+  }
+};
+
+export const test = device.extend<{ freshPhone: void }, { androidBuild: void }>({
+  androidBuild: [
     async ({ device, platform }, use) => {
       if (platform === "android") await device.installApp();
-      await device.installApp(undefined, { reinstall: true });
       await use();
     },
     { scope: "worker", auto: true },
+  ],
+  freshPhone: [
+    async ({ device, platform }, use) => {
+      await reinstallPhone(device, platform);
+      await use();
+    },
+    { auto: true },
   ],
 });
 

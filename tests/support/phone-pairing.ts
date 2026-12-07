@@ -48,10 +48,7 @@ class PairingHost {
   }
 }
 
-export const pairingTest = pairingLinkTest.extend<
-  { freshPhone: void },
-  { pairingHost: PairingHost }
->({
+export const pairingTest = pairingLinkTest.extend<object, { pairingHost: PairingHost }>({
   pairingHost: [
     async ({ device, platform }, use) => {
       const { address, stop } = await startHost();
@@ -65,12 +62,5 @@ export const pairingTest = pairingLinkTest.extend<
       }
     },
     { scope: "worker" },
-  ],
-  freshPhone: [
-    async ({ device }, use) => {
-      await device.installApp(undefined, { reinstall: true });
-      await use();
-    },
-    { auto: true },
   ],
 });

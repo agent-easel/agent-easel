@@ -51,13 +51,23 @@ jobs:
             const agentDevice = import.meta.resolve("agent-device", mobile);
             console.log(new URL("../../bin/agent-device.mjs", agentDevice).pathname);
           ')
-          node "$agent_device" prepare ios-runner --platform ios --udid "$E2E_IOS_DEVICE" \
-            --session e2e-ios-0 --timeout 600000 --json
+          prepare_runner() {
+            node "$agent_device" prepare ios-runner --platform ios --udid "$E2E_IOS_DEVICE" \
+              --session e2e-ios-0 --timeout 600000 --json
+          }
+          if result=$(prepare_runner); then
+            printf '%s\n' "$result"
+          else
+            printf '%s\n' "$result"
+            [[ "$result" == *'xcrun timed out after '* ]] || exit 1
+            prepare_runner
+          fi
       - name: Check phone journeys on iOS
         timeout-minutes: 40
         run: >-
           pnpm exec e2e run --target ios tests/mobile-*.e2e.ts --retries 0
-          --action-timeout 60000 --trace retain-on-failure --output .e2e/ci/ios
+          --action-timeout 60000 --assertion-timeout 20000
+          --trace retain-on-failure --output .e2e/ci/ios
       - name: Keep failure evidence
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
