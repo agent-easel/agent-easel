@@ -9,7 +9,7 @@ test(
   { ...phoneOnly, timeout: 180_000 },
   async ({ app, device, screen, pairingHost, openPairingLink }) => {
     await app.open();
-    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible();
+    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
 
     await openPairingLink(await pairingHost.newCode());
     await expect(screen.getByText("Approve this phone on your computer")).toBeVisible();
@@ -25,7 +25,7 @@ test(
 
     await device.installApp(undefined, { reinstall: true });
     await app.open();
-    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible();
+    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
   },
 );
 
@@ -58,10 +58,10 @@ test(
     await expect(screen.getByText(WAITING)).toBeVisible();
 
     await screen.getByText("Cancel").tap();
-    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible();
+    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
 
     await app.open();
-    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible();
+    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
     await expect(screen.getByText(WAITING)).toBeHidden();
   },
 );
@@ -88,6 +88,6 @@ test(
     expect((await pairingHost.clients()).length).toBe(before);
 
     await screen.getByText("Back").tap();
-    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible();
+    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
   },
 );

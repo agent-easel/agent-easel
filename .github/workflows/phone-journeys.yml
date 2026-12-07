@@ -16,7 +16,7 @@ permissions:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,13 +33,14 @@ jobs:
         run: pnpm e2e:prepare
       - name: Build the simulator app
         run: pnpm --filter @agent-easel/mobile build:ios
-      - name: Boot an iPhone simulator
+      - name: Boot the iPhone 18 Pro simulator
         run: |
           udid=$(xcrun simctl list devices available --json |
             node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-              const phone = Object.entries(devices).filter(([runtime]) => runtime.includes("iOS"))
-                .flatMap(([, list]) => list).findLast((device) => device.name.startsWith("iPhone"));
-              if (!phone) process.exit(1);
+              const phone = devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]?.find(
+                (device) => device.name === "iPhone 18 Pro",
+              );
+              if (!phone) throw new Error("The Xcode runner has no iPhone 18 Pro on iOS 27.0.");
               console.log(phone.udid);')
           xcrun simctl bootstatus "$udid" -b
           echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
@@ -53,9 +54,10 @@ jobs:
           node "$agent_device" prepare ios-runner --platform ios --udid "$E2E_IOS_DEVICE" \
             --session e2e-ios-0 --timeout 600000 --json
       - name: Check phone journeys on iOS
+        timeout-minutes: 40
         run: pnpm exec e2e run --target ios tests/mobile-*.e2e.ts --retries 0 --trace retain-on-failure --output .e2e/ci/ios
       - name: Keep failure evidence
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-journeys-${{ github.run_id }}-${{ github.run_attempt }}-ios

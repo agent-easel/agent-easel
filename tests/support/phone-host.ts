@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import type { App, Locator, Screen } from "e2e";
+import type { App, Screen } from "e2e";
 import type { FactoryClient, PhonePairing, Result } from "../../packages/contracts/src/index.ts";
 import { test as phone } from "./mobile.ts";
 
@@ -135,35 +135,33 @@ export async function revokeNewestPhone(host: string): Promise<FactoryClient> {
   return phoneHostCall<FactoryClient>(host, `/api/host/clients/${client.id}/revoke`, "POST");
 }
 
+const PAIRING_WAIT_MS = 60_000;
+const waitingForApproval = (screen: Screen) => screen.getByText("Waiting for approval…");
+const rateLimited = (screen: Screen) => screen.getByText(/Too many access requests/);
+
 export const pairingLinkTest = phone.extend<{ openPairingLink: (link: string) => Promise<void> }>({
   openPairingLink: async ({ device, platform, screen }, use) => {
     await use(async (link) => {
       await device.openLink(link);
       if (platform !== "ios") return;
-      const confirm = screen.getByRole("button", { name: "Open" });
-      const asked = await confirm
-        .waitFor({ state: "visible", timeout: 3_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (asked) await confirm.tap();
+      const confirm = screen.getByRole("button", { name: "Open", exact: true });
+      await confirm
+        .or(waitingForApproval(screen))
+        .or(rateLimited(screen))
+        .or(screen.getByText(/certificate does not match the pairing code/))
+        .first()
+        .waitFor({ timeout: PAIRING_WAIT_MS });
+      if (await confirm.isVisible()) await confirm.tap();
     });
   },
 });
 
-const becomesVisible = async (locator: Locator, timeout: number) =>
-  locator.waitFor({ state: "visible", timeout }).then(
-    () => true,
-    () => false,
-  );
-
 const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const phoneIsUnpaired = async (screen: Screen) => {
-  for (let probe = 0; probe < 50; probe += 1) {
-    if (await becomesVisible(screen.getByText("Inbox").first(), 200)) return false;
-    if (await becomesVisible(screen.getByText("Connect to AgentEasel"), 200)) return true;
-  }
-  throw new Error("The phone app showed neither the Inbox nor the pairing screen.");
+  const connect = screen.getByText("Connect to AgentEasel");
+  await connect.or(screen.getByText("Inbox")).first().waitFor({ timeout: PAIRING_WAIT_MS });
+  return connect.isVisible();
 };
 
 export async function pairPhoneTo(
@@ -174,9 +172,12 @@ export async function pairPhoneTo(
 ): Promise<void> {
   await app.open();
   if (!(await phoneIsUnpaired(screen))) return;
+  const limited = rateLimited(screen);
+  const waiting = waitingForApproval(screen);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await openPairingLink(await world.pairingCode());
-    if (!(await becomesVisible(screen.getByText(/Too many access requests/), 3_000))) {
+    await waiting.or(limited).first().waitFor({ timeout: PAIRING_WAIT_MS });
+    if (await waiting.isVisible()) {
       await world.approvePhone();
       await screen.getByText("Inbox").first().waitFor({ state: "visible", timeout: 40_000 });
       return;

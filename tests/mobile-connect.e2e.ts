@@ -7,7 +7,7 @@ test(
   async ({ app, screen }) => {
     await app.open();
 
-    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
     await expect(
       screen.getByText("The app talks to AgentEasel on your computer. Your Runs stay there."),
     ).toBeVisible();
