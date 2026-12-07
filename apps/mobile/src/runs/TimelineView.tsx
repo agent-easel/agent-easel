@@ -1,5 +1,5 @@
 import { DashedBorder } from "app-platformchrome";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import type {
   ProgressJoin,
   ProgressRow,
@@ -81,13 +81,15 @@ function TimelineRow({
   onOpenSubflow: (row: ProgressSubflow) => void;
 }) {
   const view = progressRowView(row);
-  const subflow = row.kind === "subflow" ? row : null;
-  const tap = useMemo(() => {
-    if (!subflow) return undefined;
-    const gesture = new TapGestureRecognizer();
-    gesture.onTap = () => onOpenSubflow(subflow);
-    return [gesture];
-  }, [onOpenSubflow, subflow]);
+  const opensSubflow = row.kind === "subflow";
+  const tap = useMemo(
+    () => (opensSubflow ? [new TapGestureRecognizer()] : undefined),
+    [opensSubflow],
+  );
+  useLayoutEffect(() => {
+    const gesture = tap?.[0];
+    if (gesture && row.kind === "subflow") gesture.onTap = () => onOpenSubflow(row);
+  }, [onOpenSubflow, row, tap]);
   return (
     <View layout={{ flexDirection: "row", gap: Spacing[3] }}>
       <View layout={{ width: NODE, alignItems: "center" }}>
