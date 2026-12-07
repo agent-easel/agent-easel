@@ -25,7 +25,10 @@
     "apps/frontend/public/appearance.js",
   ],
   // Vite serves apps/frontend/public at the site root, which fallow does not resolve.
-  "ignoreUnresolvedImports": ["/appearance.js"],
+  // `#nitro/*` is declared in each phone module's package.json imports and names the JavaScript
+  // spec Nitro writes into that module's nitrogen directory by `native:prepare`, so it resolves in
+  // a built checkout and in the app bundle, while a bare clone has the alias but not the target.
+  "ignoreUnresolvedImports": ["/appearance.js", "#nitro/*"],
   // System binaries invoked via child_process rather than npm packages.
   "ignoreBinaries": ["adb", "chflags", "clang++", "tailscale"],
   "rules": {
