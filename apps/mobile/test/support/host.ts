@@ -41,7 +41,7 @@ export class Host implements ServerAccess {
   readonly listeners = new Map<string, Listener>();
   readonly received: { method: string; path: string; body?: string; credential?: string }[] = [];
   readonly clients = new Map<string, Client>();
-  protocol = { protocol: 30, minimumPeerProtocol: 27, application: "1.0.0" };
+  protocol = { protocol: 29, minimumPeerProtocol: 27, application: "1.0.0" };
   private codes = new Set<string>();
   private slot: (StoredConnection & { credential: string }) | undefined;
   private issued = 0;
@@ -173,7 +173,7 @@ export class Host implements ServerAccess {
     const client = credential === undefined ? undefined : this.clients.get(credential);
     if (this.refusing || client?.status !== "approved") {
       this.onRefusal?.();
-      return unauthorized(UNAUTHORIZED[client?.status ?? "none"]);
+      return unauthorized(UNAUTHORIZED[client?.status ?? "none"] ?? "");
     }
     if (path === "/api/client-access/disconnect") client.status = "revoked";
     return json(200, { ok: true, value: path === "/api/run-navigation" ? [] : client });

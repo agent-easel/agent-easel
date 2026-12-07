@@ -9,7 +9,7 @@ import {
 import { FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 import type { CredentialUse, PinnedRequest, ServerAccess } from "./server-access.ts";
 
-export const PHONE_MINIMUM_SERVER_PROTOCOL = 30;
+export const PHONE_MINIMUM_SERVER_PROTOCOL = 29;
 
 export interface ServerEndpoint {
   readonly origin: string;

@@ -7,6 +7,7 @@ import type {
   RunNavigationEntry,
   SubflowInvocationPage,
 } from "@agent-easel/contracts";
+import { FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 import { remotePrepared, remoteServer } from "./support/remote-clients.ts";
 import { nestedJoinCardFlow } from "./support/status-cards.ts";
 
@@ -167,4 +168,22 @@ it("disconnecting needs the caller's own approved credential", async (c) => {
   const listed = await server.host<readonly FactoryClient[]>("GET", "/api/host/clients");
   assert(listed.body.ok);
   expect(listed.body.value.find(({ id }) => id === waiting.id)?.status).toBe("pending");
+});
+
+it("a phone at protocol 29 disconnects itself while a protocol 28 desktop is still served", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const phone = await server.approvedPhone("iPhone 17", "ios");
+  const desktop = await server.approved("Laptop", "desktop", { protocol: 28, minimum: 28 });
+
+  // Act
+  const disconnected = await phone.send<FactoryClient>("POST", "/api/client-access/disconnect");
+
+  // Assert
+  expect(FACTORY_PROTOCOL).toBe(29);
+  expect(disconnected).toMatchObject({ status: 200, body: { ok: true } });
+  expect(await desktop.send("GET", "/api/flows")).toMatchObject({
+    status: 200,
+    body: { ok: true },
+  });
 });

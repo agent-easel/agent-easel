@@ -250,7 +250,7 @@ await test("a server older than the phone requires is refused before the code is
   assert.deepEqual(state, {
     step: "failed",
     message:
-      "The server speaks AgentEasel protocol 28; this client requires at least 30. Update the AgentEasel server on its host.",
+      "The server speaks AgentEasel protocol 28; this client requires at least 29. Update the AgentEasel server on its host.",
     canRetry: false,
   });
   assert.deepEqual(
