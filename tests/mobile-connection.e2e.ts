@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { phoneOnly } from "./support/mobile.ts";
+import { phoneOnly, revealPhoneText } from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
 
 const journey = { ...phoneOnly, timeout: 300_000 };
@@ -22,7 +22,9 @@ test(
     await expect(screen.getByText("9.0.0")).toBeVisible();
     await expect(screen.getByText("Name", { exact: true })).toBeVisible();
     await expect(screen.getByText("Paired", { exact: true })).toBeVisible();
-    await expect(screen.getByText(/revoke this phone at any time in Settings/)).toBeVisible();
+    await expect(
+      await revealPhoneText(screen, /revoke this phone at any time in Settings/),
+    ).toBeVisible();
     await expect(screen.getByText("Disconnect this phone")).toBeVisible();
     await expect(screen.getByText(/approve|revoke device|other devices/i)).toBeHidden();
   },
@@ -34,7 +36,7 @@ test(
   async ({ app, phoneWorld, pairPhone, screen }) => {
     await pairPhone();
     await screen.getByRole("button", { name: "Settings" }).tap();
-    await screen.getByText("Disconnect this phone").tap();
+    await (await revealPhoneText(screen, "Disconnect this phone")).tap();
 
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 40_000 });
     await expect(screen.getByText(REVOKED)).toBeHidden();

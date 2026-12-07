@@ -23,9 +23,22 @@ const detailProgressSegment = (screen: Screen) =>
     .or(screen.getByRole("radio", { name: "Progress" }))
     .first();
 
-export const openRunRow = async (screen: Screen, title: string) => {
-  const row = screen.getByText(title).first();
-  await expect(row).toBeVisible({ timeout: 30_000 });
+export const revealPhoneText = async (
+  screen: Screen,
+  text: string | RegExp,
+  direction: "up" | "down" = "down",
+) => {
+  const locator = screen.getByText(text).first();
+  await screen.scrollUntilVisible(locator, { direction, timeout: 30_000 });
+  return locator;
+};
+
+export const openRunRow = async (
+  screen: Screen,
+  title: string,
+  direction: "up" | "down" = "down",
+) => {
+  const row = await revealPhoneText(screen, title, direction);
   const progress = detailProgressSegment(screen);
   for (let attempt = 0; attempt < 4; attempt += 1) {
     await row.tap().catch(() => screen.swipe({ direction: "up", momentum: "slow" }));
@@ -98,19 +111,20 @@ export const openNewRunSheet = async (platform: string, screen: Screen) => {
   await expect(screen.getByText("FLOW")).toBeVisible({ timeout: 15_000 });
 };
 
-export const revealInSheet = async (screen: Screen, target: string | RegExp) => {
-  const locator = screen.getByText(target).first();
-  await screen.scrollUntilVisible(locator, { direction: "down", timeout: 15_000 });
-  return locator;
-};
-
 export const addPhotoToNewRunSheet = async (platform: string, screen: Screen) => {
-  await (await revealInSheet(screen, /^Add image/)).tap();
+  await (await revealPhoneText(screen, /^Add image/)).tap();
   const photo =
     platform === "ios"
       ? screen.getByRole("image", { name: /^Photo, / }).first()
       : screen.getByText(/Photo taken on/).first();
   await photo.tap();
-  if (platform === "ios") return;
-  await screen.getByRole("button", { name: "Done" }).or(screen.getByText("Done")).first().tap();
+  if (platform === "android") {
+    const done = screen.getByRole("button", { name: "Done" }).or(screen.getByText("Done")).first();
+    await done
+      .or(screen.getByText("New Run", { exact: true }))
+      .first()
+      .waitFor();
+    if (await done.isVisible()) await done.tap();
+  }
+  await expect(await revealPhoneText(screen, "Add image (1)")).toBeVisible();
 };

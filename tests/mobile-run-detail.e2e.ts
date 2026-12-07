@@ -1,5 +1,11 @@
 import { expect } from "e2e";
-import { backFromDetail, detailSegment, openRunRow, phoneOnly } from "./support/mobile.ts";
+import {
+  backFromDetail,
+  detailSegment,
+  openRunRow,
+  phoneOnly,
+  revealPhoneText,
+} from "./support/mobile.ts";
 import { detailTest as test } from "./support/phone-detail.ts";
 
 const REVIEW = "Add the Run detail";
@@ -50,17 +56,19 @@ test(
       timeout: 30_000,
     });
     await expect(screen.getByText(/Merged as .*pull\/41/)).toBeVisible();
-    await expect(screen.getByText("#41 · merged")).toBeVisible();
-    await expect(screen.getByText("fix/copy-button")).toBeVisible();
-    await expect(screen.getByText(/Open in T3 Code/)).toBeVisible();
-    await screen.getByText("Copy", { exact: true }).tap();
+    for (const resultLink of [/Open in T3 Code/, "#41 · merged", "fix/copy-button"]) {
+      await expect(await revealPhoneText(screen, resultLink)).toBeVisible();
+    }
+    await (await revealPhoneText(screen, /^Copy$/, "up")).tap();
     await expect(screen.getByText("Copied")).toBeVisible();
 
     await app.screenshot("run-detail-result");
-    await detailSegment(platform, screen, "Input").tap();
+    const input = detailSegment(platform, screen, "Input");
+    await screen.scrollUntilVisible(input, { direction: "up" });
+    await input.tap();
     await expect(screen.getByText("PROMPT")).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByText(/Compare \[Image 1: settings-mock\.png\]/)).toBeVisible();
-    await expect(screen.getByText(/Start again with this input/)).toBeVisible();
+    await expect(await revealPhoneText(screen, /Start again with this input/)).toBeVisible();
     await app.screenshot("run-detail-input");
   },
 );

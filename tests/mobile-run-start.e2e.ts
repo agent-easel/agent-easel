@@ -7,7 +7,7 @@ import {
   phoneOnly,
   promptField,
   putPhotoInPhoneGallery,
-  revealInSheet,
+  revealPhoneText,
   openPhoneList,
 } from "./support/mobile.ts";
 import { detailTest as test } from "./support/phone-detail.ts";
@@ -33,14 +33,15 @@ test(
       timeout: 30_000,
     });
     expect(frozen?.digests).toHaveLength(1);
-    await expect(screen.getByText(/Start again with this input/)).toBeVisible();
+    const startAgain = await revealPhoneText(screen, /Start again with this input/);
+    await expect(startAgain).toBeVisible();
     await app.screenshot("run-input-panel-image");
 
-    await screen.getByText(/Start again with this input/).tap();
+    await startAgain.tap();
     await expect(screen.getByText("New Run again").first()).toBeVisible({ timeout: 15_000 });
     await expect(screen.getByDisplayValue(/Copy the Run result/).first()).toBeVisible();
-    await expect(await revealInSheet(screen, "Add image (1)")).toBeVisible();
-    await expect(await revealInSheet(screen, AGAIN_NOTE)).toBeVisible();
+    await expect(await revealPhoneText(screen, "Add image (1)")).toBeVisible();
+    await expect(await revealPhoneText(screen, AGAIN_NOTE)).toBeVisible();
     await app.screenshot("new-run-again-sheet");
 
     await screen.getByText("✓").first().tap();
@@ -66,11 +67,12 @@ test(
     await expect(screen.getByText("Correction review").first()).toBeVisible();
     await expect(screen.getByText(/New repository/).first()).toBeVisible();
     await expect(promptField(screen)).toBeVisible();
-    await expect(await revealInSheet(screen, "Add image")).toBeVisible();
+    await expect(await revealPhoneText(screen, "Add image")).toBeVisible();
     await expect(screen.getByText(AGAIN_NOTE)).toBeHidden();
     await app.screenshot("new-run-sheet");
 
     await addPhotoToNewRunSheet(platform, screen);
+    await screen.scrollUntilVisible(promptField(screen), { direction: "up" });
     await promptField(screen).fill(PROMPT);
     await app.screenshot("new-run-sheet-filled");
     await screen.getByText("✓").first().tap();

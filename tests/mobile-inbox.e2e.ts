@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { openRunRow, phoneOnly } from "./support/mobile.ts";
+import { openRunRow, phoneOnly, revealPhoneText } from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
 
 const ASKING = "Agent asked about empty-state wording";
@@ -78,8 +78,8 @@ test(
     await pairPhone();
 
     await screen.getByRole("tab", { name: "Runs" }).tap();
-    await expect(screen.getByText(STOPPED)).toBeVisible();
     await expect(screen.getByText(ASKING)).toBeVisible();
+    await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
 
     if (platform === "ios") await screen.getByRole("tab", { name: "Search" }).tap();
     else await screen.getByRole("button", { name: "Search" }).tap();

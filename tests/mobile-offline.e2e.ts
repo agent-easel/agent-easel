@@ -1,7 +1,7 @@
 import { expect } from "e2e";
 import type { Screen } from "e2e";
 import type { Device } from "@e2e-dev/mobile";
-import { detailSegment, openRunRow, phoneOnly } from "./support/mobile.ts";
+import { detailSegment, openRunRow, phoneOnly, revealPhoneText } from "./support/mobile.ts";
 import { offlineWorldTest as test } from "./support/phone-world.ts";
 
 const ASKING = "Agent asked about empty-state wording";
@@ -22,7 +22,7 @@ const backToList = async (device: Device, platform: string, screen: Screen) => {
       .first()
       .tap();
   else await device.back();
-  await expect(screen.getByText(STOPPED)).toBeVisible({ timeout: 30_000 });
+  await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
 };
 
 const libraryRow = (screen: Screen) => screen.getByText(/\d+ blocks?/).first();
@@ -39,10 +39,10 @@ test(
     await pairPhone();
     await expect(screen.getByText("NEEDS YOU · 1")).toBeVisible({ timeout: 60_000 });
     await screen.getByRole("tab", { name: "Runs" }).tap();
-    await expect(screen.getByText(STOPPED)).toBeVisible({ timeout: 30_000 });
-    await openRunRow(screen, SETTLED);
+    await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
+    await openRunRow(screen, SETTLED, "up");
     await detailSegment(platform, screen, "Input").tap();
-    await expect(screen.getByText(/Start again with this input/)).toBeVisible({ timeout: 30_000 });
+    await expect(await revealPhoneText(screen, /Start again with this input/)).toBeVisible();
     await backToList(device, platform, screen);
     await expect(bannerTitle(screen)).toBeHidden();
 
@@ -61,12 +61,13 @@ test(
 
     await screen.getByRole("tab", { name: "Runs" }).tap();
     await expect(bannerTitle(screen)).toBeVisible();
-    await expect(screen.getByText(STOPPED)).toBeVisible();
-    await expect(screen.getByText(ASKING)).toBeVisible();
+    await expect(await revealPhoneText(screen, ASKING, "up")).toBeVisible();
+    await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
+    await revealPhoneText(screen, "Retry", "up");
     await app.screenshot("offline-runs-banner");
 
     await screen.getByText("Inbox").first().tap();
-    await expect(screen.getByText(WORKING)).toBeVisible();
+    await expect(await revealPhoneText(screen, WORKING)).toBeVisible();
     await startsNewRun(platform, screen)
       .first()
       .tap()
@@ -75,29 +76,26 @@ test(
     await app.screenshot("offline-inbox-banner-start-disabled");
 
     await screen.getByRole("tab", { name: "Runs" }).tap();
-    await openRunRow(screen, SETTLED);
+    await openRunRow(screen, SETTLED, "up");
     await expect(bannerTitle(screen)).toBeVisible();
     await detailSegment(platform, screen, "Input").tap();
-    await expect(screen.getByText(/Start again with this input/)).toBeVisible({ timeout: 30_000 });
-    await screen
-      .getByText(/Start again with this input/)
+    await (
+      await revealPhoneText(screen, /Start again with this input/)
+    )
       .tap()
       .catch(() => undefined);
     await expect(screen.getByText("New Run again")).toBeHidden();
     await app.screenshot("offline-run-detail-start-again-disabled");
     await backToList(device, platform, screen);
 
-    await screen.getByText("Retry").first().tap();
+    const retry = await revealPhoneText(screen, "Retry", "up");
+    await retry.tap();
     await expect(bannerTitle(screen)).toBeVisible({ timeout: 30_000 });
     await app.screenshot("offline-retry-still-unreachable");
 
     await phoneOffline.startServer();
     await phoneOffline.finishRun("diagnostic-log", "Merged the log export as PR #42.");
-    await screen
-      .getByText("Retry")
-      .first()
-      .tap()
-      .catch(() => undefined);
+    await retry.tap().catch(() => undefined);
 
     await expect(bannerTitle(screen)).toBeHidden({ timeout: 60_000 });
     await screen.getByText("Inbox").first().tap();
