@@ -17,16 +17,22 @@ export interface NewRunParams {
 
 const paramsOf = (params: unknown): NewRunParams => (params as NewRunParams | undefined) ?? {};
 
+const DISABLED_OPACITY = 0.4;
+
+const noop = () => undefined;
+
 function HeaderButton({
   glyph,
   filled,
+  enabled = true,
   onPress,
 }: {
   glyph: string;
   filled: boolean;
+  enabled?: boolean;
   onPress: () => void;
 }) {
-  const tap = useTap(onPress);
+  const tap = useTap(enabled ? onPress : noop);
   return (
     <View
       gestureRecognizers={tap}
@@ -41,6 +47,7 @@ function HeaderButton({
         background: filled ? Color.primary : Color.accent,
         borderColor: filled ? undefined : Color.border,
         cornerRadius: 18,
+        opacity: enabled ? 1 : DISABLED_OPACITY,
       }}
     >
       <Text
@@ -259,6 +266,11 @@ function SheetBody({ sheet, again }: { sheet: StartSheet; again: boolean }) {
             </View>
           ) : null}
           <AddImageButton count={sheet.images.length} onPress={sheet.attach} />
+          {sheet.unreachable ? (
+            <Text fontSize={13} lineHeight={18} color={Color.attention}>
+              Server unreachable. You can start a Run once it is back.
+            </Text>
+          ) : null}
           {sheet.problem === null ? null : (
             <Text fontSize={13} lineHeight={18} color={Color.attention}>
               {sheet.problem}
@@ -310,7 +322,7 @@ export function NewRunScreen() {
         >
           {again === true ? "New Run again" : "New Run"}
         </Text>
-        <HeaderButton glyph="✓" filled onPress={start} />
+        <HeaderButton glyph="✓" filled enabled={!sheet.unreachable} onPress={start} />
       </View>
       <SheetBody sheet={sheet} again={again === true} />
     </View>

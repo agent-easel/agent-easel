@@ -9,11 +9,15 @@ import {
   type SubflowInvocationPage,
 } from "@agent-easel/contracts";
 import type { ProgressRow } from "@agent-easel/domain-validation";
+import { OfflineCache } from "../src/access/offline-cache.ts";
+import { PairingChanged, PairingScope } from "../src/access/pairing-scope.ts";
+import { AccessFailure } from "../src/access/server-access.ts";
 import { RUN_REFRESH_MS } from "../src/runs/refresh.ts";
 import {
   PagedRunDetailReader,
   RunDetailStore,
   progressRows,
+  type SerializedRunDetail,
   runScope,
   type PairedCall,
   type RunDetailReader,
@@ -31,6 +35,7 @@ import {
   runBlock,
   subflowBlock,
 } from "./support/run-detail.ts";
+import { PhoneStorage, pairedWith } from "./support/phone-storage.ts";
 
 const operations = runOperations as unknown as Record<string, OperationDefinition>;
 
@@ -93,7 +98,7 @@ const scriptedStore = (detail: RunDetail) => {
       return { detail, invocations: new Map(), evidence: new Map() };
     },
   };
-  return { store: new RunDetailStore({ runId: "run", reader }), state };
+  return { store: new RunDetailStore({ runId: "run", reader, scope: new PairingScope() }), state };
 };
 
 const countingStore = (detail: RunDetail, clock = { at: 0 }) => {
@@ -107,7 +112,12 @@ const countingStore = (detail: RunDetail, clock = { at: 0 }) => {
   return {
     counted,
     clock,
-    store: new RunDetailStore({ runId: "run", reader, now: () => clock.at }),
+    store: new RunDetailStore({
+      runId: "run",
+      reader,
+      scope: new PairingScope(),
+      now: () => clock.at,
+    }),
   };
 };
 
@@ -127,7 +137,7 @@ await test("opening a Run reads it and every page of its Subflow placements", as
   });
 
   // Act
-  const bundle = await new PagedRunDetailReader(call).read("run");
+  const bundle = await new PagedRunDetailReader(call, new PairingScope()).read("run");
 
   // Assert
   assert.deepEqual([...bundle.invocations.keys()], ["inv-1", "inv-2", "inv-3"]);
@@ -154,7 +164,7 @@ await test("opening a Subflow reads its ancestors and the placements inside it",
   });
 
   // Act
-  const bundle = await new PagedRunDetailReader(call).read("run", ["inv-2"]);
+  const bundle = await new PagedRunDetailReader(call, new PairingScope()).read("run", ["inv-2"]);
 
   // Assert
   assert.deepEqual([...bundle.invocations.keys()], ["inv-0", "inv-2", "inv-1", "inv-9"]);
@@ -193,7 +203,7 @@ await test("a Subflow scope shows its own visits and the Subflow placed inside i
       ],
     }),
   });
-  const bundle = await new PagedRunDetailReader(call).read("run", ["inv-2"]);
+  const bundle = await new PagedRunDetailReader(call, new PairingScope()).read("run", ["inv-2"]);
 
   // Act
   const rows = progressRows(bundle, ["inv-2"]);
@@ -230,7 +240,7 @@ await test("the last result of a Subflow visit is its own Result", async () => {
     getSubflowInvocation: () => invocationPath(returned, []),
     listSubflowInvocations: pagesFor({ sub: [page([returned])] }),
   });
-  const bundle = await new PagedRunDetailReader(call).read("run", ["inv-2"]);
+  const bundle = await new PagedRunDetailReader(call, new PairingScope()).read("run", ["inv-2"]);
 
   // Act
   const scope = runScope(bundle, ["inv-2"]);
@@ -291,4 +301,145 @@ await test("a refresh inside the interval asks the server once", async () => {
 
   // Assert
   assert.equal(counted.reads, 1);
+});
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+function offlinePhone() {
+  const storage = new PhoneStorage();
+  const pairing = pairedWith("AA", "pairing-1");
+  const scope = new PairingScope();
+  const slot = () =>
+    new OfflineCache({ local: storage, pairing, scope }).slot<SerializedRunDetail>("detail:run");
+  const reading = (reader: RunDetailReader) =>
+    new RunDetailStore({ runId: "run", reader, scope, cache: slot() });
+  return { scope, pairing, reading };
+}
+
+const answering = (detail: RunDetail): RunDetailReader => ({
+  read: () =>
+    Promise.resolve({
+      detail,
+      invocations: new Map([["inv-1", invocation("inv-1", 1, "sub", REVIEW)]]),
+      evidence: new Map(),
+    }),
+});
+
+const unreachableReader: RunDetailReader = {
+  read: () => Promise.reject(new AccessFailure("unreachable")),
+};
+
+await test("an unreachable server keeps the open Run, its refresh time and shows no error", async () => {
+  // Arrange
+  const { reading } = offlinePhone();
+  const live = { reader: answering(inner) };
+  const store = reading({ read: (runId, scope) => live.reader.read(runId, scope) });
+  store.open("detail", []);
+  await store.refresh(true);
+  const shown = store.getSnapshot();
+  live.reader = unreachableReader;
+
+  // Act
+  await store.refresh(true);
+
+  // Assert
+  const kept = store.getSnapshot();
+  assert.equal(kept.bundle, shown.bundle);
+  assert.equal(kept.fetchedAt, shown.fetchedAt);
+  assert.equal(kept.error, null);
+});
+
+await test("a restarted phone opens the cached Run with its Subflow visits and refresh time while offline", async () => {
+  // Arrange
+  const { reading } = offlinePhone();
+  const first = reading(answering(inner));
+  first.open("detail", []);
+  await first.refresh(true);
+  const refreshed = first.getSnapshot().fetchedAt;
+  await settled();
+  const restarted = reading(unreachableReader);
+
+  // Act
+  restarted.open("detail", []);
+  await settled();
+  await settled();
+
+  // Assert
+  const shown = restarted.getSnapshot();
+  assert.equal(shown.fetchedAt, refreshed);
+  assert.deepEqual(shown.bundle?.detail, inner);
+  assert.deepEqual([...(shown.bundle?.invocations.keys() ?? [])], ["inv-1"]);
+});
+
+await test("a pairing change empties the open Run and drops an answer still on its way", async () => {
+  // Arrange
+  const { reading, scope } = offlinePhone();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const store = reading({
+    read: async () => {
+      await held;
+      return { detail: inner, invocations: new Map(), evidence: new Map() };
+    },
+  });
+  store.open("detail", []);
+  await settled();
+
+  // Act
+  scope.advance();
+  release();
+  await settled();
+  await settled();
+
+  // Assert
+  assert.deepEqual(store.getSnapshot(), {
+    bundle: null,
+    error: null,
+    fetchedAt: null,
+    refreshing: false,
+  });
+});
+
+await test("a read that began under a superseded pairing sends no further request", async () => {
+  // Arrange
+  const scope = new PairingScope();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const { call, seen: sent } = named({
+    getRun: async () => {
+      await held;
+      return inner;
+    },
+    listSubflowInvocations: () => page([]),
+  });
+  const reading = new PagedRunDetailReader(call, scope).read("run");
+  await settled();
+
+  // Act
+  scope.advance();
+  release();
+
+  // Assert
+  await assert.rejects(reading, PairingChanged);
+  assert.deepEqual(sent, ["getRun:run"]);
+});
+
+await test("Subflow placements learned under one pairing are not read under the next", async () => {
+  // Arrange
+  const scope = new PairingScope();
+  const answers = [inner, detailRun()];
+  const { call, seen } = named({
+    getRun: () => answers.shift(),
+    listSubflowInvocations: () => page([]),
+  });
+  const reader = new PagedRunDetailReader(call, scope);
+  await reader.read("run");
+  seen.length = 0;
+
+  // Act
+  scope.advance();
+  await reader.read("run");
+
+  // Assert
+  assert.deepEqual(seen, ["getRun:run"]);
 });

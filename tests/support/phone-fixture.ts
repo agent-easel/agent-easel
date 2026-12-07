@@ -17,11 +17,55 @@ type PhoneServer = Awaited<ReturnType<typeof startServer>>;
 
 export interface PhoneFixture {
   readonly home: string;
-  readonly server: PhoneServer;
-  readonly factory: PhoneServer["factory"];
   readonly t3: ControlledT3;
   readonly projectId: string;
-  readonly context: ScenarioWorld;
+  readonly reportingStateDirectory: string;
+  server: PhoneServer;
+  factory: PhoneServer["factory"];
+  context: ScenarioWorld;
+}
+
+interface PhonePorts {
+  readonly host: number;
+  readonly remote: number;
+}
+
+const phoneConfig = (home: string, ports: PhonePorts) =>
+  loadConfiguration({
+    FACTORY_HOME: home,
+    FACTORY_PORT: String(ports.host),
+    FACTORY_REMOTE_ACCESS: "1",
+    FACTORY_REMOTE_HOST: "127.0.0.1",
+    FACTORY_REMOTE_PORT: String(ports.remote),
+  });
+
+const serverDependencies = (t3: ControlledT3, reportingStateDirectory: string) => ({
+  t3,
+  git: new ControlledGit(),
+  github: new ControlledGitHub(),
+  reportingStateDirectory,
+  uiDirectory: null,
+  connectionRetryMs: 1000,
+  applicationVersion: "9.0.0",
+});
+
+export async function stopPhoneServer(fixture: PhoneFixture): Promise<PhonePorts> {
+  const ports = {
+    host: fixture.server.address.port,
+    remote: fixture.server.remoteAccess.address()?.port ?? 0,
+  };
+  await fixture.server.close();
+  return ports;
+}
+
+export async function restartPhoneServer(fixture: PhoneFixture, ports: PhonePorts) {
+  const server = await startServer(
+    await phoneConfig(fixture.home, ports),
+    serverDependencies(fixture.t3, fixture.reportingStateDirectory),
+  );
+  fixture.server = server;
+  fixture.factory = server.factory;
+  fixture.context = { factory: server.factory, t3: fixture.t3, projectId: fixture.projectId };
 }
 
 export async function startPhoneFixture(prefix: string): Promise<PhoneFixture> {
@@ -37,23 +81,9 @@ export async function startPhoneFixture(prefix: string): Promise<PhoneFixture> {
   t3.connection.approve();
   await writeReportingState(reportingStateDirectory, t3.connection.environmentId, reportingHome);
 
-  const config = await loadConfiguration({
-    FACTORY_HOME: home,
-    FACTORY_PORT: "0",
-    FACTORY_REMOTE_ACCESS: "1",
-    FACTORY_REMOTE_HOST: "127.0.0.1",
-    FACTORY_REMOTE_PORT: "0",
-  });
+  const config = await phoneConfig(home, { host: 0, remote: 0 });
   await seedTemplateDatabase(config.databasePath);
-  const server = await startServer(config, {
-    t3,
-    git: new ControlledGit(),
-    github: new ControlledGitHub(),
-    reportingStateDirectory,
-    uiDirectory: null,
-    connectionRetryMs: 1000,
-    applicationVersion: "9.0.0",
-  });
+  const server = await startServer(config, serverDependencies(t3, reportingStateDirectory));
   const factory = server.factory;
   await factory.configureConnection({ endpoint: "http://127.0.0.1:3773/mcp" });
   const targets = requireSuccess(await factory.getReportingInstallations());
@@ -64,6 +94,7 @@ export async function startPhoneFixture(prefix: string): Promise<PhoneFixture> {
     server,
     factory,
     t3,
+    reportingStateDirectory,
     projectId: project.id,
     context: { factory, t3, projectId: project.id },
   };
@@ -77,6 +108,7 @@ export interface PhoneControl {
 export async function startPhoneControl(
   runs: Readonly<Record<string, string>>,
   act: (runId: string, body: Record<string, string>) => Promise<void>,
+  commands: Readonly<Record<string, () => Promise<void>>> = {},
 ): Promise<PhoneControl> {
   const server = createServer((request, response) => {
     void (async () => {
@@ -85,6 +117,12 @@ export async function startPhoneControl(
           .split("/")
           .filter((part) => part !== "")
           .pop() ?? "";
+      const command = commands[key];
+      if (command) {
+        await command();
+        response.writeHead(204).end();
+        return;
+      }
       const runId = runs[key];
       if (!runId) {
         response.writeHead(404).end();

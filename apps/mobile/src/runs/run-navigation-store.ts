@@ -1,6 +1,7 @@
 import type { RunNavigationEntry } from "@agent-easel/contracts";
+import type { CacheSlot } from "../access/offline-cache.ts";
+import { PairedResource } from "../access/paired-resource.ts";
 import type { PairingScope } from "../access/pairing-scope.ts";
-import { AccessFailure } from "../access/server-access.ts";
 import { RUN_REFRESH_MS } from "./refresh.ts";
 
 export interface RunNavigationSnapshot {
@@ -10,80 +11,47 @@ export interface RunNavigationSnapshot {
   readonly refreshing: boolean;
 }
 
-const empty: RunNavigationSnapshot = {
-  rows: [],
-  error: null,
-  fetchedAt: null,
-  refreshing: false,
-};
-
-const messageFor = (cause: unknown) =>
-  cause instanceof AccessFailure && cause.kind === "unreachable"
-    ? "Server unreachable."
-    : cause instanceof Error
-      ? cause.message
-      : "The server did not answer.";
+const NO_ROWS: readonly RunNavigationEntry[] = [];
 
 export class RunNavigationStore {
-  private snapshot_: RunNavigationSnapshot = empty;
-  private inflight: Promise<void> | undefined;
-  private lastAttemptAt = 0;
-  private epoch: number;
-  private readonly listeners = new Set<() => void>();
-  private readonly load: () => Promise<readonly RunNavigationEntry[]>;
-  private readonly scope: PairingScope;
+  private readonly resource: PairedResource<readonly RunNavigationEntry[]>;
+  private seen: unknown;
+  private state: RunNavigationSnapshot = {
+    rows: NO_ROWS,
+    error: null,
+    fetchedAt: null,
+    refreshing: false,
+  };
 
   constructor(options: {
     readonly load: () => Promise<readonly RunNavigationEntry[]>;
     readonly scope: PairingScope;
+    readonly cache?: CacheSlot<readonly RunNavigationEntry[]>;
   }) {
-    this.load = options.load;
-    this.scope = options.scope;
-    this.epoch = options.scope.current;
-    options.scope.subscribe(() => this.startOver());
+    this.resource = new PairedResource({
+      load: () => options.load(),
+      scope: options.scope,
+      ...(options.cache ? { cache: options.cache } : {}),
+      minIntervalMs: RUN_REFRESH_MS,
+      fallbackError: "The server did not answer.",
+    });
   }
 
-  snapshot = () => this.snapshot_;
+  snapshot = (): RunNavigationSnapshot => {
+    const current = this.resource.snapshot();
+    if (current !== this.seen) {
+      this.seen = current;
+      const { data, ...rest } = current;
+      this.state = { rows: data ?? NO_ROWS, ...rest };
+    }
+    return this.state;
+  };
 
   subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    void this.refresh(this.snapshot_.rows.length === 0);
-    return () => this.listeners.delete(listener);
+    const unsubscribe = this.resource.subscribe(listener);
+    void this.refresh(this.snapshot().rows.length === 0);
+    return unsubscribe;
   };
 
-  refresh = (force = false): Promise<void> => {
-    if (this.inflight) return this.inflight;
-    if (!force && Date.now() - this.lastAttemptAt < RUN_REFRESH_MS) return Promise.resolve();
-    this.lastAttemptAt = Date.now();
-    const started = this.epoch;
-    const run = this.fetchRows(started).finally(() => {
-      if (this.inflight === run) this.inflight = undefined;
-    });
-    this.inflight = run;
-    return run;
-  };
-
-  private publish(next: RunNavigationSnapshot) {
-    this.snapshot_ = next;
-    for (const listener of this.listeners) listener();
-  }
-
-  private startOver() {
-    this.epoch = this.scope.current;
-    this.inflight = undefined;
-    this.lastAttemptAt = 0;
-    this.publish(empty);
-  }
-
-  private async fetchRows(started: number) {
-    this.publish({ ...this.snapshot_, refreshing: true });
-    try {
-      const rows = await this.load();
-      if (started !== this.epoch) return;
-      this.publish({ rows, error: null, fetchedAt: new Date().toISOString(), refreshing: false });
-    } catch (cause) {
-      if (started !== this.epoch) return;
-      this.publish({ ...this.snapshot_, error: messageFor(cause), refreshing: false });
-    }
-  }
+  refresh = (force = false): Promise<void> => this.resource.refresh(force);
 }

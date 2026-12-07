@@ -51,3 +51,6 @@ export interface ServerAccess {
   updateRecord(record: string): Promise<boolean>;
   forget(): Promise<void>;
 }
+
+export const isUnreachable = (cause: unknown) =>
+  cause instanceof AccessFailure && cause.kind === "unreachable";

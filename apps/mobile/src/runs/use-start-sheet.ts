@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RunDetail, RunImage } from "@agent-easel/contracts";
 import { RUN_IMAGE_LIMIT } from "@agent-easel/domain-validation";
+import { pairingScope } from "../access/pairing-scope.ts";
+import { useUnreachable } from "../connection/use-unreachable.ts";
+import { canStartRun } from "./start-availability.ts";
 import {
   pickChosenImage,
   restageImage,
@@ -43,6 +46,7 @@ const projectNamed = (catalog: StartCatalog | null, projectId: string) =>
 
 function attachImage(
   attached: number,
+  current: () => void,
   onStaged: (add: (current: readonly RunImage[]) => readonly RunImage[]) => void,
   onProblem: (message: string) => void,
 ): void {
@@ -53,10 +57,15 @@ function attachImage(
   pickChosenImage().then(
     (picked) => {
       if (picked === undefined) return;
-      stageImage(picked, `image-${String(attached + 1)}`).then(
-        (staged) => onStaged((current) => [...current, staged]),
-        (cause: unknown) => onProblem(messageOf(cause, ATTACH_FAILURE)),
-      );
+      Promise.resolve()
+        .then(() => {
+          current();
+          return stageImage(picked, `image-${String(attached + 1)}`);
+        })
+        .then(
+          (staged) => onStaged((held) => [...held, staged]),
+          (cause: unknown) => onProblem(messageOf(cause, ATTACH_FAILURE)),
+        );
     },
     () => onProblem(OPEN_PICKER_FAILURE),
   );
@@ -73,6 +82,7 @@ export interface StartSheet {
   readonly problem: string | null;
   readonly choosingProject: boolean;
   readonly canStart: boolean;
+  readonly unreachable: boolean;
   chooseFlow(flowId: string): void;
   toggleProject(): void;
   chooseProject(projectId: string): void;
@@ -92,14 +102,18 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
   const [choosingProject, setChoosingProject] = useState(false);
   const [starting, setStarting] = useState(false);
   const requestId = useRef(newRequestId());
+  const current = useRef(pairingScope.bind());
+  const unreachable = useUnreachable();
 
   useEffect(() => {
+    if (catalog !== null) return;
     let open = true;
     startCatalog().then(
       (loaded) => {
         if (!open) return;
         const opening = openingChoice(loaded, readyFlows(loaded.flows, held.projectId), draft);
         setCatalog(loaded);
+        setProblem((now) => (now === READ_CATALOG_FAILURE ? null : now));
         setProjectId(opening.projectId);
         setFlowId(opening.flowId);
       },
@@ -108,13 +122,18 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
     return () => {
       open = false;
     };
-  }, [draft, held.projectId]);
+  }, [draft, held.projectId, catalog, unreachable]);
 
   const flows = useMemo(() => offeredFlows(catalog, projectId), [catalog, projectId]);
-  const canStart =
-    !starting && flowId !== "" && prompt.trim() !== "" && images.length <= RUN_IMAGE_LIMIT;
+  const canStart = canStartRun({
+    starting,
+    flowId,
+    prompt,
+    images: images.length,
+    reachable: !unreachable,
+  });
 
-  const attach = () => attachImage(images.length, setImages, setProblem);
+  const attach = () => attachImage(images.length, () => current.current(), setImages, setProblem);
 
   const start = async () => {
     if (!canStart) return null;
@@ -126,6 +145,7 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
     );
     try {
       if (again) await Promise.all(images.map((image) => restageImage(image)));
+      current.current();
       return await startRun(request);
     } catch (cause: unknown) {
       setStarting(false);
@@ -145,6 +165,7 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
     problem,
     choosingProject,
     canStart,
+    unreachable,
     chooseFlow: setFlowId,
     toggleProject: () => setChoosingProject(!choosingProject),
     chooseProject: (id) => {

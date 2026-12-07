@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runOperations } from "@agent-easel/contracts";
 import { callPaired, watchPairedRejections } from "../src/access/paired-client.ts";
-import { PairingScope } from "../src/access/pairing-scope.ts";
 import { DISCONNECTED_MESSAGE, PairingSession } from "../src/access/pairing-session.ts";
 import { OperationFailure } from "../src/access/pinned-client.ts";
 import { AccessFailure } from "../src/access/server-access.ts";
@@ -12,49 +11,13 @@ import {
   PINNED,
   SECOND_TOKEN,
   TAILNET,
-  TOKEN,
-  link,
+  pairApproved,
   settled,
-  until,
 } from "./support/pairing-harness.ts";
 
-function session(host: Host) {
-  const ticks: (() => void)[] = [];
-  const scope = new PairingScope();
-  const pairing = new PairingSession(host, {
-    scope,
-    wait: (_ms, signal) =>
-      new Promise<void>((resolve) => {
-        ticks.push(resolve);
-        signal.addEventListener("abort", () => resolve(), { once: true });
-      }),
-  });
-  return {
-    pairing,
-    scope,
-    async recheckOnce() {
-      await settled();
-      ticks.shift()?.();
-      await settled();
-    },
-  };
-}
+const disconnect = (pairing: PairingSession) => pairing.disconnect();
 
-async function pairApproved(
-  host: Host,
-  addresses: readonly string[] = [LAN],
-  token = TOKEN,
-  existing?: ReturnType<typeof session>,
-) {
-  host.issueCode(token);
-  const paired = existing ?? session(host);
-  paired.pairing.submit(link(addresses, token));
-  await until(paired.pairing, "waiting");
-  host.decide("approved");
-  await paired.recheckOnce();
-  await until(paired.pairing, "paired");
-  return paired;
-}
+const verify = (pairing: PairingSession) => pairing.verify();
 
 const listRuns = (host: Host) => callPaired(host, runOperations.listRunNavigation);
 
@@ -104,7 +67,7 @@ await test("Disconnect ends only this phone's credential, forgets it and returns
   const before = host.received.length;
 
   // Act
-  await pairing.disconnect();
+  await disconnect(pairing);
 
   // Assert
   assert.deepEqual(pairing.state, { step: "idle" });
@@ -122,7 +85,7 @@ await test("Disconnect while the computer is unreachable still forgets the crede
   host.listen(LAN, PINNED, false);
 
   // Act
-  await pairing.disconnect();
+  await disconnect(pairing);
 
   // Assert
   assert.equal(host.storedCredential(), undefined);
@@ -216,7 +179,7 @@ await test("a late refusal from a superseded pairing does not disconnect the pai
   host.holdProduct = new Promise((resolve) => (release = resolve));
   const late = listRuns(host).catch((cause: unknown) => cause);
   await settled();
-  await first.pairing.disconnect();
+  await disconnect(first.pairing);
   await pairApproved(host, [LAN], SECOND_TOKEN, first);
   assert.equal(host.storedCredential(), "credential-2");
 
@@ -242,7 +205,7 @@ await test("a refusal reported after the phone already left is ignored", async (
   host.holdProduct = new Promise((resolve) => (release = resolve));
   const late = listRuns(host).catch((cause: unknown) => cause);
   await settled();
-  await pairing.disconnect();
+  await disconnect(pairing);
 
   // Act
   release();
@@ -264,7 +227,7 @@ await test("a revocation answer for a superseded pairing, arriving after the pho
   host.decide("revoked");
   await assert.rejects(listRuns(host), OperationFailure);
   await settled();
-  await first.pairing.disconnect();
+  await disconnect(first.pairing);
   host.holdScope = undefined;
   await pairApproved(host, [LAN], SECOND_TOKEN, first);
 
@@ -304,7 +267,7 @@ await test("Disconnect advances the cache scope once", async () => {
   const pairedAt = scope.current;
 
   // Act
-  await pairing.disconnect();
+  await disconnect(pairing);
 
   // Assert
   assert.equal(scope.current, pairedAt + 1);
@@ -316,10 +279,10 @@ await test("a screen that makes no authenticated request can still ask whether t
   const { pairing } = await pairApproved(host);
 
   // Act
-  await pairing.verify();
+  await verify(pairing);
   const kept = pairing.state.step;
   host.decide("revoked");
-  await pairing.verify();
+  await verify(pairing);
 
   // Assert
   assert.equal(kept, "paired");
@@ -335,7 +298,7 @@ await test("asking while the computer is unreachable keeps the phone paired", as
   host.listen(LAN, PINNED, false);
 
   // Act
-  await pairing.verify();
+  await verify(pairing);
 
   // Assert
   assert.equal(pairing.state.step, "paired");

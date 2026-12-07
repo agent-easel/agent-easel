@@ -16,13 +16,16 @@ export class PhoneStorage implements LocalStore {
 
 class PhonePairing {
   private fingerprint: string | null;
+  private record: string;
 
-  constructor(fingerprint: string | null) {
+  constructor(fingerprint: string | null, record: string) {
     this.fingerprint = fingerprint;
+    this.record = record;
   }
 
-  pairWith(fingerprint: string | null): void {
+  pairWith(fingerprint: string | null, record = "{}"): void {
     this.fingerprint = fingerprint;
+    this.record = record;
   }
 
   stored(): Promise<StoredConnection | undefined> {
@@ -31,9 +34,10 @@ class PhonePairing {
     return Promise.resolve({
       origins: [`https://${fingerprint.toLowerCase()}.example:8443`],
       fingerprint,
-      record: "{}",
+      record: this.record,
     });
   }
 }
 
-export const pairedWith = (fingerprint: string | null) => new PhonePairing(fingerprint);
+export const pairedWith = (fingerprint: string | null, record = "{}") =>
+  new PhonePairing(fingerprint, record);

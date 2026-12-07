@@ -1,19 +1,18 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { ScreenHeader, SegmentedControl, type ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { createStackNavigator, useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, TapGestureRecognizer, Text, View } from "nitro-ui-renderer";
-import { usePairing } from "../../access/pairing-context.ts";
-import { nativeServerAccess } from "../../access/native-server-access.ts";
-import { loadLibrary, type LibrarySnapshot } from "../../library/load-library.ts";
+import { Dimmed, ServerUnreachableBanner } from "../../components/ServerUnreachableBanner.tsx";
+import { useServerStatus } from "../../connection/use-server-status.ts";
+import { libraryStore } from "../../library/native-library.ts";
 import {
   agentDetailSections,
   flowDetailBlocks,
@@ -47,36 +46,36 @@ const Stack = createStackNavigator<LibraryRoutes>();
 
 const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
 
-const LibraryDataContext = createContext<{
-  snapshot: LibrarySnapshot | null;
-  error: string | null;
-}>({ snapshot: null, error: null });
-
 function useLibraryData() {
-  return useContext(LibraryDataContext);
+  const state = useSyncExternalStore(libraryStore.subscribe, libraryStore.snapshot);
+  const { unreachable, retry } = useServerStatus();
+  useEffect(() => {
+    void libraryStore.refresh();
+  }, []);
+  return {
+    snapshot: state.library,
+    error: state.error,
+    server: { unreachable, fetchedAt: state.fetchedAt, retry },
+  };
 }
 
-function LibraryDataProvider({ children }: { children: ReactNode }) {
-  const { state } = usePairing();
-  const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const refresh = useCallback(() => {
-    if (state.step !== "paired") return;
-    void loadLibrary(nativeServerAccess).then(
-      (value) => {
-        setSnapshot(value);
-        setError(null);
-      },
-      (cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : "Couldn’t load Library.");
-      },
-    );
-  }, [state.step]);
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-  const value = useMemo(() => ({ snapshot, error }), [snapshot, error]);
-  return <LibraryDataContext value={value}>{children}</LibraryDataContext>;
+function StaleLibrary({
+  server,
+  children,
+}: {
+  server: { unreachable: boolean; fetchedAt: string | null; retry: () => void };
+  children: ReactNode;
+}) {
+  return (
+    <>
+      {server.unreachable ? (
+        <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
+      ) : null}
+      <Dimmed dim={server.unreachable} gap={Spacing[4]}>
+        {children}
+      </Dimmed>
+    </>
+  );
 }
 
 function CardShell({ children }: { children: ReactNode }) {
@@ -265,7 +264,7 @@ function LibraryStatus({ loaded, error }: { loaded: boolean; error: string | nul
 }
 
 function LibraryHome() {
-  const { snapshot, error } = useLibraryData();
+  const { snapshot, error, server } = useLibraryData();
   const [segment, setSegment] = useState<Segment>("flows");
   const onSegment = useCallback((id: string) => {
     setSegment(id as Segment);
@@ -292,12 +291,14 @@ function LibraryHome() {
           }}
         >
           <SegmentedControl segments={SEGMENTS} selectedId={segment} onSelect={onSegment} />
-          <LibraryStatus loaded={loaded} error={error} />
-          {segment === "flows" ? (
-            <FlowList flows={snapshot?.flows ?? []} loaded={loaded} />
-          ) : (
-            <AgentList agents={snapshot?.agents ?? []} loaded={loaded} />
-          )}
+          <StaleLibrary server={server}>
+            <LibraryStatus loaded={loaded} error={error} />
+            {segment === "flows" ? (
+              <FlowList flows={snapshot?.flows ?? []} loaded={loaded} />
+            ) : (
+              <AgentList agents={snapshot?.agents ?? []} loaded={loaded} />
+            )}
+          </StaleLibrary>
         </ScrollViewContent>
       </ScrollView>
     </View>
@@ -323,7 +324,7 @@ function DetailHeader({ title }: { title: string }) {
 }
 
 function FlowDetailScreen({ route }: { route: { params: LibraryRoutes["FlowDetail"] } }) {
-  const { snapshot } = useLibraryData();
+  const { snapshot, server } = useLibraryData();
   const flow = snapshot?.flowDrafts.get(route.params.flowId);
   const blocks = flow ? flowDetailBlocks(flow.graph) : [];
   return (
@@ -334,15 +335,17 @@ function FlowDetailScreen({ route }: { route: { params: LibraryRoutes["FlowDetai
         contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
       >
         <ScrollViewContent layout={{ padding: Spacing[4], gap: Spacing[3] }}>
-          <SectionHeading label="BLOCKS" />
-          <CardShell>
-            <DetailLines rows={blocks} />
-            {!flow ? (
-              <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
-                Loading…
-              </Text>
-            ) : null}
-          </CardShell>
+          <StaleLibrary server={server}>
+            <SectionHeading label="BLOCKS" />
+            <CardShell>
+              <DetailLines rows={blocks} />
+              {!flow ? (
+                <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
+                  Loading…
+                </Text>
+              ) : null}
+            </CardShell>
+          </StaleLibrary>
         </ScrollViewContent>
       </ScrollView>
     </View>
@@ -350,7 +353,7 @@ function FlowDetailScreen({ route }: { route: { params: LibraryRoutes["FlowDetai
 }
 
 function AgentDetailScreen({ route }: { route: { params: LibraryRoutes["AgentDetail"] } }) {
-  const { snapshot } = useLibraryData();
+  const { snapshot, server } = useLibraryData();
   const agent = snapshot?.agentDefinitions.get(route.params.agentId);
   const sections = agent
     ? agentDetailSections(agent, snapshot?.capabilities ?? null)
@@ -363,44 +366,50 @@ function AgentDetailScreen({ route }: { route: { params: LibraryRoutes["AgentDet
         contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
       >
         <ScrollViewContent layout={{ padding: Spacing[4], gap: Spacing[4] }}>
-          <View layout={{ gap: Spacing[2] }}>
-            <SectionHeading label="EXECUTION" />
-            <CardShell>
-              <SeparatedRows
-                items={sections.execution}
-                keyOf={(row) => row.label}
-                render={(row) => (
-                  <View
-                    layout={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      gap: Spacing[3],
-                      paddingHorizontal: Spacing[4],
-                      paddingVertical: Spacing[3],
-                    }}
+          <StaleLibrary server={server}>
+            <View layout={{ gap: Spacing[2] }}>
+              <SectionHeading label="EXECUTION" />
+              <CardShell>
+                <SeparatedRows
+                  items={sections.execution}
+                  keyOf={(row) => row.label}
+                  render={(row) => (
+                    <View
+                      layout={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        gap: Spacing[3],
+                        paddingHorizontal: Spacing[4],
+                        paddingVertical: Spacing[3],
+                      }}
+                    >
+                      <Text fontSize={15} color={Color.mutedForeground}>
+                        {row.label}
+                      </Text>
+                      <Text fontSize={15} color={Color.foreground} numberOfLines={1}>
+                        {row.value}
+                      </Text>
+                    </View>
+                  )}
+                />
+              </CardShell>
+            </View>
+            <View layout={{ gap: Spacing[2] }}>
+              <SectionHeading label="EXITS" />
+              <CardShell>
+                <DetailLines rows={sections.exits} />
+                {agent && sections.exits.length === 0 ? (
+                  <Text
+                    fontSize={15}
+                    color={Color.mutedForeground}
+                    layout={{ padding: Spacing[4] }}
                   >
-                    <Text fontSize={15} color={Color.mutedForeground}>
-                      {row.label}
-                    </Text>
-                    <Text fontSize={15} color={Color.foreground} numberOfLines={1}>
-                      {row.value}
-                    </Text>
-                  </View>
-                )}
-              />
-            </CardShell>
-          </View>
-          <View layout={{ gap: Spacing[2] }}>
-            <SectionHeading label="EXITS" />
-            <CardShell>
-              <DetailLines rows={sections.exits} />
-              {agent && sections.exits.length === 0 ? (
-                <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
-                  No exits
-                </Text>
-              ) : null}
-            </CardShell>
-          </View>
+                    No exits
+                  </Text>
+                ) : null}
+              </CardShell>
+            </View>
+          </StaleLibrary>
         </ScrollViewContent>
       </ScrollView>
     </View>
@@ -409,16 +418,10 @@ function AgentDetailScreen({ route }: { route: { params: LibraryRoutes["AgentDet
 
 export function LibraryStack() {
   return (
-    <LibraryDataProvider>
-      <Stack.Navigator screenOptions={{ headerShown: ios, headerTintColor: Color.foreground }}>
-        <Stack.Screen name="LibraryHome" component={LibraryHome} options={{ title: "Library" }} />
-        <Stack.Screen name="FlowDetail" component={FlowDetailScreen} options={{ title: "Flow" }} />
-        <Stack.Screen
-          name="AgentDetail"
-          component={AgentDetailScreen}
-          options={{ title: "Agent" }}
-        />
-      </Stack.Navigator>
-    </LibraryDataProvider>
+    <Stack.Navigator screenOptions={{ headerShown: ios, headerTintColor: Color.foreground }}>
+      <Stack.Screen name="LibraryHome" component={LibraryHome} options={{ title: "Library" }} />
+      <Stack.Screen name="FlowDetail" component={FlowDetailScreen} options={{ title: "Flow" }} />
+      <Stack.Screen name="AgentDetail" component={AgentDetailScreen} options={{ title: "Agent" }} />
+    </Stack.Navigator>
   );
 }

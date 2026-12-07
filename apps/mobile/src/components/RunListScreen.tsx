@@ -4,13 +4,22 @@ import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import { useTap } from "./use-tap.ts";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
+import { Dimmed, ServerUnreachableBanner } from "./ServerUnreachableBanner.tsx";
 
 const ios = Platform.OS === "ios";
 
 const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
 
-function NewRunButton({ onPress }: { readonly onPress: () => void }) {
-  const tap = useTap(onPress);
+const DISABLED_OPACITY = 0.4;
+
+function NewRunButton({
+  enabled,
+  onPress,
+}: {
+  readonly enabled: boolean;
+  readonly onPress: () => void;
+}) {
+  const tap = useTap(enabled ? onPress : noop);
   return (
     <View
       gestureRecognizers={tap}
@@ -24,7 +33,11 @@ function NewRunButton({ onPress }: { readonly onPress: () => void }) {
         paddingHorizontal: Spacing[5],
         height: 52,
       }}
-      style={{ background: Color.primary, cornerRadius: Radius.pill }}
+      style={{
+        background: Color.primary,
+        cornerRadius: Radius.pill,
+        opacity: enabled ? 1 : DISABLED_OPACITY,
+      }}
     >
       <Text fontSize={17} lineHeight={22} fontWeight="semibold" color={Color.primaryForeground}>
         + New Run
@@ -33,12 +46,21 @@ function NewRunButton({ onPress }: { readonly onPress: () => void }) {
   );
 }
 
+const noop = () => undefined;
+
+export interface ServerStatus {
+  readonly unreachable: boolean;
+  readonly fetchedAt: string | null;
+  readonly retry: () => void;
+}
+
 export function RunListScreen({
   title,
   actions,
   error,
   onAction,
   newRun,
+  server,
   gap = Spacing[3],
   children,
 }: {
@@ -47,6 +69,7 @@ export function RunListScreen({
   readonly error: string | null;
   readonly onAction?: (id: string) => void;
   readonly newRun?: () => void;
+  readonly server: ServerStatus;
   readonly gap?: number;
   readonly children: ReactNode;
 }) {
@@ -72,6 +95,9 @@ export function RunListScreen({
               paddingBottom: Spacing[8],
             }}
           >
+            {server.unreachable ? (
+              <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
+            ) : null}
             {error ? (
               <Text
                 fontSize={13}
@@ -86,11 +112,13 @@ export function RunListScreen({
                 {error}
               </Text>
             ) : null}
-            {children}
+            <Dimmed dim={server.unreachable} gap={gap}>
+              {children}
+            </Dimmed>
           </View>
         </ScrollViewContent>
       </ScrollView>
-      {newRun && !ios ? <NewRunButton onPress={newRun} /> : null}
+      {newRun && !ios ? <NewRunButton enabled={!server.unreachable} onPress={newRun} /> : null}
     </View>
   );
 }

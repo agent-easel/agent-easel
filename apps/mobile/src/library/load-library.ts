@@ -35,7 +35,10 @@ function runCountsByFlow(
   return counts;
 }
 
-export async function loadLibrary(access: ServerAccess): Promise<LibrarySnapshot> {
+export async function loadLibrary(
+  access: ServerAccess,
+  current: () => void = () => undefined,
+): Promise<LibrarySnapshot> {
   const [flows, agents, catalog, capabilities] = await Promise.all([
     callPaired(access, flowOperations.listFlows),
     callPaired(access, agentOperations.listAgents),
@@ -46,6 +49,7 @@ export async function loadLibrary(access: ServerAccess): Promise<LibrarySnapshot
     id: project.id,
     title: project.title,
   }));
+  current();
   const runs = (
     await Promise.all(
       catalog.projects.map((project) =>

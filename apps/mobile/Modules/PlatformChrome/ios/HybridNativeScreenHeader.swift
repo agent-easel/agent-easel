@@ -68,6 +68,7 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
     if image != nil { button.title = nil }
     button.accessibilityLabel = action.label
     button.accessibilityIdentifier = id
+    button.isEnabled = action.enabled ?? true
     if let color = action.tintColor ?? tintColor, let rgba = UInt32(exactly: color) {
       button.tintColor = UIColor(rgba: rgba)
     }

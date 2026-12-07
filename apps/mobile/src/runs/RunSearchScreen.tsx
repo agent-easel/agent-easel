@@ -11,6 +11,7 @@ import {
 } from "nitro-ui-renderer";
 import back from "../assets/icons/arrow-left.svg";
 import { RunListCard } from "../components/RunRow.tsx";
+import { Dimmed, ServerUnreachableBanner } from "../components/ServerUnreachableBanner.tsx";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
 import { searchRuns } from "./search-runs.ts";
 import { useRunRows } from "./use-run-rows.ts";
@@ -18,7 +19,7 @@ import { useRunRows } from "./use-run-rows.ts";
 const ios = Platform.OS === "ios";
 
 export function RunSearchScreen() {
-  const { rows, now, openRun, goBack } = useRunRows();
+  const { rows, now, openRun, goBack, server } = useRunRows();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const found = useMemo(() => searchRuns(rows, query), [rows, query]);
@@ -48,6 +49,9 @@ export function RunSearchScreen() {
           }}
           style={{ background: Color.card, borderColor: Color.border, cornerRadius: Radius.lg }}
         />
+        {server.unreachable ? (
+          <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
+        ) : null}
       </View>
       <ScrollView layout={{ flex: 1 }}>
         <ScrollViewContent layout={{ alignSelf: "stretch" }}>
@@ -59,9 +63,11 @@ export function RunSearchScreen() {
               paddingBottom: Spacing[8],
             }}
           >
-            {found.map((run) => (
-              <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />
-            ))}
+            <Dimmed dim={server.unreachable} gap={Spacing[3]}>
+              {found.map((run) => (
+                <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />
+              ))}
+            </Dimmed>
             {query !== "" && found.length === 0 ? (
               <Text fontSize={13} color={Color.mutedForeground}>
                 No Run matches that search.

@@ -70,9 +70,10 @@ private constructor(
 
   override var onAction: Callback<(id: String) -> Unit>? = null
 
-  private fun tint(color: Double?): Int {
-    val value = color ?: tintColor ?: return defaultTint
-    return ViewState.colorToArgb(value)
+  private fun tint(color: Double?, enabled: Boolean = true): Int {
+    val value = color ?: tintColor
+    val argb = if (value == null) defaultTint else ViewState.colorToArgb(value)
+    return if (enabled) argb else Color.argb(DISABLED_ALPHA, Color.red(argb), Color.green(argb), Color.blue(argb))
   }
 
   private fun updateMenu() {
@@ -83,7 +84,8 @@ private constructor(
       val item = menu.add(Menu.NONE, index, index, action.label)
       item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
       item.contentDescription = action.label
-      item.iconTintList = ColorStateList.valueOf(tint(action.tintColor))
+      item.isEnabled = action.enabled ?: true
+      item.iconTintList = ColorStateList.valueOf(tint(action.tintColor, action.enabled ?: true))
       action.icon?.let { loadIcon(it, item, current) }
     }
   }
@@ -133,6 +135,9 @@ private constructor(
   }
 
   companion object : HybridNativeScreenHeaderSpec.Companion {
+    private const val DISABLED_ALPHA = 97
+
+
     override fun constructor(): HybridNativeScreenHeader {
       val context = ContextThemeWrapper(AndroidHost.context, MaterialR.style.Theme_Material3_DayNight_NoActionBar)
       val toolbar = MaterialToolbar(context)

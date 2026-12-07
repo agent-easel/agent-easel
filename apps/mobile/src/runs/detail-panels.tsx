@@ -110,8 +110,18 @@ export function ResultPanel({ run }: { run: RunDetail }) {
   );
 }
 
-function StartAgainButton({ onPress }: { readonly onPress: () => void }) {
-  const tap = useTap(onPress);
+const DISABLED_OPACITY = 0.4;
+
+const noop = () => undefined;
+
+function StartAgainButton({
+  enabled,
+  onPress,
+}: {
+  readonly enabled: boolean;
+  readonly onPress: () => void;
+}) {
+  const tap = useTap(enabled ? onPress : noop);
   return (
     <View
       gestureRecognizers={tap}
@@ -124,7 +134,12 @@ function StartAgainButton({ onPress }: { readonly onPress: () => void }) {
         height: 48,
         borderWidth: 1,
       }}
-      style={{ background: Color.accent, borderColor: Color.border, cornerRadius: Radius.pill }}
+      style={{
+        background: Color.accent,
+        borderColor: Color.border,
+        cornerRadius: Radius.pill,
+        opacity: enabled ? 1 : DISABLED_OPACITY,
+      }}
     >
       <Text fontSize={15} lineHeight={20} fontWeight="semibold" color={Color.foreground}>
         ↺ Start again with this input
@@ -137,10 +152,12 @@ export function InputPanel({
   run,
   options,
   onStartAgain,
+  canStartAgain,
 }: {
   run: RunDetail;
   options: InputViewOptions;
   onStartAgain: () => void;
+  canStartAgain: boolean;
 }) {
   const view = inputView(run, options);
   return (
@@ -190,7 +207,7 @@ export function InputPanel({
           </View>
         ) : null}
       </DetailCard>
-      <StartAgainButton onPress={onStartAgain} />
+      <StartAgainButton enabled={canStartAgain} onPress={onStartAgain} />
     </View>
   );
 }

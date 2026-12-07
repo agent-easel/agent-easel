@@ -25,6 +25,7 @@ export interface ScreenHeaderAction {
   sfSymbol?: string;
   icon?: ImageLoader;
   tintColor?: ColorValue;
+  enabled?: boolean;
 }
 
 interface NativeScreenHeaderProps extends SharedViewProps {

@@ -3,9 +3,10 @@ import type { ProgressSubflow } from "@agent-easel/domain-validation";
 import { Platform } from "nitro-ui-core";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text } from "nitro-ui-renderer";
+import { Dimmed, ServerUnreachableBanner } from "../components/ServerUnreachableBanner.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
 import type { RunStack } from "../screens/run-routes.ts";
-import { Color } from "../theme/tokens.ts";
+import { Color, Spacing } from "../theme/tokens.ts";
 import { ProgressPanel } from "./detail-panels.tsx";
 import {
   DetailHeading,
@@ -13,10 +14,12 @@ import {
   DetailShell,
   StaleNotice,
   backNavigation,
+  unopenedText,
 } from "./detail-shell.tsx";
 import { runScope, type RunDetailBundle } from "./run-detail.ts";
 import { subflowVisitMeta, subflowVisitStatus } from "./subflow-view.ts";
 import { useRunDetail } from "./use-run-detail.ts";
+import { useRunServerStatus } from "./use-run-server-status.ts";
 
 const ios = Platform.OS === "ios";
 
@@ -84,29 +87,31 @@ export function SubflowTimelineScreen() {
   const navigation = useNavigation<RunStack>();
   const { runId = "", scope: joined = "" } = paramsOf(useRoute().params);
   const scope = useMemo(() => scopeOf(joined), [joined]);
-  const { bundle, error } = useRunDetail(runId, scope);
+  const { bundle, error, fetchedAt } = useRunDetail(runId, scope);
+  const { unreachable, retry } = useRunServerStatus(runId);
   return (
     <DetailShell
       title={ios ? (bundle?.detail.definitions.flow.name ?? "Subflow") : "Subflow"}
       navigation={ios ? undefined : backNavigation}
       onAction={() => navigation.goBack()}
     >
+      {unreachable ? <ServerUnreachableBanner fetchedAt={fetchedAt} onRetry={retry} /> : null}
       {bundle ? (
-        <SubflowBody
-          bundle={bundle}
-          error={error}
-          scope={scope}
-          onOpenSubflow={(invocationId) =>
-            navigation.navigate("SubflowTimeline", {
-              runId,
-              scope: [...scope, invocationId].join("/"),
-            })
-          }
-        />
+        <Dimmed dim={unreachable} gap={Spacing[3]}>
+          <SubflowBody
+            bundle={bundle}
+            error={error}
+            scope={scope}
+            onOpenSubflow={(invocationId) =>
+              navigation.navigate("SubflowTimeline", {
+                runId,
+                scope: [...scope, invocationId].join("/"),
+              })
+            }
+          />
+        </Dimmed>
       ) : (
-        <DetailPlaceholder
-          text={error ? `Could not open this Subflow: ${error}` : "Loading Subflow…"}
-        />
+        <DetailPlaceholder text={unopenedText("Subflow", error, unreachable)} />
       )}
     </DetailShell>
   );

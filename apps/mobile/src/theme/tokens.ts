@@ -13,9 +13,13 @@ export const Color = {
   destructive: 0xef4444ff,
   success: 0x22c55eff,
   attention: 0xf59e0bff,
+  attentionTint: 0xf59e0b1f,
+  attentionOutline: 0xf59e0b66,
   statusWorking: 0x22d3eeff,
   statusWaiting: 0x818cf8ff,
 } as const;
+
+export const STALE_OPACITY = 0.6;
 
 export const Spacing = {
   0.5: 2,

@@ -107,3 +107,13 @@ export function StaleNotice({ error }: { error: string }) {
     </Text>
   );
 }
+
+export function unopenedText(
+  subject: "Run" | "Subflow",
+  error: string | null,
+  unreachable: boolean,
+) {
+  if (unreachable)
+    return `This ${subject} is not saved on this phone. Retry once the server is reachable.`;
+  return error ? `Could not open this ${subject}: ${error}` : `Loading ${subject}…`;
+}

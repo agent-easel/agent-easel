@@ -6,6 +6,7 @@ import {
   type CallOptions,
   type ServerEndpoint,
 } from "./pinned-client.ts";
+import type { ReachabilityReport } from "./reachability.ts";
 import { AccessFailure, type ServerAccess } from "./server-access.ts";
 
 export type PairedRejection = (pairing: string) => Promise<void>;
@@ -19,12 +20,47 @@ export function watchPairedRejections(watcher: PairedRejection): () => void {
   };
 }
 
+export type PairedReachability = () => ReachabilityReport;
+
+let reachability: PairedReachability | undefined;
+
+export function watchPairedReachability(tracker: PairedReachability): () => void {
+  reachability = tracker;
+  return () => {
+    if (reachability === tracker) reachability = undefined;
+  };
+}
+
 const refused = (cause: unknown) =>
   cause instanceof OperationFailure && cause.error.code === "unauthorized";
+
+function reportOutcome(report: ReachabilityReport | undefined, cause: unknown) {
+  if (cause instanceof AccessFailure) {
+    if (cause.kind === "unreachable") report?.("unreachable");
+    return;
+  }
+  report?.("answered");
+}
 
 async function callOnEveryOrigin<D extends OperationDefinition, T>(
   access: ServerAccess,
   definition: D,
+  options: CallOptions<D>,
+  answer: (endpoint: ServerEndpoint) => Promise<T>,
+): Promise<T> {
+  const report = reachability?.();
+  try {
+    const value = await tryEveryOrigin(access, options, answer);
+    report?.("answered");
+    return value;
+  } catch (cause) {
+    reportOutcome(report, cause);
+    throw cause;
+  }
+}
+
+async function tryEveryOrigin<D extends OperationDefinition, T>(
+  access: ServerAccess,
   options: CallOptions<D>,
   answer: (endpoint: ServerEndpoint) => Promise<T>,
 ): Promise<T> {

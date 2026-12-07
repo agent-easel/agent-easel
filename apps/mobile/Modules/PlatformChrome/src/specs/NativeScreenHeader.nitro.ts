@@ -9,6 +9,7 @@ export interface HeaderAction {
   sfSymbol?: string;
   icon?: ImageLoader;
   tintColor?: number;
+  enabled?: boolean;
 }
 
 @Android({

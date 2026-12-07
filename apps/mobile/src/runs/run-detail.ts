@@ -8,6 +8,9 @@ import {
   type SubflowInvocationPath,
 } from "@agent-easel/contracts";
 import { progressTimeline, subflowRun, type ProgressRow } from "@agent-easel/domain-validation";
+import type { CacheSlot } from "../access/offline-cache.ts";
+import type { PairingScope } from "../access/pairing-scope.ts";
+import { isUnreachable } from "../access/server-access.ts";
 import { RUN_REFRESH_MS } from "./refresh.ts";
 
 export type PairedCall = <D extends OperationDefinition>(
@@ -32,31 +35,63 @@ export interface RunDetailSnapshot {
   readonly refreshing: boolean;
 }
 
+export interface SerializedRunDetail {
+  readonly detail: RunDetail;
+  readonly invocations: readonly (readonly [string, SubflowInvocation])[];
+  readonly evidence: readonly (readonly [string, SubflowInvocationPath])[];
+}
+
+const serializeBundle = (bundle: RunDetailBundle): SerializedRunDetail => ({
+  detail: bundle.detail,
+  invocations: [...bundle.invocations],
+  evidence: [...bundle.evidence],
+});
+
+const reviveBundle = (stored: SerializedRunDetail): RunDetailBundle => ({
+  detail: stored.detail,
+  invocations: new Map(stored.invocations),
+  evidence: new Map(stored.evidence),
+});
+
 const emptyQuery = "";
 const MAX_PAGES = 20;
 
 export class PagedRunDetailReader implements RunDetailReader {
   private readonly call: PairedCall;
-  private readonly placements = new Map<string, Set<string>>();
+  private readonly pairing: PairingScope;
+  private placements = new Map<string, Set<string>>();
+  private epoch: number;
 
-  constructor(call: PairedCall) {
+  constructor(call: PairedCall, pairing: PairingScope) {
     this.call = call;
+    this.pairing = pairing;
+    this.epoch = pairing.current;
   }
 
   async read(runId: string, scope: readonly string[] = []): Promise<RunDetailBundle> {
-    const detail = await this.call(runOperations.getRun, [runId]);
+    const current = this.pairing.bind();
+    const call: PairedCall = (definition, values) => {
+      current();
+      return this.call(definition, values);
+    };
+    const detail = await call(runOperations.getRun, [runId]);
     const known = this.placementsFor(runId);
     const invocations = new Map<string, SubflowInvocation>();
     const evidence = new Map<string, SubflowInvocationPath>();
     for (const placement of detail.subflows ?? []) known.add(placement.blockId);
     for (const invocationId of scope) {
-      await this.trace(runId, invocationId, known, invocations, evidence);
+      await this.trace(call, runId, invocationId, known, invocations, evidence);
     }
-    for (const blockId of known) await this.page(runId, blockId, invocations);
+    for (const blockId of known) await this.page(call, runId, blockId, invocations);
+    current();
     return { detail, invocations, evidence };
   }
 
   private placementsFor(runId: string) {
+    if (this.epoch !== this.pairing.current) {
+      this.epoch = this.pairing.current;
+      this.placements = new Map();
+    }
     const known = this.placements.get(runId);
     if (known) return known;
     const created = new Set<string>();
@@ -65,6 +100,7 @@ export class PagedRunDetailReader implements RunDetailReader {
   }
 
   private async trace(
+    call: PairedCall,
     runId: string,
     invocationId: string,
     known: Set<string>,
@@ -72,7 +108,7 @@ export class PagedRunDetailReader implements RunDetailReader {
     evidence: Map<string, SubflowInvocationPath>,
   ) {
     if (evidence.has(invocationId)) return;
-    const path = await this.call(runOperations.getSubflowInvocation, [runId, invocationId]);
+    const path = await call(runOperations.getSubflowInvocation, [runId, invocationId]);
     evidence.set(invocationId, path);
     for (const ancestor of path.ancestors) invocations.set(ancestor.id, ancestor);
     for (const placement of path.placements) {
@@ -83,10 +119,15 @@ export class PagedRunDetailReader implements RunDetailReader {
     invocations.set(path.invocation.id, path.invocation);
   }
 
-  private async page(runId: string, blockId: string, invocations: Map<string, SubflowInvocation>) {
+  private async page(
+    call: PairedCall,
+    runId: string,
+    blockId: string,
+    invocations: Map<string, SubflowInvocation>,
+  ) {
     let cursor = emptyQuery;
     for (let visited = 0; visited < MAX_PAGES; visited += 1) {
-      const read = await this.call(runOperations.listSubflowInvocations, [
+      const read = await call(runOperations.listSubflowInvocations, [
         runId,
         blockId,
         emptyQuery,
@@ -109,6 +150,8 @@ const emptyDetailSnapshot = (): RunDetailSnapshot => ({
 export interface RunDetailStoreDeps {
   readonly runId: string;
   readonly reader: RunDetailReader;
+  readonly scope: PairingScope;
+  readonly cache?: CacheSlot<SerializedRunDetail>;
   readonly refreshMs?: number;
   readonly now?: () => number;
 }
@@ -123,12 +166,20 @@ export class RunDetailStore {
   private snapshot: RunDetailSnapshot = emptyDetailSnapshot();
   private inflight: Promise<void> | undefined;
   private lastAttemptAt = 0;
+  private readonly pairing: PairingScope;
+  private readonly cache: CacheSlot<SerializedRunDetail> | undefined;
+  private epoch: number;
 
   constructor(deps: RunDetailStoreDeps) {
     this.runId = deps.runId;
     this.reader = deps.reader;
     this.refreshMs = deps.refreshMs ?? RUN_REFRESH_MS;
     this.now = deps.now ?? Date.now;
+    this.pairing = deps.scope;
+    this.cache = deps.cache;
+    this.epoch = deps.scope.current;
+    deps.scope.subscribe(() => this.startOver());
+    void this.restore();
   }
 
   getSnapshot = (): RunDetailSnapshot => this.snapshot;
@@ -157,28 +208,51 @@ export class RunDetailStore {
     if (this.inflight) return this.inflight;
     if (!force && this.now() - this.lastAttemptAt < this.refreshMs) return Promise.resolve();
     this.lastAttemptAt = this.now();
+    const started = this.epoch;
     this.publish({ ...this.snapshot, refreshing: true });
     const settled = this.read().then(
       (bundle) => {
-        this.publish({
-          bundle,
-          error: null,
-          fetchedAt: new Date(this.now()).toISOString(),
-          refreshing: false,
-        });
+        if (started !== this.epoch) return;
+        const fetchedAt = new Date(this.now()).toISOString();
+        this.publish({ bundle, error: null, fetchedAt, refreshing: false });
+        void this.cache?.write(serializeBundle(bundle), fetchedAt).catch(() => undefined);
       },
       (cause: unknown) => {
+        if (started !== this.epoch) return;
         this.publish({
           ...this.snapshot,
-          error: cause instanceof Error ? cause.message : "The server did not answer.",
+          error: isUnreachable(cause)
+            ? null
+            : cause instanceof Error
+              ? cause.message
+              : "The server did not answer.",
           refreshing: false,
         });
       },
     );
-    this.inflight = settled.finally(() => {
-      this.inflight = undefined;
+    const inflight = settled.finally(() => {
+      if (this.inflight === inflight) this.inflight = undefined;
     });
-    return this.inflight;
+    this.inflight = inflight;
+    return inflight;
+  }
+
+  private startOver() {
+    this.epoch = this.pairing.current;
+    this.inflight = undefined;
+    this.lastAttemptAt = 0;
+    this.publish(emptyDetailSnapshot());
+  }
+
+  private async restore() {
+    const started = this.epoch;
+    const cached = await this.cache?.read().catch(() => undefined);
+    if (!cached || started !== this.epoch || this.snapshot.fetchedAt !== null) return;
+    this.publish({
+      ...this.snapshot,
+      bundle: reviveBundle(cached.data),
+      fetchedAt: cached.fetchedAt,
+    });
   }
 
   private scope() {

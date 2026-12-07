@@ -5,12 +5,13 @@ import { Text, View } from "nitro-ui-renderer";
 import { RunListCard } from "../components/RunRow.tsx";
 import { RunListScreen } from "../components/RunListScreen.tsx";
 import { groupInboxRuns } from "../runs/inbox-groups.ts";
+import { startAvailableActions } from "../runs/start-availability.ts";
 import { useRunRows } from "../runs/use-run-rows.ts";
 import { Color, Spacing } from "../theme/tokens.ts";
 import { useLastViewed } from "./use-last-viewed.ts";
 
 export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
-  const { rows, error, now, fetchedAt, openRun, onAction, newRun } = useRunRows();
+  const { rows, error, now, fetchedAt, openRun, onAction, newRun, server } = useRunRows();
   const viewed = useLastViewed();
   const groups = useMemo(
     () => groupInboxRuns(rows, { now, lastViewedAt: (runId) => viewed.at.get(runId) }),
@@ -19,10 +20,11 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
   return (
     <RunListScreen
       title="Inbox"
-      actions={actions}
+      actions={startAvailableActions(actions, !server.unreachable) as ScreenHeaderAction[]}
       error={error}
       onAction={onAction}
       newRun={newRun}
+      server={server}
       gap={Spacing[5]}
     >
       <InboxGroup title="Needs you" runs={groups.needsYou} now={now} openRun={openRun} />

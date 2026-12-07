@@ -29,6 +29,14 @@ class PhoneWorld extends PhoneHostWorld {
     return this.control(`/${key}`, { message });
   }
 
+  stopServer(): Promise<void> {
+    return this.control("/stop-server", {});
+  }
+
+  startServer(): Promise<void> {
+    return this.control("/start-server", {});
+  }
+
   revokePhone(): Promise<FactoryClient> {
     return revokeNewestPhone(this.host);
   }
