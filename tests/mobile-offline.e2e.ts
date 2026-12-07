@@ -2,7 +2,7 @@ import { expect } from "e2e";
 import type { Screen } from "e2e";
 import type { Device } from "@e2e-dev/mobile";
 import { detailSegment, openRunRow, phoneOnly } from "./support/mobile.ts";
-import { worldTest as test } from "./support/phone-world.ts";
+import { offlineWorldTest as test } from "./support/phone-world.ts";
 
 const ASKING = "Agent asked about empty-state wording";
 const WORKING = "Diagnostic log export";
@@ -35,7 +35,7 @@ const startsNewRun = (platform: string, screen: Screen) =>
 test(
   "an unreachable computer keeps the phone's data, disables Start, and recovers on Retry",
   journey,
-  async ({ app, device, phoneWorld, pairPhone, platform, screen }) => {
+  async ({ app, device, phoneOffline, pairPhone, platform, screen }) => {
     await pairPhone();
     await expect(screen.getByText("NEEDS YOU · 1")).toBeVisible({ timeout: 60_000 });
     await screen.getByRole("tab", { name: "Runs" }).tap();
@@ -50,7 +50,7 @@ test(
     await expect(libraryRow(screen)).toBeVisible({ timeout: 30_000 });
     await screen.getByText("Inbox").first().tap();
 
-    await phoneWorld.stopServer();
+    await phoneOffline.stopServer();
     await screen.getByText("Library").tap();
 
     await expect(bannerTitle(screen)).toBeVisible({ timeout: 60_000 });
@@ -91,8 +91,8 @@ test(
     await expect(bannerTitle(screen)).toBeVisible({ timeout: 30_000 });
     await app.screenshot("offline-retry-still-unreachable");
 
-    await phoneWorld.startServer();
-    await phoneWorld.finishRun("diagnostic-log", "Merged the log export as PR #42.");
+    await phoneOffline.startServer();
+    await phoneOffline.finishRun("diagnostic-log", "Merged the log export as PR #42.");
     await screen
       .getByText("Retry")
       .first()
@@ -112,11 +112,11 @@ test(
 test(
   "a phone revoked on the computer shows the disconnected message, not the unreachable banner",
   journey,
-  async ({ phoneWorld, pairPhone, screen }) => {
+  async ({ phoneOffline, pairPhone, screen }) => {
     await pairPhone();
     await screen.getByText("Library").tap();
 
-    await phoneWorld.revokePhone();
+    await phoneOffline.revokePhone();
 
     await expect(screen.getByText(REVOKED)).toBeVisible({ timeout: 60_000 });
     await expect(bannerTitle(screen)).toBeHidden();

@@ -1,4 +1,5 @@
 import type { FactoryClient } from "../../packages/contracts/src/index.ts";
+import type { Device } from "@e2e-dev/mobile";
 import {
   newestPhone,
   pairingLinkTest,
@@ -52,6 +53,21 @@ class PhoneWorld extends PhoneHostWorld {
   }
 }
 
+const useWorld = async (
+  device: Device,
+  platform: string,
+  use: (world: PhoneWorld) => Promise<void>,
+) => {
+  const { address, stop } = await startWorld();
+  try {
+    await withAndroidReverse(device.unstable_raw.deviceId, platform, address.remotePort, () =>
+      use(new PhoneWorld(address)),
+    );
+  } finally {
+    await stop();
+  }
+};
+
 export const worldTest = pairingLinkTest.extend<
   { pairPhone: () => Promise<void>; freshPhone: void },
   { phoneWorld: PhoneWorld }
@@ -64,19 +80,30 @@ export const worldTest = pairingLinkTest.extend<
     { auto: true },
   ],
   phoneWorld: [
-    async ({ device, platform }, use) => {
-      const { address, stop } = await startWorld();
-      try {
-        await withAndroidReverse(device.unstable_raw.deviceId, platform, address.remotePort, () =>
-          use(new PhoneWorld(address)),
-        );
-      } finally {
-        await stop();
-      }
-    },
+    async ({ device, platform }, use) => useWorld(device, platform, use),
     { scope: "worker" },
   ],
   pairPhone: async ({ app, openPairingLink, phoneWorld, screen }, use) => {
     await use(() => pairPhoneTo(phoneWorld, app, screen, openPairingLink));
+  },
+});
+
+export const offlineWorldTest = pairingLinkTest.extend<
+  { pairPhone: () => Promise<void>; freshPhone: void },
+  { phoneOffline: PhoneWorld }
+>({
+  freshPhone: [
+    async ({ device }, use) => {
+      await device.installApp(undefined, { reinstall: true });
+      await use();
+    },
+    { auto: true },
+  ],
+  phoneOffline: [
+    async ({ device, platform }, use) => useWorld(device, platform, use),
+    { scope: "worker" },
+  ],
+  pairPhone: async ({ app, openPairingLink, phoneOffline, screen }, use) => {
+    await use(() => pairPhoneTo(phoneOffline, app, screen, openPairingLink));
   },
 });

@@ -88,14 +88,20 @@ class PhoneDetailWorld extends PhoneHostWorld {
 }
 
 export const detailTest = pairingLinkTest.extend<
-  { pairPhone: () => Promise<void> },
+  { pairPhone: () => Promise<void>; freshPhone: void },
   { phoneDetail: PhoneDetailWorld }
 >({
+  freshPhone: [
+    async ({ device }, use) => {
+      await device.installApp(undefined, { reinstall: true });
+      await use();
+    },
+    { auto: true },
+  ],
   phoneDetail: [
     async ({ device, platform }, use) => {
       const { address, stop } = await startDetailHost();
       try {
-        await device.installApp(undefined, { reinstall: true });
         await withAndroidReverse(device.unstable_raw.deviceId, platform, address.remotePort, () =>
           use(new PhoneDetailWorld(address)),
         );
