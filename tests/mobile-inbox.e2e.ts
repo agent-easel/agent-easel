@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { phoneOnly } from "./support/mobile.ts";
+import { openRunRow, phoneOnly } from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
 
 const ASKING = "Agent asked about empty-state wording";
@@ -14,10 +14,7 @@ test(
     await pairPhone();
     await expect(screen.getByText("NEW RESULTS · 1")).toBeVisible({ timeout: 60_000 });
 
-    await screen.getByText(SETTLED).tap();
-    await expect(
-      screen.getByText("Progress, Result and Input are not on the phone yet."),
-    ).toBeVisible();
+    await openRunRow(screen, SETTLED);
 
     await device.closeApp();
     await app.open();
@@ -69,12 +66,8 @@ test(
   async ({ pairPhone, screen }) => {
     await pairPhone();
 
-    await screen.getByText(SETTLED).tap();
-
-    await expect(
-      screen.getByText("Progress, Result and Input are not on the phone yet."),
-    ).toBeVisible();
-    await expect(screen.getByText(SETTLED).last()).toBeVisible();
+    await openRunRow(screen, SETTLED);
+    await expect(screen.getByText("Entry worker")).toBeVisible();
   },
 );
 

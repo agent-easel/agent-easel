@@ -1,7 +1,11 @@
 package com.margelo.nitro.app.deviceaccess
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.Promise
@@ -39,6 +43,17 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
 
     override fun writeLocal(key: String, value: String) {
       localValues.edit().putString(key, value).commit()
+    }
+
+    // Copying is the phone's own clipboard, so the Run's text never leaves the device.
+    override fun copyText(text: String) {
+      val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+      Handler(Looper.getMainLooper()).post { manager.setPrimaryClip(ClipData.newPlainText("AgentEasel", text)) }
+    }
+
+    override fun copiedText(): String? {
+      val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+      return manager.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
     }
 
     override fun takeLink(): String? = IncomingLinks.take()

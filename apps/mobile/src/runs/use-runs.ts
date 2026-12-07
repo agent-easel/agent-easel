@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import {
-  RUN_REFRESH_MS,
   refreshRunNavigation,
   runNavigationSnapshot,
   subscribeRunNavigation,
   type RunNavigationSnapshot,
 } from "./run-navigation.ts";
+import { RUN_REFRESH_MS } from "./refresh.ts";
 
 export function useRuns(): RunNavigationSnapshot {
   const navigation = useNavigation();

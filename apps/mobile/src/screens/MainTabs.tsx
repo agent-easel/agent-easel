@@ -11,6 +11,7 @@ import { ConnectionScreen } from "./ConnectionScreen.tsx";
 import { InboxScreen } from "../inbox/InboxScreen.tsx";
 import { RunDetailScreen } from "../runs/RunDetailScreen.tsx";
 import { RunSearchScreen } from "../runs/RunSearchScreen.tsx";
+import { SubflowTimelineScreen } from "../runs/SubflowTimelineScreen.tsx";
 import { RunsScreen } from "../runs/RunsScreen.tsx";
 import { Color } from "../theme/tokens.ts";
 import { LibraryStack } from "./library/LibraryStack.tsx";
@@ -57,6 +58,9 @@ function RunTabRoot({ list }: { readonly list?: RunTabList }) {
       </RunStack.Screen>
       <RunStack.Screen name="Connection" options={runScreenOptions("Connection")}>
         {() => <ConnectionScreen />}
+      </RunStack.Screen>
+      <RunStack.Screen name="SubflowTimeline" options={runScreenOptions("Subflow")}>
+        {() => <SubflowTimelineScreen />}
       </RunStack.Screen>
     </RunStack.Navigator>
   );

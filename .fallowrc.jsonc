@@ -12,6 +12,8 @@
     "tests/support/phone-pairing-host.ts",
     // The Inbox journeys start this disposable seeded phone world by path.
     "tests/support/phone-world-host.ts",
+    // The Run detail journeys start this disposable seeded Run-detail host by path.
+    "tests/support/phone-detail-host.ts",
     // Desktop: Electron loads the preload and utility-process entries by path, and
     // electron-builder reads its configuration file by name.
     "apps/desktop/src/backend-host.ts",

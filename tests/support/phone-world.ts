@@ -1,9 +1,9 @@
-import type { FactoryClient, PhonePairing } from "../../packages/contracts/src/index.ts";
+import type { FactoryClient } from "../../packages/contracts/src/index.ts";
 import {
-  decidePendingPhone,
   newestPhone,
   pairingLinkTest,
-  phoneHostCall,
+  pairPhoneTo,
+  PhoneHostWorld,
   revokeNewestPhone,
   startPhoneHost,
   withAndroidReverse,
@@ -24,25 +24,9 @@ const startWorld = () =>
     "The phone world exited before it seeded its Runs.",
   );
 
-class PhoneWorld {
-  constructor(private readonly address: WorldAddress) {}
-
-  private get host() {
-    return `http://127.0.0.1:${String(this.address.hostPort)}`;
-  }
-
-  private call<A>(path: string, method: "GET" | "POST" = "GET") {
-    return phoneHostCall<A>(this.host, path, method);
-  }
-
-  pairingCode(): Promise<string> {
-    return this.call<PhonePairing>("/api/host/phone-pairing", "POST").then(
-      (pairing) => pairing.payload,
-    );
-  }
-
-  approvePhone(): Promise<FactoryClient> {
-    return decidePendingPhone(this.host, "approve");
+class PhoneWorld extends PhoneHostWorld {
+  finishRun(key: string, message: string): Promise<void> {
+    return this.control(`/${key}`, { message });
   }
 
   revokePhone(): Promise<FactoryClient> {
@@ -51,15 +35,6 @@ class PhoneWorld {
 
   async phoneStatus(): Promise<FactoryClient["status"]> {
     return (await newestPhone(this.host)).status;
-  }
-
-  async finishRun(key: string, message: string): Promise<void> {
-    const response = await fetch(`http://127.0.0.1:${String(this.address.controlPort)}/${key}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message }),
-    });
-    if (!response.ok) throw new Error(`Finishing ${key} answered ${String(response.status)}.`);
   }
 
   runTitle(key: string) {
@@ -94,17 +69,6 @@ export const worldTest = pairingLinkTest.extend<
     { scope: "worker" },
   ],
   pairPhone: async ({ app, openPairingLink, phoneWorld, screen }, use) => {
-    await use(async () => {
-      await app.open();
-      const connect = screen.getByText("Connect to AgentEasel");
-      const unpaired = await connect
-        .waitFor({ state: "visible", timeout: 15_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (!unpaired) return;
-      await openPairingLink(await phoneWorld.pairingCode());
-      await phoneWorld.approvePhone();
-      await screen.getByText("Inbox").first().waitFor({ state: "visible", timeout: 40_000 });
-    });
+    await use(() => pairPhoneTo(phoneWorld, app, screen, openPairingLink));
   },
 });

@@ -1,8 +1,7 @@
 import type { RunNavigationEntry } from "@agent-easel/contracts";
 import type { PairingScope } from "../access/pairing-scope.ts";
 import { AccessFailure } from "../access/server-access.ts";
-
-export const RUN_REFRESH_MS = 5_000;
+import { RUN_REFRESH_MS } from "./refresh.ts";
 
 export interface RunNavigationSnapshot {
   readonly rows: readonly RunNavigationEntry[];

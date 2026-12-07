@@ -4,7 +4,7 @@ import { callPaired } from "../access/paired-client.ts";
 import { pairingScope } from "../access/pairing-scope.ts";
 import { RunNavigationStore } from "./run-navigation-store.ts";
 
-export { RUN_REFRESH_MS, type RunNavigationSnapshot } from "./run-navigation-store.ts";
+export type { RunNavigationSnapshot } from "./run-navigation-store.ts";
 
 const store = new RunNavigationStore({
   scope: pairingScope,
