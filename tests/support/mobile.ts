@@ -6,7 +6,8 @@ import { test as device } from "@e2e-dev/mobile";
 
 export const test = device.extend<object, { phoneBuild: void }>({
   phoneBuild: [
-    async ({ device }, use) => {
+    async ({ device, platform }, use) => {
+      if (platform === "android") await device.installApp();
       await device.installApp(undefined, { reinstall: true });
       await use();
     },

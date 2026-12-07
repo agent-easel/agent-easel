@@ -11,7 +11,7 @@
     "build:ios": "sh scripts/build-ios-simulator.sh",
     "build:android": "nitro-ui android --build-only --release",
     "test": "node --conditions=factory-source --test test/*.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
+    "typecheck": "pnpm native:prepare && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
   },
   "dependencies": {
     "@agent-easel/contracts": "workspace:*",
