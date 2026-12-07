@@ -17,6 +17,8 @@ jobs:
   ios:
     runs-on: xcode-27
     timeout-minutes: 90
+    env:
+      AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: 5400000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +31,15 @@ jobs:
           cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: pnpm install --frozen-lockfile
+      - name: Start the iOS automation daemon
+        run: |
+          agent_device=$(node --experimental-import-meta-resolve --input-type=module -e '
+            const mobile = import.meta.resolve("@e2e-dev/mobile");
+            const agentDevice = import.meta.resolve("agent-device", mobile);
+            console.log(new URL("../../bin/agent-device.mjs", agentDevice).pathname);
+          ')
+          node "$agent_device" session list --json
+          echo "AGENT_DEVICE_CLI=$agent_device" >> "$GITHUB_ENV"
       - name: Build the pairing fixture
         run: pnpm e2e:prepare
       - name: Build the simulator app
@@ -46,13 +57,8 @@ jobs:
           echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
       - name: Prepare the iOS automation runner
         run: |
-          agent_device=$(node --experimental-import-meta-resolve --input-type=module -e '
-            const mobile = import.meta.resolve("@e2e-dev/mobile");
-            const agentDevice = import.meta.resolve("agent-device", mobile);
-            console.log(new URL("../../bin/agent-device.mjs", agentDevice).pathname);
-          ')
           prepare_runner() {
-            node "$agent_device" prepare ios-runner --platform ios --udid "$E2E_IOS_DEVICE" \
+            node "$AGENT_DEVICE_CLI" prepare ios-runner --platform ios --udid "$E2E_IOS_DEVICE" \
               --session e2e-ios-0 --timeout 600000 --json
           }
           if result=$(prepare_runner); then
