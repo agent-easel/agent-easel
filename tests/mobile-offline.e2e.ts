@@ -50,50 +50,51 @@ test(
     await expect(libraryRow(screen)).toBeVisible({ timeout: 30_000 });
     await screen.getByText("Inbox").first().tap();
 
-    await phoneOffline.stopServer();
-    await screen.getByText("Library").tap();
+    const retry = screen.getByText("Retry").first();
+    await phoneOffline.withServerStopped(async () => {
+      await screen.getByText("Library").tap();
 
-    await expect(bannerTitle(screen)).toBeVisible({ timeout: 60_000 });
-    await expect(screen.getByText(/Showing data from \d{1,2}:\d{2}/)).toBeVisible();
-    await expect(libraryRow(screen)).toBeVisible();
-    await expect(screen.getByText(REVOKED)).toBeHidden();
-    await app.screenshot("offline-library-banner");
+      await expect(bannerTitle(screen)).toBeVisible({ timeout: 60_000 });
+      await expect(screen.getByText(/Showing data from \d{1,2}:\d{2}/)).toBeVisible();
+      await expect(libraryRow(screen)).toBeVisible();
+      await expect(screen.getByText(REVOKED)).toBeHidden();
+      await app.screenshot("offline-library-banner");
 
-    await screen.getByRole("tab", { name: "Runs" }).tap();
-    await expect(bannerTitle(screen)).toBeVisible();
-    await expect(await revealPhoneText(screen, ASKING, "up")).toBeVisible();
-    await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
-    await revealPhoneText(screen, "Retry", "up");
-    await app.screenshot("offline-runs-banner");
+      await screen.getByRole("tab", { name: "Runs" }).tap();
+      await screen.scrollUntilVisible(bannerTitle(screen), { direction: "up", timeout: 30_000 });
+      await expect(await revealPhoneText(screen, ASKING)).toBeVisible();
+      await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
+      await revealPhoneText(screen, "Retry", "up");
+      await app.screenshot("offline-runs-banner");
 
-    await screen.getByText("Inbox").first().tap();
-    await expect(await revealPhoneText(screen, WORKING)).toBeVisible();
-    await startsNewRun(platform, screen)
-      .first()
-      .tap()
-      .catch(() => undefined);
-    await expect(screen.getByText("FLOW")).toBeHidden();
-    await app.screenshot("offline-inbox-banner-start-disabled");
+      await screen.getByText("Inbox").first().tap();
+      await expect(await revealPhoneText(screen, WORKING)).toBeVisible();
+      await startsNewRun(platform, screen)
+        .first()
+        .tap()
+        .catch(() => undefined);
+      await expect(screen.getByText("FLOW")).toBeHidden();
+      await app.screenshot("offline-inbox-banner-start-disabled");
 
-    await screen.getByRole("tab", { name: "Runs" }).tap();
-    await openRunRow(screen, SETTLED, "up");
-    await expect(bannerTitle(screen)).toBeVisible();
-    await detailSegment(platform, screen, "Input").tap();
-    await (
-      await revealPhoneText(screen, /Start again with this input/)
-    )
-      .tap()
-      .catch(() => undefined);
-    await expect(screen.getByText("New Run again")).toBeHidden();
-    await app.screenshot("offline-run-detail-start-again-disabled");
-    await backToList(device, platform, screen);
+      await screen.getByRole("tab", { name: "Runs" }).tap();
+      await openRunRow(screen, SETTLED, "up");
+      await expect(bannerTitle(screen)).toBeVisible();
+      await detailSegment(platform, screen, "Input").tap();
+      await (
+        await revealPhoneText(screen, /Start again with this input/)
+      )
+        .tap()
+        .catch(() => undefined);
+      await expect(screen.getByText("New Run again")).toBeHidden();
+      await app.screenshot("offline-run-detail-start-again-disabled");
+      await backToList(device, platform, screen);
 
-    const retry = await revealPhoneText(screen, "Retry", "up");
-    await retry.tap();
-    await expect(bannerTitle(screen)).toBeVisible({ timeout: 30_000 });
-    await app.screenshot("offline-retry-still-unreachable");
+      await screen.scrollUntilVisible(retry, { direction: "up", timeout: 30_000 });
+      await retry.tap();
+      await expect(bannerTitle(screen)).toBeVisible({ timeout: 30_000 });
+      await app.screenshot("offline-retry-still-unreachable");
+    });
 
-    await phoneOffline.startServer();
     await phoneOffline.finishRun("diagnostic-log", "Merged the log export as PR #42.");
     await retry.tap().catch(() => undefined);
 
