@@ -18,7 +18,7 @@ const phone = {
 export default {
   tests: "tests/*.e2e.ts",
   workers: 1,
-  launchTimeout: phone.ios.device ? 120_000 : undefined,
+  ...(phone.ios.device ? { launchTimeout: 120_000 } : {}),
   secrets: { [PASTED_LINK_SECRET]: readPastedLink },
   targets: [
     {
