@@ -151,6 +151,17 @@ export function accessRoutes(
           }),
       },
     },
+    disconnectClient: {
+      surface: "remote",
+      handle: ({ headers }) =>
+        Effect.map(
+          Effect.promise(() => factory.disconnectClient(requestCredential(headers) ?? "")),
+          (result) => {
+            if (result.ok) live.closeClient(result.value.id);
+            return resultResponse(result);
+          },
+        ),
+    },
     requestClientAccess: {
       surface: "remote",
       public: true,

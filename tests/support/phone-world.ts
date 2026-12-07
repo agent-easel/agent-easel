@@ -1,8 +1,10 @@
 import type { FactoryClient, PhonePairing } from "../../packages/contracts/src/index.ts";
 import {
   decidePendingPhone,
+  newestPhone,
   pairingLinkTest,
   phoneHostCall,
+  revokeNewestPhone,
   startPhoneHost,
   withAndroidReverse,
 } from "./phone-host.ts";
@@ -41,6 +43,14 @@ class PhoneWorld {
 
   approvePhone(): Promise<FactoryClient> {
     return decidePendingPhone(this.host, "approve");
+  }
+
+  revokePhone(): Promise<FactoryClient> {
+    return revokeNewestPhone(this.host);
+  }
+
+  async phoneStatus(): Promise<FactoryClient["status"]> {
+    return (await newestPhone(this.host)).status;
   }
 
   async finishRun(key: string, message: string): Promise<void> {

@@ -4,6 +4,8 @@ import { NavigationContainer, createStackNavigator } from "nitro-ui-navigation";
 import { Platform } from "nitro-ui-core";
 import { Appearance } from "nitro-ui-renderer";
 import { nativeServerAccess } from "./access/native-server-access.ts";
+import { watchPairedRejections } from "./access/paired-client.ts";
+import { pairingScope } from "./access/pairing-scope.ts";
 import { PairingContext } from "./access/pairing-context.ts";
 import { PairingSession } from "./access/pairing-session.ts";
 import { lastViewed } from "./inbox/native-last-viewed.ts";
@@ -32,7 +34,9 @@ const wait = (ms: number, signal: AbortSignal) =>
     );
   });
 
-const session = new PairingSession(nativeServerAccess, { wait });
+const session = new PairingSession(nativeServerAccess, { wait, scope: pairingScope });
+
+watchPairedRejections((pairing) => session.credentialRejected(pairing));
 
 function receiveLink(link: string) {
   if (session.state.step !== "paired") session.submit(link);

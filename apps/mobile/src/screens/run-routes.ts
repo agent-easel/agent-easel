@@ -5,6 +5,7 @@ export type RunRoutes = {
   RunsList: undefined;
   RunSearch: undefined;
   RunDetail: { readonly runId: string };
+  Connection: undefined;
 };
 
 export type RunStack = StackNavigationProp<RunRoutes>;

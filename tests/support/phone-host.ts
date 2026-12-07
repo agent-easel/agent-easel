@@ -84,6 +84,20 @@ export async function decidePendingPhone(
   );
 }
 
+export async function newestPhone(host: string): Promise<FactoryClient> {
+  const clients = await phoneHostCall<readonly FactoryClient[]>(host, "/api/host/clients");
+  const newest = clients
+    .filter((client) => client.kind === "phone")
+    .toSorted((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  if (!newest) throw new Error("No phone has asked this host for access.");
+  return newest;
+}
+
+export async function revokeNewestPhone(host: string): Promise<FactoryClient> {
+  const phone = await newestPhone(host);
+  return phoneHostCall<FactoryClient>(host, `/api/host/clients/${phone.id}/revoke`, "POST");
+}
+
 export const pairingLinkTest = phone.extend<{ openPairingLink: (link: string) => Promise<void> }>({
   openPairingLink: async ({ device, platform, screen }, use) => {
     await use(async (link) => {

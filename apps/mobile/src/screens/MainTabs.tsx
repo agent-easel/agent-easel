@@ -5,7 +5,9 @@ import type { ReactNode } from "react";
 import bell from "../assets/icons/bell.svg";
 import history from "../assets/icons/history.svg";
 import search from "../assets/icons/search.svg";
+import settings from "../assets/icons/settings.svg";
 import workflow from "../assets/icons/workflow.svg";
+import { ConnectionScreen } from "./ConnectionScreen.tsx";
 import { InboxScreen } from "../inbox/InboxScreen.tsx";
 import { RunDetailScreen } from "../runs/RunDetailScreen.tsx";
 import { RunSearchScreen } from "../runs/RunSearchScreen.tsx";
@@ -20,12 +22,14 @@ const ios = Platform.OS === "ios";
 
 const SEARCH_ACTION: ScreenHeaderAction = { id: "search", label: "Search", icon: search };
 
+const SETTINGS_ACTION: ScreenHeaderAction = { id: "settings", label: "Settings", icon: settings };
+
 const INBOX_ACTIONS: ScreenHeaderAction[] = ios
   ? [
       { id: "settings", label: "Settings", sfSymbol: "gearshape" },
       { id: "new-run", label: "New Run", sfSymbol: "plus", tintColor: Color.primary },
     ]
-  : [SEARCH_ACTION];
+  : [SEARCH_ACTION, SETTINGS_ACTION];
 
 const TAB_ACTIONS: ScreenHeaderAction[] = ios ? [] : [SEARCH_ACTION];
 
@@ -50,6 +54,9 @@ function RunTabRoot({ list }: { readonly list?: RunTabList }) {
       </RunStack.Screen>
       <RunStack.Screen name="RunDetail" options={runScreenOptions("Run")}>
         {() => <RunDetailScreen />}
+      </RunStack.Screen>
+      <RunStack.Screen name="Connection" options={runScreenOptions("Connection")}>
+        {() => <ConnectionScreen />}
       </RunStack.Screen>
     </RunStack.Navigator>
   );

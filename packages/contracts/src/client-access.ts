@@ -124,6 +124,10 @@ export const clientAccessOperations = {
 export const clientAccessServerOperations = {
   getProtocol: operation<never, ProtocolDescriptor>()({ method: "GET", path: "/api/protocol" }),
   getClientScope: operation<never, ClientScope>()({ method: "GET", path: "/api/client-access" }),
+  disconnectClient: operation<never, FactoryClient>()({
+    method: "POST",
+    path: "/api/client-access/disconnect",
+  }),
   getPublicCertificate: operation<never, string>()({
     method: "GET",
     path: "/factory-ca.pem",

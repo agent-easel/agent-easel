@@ -20,6 +20,7 @@ export function useRunRows(): RunNavigationSnapshot & {
   const onAction = useCallback(
     (id: string) => {
       if (id === "search") navigation.navigate("RunSearch");
+      if (id === "settings") navigation.navigate("Connection");
     },
     [navigation],
   );

@@ -8,12 +8,32 @@ import {
 } from "../../src/access/server-access.ts";
 
 type Listener = { fingerprint: string; reachable: boolean };
-type Client = { id: string; label: string; platform: ClientPlatform; status: ClientAccessStatus };
+type Client = {
+  id: string;
+  label: string;
+  platform: ClientPlatform;
+  status: ClientAccessStatus;
+  decidedAt: string | null;
+};
+
+const UNAUTHORIZED: Readonly<Record<string, string>> = {
+  none: "This client is not approved. Request access and approve it on the AgentEasel host.",
+  pending: "Waiting for approval on the AgentEasel host.",
+  denied: "The AgentEasel host denied this client. Request access again if this was a mistake.",
+  revoked: "The AgentEasel host revoked this client's access.",
+  approved: "",
+};
 
 const json = (status: number, result: Result<unknown>): PinnedResponse => ({
   status,
   body: JSON.stringify(result),
 });
+
+const unauthorized = (message: string) =>
+  json(401, { ok: false, error: { code: "unauthorized", message, issues: [] } });
+
+const parsedInput = (request: PinnedRequest) =>
+  JSON.parse(request.body ?? "{}") as Partial<Record<string, string>>;
 
 export class Host implements ServerAccess {
   readonly deviceLabel = "iPhone 17";
@@ -21,11 +41,16 @@ export class Host implements ServerAccess {
   readonly listeners = new Map<string, Listener>();
   readonly received: { method: string; path: string; body?: string; credential?: string }[] = [];
   readonly clients = new Map<string, Client>();
-  protocol = { protocol: 29, minimumPeerProtocol: 27, application: "1.0.0" };
+  protocol = { protocol: 30, minimumPeerProtocol: 27, application: "1.0.0" };
   private codes = new Set<string>();
   private slot: (StoredConnection & { credential: string }) | undefined;
   private issued = 0;
   holdRedeem: Promise<void> | undefined;
+  holdProduct: Promise<void> | undefined;
+  holdScope: Promise<void> | undefined;
+  refusing = false;
+  onRefusal: (() => void) | undefined;
+  private decisions = 0;
 
   listen(origin: string, fingerprint: string, reachable = true) {
     this.listeners.set(origin, { fingerprint, reachable });
@@ -38,7 +63,12 @@ export class Host implements ServerAccess {
   }
 
   decide(status: ClientAccessStatus) {
-    for (const client of this.clients.values()) client.status = status;
+    const decidedAt = new Date(Date.UTC(2026, 11, 6, 14, 10 + this.decisions++)).toISOString();
+    for (const client of this.clients.values()) {
+      if (client.status === "revoked" || client.status === "denied") continue;
+      client.status = status;
+      client.decidedAt = decidedAt;
+    }
   }
 
   storedCredential() {
@@ -99,33 +129,54 @@ export class Host implements ServerAccess {
     };
   }
 
-  private async answer(request: PinnedRequest, credential: string | undefined) {
-    if (request.path === "/api/protocol") return json(200, { ok: true, value: this.protocol });
-    if (request.path === "/api/client-access") {
-      const client = credential === undefined ? undefined : this.clients.get(credential);
-      return json(200, {
-        ok: true,
-        value: {
-          scope: "remote",
-          access: client ? { status: client.status, client } : { status: "none" },
-        },
-      });
+  private answer(request: PinnedRequest, credential: string | undefined): Promise<PinnedResponse> {
+    switch (request.path) {
+      case "/api/protocol":
+        return Promise.resolve(json(200, { ok: true, value: this.protocol }));
+      case "/api/client-access":
+        return this.scope(credential);
+      case "/api/run-navigation":
+      case "/api/client-access/disconnect":
+        return this.product(request.path, credential);
+      case "/api/client-access/phone-pairing":
+        return this.redeem(request);
+      default:
+        return Promise.resolve(this.grant(parsedInput(request)));
     }
-    const input = JSON.parse(request.body ?? "{}") as Partial<Record<string, string>>;
-    if (request.path === "/api/client-access/phone-pairing") {
-      if (this.holdRedeem) await this.holdRedeem;
-      if (!this.codes.delete(input.token ?? ""))
-        return json(401, {
-          ok: false,
-          error: {
-            code: "unauthorized",
-            message:
-              "This pairing code expired or was already used. Choose New code on the AgentEasel host and scan again.",
-            issues: [],
-          },
-        });
+  }
+
+  private async scope(credential: string | undefined) {
+    const client = credential === undefined ? undefined : this.clients.get(credential);
+    const reply = json(200, {
+      ok: true,
+      value: {
+        scope: "remote",
+        access: client ? { status: client.status, client } : { status: "none" },
+      },
+    });
+    if (this.holdScope) await this.holdScope;
+    return reply;
+  }
+
+  private async redeem(request: PinnedRequest) {
+    const input = parsedInput(request);
+    if (this.holdRedeem) await this.holdRedeem;
+    return this.codes.delete(input.token ?? "")
+      ? this.grant(input)
+      : unauthorized(
+          "This pairing code expired or was already used. Choose New code on the AgentEasel host and scan again.",
+        );
+  }
+
+  private async product(path: string, credential: string | undefined) {
+    if (path === "/api/run-navigation" && this.holdProduct) await this.holdProduct;
+    const client = credential === undefined ? undefined : this.clients.get(credential);
+    if (this.refusing || client?.status !== "approved") {
+      this.onRefusal?.();
+      return unauthorized(UNAUTHORIZED[client?.status ?? "none"]);
     }
-    return this.grant(input);
+    if (path === "/api/client-access/disconnect") client.status = "revoked";
+    return json(200, { ok: true, value: path === "/api/run-navigation" ? [] : client });
   }
 
   private grant(input: Partial<Record<string, string>>) {
@@ -135,6 +186,7 @@ export class Host implements ServerAccess {
       label: input.label ?? "",
       platform: input.platform as ClientPlatform,
       status: "pending",
+      decidedAt: null,
     };
     this.clients.set(credential, client);
     return json(201, { ok: true, value: { client, credential } });

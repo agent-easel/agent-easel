@@ -96,6 +96,14 @@ export const makeClientAccess = Effect.gen(function* () {
       return row && secretMatches(row, parsed.secret) ? row : undefined;
     });
 
+  const approvedRow = (credential: string) =>
+    Effect.gen(function* () {
+      const row = yield* find(credential);
+      return row?.status === "approved"
+        ? { ok: true as const, value: row }
+        : failure("unauthorized", unauthorizedMessage[row?.status ?? "none"]);
+    });
+
   const decide = (
     id: string,
     from: readonly ClientAccessStatus[],
@@ -166,9 +174,9 @@ export const makeClientAccess = Effect.gen(function* () {
         Result<FactoryClient>,
         never
       > {
-        const row = yield* find(credential);
-        if (row?.status !== "approved")
-          return failure("unauthorized", unauthorizedMessage[row?.status ?? "none"]);
+        const approved = yield* approvedRow(credential);
+        if (!approved.ok) return approved;
+        const row = approved.value;
         const seen = yield* now;
         if (
           row.last_seen_at === null ||
@@ -180,6 +188,21 @@ export const makeClientAccess = Effect.gen(function* () {
           return { ok: true, value: { ...toClient(row), lastSeenAt: seen } };
         }
         return { ok: true, value: toClient(row) };
+      }),
+    disconnectClient: (credential: string) =>
+      Effect.gen(function* (): Generator<
+        Effect.Effect<unknown, unknown>,
+        Result<FactoryClient>,
+        never
+      > {
+        const approved = yield* approvedRow(credential);
+        if (!approved.ok) return approved;
+        return yield* decide(
+          approved.value.id,
+          ["approved"],
+          "revoked",
+          "This client is no longer approved.",
+        );
       }),
     listClients: () =>
       Effect.gen(function* (): Generator<

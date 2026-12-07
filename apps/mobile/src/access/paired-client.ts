@@ -1,6 +1,25 @@
 import type { OperationDefinition, OperationOutput } from "@agent-easel/contracts";
-import { callOperation, type CallOptions, type ServerEndpoint } from "./pinned-client.ts";
+import {
+  callOperation,
+  OperationFailure,
+  type CallOptions,
+  type ServerEndpoint,
+} from "./pinned-client.ts";
 import { AccessFailure, type ServerAccess } from "./server-access.ts";
+
+export type PairedRejection = (pairing: string) => Promise<void>;
+
+let rejection: PairedRejection | undefined;
+
+export function watchPairedRejections(watcher: PairedRejection): () => void {
+  rejection = watcher;
+  return () => {
+    if (rejection === watcher) rejection = undefined;
+  };
+}
+
+const refused = (cause: unknown) =>
+  cause instanceof OperationFailure && cause.error.code === "unauthorized";
 
 export async function callPaired<D extends OperationDefinition>(
   access: ServerAccess,
@@ -22,6 +41,8 @@ export async function callPaired<D extends OperationDefinition>(
         unreachable ??= cause;
         continue;
       }
+      if (refused(cause) && (options.credential ?? "attach") === "attach")
+        void rejection?.(stored.record).catch(() => undefined);
       throw cause;
     }
   }

@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PairingSession, type PairingState } from "../src/access/pairing-session.ts";
+import { PairingSession } from "../src/access/pairing-session.ts";
 import { Host } from "./support/host.ts";
-
-const TOKEN = "q7Lr0d3HcW2b8tZgK5pXvN1mYsE4aJ6uF9iO0eR3TyU";
-const PINNED = "72BD".repeat(16).match(/../g)!.join(":");
-const OTHER = "11AA".repeat(16).match(/../g)!.join(":");
-const LAN = "https://192.168.1.20:4312";
-const TAILNET = "https://studio-mac.local:4312";
-
-const link = (addresses: readonly string[], token = TOKEN) =>
-  `agenteasel://pair?${addresses.map((address) => `address=${encodeURIComponent(address)}`).join("&")}&fingerprint=${PINNED.replaceAll(":", "")}&token=${token}`;
+import {
+  LAN,
+  OTHER,
+  PINNED,
+  TAILNET,
+  TOKEN,
+  link,
+  settled,
+  until,
+} from "./support/pairing-harness.ts";
 
 function session(host: Host) {
   const ticks: (() => void)[] = [];
@@ -33,13 +34,6 @@ function session(host: Host) {
 
 const sentBody = (host: Host, index: number): unknown =>
   JSON.parse(host.received.at(index)?.body ?? "null");
-
-const settled = () => new Promise((resolve) => setImmediate(resolve));
-
-async function until(pairing: PairingSession, step: PairingState["step"]) {
-  for (let attempt = 0; attempt < 50 && pairing.state.step !== step; attempt++) await settled();
-  return pairing.state;
-}
 
 await test("a pairing payload redeems the code over the pinned address and waits for approval", async () => {
   // Arrange
@@ -85,12 +79,16 @@ await test("approval on the computer keeps the stored credential and pairs the p
     step: "paired",
     server: { name: "192.168.1.20", address: "192.168.1.20:4312" },
     label: "iPhone 17",
+    origins: [LAN],
+    pairedAt: "2026-12-06T14:10:00.000Z",
   });
   assert.equal(host.storedCredential(), "credential-1");
   assert.deepEqual(JSON.parse((await host.stored())!.record), {
     server: { name: "192.168.1.20", address: "192.168.1.20:4312" },
     label: "iPhone 17",
     status: "approved",
+    clientId: "client-1",
+    pairedAt: "2026-12-06T14:10:00.000Z",
   });
   assert.deepEqual(
     host.received.slice(2).map(({ path, credential }) => `${path} ${credential}`),
@@ -252,7 +250,7 @@ await test("a server older than the phone requires is refused before the code is
   assert.deepEqual(state, {
     step: "failed",
     message:
-      "The server speaks AgentEasel protocol 28; this client requires at least 29. Update the AgentEasel server on its host.",
+      "The server speaks AgentEasel protocol 28; this client requires at least 30. Update the AgentEasel server on its host.",
     canRetry: false,
   });
   assert.deepEqual(
@@ -376,6 +374,8 @@ await test("a phone restarted while waiting resumes waiting, and an approved pho
     step: "paired",
     server: { name: "192.168.1.20", address: "192.168.1.20:4312" },
     label: "iPhone 17",
+    origins: [LAN],
+    pairedAt: "2026-12-06T14:10:00.000Z",
   });
 });
 

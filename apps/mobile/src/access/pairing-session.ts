@@ -2,9 +2,11 @@ import {
   clientAccessOperations,
   clientAccessServerOperations,
   type ClientAccessStatus,
+  type FactoryClient,
   type PhonePairingPayload,
 } from "@agent-easel/contracts";
 import { FACTORY_PROTOCOL, protocolCompatibility } from "@agent-easel/domain-validation";
+import { callPaired } from "./paired-client.ts";
 import {
   callOperation,
   OperationFailure,
@@ -12,6 +14,7 @@ import {
   UnexpectedReply,
   type ServerEndpoint,
 } from "./pinned-client.ts";
+import type { PairingScope } from "./pairing-scope.ts";
 import { readPairingInput } from "./pairing-input.ts";
 import { AccessFailure, type ServerAccess } from "./server-access.ts";
 
@@ -30,6 +33,8 @@ interface PairingRecord {
   readonly server: PairedServer;
   readonly label: string;
   readonly status: "pending" | "approved";
+  readonly clientId?: string;
+  readonly pairedAt?: string;
 }
 
 export type PairingState =
@@ -43,10 +48,17 @@ export type PairingState =
     }
   | { readonly step: "failed"; readonly message: string; readonly canRetry: boolean }
   | { readonly step: "waiting"; readonly server: PairedServer; readonly label: string }
-  | { readonly step: "paired"; readonly server: PairedServer; readonly label: string };
+  | {
+      readonly step: "paired";
+      readonly server: PairedServer;
+      readonly label: string;
+      readonly origins: readonly string[];
+      readonly pairedAt?: string;
+    };
 
 export interface PairingOptions {
   readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
+  readonly scope?: PairingScope;
 }
 
 interface Attempt {
@@ -61,6 +73,11 @@ const ended: Partial<Record<ClientAccessStatus | "none", string>> = {
   revoked: "Your computer removed this phone. Pair it again from Settings → Devices & access.",
   none: "Your computer no longer has this request. Pair the phone again.",
 };
+
+export const DISCONNECTED_MESSAGE = "This phone was disconnected on your computer.";
+
+const DISCONNECT_UNCONFIRMED =
+  "This phone is disconnected. Your computer could not confirm it, so remove it in Settings → Devices & access.";
 
 const UNTRUSTED =
   "The server's certificate does not match the pairing code. Nothing was sent. Check that you scanned the code on your own computer.";
@@ -106,6 +123,16 @@ function parseRecord(text: string): PairingRecord | undefined {
   }
 }
 
+function paired(record: PairingRecord, origins: readonly string[]): PairingState {
+  return {
+    step: "paired",
+    server: record.server,
+    label: record.label,
+    origins,
+    ...(record.pairedAt === undefined ? {} : { pairedAt: record.pairedAt }),
+  };
+}
+
 const isIpAddress = (host: string) => /^[\d.]+$/.test(host) || host.startsWith("[");
 
 function serverOf(addresses: readonly string[], used: string): PairedServer {
@@ -125,6 +152,7 @@ export class PairingSession {
   private settled: Promise<void> = Promise.resolve();
   private lastInput = "";
   private confirming: ServerEndpoint | undefined;
+  private readonly rejections = new Map<string, Promise<void>>();
 
   constructor(access: ServerAccess, options: PairingOptions) {
     this.access = access;
@@ -141,7 +169,9 @@ export class PairingSession {
   }
 
   private set(state: PairingState) {
+    const crossing = this.current_.step === "paired" || state.step === "paired";
     this.current_ = state;
+    if (crossing) this.options.scope?.advance();
     for (const listener of this.listeners) listener();
   }
 
@@ -153,7 +183,7 @@ export class PairingSession {
       return;
     }
     if (record.status === "approved") {
-      this.set({ step: "paired", server: record.server, label: record.label });
+      this.set(paired(record, stored.origins));
       return;
     }
     const pending: Pending = { origins: stored.origins, fingerprint: stored.fingerprint, record };
@@ -317,7 +347,9 @@ export class PairingSession {
     await this.awaitApproval(attempt, pending);
   }
 
-  private async recheck(pending: Pending): Promise<ClientAccessStatus | "none" | undefined> {
+  private async recheck(
+    pending: Pick<Pending, "origins" | "fingerprint">,
+  ): Promise<{ status: ClientAccessStatus | "none"; client?: FactoryClient } | undefined> {
     for (const origin of pending.origins) {
       try {
         const scope = await callOperation(
@@ -326,7 +358,8 @@ export class PairingSession {
           clientAccessServerOperations.getClientScope,
           { credential: "attach" },
         );
-        return scope.scope === "remote" ? scope.access.status : "none";
+        if (scope.scope !== "remote" || scope.access.status === "none") return { status: "none" };
+        return { status: scope.access.status, client: scope.access.client };
       } catch (cause) {
         if (!(cause instanceof AccessFailure && cause.kind === "unreachable")) throw cause;
       }
@@ -338,26 +371,86 @@ export class PairingSession {
     while (this.current(attempt)) {
       await this.options.wait(APPROVAL_RECHECK_MS, attempt.abort.signal);
       if (!this.current(attempt)) return;
-      const status = await this.recheck(pending);
+      const checked = await this.recheck(pending);
       if (!this.current(attempt)) return;
-      if (status !== undefined && status !== "pending")
-        return this.settle(attempt, pending.record, status);
+      if (checked !== undefined && checked.status !== "pending")
+        return this.settle(attempt, pending, checked.status, checked.client);
     }
   }
 
   private async settle(
     attempt: Attempt,
-    record: PairingRecord,
+    pending: Pending,
     status: ClientAccessStatus | "none",
+    client: FactoryClient | undefined,
   ) {
     if (status !== "approved") {
       await this.access.forget();
       this.set({ step: "idle", message: ended[status]! });
       return;
     }
-    const approved: PairingRecord = { ...record, status: "approved" };
+    const approved: PairingRecord = {
+      ...pending.record,
+      status: "approved",
+      ...(client ? { clientId: client.id } : {}),
+      ...(client?.decidedAt ? { pairedAt: client.decidedAt } : {}),
+    };
     if (!(await this.access.updateRecord(JSON.stringify(approved)))) return;
-    if (this.current(attempt))
-      this.set({ step: "paired", server: record.server, label: record.label });
+    if (this.current(attempt)) this.set(paired(approved, pending.origins));
+  }
+
+  private async holds(pairing: string) {
+    return this.current_.step === "paired" && (await this.access.stored())?.record === pairing;
+  }
+
+  private leave(pairing: string, message?: string) {
+    const left = this.settled.then(async () => {
+      if (!(await this.holds(pairing))) return;
+      this.end();
+      await this.access.forget();
+      this.set(message === undefined ? { step: "idle" } : { step: "idle", message });
+    });
+    this.settled = left.catch(() => undefined);
+    return left;
+  }
+
+  async disconnect() {
+    const pairing = (await this.access.stored())?.record;
+    if (this.current_.step !== "paired" || pairing === undefined) return;
+    let message: string | undefined;
+    try {
+      await callPaired(this.access, clientAccessServerOperations.disconnectClient);
+    } catch (cause) {
+      const ended = cause instanceof OperationFailure && cause.error.code === "unauthorized";
+      if (!ended) message = DISCONNECT_UNCONFIRMED;
+    }
+    await this.leave(pairing, message);
+  }
+
+  async verify() {
+    const stored = await this.access.stored();
+    if (stored) await this.credentialRejected(stored.record);
+  }
+
+  credentialRejected(pairing: string): Promise<void> {
+    const known = this.rejections.get(pairing);
+    if (known) return known;
+    const checking = this.revoked(pairing).finally(() => this.rejections.delete(pairing));
+    this.rejections.set(pairing, checking);
+    return checking;
+  }
+
+  private async revoked(pairing: string) {
+    const stored = await this.access.stored();
+    if (!stored || !(await this.holds(pairing))) return;
+    let checked: Awaited<ReturnType<PairingSession["recheck"]>>;
+    try {
+      checked = await this.recheck(stored);
+    } catch {
+      return;
+    }
+    if (checked === undefined || checked.status === "approved" || checked.status === "pending")
+      return;
+    await this.leave(pairing, DISCONNECTED_MESSAGE);
   }
 }

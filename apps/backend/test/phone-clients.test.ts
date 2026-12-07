@@ -110,3 +110,61 @@ it("a revoked phone is refused every read", async (c) => {
     refused,
   ]);
 });
+
+it("a phone that disconnects itself loses only its own access", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const leaving = await server.approvedPhone("iPhone 17", "ios");
+  const staying = await server.approvedPhone("Pixel 10", "android");
+
+  // Act
+  const disconnected = await leaving.send<FactoryClient>("POST", "/api/client-access/disconnect");
+
+  // Assert
+  expect(disconnected).toMatchObject({
+    status: 200,
+    body: { ok: true, value: { id: leaving.id, kind: "phone", status: "revoked" } },
+  });
+  expect(await leaving.send("GET", "/api/run-navigation")).toMatchObject({
+    status: 401,
+    body: { ok: false, error: { code: "unauthorized", message: expect.stringMatching(/revoked/) } },
+  });
+  expect(await leaving.send("GET", "/api/client-access")).toMatchObject({
+    body: { ok: true, value: { scope: "remote", access: { status: "revoked" } } },
+  });
+  expect(await staying.send("GET", "/api/run-navigation")).toMatchObject({
+    status: 200,
+    body: { ok: true, value: [] },
+  });
+  const listed = await server.host<readonly FactoryClient[]>("GET", "/api/host/clients");
+  assert(listed.body.ok);
+  expect(Object.fromEntries(listed.body.value.map(({ id, status }) => [id, status]))).toStrictEqual(
+    {
+      [leaving.id]: "revoked",
+      [staying.id]: "approved",
+    },
+  );
+});
+
+it("disconnecting needs the caller's own approved credential", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const waiting = server.phone("ios");
+  await waiting.requestAccess("iPhone 17");
+  const anonymous = server.phone("android");
+  const approved = await server.approvedPhone("Pixel 10", "android");
+
+  // Act
+  const replies = await Promise.all([
+    waiting.send("POST", "/api/client-access/disconnect"),
+    anonymous.send("POST", "/api/client-access/disconnect"),
+    server.host("POST", "/api/client-access/disconnect"),
+  ]);
+
+  // Assert
+  expect(replies.map(({ status }) => status)).toStrictEqual([401, 401, 404]);
+  expect(await approved.send("GET", "/api/run-navigation")).toMatchObject({ status: 200 });
+  const listed = await server.host<readonly FactoryClient[]>("GET", "/api/host/clients");
+  assert(listed.body.ok);
+  expect(listed.body.value.find(({ id }) => id === waiting.id)?.status).toBe("pending");
+});
