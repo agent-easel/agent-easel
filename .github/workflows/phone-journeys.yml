@@ -16,7 +16,7 @@ permissions:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +43,15 @@ jobs:
               console.log(phone.udid);')
           xcrun simctl bootstatus "$udid" -b
           echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
+      - name: Prepare the iOS automation runner
+        run: |
+          agent_device=$(node --experimental-import-meta-resolve --input-type=module -e '
+            const mobile = import.meta.resolve("@e2e-dev/mobile");
+            const agentDevice = import.meta.resolve("agent-device", mobile);
+            console.log(new URL("../../bin/agent-device.mjs", agentDevice).pathname);
+          ')
+          node "$agent_device" prepare ios-runner --platform ios --udid "$E2E_IOS_DEVICE" \
+            --session e2e-ios-0 --timeout 600000 --json
       - name: Check phone journeys on iOS
         run: pnpm exec e2e run --target ios tests/mobile-*.e2e.ts --retries 0 --trace retain-on-failure --output .e2e/ci/ios
       - name: Keep failure evidence
