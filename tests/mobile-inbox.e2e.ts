@@ -1,5 +1,11 @@
 import { expect } from "e2e";
-import { openRunRow, phoneOnly, revealPhoneText } from "./support/mobile.ts";
+import {
+  closePhoneApp,
+  openPhoneApp,
+  openRunRow,
+  phoneOnly,
+  revealPhoneText,
+} from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
 
 const ASKING = "Agent asked about empty-state wording";
@@ -10,14 +16,14 @@ const STOPPED = "Search result filters";
 test(
   "the phone remembers a Run it viewed across an app restart",
   { ...phoneOnly, timeout: 300_000 },
-  async ({ app, device, pairPhone, screen }) => {
+  async ({ app, device, pairPhone, platform, screen }) => {
     await pairPhone();
     await expect(screen.getByText("NEW RESULTS · 1")).toBeVisible({ timeout: 60_000 });
 
     await openRunRow(screen, SETTLED);
 
-    await device.closeApp();
-    await app.open();
+    await closePhoneApp(device, platform);
+    await openPhoneApp(app, platform);
 
     await expect(screen.getByText("NEEDS YOU · 1")).toBeVisible({ timeout: 60_000 });
     await expect(screen.getByText("NEW RESULTS")).toBeHidden();

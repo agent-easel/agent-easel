@@ -77,8 +77,8 @@ export const worldTest = pairingLinkTest.extend<
     async ({ device, platform }, use) => useWorld(device, platform, use),
     { scope: "worker" },
   ],
-  pairPhone: async ({ app, openPairingLink, phoneWorld, screen }, use) => {
-    await use(() => pairPhoneTo(phoneWorld, app, screen, openPairingLink));
+  pairPhone: async ({ app, openPairingLink, phoneWorld, platform, screen }, use) => {
+    await use(() => pairPhoneTo(phoneWorld, app, platform, screen, openPairingLink));
   },
 });
 
@@ -90,7 +90,7 @@ export const offlineWorldTest = pairingLinkTest.extend<
     async ({ device, platform }, use) => useWorld(device, platform, use),
     { scope: "worker" },
   ],
-  pairPhone: async ({ app, openPairingLink, phoneOffline, screen }, use) => {
-    await use(() => pairPhoneTo(phoneOffline, app, screen, openPairingLink));
+  pairPhone: async ({ app, openPairingLink, phoneOffline, platform, screen }, use) => {
+    await use(() => pairPhoneTo(phoneOffline, app, platform, screen, openPairingLink));
   },
 });

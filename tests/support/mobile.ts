@@ -1,23 +1,46 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { basename } from "node:path";
-import type { Screen } from "e2e";
+import { promisify } from "node:util";
+import type { App, Screen } from "e2e";
 import { expect } from "e2e";
 import { test as device, type Device } from "@e2e-dev/mobile";
 
-export const reinstallPhone = async (device: Device, platform: string) => {
-  try {
-    await device.installApp(undefined, { reinstall: true });
-  } catch (error) {
-    if (
-      platform !== "ios" ||
-      !(error instanceof Error) ||
-      !/xcrun timed out after \d+ms/.test(error.message)
-    ) {
-      throw error;
+const execFileAsync = promisify(execFile);
+const XCRUN_TIMEOUT = /xcrun timed out after \d+ms/;
+const XCRUN_RETRY_PAUSE_MS = 1_000;
+const XCRUN_MAX_RETRIES = 2;
+
+const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export const retryIosXcrunTimeout = async <A>(
+  platform: string,
+  run: () => Promise<A>,
+): Promise<A> => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      if (
+        platform !== "ios" ||
+        attempt >= XCRUN_MAX_RETRIES ||
+        !(error instanceof Error) ||
+        !XCRUN_TIMEOUT.test(error.message)
+      ) {
+        throw error;
+      }
+      await waitMs(XCRUN_RETRY_PAUSE_MS);
     }
-    await device.installApp(undefined, { reinstall: true });
   }
 };
+
+export const reinstallPhone = (device: Device, platform: string) =>
+  retryIosXcrunTimeout(platform, () => device.installApp(undefined, { reinstall: true }));
+
+export const openPhoneApp = (app: App, platform: string) =>
+  retryIosXcrunTimeout(platform, () => app.open());
+
+export const closePhoneApp = (device: Device, platform: string) =>
+  retryIosXcrunTimeout(platform, () => device.closeApp());
 
 export const test = device.extend<{ freshPhone: void }, { androidBuild: void }>({
   androidBuild: [
@@ -85,7 +108,7 @@ export const backFromDetail = async (screen: Screen) => {
 };
 
 const adb = (deviceId: string, args: readonly string[]) =>
-  execFileSync("adb", ["-s", deviceId, ...args], { stdio: "ignore" });
+  execFileAsync("adb", ["-s", deviceId, ...args]);
 
 const PROMPT_PLACEHOLDER = "Describe what the Run should do…";
 
@@ -95,14 +118,18 @@ export const promptField = (screen: Screen) =>
     .or(screen.getByPlaceholder(PROMPT_PLACEHOLDER))
     .first();
 
-export const putPhotoInPhoneGallery = (platform: string, deviceId: string, photoPath: string) => {
+export const putPhotoInPhoneGallery = async (
+  platform: string,
+  deviceId: string,
+  photoPath: string,
+) => {
   if (platform === "ios") {
-    execFileSync("xcrun", ["simctl", "addmedia", deviceId, photoPath], { stdio: "ignore" });
+    await execFileAsync("xcrun", ["simctl", "addmedia", deviceId, photoPath]);
     return;
   }
   const onDevice = `/sdcard/DCIM/${basename(photoPath)}`;
-  adb(deviceId, ["push", photoPath, onDevice]);
-  adb(deviceId, [
+  await adb(deviceId, ["push", photoPath, onDevice]);
+  await adb(deviceId, [
     "shell",
     "am",
     "broadcast",

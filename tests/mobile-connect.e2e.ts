@@ -1,11 +1,11 @@
 import { expect } from "e2e";
-import { phoneOnly, test } from "./support/mobile.ts";
+import { openPhoneApp, phoneOnly, test } from "./support/mobile.ts";
 
 test(
   "an unpaired phone opens on Connect after the native splash",
   phoneOnly,
-  async ({ app, screen }) => {
-    await app.open();
+  async ({ app, platform, screen }) => {
+    await openPhoneApp(app, platform);
 
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
     await expect(

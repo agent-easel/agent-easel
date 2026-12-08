@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import type { App, Screen } from "e2e";
 import type { FactoryClient, PhonePairing, Result } from "../../packages/contracts/src/index.ts";
-import { test as phone } from "./mobile.ts";
+import { openPhoneApp, retryIosXcrunTimeout, test as phone } from "./mobile.ts";
 
 export async function startPhoneHost<A>(
   scriptPath: string,
@@ -142,7 +142,7 @@ const rateLimited = (screen: Screen) => screen.getByText(/Too many access reques
 export const pairingLinkTest = phone.extend<{ openPairingLink: (link: string) => Promise<void> }>({
   openPairingLink: async ({ device, platform, screen }, use) => {
     await use(async (link) => {
-      await device.openLink(link);
+      await retryIosXcrunTimeout(platform, () => device.openLink(link));
       if (platform !== "ios") return;
       const confirm = screen.getByRole("button", { name: "Open", exact: true });
       await confirm
@@ -167,10 +167,11 @@ const phoneIsUnpaired = async (screen: Screen) => {
 export async function pairPhoneTo(
   world: PhoneHostWorld,
   app: App,
+  platform: string,
   screen: Screen,
   openPairingLink: (link: string) => Promise<void>,
 ): Promise<void> {
-  await app.open();
+  await openPhoneApp(app, platform);
   if (!(await phoneIsUnpaired(screen))) return;
   const limited = rateLimited(screen);
   const waiting = waitingForApproval(screen);
@@ -183,7 +184,7 @@ export async function pairPhoneTo(
       return;
     }
     await waitMs(62_000);
-    await app.open();
+    await openPhoneApp(app, platform);
   }
   throw new Error("The host kept refusing this phone's access requests.");
 }

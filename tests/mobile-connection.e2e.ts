@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { phoneOnly, revealPhoneText } from "./support/mobile.ts";
+import { openPhoneApp, phoneOnly, revealPhoneText } from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
 
 const journey = { ...phoneOnly, timeout: 300_000 };
@@ -33,7 +33,7 @@ test(
 test(
   "Disconnect this phone ends its own access and returns to Connect",
   journey,
-  async ({ app, phoneWorld, pairPhone, screen }) => {
+  async ({ app, phoneWorld, pairPhone, platform, screen }) => {
     await pairPhone();
     await screen.getByRole("button", { name: "Settings" }).tap();
     await (await revealPhoneText(screen, "Disconnect this phone")).tap();
@@ -42,7 +42,7 @@ test(
     await expect(screen.getByText(REVOKED)).toBeHidden();
     expect(await phoneWorld.phoneStatus()).toBe("revoked");
 
-    await app.open();
+    await openPhoneApp(app, platform);
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible();
   },
 );

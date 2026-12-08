@@ -55,6 +55,14 @@ jobs:
               console.log(phone.udid);')
           xcrun simctl bootstatus "$udid" -b
           echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
+      - name: Warm up the iOS photo library
+        timeout-minutes: 10
+        run: |
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          photo="$dir/warmup.png"
+          node -e 'require("fs").writeFileSync(process.argv[1], Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64"))' "$photo"
+          xcrun simctl addmedia "$E2E_IOS_DEVICE" "$photo"
       - name: Prepare the iOS automation runner
         run: |
           prepare_runner() {

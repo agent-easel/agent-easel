@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { phoneOnly } from "./support/mobile.ts";
+import { openPhoneApp, phoneOnly } from "./support/mobile.ts";
 import { pairingTest as test } from "./support/phone-pairing.ts";
 
 const libraryTimeout = { ...phoneOnly, timeout: 240_000 };
@@ -15,7 +15,7 @@ test(
         ? expect(segment(name)).toBeSelected()
         : expect(segment(name)).toBeChecked();
 
-    await app.open();
+    await openPhoneApp(app, platform);
     const code = await pairingHost.newCode();
     await openPairingLink(code);
     await expect(screen.getByText("Waiting for approval…")).toBeVisible();

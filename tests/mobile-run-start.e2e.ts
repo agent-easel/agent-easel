@@ -17,7 +17,7 @@ const SHIPPED = "Fix the copy button";
 const REPLAYED_TITLE = "Copy the Run result to the phone's clipboard.";
 const AGAIN_NOTE = "Starting again sends this Run's own prompt and image bytes again.";
 
-const sheetTimeout = { ...phoneOnly, timeout: 300_000 };
+const sheetTimeout = { ...phoneOnly, timeout: 420_000 };
 
 test(
   "Start again replays the Run's prompt and re-stages the image bytes it was started with",
@@ -58,9 +58,9 @@ test(
   "the New Run sheet starts a Run with the typed prompt and a photo picked on the phone",
   sheetTimeout,
   async ({ app, device, pairPhone, phoneDetail, platform, screen }) => {
+    await putPhotoInPhoneGallery(platform, device.unstable_raw.deviceId, phoneDetail.photoPath);
     await pairPhone();
     await openPhoneList(screen);
-    putPhotoInPhoneGallery(platform, device.unstable_raw.deviceId, phoneDetail.photoPath);
     await openNewRunSheet(platform, screen);
 
     await expect(screen.getByText("FLOW")).toBeVisible();

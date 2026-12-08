@@ -104,7 +104,7 @@ export const detailTest = pairingLinkTest.extend<
     },
     { scope: "worker" },
   ],
-  pairPhone: async ({ app, openPairingLink, phoneDetail, screen }, use) => {
-    await use(() => pairPhoneTo(phoneDetail, app, screen, openPairingLink));
+  pairPhone: async ({ app, openPairingLink, phoneDetail, platform, screen }, use) => {
+    await use(() => pairPhoneTo(phoneDetail, app, platform, screen, openPairingLink));
   },
 });
