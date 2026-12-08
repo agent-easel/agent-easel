@@ -1,0 +1,35 @@
+{
+  "name": "@agent-easel/mobile",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "native:prepare": "nitro-ui prepare",
+    "start": "nitro-ui start",
+    "ios": "nitro-ui ios",
+    "android": "nitro-ui android",
+    "build:ios": "sh scripts/build-ios-simulator.sh",
+    "build:android": "nitro-ui android --build-only --release",
+    "test": "vp test run",
+    "typecheck": "pnpm native:prepare && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@agent-easel/contracts": "workspace:*",
+    "@agent-easel/domain-validation": "workspace:*",
+    "app-deviceaccess": "workspace:*",
+    "app-platformchrome": "workspace:*",
+    "nitro-ui-cli": "0.4.0",
+    "nitro-ui-core": "0.4.0",
+    "nitro-ui-glass": "0.4.0",
+    "nitro-ui-navigation": "0.4.0",
+    "nitro-ui-renderer": "0.4.0",
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "nitro-ui-testing-library": "0.1.0",
+    "typescript": "7.0.2",
+    "vite-plus": "1.7.0",
+    "vitest": "5.1.0"
+  }
+}

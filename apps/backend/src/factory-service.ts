@@ -394,6 +394,7 @@ export const makeFactoryService = (
             getClientAccess: (credential) => clients.getClientAccess(credential),
             getServerId: () => clients.getServerId(),
             authenticateClient: (credential) => clients.authenticateClient(credential),
+            disconnectClient: (credential) => clients.disconnectClient(credential),
             listClients: () => clients.listClients(),
             approveClient: (id) => clients.approveClient(id),
             denyClient: (id) => clients.denyClient(id),

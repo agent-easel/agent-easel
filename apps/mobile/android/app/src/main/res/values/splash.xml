@@ -1,0 +1,9 @@
+<resources>
+  <!-- MP · Splash · Android (Figma 911:1161): the mark in a card-coloured circle on the background. -->
+  <style name="SplashTheme" parent="Theme.SplashScreen.IconBackground">
+    <item name="windowSplashScreenBackground">@color/background</item>
+    <item name="windowSplashScreenIconBackgroundColor">@color/card</item>
+    <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+    <item name="postSplashScreenTheme">@style/NitroUITheme</item>
+  </style>
+</resources>

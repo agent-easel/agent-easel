@@ -1,0 +1,889 @@
+diff --git a/Sources/NitroUINavigation/HybridNavigationScreen.swift b/Sources/NitroUINavigation/HybridNavigationScreen.swift
+index 4f57d30cf4068244b6e737486e198e021a1b5325..1dbd418c2abe0f9b353b3f4bb390262400f69dc7 100644
+--- a/Sources/NitroUINavigation/HybridNavigationScreen.swift
++++ b/Sources/NitroUINavigation/HybridNavigationScreen.swift
+@@ -42,9 +42,20 @@ final class HybridNavigationScreen: HybridNavigationScreenSpec {
+ 
+   var title: String? {
+     get { return viewController.viewController.title }
+-    set { viewController.viewController.title = newValue }
++    set {
++      viewController.viewController.title = newValue
++      tabs?.tabItemChanged(self)
++    }
+   }
+ 
++  var tabBarRole: TabBarRole = .tab {
++    didSet {
++      if tabBarRole != oldValue { tabs?.screenRoleChanged() }
++    }
++  }
++
++  private var tabs: HybridNavigationTabs? { parentReference as? HybridNavigationTabs }
++
+   var headerTintColor: Double? {
+     didSet { needsHeaderTintUpdate = true }
+   }
+@@ -73,7 +84,10 @@ final class HybridNavigationScreen: HybridNavigationScreenSpec {
+ 
+   var tabBarBadge: String? {
+     get { return viewController.viewController.tabBarItem.badgeValue }
+-    set { viewController.viewController.tabBarItem.badgeValue = newValue }
++    set {
++      viewController.viewController.tabBarItem.badgeValue = newValue
++      tabs?.tabItemChanged(self)
++    }
+   }
+ 
+   var sheetAllowedDetents: [Double]? {
+@@ -106,6 +120,7 @@ final class HybridNavigationScreen: HybridNavigationScreenSpec {
+     if needsTabBarIconUpdate {
+       needsTabBarIconUpdate = false
+       try updateTabBarIcon()
++      tabs?.tabItemChanged(self)
+     }
+   }
+ 
+@@ -204,6 +219,7 @@ final class HybridNavigationScreen: HybridNavigationScreenSpec {
+         let image = try await promise.await()
+         guard let self, self.isTabBarIcon(loader) else { return }
+         item.image = image.uiImage
++        self.tabs?.tabItemChanged(self)
+       } catch {
+         UIErrorHandler.report(error)
+       }
+diff --git a/Sources/NitroUINavigation/HybridNavigationTabs.swift b/Sources/NitroUINavigation/HybridNavigationTabs.swift
+index 261bc62209f17ba4ab25d13182aa0fde731b2ac1..1935239f14cb6c457f9167ae5d3db9075909f1e6 100644
+--- a/Sources/NitroUINavigation/HybridNavigationTabs.swift
++++ b/Sources/NitroUINavigation/HybridNavigationTabs.swift
+@@ -15,6 +15,8 @@ final class HybridNavigationTabs: HybridNavigationTabsSpec {
+   private let delegate = TabBarControllerDelegate()
+   private var screens: [HybridNavigationScreen] = []
+   private var listeners: [UUID: any Callback<Double, Void>] = [:]
++  // The UITab of each screen. On iOS 18 and later the tab bar uses UIKit's tabs, which a search tab needs.
++  private var tabsByScreen: [ObjectIdentifier: AnyObject] = [:]
+ 
+   var selectedIndex: Double = 0 {
+     didSet { updateSelection() }
+@@ -24,6 +26,7 @@ final class HybridNavigationTabs: HybridNavigationTabsSpec {
+     try super.init()
+     tabBarController.delegate = delegate
+     delegate.onDidSelect = { [weak self] controller in self?.didSelect(controller) }
++    delegate.onDidSelectTab = { [weak self] index in self?.notifyTabSelected(index) }
+   }
+ 
+   func attachTo(parent: any HybridViewControllerSpec) throws {
+@@ -67,6 +70,7 @@ final class HybridNavigationTabs: HybridNavigationTabsSpec {
+ 
+   func removeChild(child: any HybridViewSpec) throws {
+     screens.removeAll { $0 === child }
++    tabsByScreen.removeValue(forKey: ObjectIdentifier(child))
+     child.parentReference = nil
+     updateControllers()
+   }
+@@ -80,19 +84,76 @@ final class HybridNavigationTabs: HybridNavigationTabsSpec {
+     return ListenerSubscription(remove: remove)
+   }
+ 
++  func screenRoleChanged() {
++    updateControllers()
++  }
++
++  func tabItemChanged(_ screen: HybridNavigationScreen) {
++    guard #available(iOS 18, *), let tab = tabsByScreen[ObjectIdentifier(screen)] as? UITab else { return }
++    sync(tab, from: screen)
++  }
++
+   private func updateControllers() {
+-    let controllers = screens.map { $0.viewController.viewController }
+-    tabBarController.setViewControllers(controllers, animated: false)
++    if #available(iOS 18, *) {
++      tabBarController.setTabs(screens.map(tab(for:)), animated: false)
++    } else {
++      let controllers = screens.map { $0.viewController.viewController }
++      tabBarController.setViewControllers(controllers, animated: false)
++    }
+     updateSelection()
+   }
+ 
++  @available(iOS 18, *)
++  private func tab(for screen: HybridNavigationScreen) -> UITab {
++    let key = ObjectIdentifier(screen)
++    let search = screen.tabBarRole == .search
++    if let existing = tabsByScreen[key] as? UITab, (existing is UISearchTab) == search {
++      return existing
++    }
++    let controller = screen.viewController.viewController
++    let tab: UITab
++    if search {
++      let searchTab = UISearchTab { _ in controller }
++      // iOS 27 shows a search tab as the separate, prominent button only when it activates search.
++      if #available(iOS 26, *) { searchTab.automaticallyActivatesSearch = true }
++      tab = searchTab
++    } else {
++      tab = UITab(title: "", image: nil, identifier: UUID().uuidString) { _ in controller }
++    }
++    sync(tab, from: screen)
++    tabsByScreen[key] = tab
++    return tab
++  }
++
++  // A search tab keeps the system's title and icon.
++  @available(iOS 18, *)
++  private func sync(_ tab: UITab, from screen: HybridNavigationScreen) {
++    let controller = screen.viewController.viewController
++    let item = controller.tabBarItem
++    if !(tab is UISearchTab) {
++      tab.title = item?.title ?? controller.title ?? ""
++      tab.image = item?.image
++    }
++    tab.badgeValue = item?.badgeValue
++  }
++
+   private func updateSelection() {
+-    tabBarController.selectedIndex = Int(selectedIndex)
++    let index = Int(selectedIndex)
++    if #available(iOS 18, *), !tabBarController.tabs.isEmpty {
++      guard tabBarController.tabs.indices.contains(index) else { return }
++      tabBarController.selectedTab = tabBarController.tabs[index]
++      return
++    }
++    tabBarController.selectedIndex = index
+   }
+ 
+   private func didSelect(_ controller: UIViewController) {
+     // UIKit's More tab, shown past five tabs, is not one of the screens.
+     guard let index = tabBarController.viewControllers?.firstIndex(of: controller) else { return }
++    notifyTabSelected(index)
++  }
++
++  private func notifyTabSelected(_ index: Int) {
+     let currentListeners = Array(listeners.values)
+     let indexValue = Double(index)
+     for listener in currentListeners {
+diff --git a/Sources/NitroUINavigation/TabBarControllerDelegate.swift b/Sources/NitroUINavigation/TabBarControllerDelegate.swift
+index 9e39f1949944bed3e819cda9196c84540c69ef84..a0187550e5055e97991727283257fd32c1fb4b7d 100644
+--- a/Sources/NitroUINavigation/TabBarControllerDelegate.swift
++++ b/Sources/NitroUINavigation/TabBarControllerDelegate.swift
+@@ -2,9 +2,18 @@ internal import UIKit
+ 
+ final class TabBarControllerDelegate: NSObject, UITabBarControllerDelegate {
+   var onDidSelect: ((UIViewController) -> Void)?
++  var onDidSelectTab: ((Int) -> Void)?
+ 
+   func tabBarController(_ tabBarController: UITabBarController,
+                         didSelect viewController: UIViewController) {
+     onDidSelect?(viewController)
+   }
++
++  @available(iOS 18, *)
++  func tabBarController(_ tabBarController: UITabBarController,
++                        didSelectTab selectedTab: UITab,
++                        previousTab: UITab?) {
++    guard let index = tabBarController.tabs.firstIndex(where: { $0 === selectedTab }) else { return }
++    onDidSelectTab?(index)
++  }
+ }
+diff --git a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationScreen.kt b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationScreen.kt
+index 2a0023b4dd77ffa14bec59ab2cd2d76bc5f9a027..8477205ad648f059207d04378c36bc1b7da07dbb 100644
+--- a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationScreen.kt
++++ b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationScreen.kt
+@@ -76,6 +76,12 @@ class HybridNavigationScreen private constructor(private val controller: HybridV
+       field = value
+     }
+ 
++  override var tabBarRole: TabBarRole = TabBarRole.TAB
++    set(value) {
++      require(value == TabBarRole.TAB) { "The search tab role is only available on iOS. Material 3 has no search tab, so show search in the top app bar." }
++      field = value
++    }
++
+   internal var tabBarIconDrawable: Drawable? = null
+     private set
+ 
+diff --git a/nitrogen/generated/android/NitroUINavigation+autolinking.cmake b/nitrogen/generated/android/NitroUINavigation+autolinking.cmake
+index d8b9f36aa16c0b26e17ac3aea67a6436f15cfa35..3d2fa2c011f3b64e4b752cbc37329e8c676940d4 100644
+--- a/nitrogen/generated/android/NitroUINavigation+autolinking.cmake
++++ b/nitrogen/generated/android/NitroUINavigation+autolinking.cmake
+@@ -32,6 +32,7 @@ target_sources(NitroUINavigation PRIVATE
+   "${CMAKE_CURRENT_LIST_DIR}/../android/c++/JSplitBehavior.cpp"
+   "${CMAKE_CURRENT_LIST_DIR}/../android/c++/JSplitDisplayMode.cpp"
+   "${CMAKE_CURRENT_LIST_DIR}/../android/c++/JTabBarImage.cpp"
++  "${CMAKE_CURRENT_LIST_DIR}/../android/c++/JTabBarRole.cpp"
+   "${CMAKE_CURRENT_LIST_DIR}/../shared/c++/NitroUINavigationCxxModule.cpp"
+ )
+ 
+diff --git a/nitrogen/generated/android/c++/JHybridNavigationScreenSpec.cpp b/nitrogen/generated/android/c++/JHybridNavigationScreenSpec.cpp
+index c26c8fcfee272ff60c705de7b02c7f89d820495d..43e297db225e6e895e3d83f2bfc617b846edb642 100644
+--- a/nitrogen/generated/android/c++/JHybridNavigationScreenSpec.cpp
++++ b/nitrogen/generated/android/c++/JHybridNavigationScreenSpec.cpp
+@@ -24,6 +24,7 @@
+ #include <NitroUINavigation/private/JTabBarImage.hpp>
+ #include <NitroUIRenderer/private/JHybridImageSpec.hpp>
+ #include <NitroUIRenderer/private/JHybridImageLoaderSpec.hpp>
++#include <NitroUINavigation/private/JTabBarRole.hpp>
+ #include <NitroModules/JNIConverter+Array.hpp>
+ #include <NitroModules/JSIConverter+JPrimitiveArray.hpp>
+ #include <memory>
+@@ -51,6 +52,7 @@ namespace margelo::nitro::navigation {
+       clazz.registerHybridProperty("tabBarImage", &JHybridNavigationScreenSpec::getTabBarImage, &JHybridNavigationScreenSpec::setTabBarImage);
+       clazz.registerHybridProperty("tabBarSFSymbol", &JHybridNavigationScreenSpec::getTabBarSFSymbol, &JHybridNavigationScreenSpec::setTabBarSFSymbol);
+       clazz.registerHybridProperty("tabBarBadge", &JHybridNavigationScreenSpec::getTabBarBadge, &JHybridNavigationScreenSpec::setTabBarBadge);
++      clazz.registerHybridProperty("tabBarRole", &JHybridNavigationScreenSpec::getTabBarRole, &JHybridNavigationScreenSpec::setTabBarRole);
+       clazz.registerHybridProperty("sheetAllowedDetents", &JHybridNavigationScreenSpec::getSheetAllowedDetents, &JHybridNavigationScreenSpec::setSheetAllowedDetents);
+       clazz.registerHybridProperty("sheetInitialDetentIndex", &JHybridNavigationScreenSpec::getSheetInitialDetentIndex, &JHybridNavigationScreenSpec::setSheetInitialDetentIndex);
+       clazz.registerHybridProperty("sheetGrabberVisible", &JHybridNavigationScreenSpec::getSheetGrabberVisible, &JHybridNavigationScreenSpec::setSheetGrabberVisible);
+@@ -189,6 +191,15 @@ namespace margelo::nitro::navigation {
+     static const auto __method = CxxPart::getClass()->getNonvirtualMethod<void(jni::alias_ref<JOptional<jni::JString>> /* tabBarBadge */)>("setTabBarBadge");
+     __method(_javaPart, CxxPart::getClass(), tabBarBadge);
+   }
++  jni::local_ref<JTabBarRole> JHybridNavigationScreenSpec::getTabBarRole() {
++    static const auto __method = CxxPart::getClass()->getNonvirtualMethod<jni::local_ref<JTabBarRole>()>("getTabBarRole");
++    auto __result = __method(_javaPart, CxxPart::getClass());
++    return __result;
++  }
++  void JHybridNavigationScreenSpec::setTabBarRole(const jni::local_ref<JTabBarRole>& tabBarRole) {
++    static const auto __method = CxxPart::getClass()->getNonvirtualMethod<void(jni::alias_ref<JTabBarRole> /* tabBarRole */)>("setTabBarRole");
++    __method(_javaPart, CxxPart::getClass(), tabBarRole);
++  }
+   jni::local_ref<JOptional<jni::JArrayDouble>> JHybridNavigationScreenSpec::getSheetAllowedDetents() {
+     static const auto __method = CxxPart::getClass()->getNonvirtualMethod<jni::local_ref<JOptional<jni::JArrayDouble>>()>("getSheetAllowedDetents");
+     auto __result = __method(_javaPart, CxxPart::getClass());
+diff --git a/nitrogen/generated/android/c++/JTabBarRole.cpp b/nitrogen/generated/android/c++/JTabBarRole.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d7caddafd9c9069675757b347dd89e432717984
+--- /dev/null
++++ b/nitrogen/generated/android/c++/JTabBarRole.cpp
+@@ -0,0 +1,52 @@
++///
++/// JTabBarRole.cpp
++/// This file was generated by nitrogen. DO NOT MODIFY THIS FILE.
++/// https://github.com/margelo/nitro
++/// Copyright © Marc Rousavy @ Margelo
++///
++
++#include <NitroUINavigation/private/JTabBarRole.hpp>
++#include <NitroModules/NitroHash.hpp>
++#include <NitroModules/NumberUtils.hpp>
++#include <NitroModules/JSIString.hpp>
++
++namespace margelo::nitro {
++
++  jni::local_ref<margelo::nitro::navigation::JTabBarRole> JSIConverter<jni::local_ref<margelo::nitro::navigation::JTabBarRole>>::fromJSI(jsi::Runtime& runtime, const jsi::Value& value) {
++    return margelo::nitro::navigation::JTabBarRole::fromValue(valueFromJSI(runtime, value));
++  }
++
++  jni::alias_ref<margelo::nitro::navigation::JTabBarRole> JSIConverter<jni::alias_ref<margelo::nitro::navigation::JTabBarRole>>::fromJSI(jsi::Runtime& runtime, const jsi::Value& value) {
++    return margelo::nitro::navigation::JTabBarRole::borrowedFromValue(valueFromJSI(runtime, value));
++  }
++
++  int32_t JSIConverter<jni::local_ref<margelo::nitro::navigation::JTabBarRole>>::valueFromJSI(jsi::Runtime& runtime, const jsi::Value& value) {
++    const auto string = value.asString(runtime).utf8(runtime);
++    switch (hashString(string)) {
++      case hashString("tab"): return 0;
++      case hashString("search"): return 1;
++      default: [[unlikely]]
++        throw std::invalid_argument("Cannot convert \"" + string + "\" to enum TabBarRole - invalid value!");
++    }
++  }
++
++  jsi::Value JSIConverter<jni::local_ref<margelo::nitro::navigation::JTabBarRole>>::toJSI(jsi::Runtime& runtime, jni::alias_ref<margelo::nitro::navigation::JTabBarRole> value) {
++    switch (value->value()) {
++      case 0: return createJSIString<"tab">(runtime);
++      case 1: return createJSIString<"search">(runtime);
++      default: [[unlikely]]
++        throw std::invalid_argument("Cannot convert TabBarRole to JS - invalid value: " + std::to_string(value->value()) + "!");
++    }
++  }
++
++  bool JSIConverter<jni::local_ref<margelo::nitro::navigation::JTabBarRole>>::canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
++    if (!value.isString()) return false;
++    const auto string = value.getString(runtime).utf8(runtime);
++    switch (hashString(string)) {
++      case hashString("tab"): return true;
++      case hashString("search"): return true;
++      default: return false;
++    }
++  }
++
++} // namespace margelo::nitro
+diff --git a/nitrogen/generated/android/c++/include/NitroUINavigation/private/JHybridNavigationScreenSpec.hpp b/nitrogen/generated/android/c++/include/NitroUINavigation/private/JHybridNavigationScreenSpec.hpp
+index 32fad4470599418f12490fa86bd71fc170933c30..8dabe2c82793dba1b9f34ff844df3b0b624539de 100644
+--- a/nitrogen/generated/android/c++/include/NitroUINavigation/private/JHybridNavigationScreenSpec.hpp
++++ b/nitrogen/generated/android/c++/include/NitroUINavigation/private/JHybridNavigationScreenSpec.hpp
+@@ -30,6 +30,7 @@
+ #include <NitroUINavigation/private/JTabBarImage.hpp>
+ #include <NitroUIRenderer/private/JHybridImageSpecJavaPart.hpp>
+ #include <NitroUIRenderer/private/JHybridImageLoaderSpecJavaPart.hpp>
++#include <NitroUINavigation/private/JTabBarRole.hpp>
+ #include <NitroModules/JNIConverter+Array.hpp>
+ #include <NitroModules/JSIConverter+JPrimitiveArray.hpp>
+ #include <NitroUINavigation/private/JHybridNavigationScreenSpec.hpp>
+@@ -103,6 +104,8 @@ namespace margelo::nitro::navigation {
+     void setTabBarSFSymbol(const jni::local_ref<JOptional<jni::JString>>& tabBarSFSymbol);
+     jni::local_ref<JOptional<jni::JString>> getTabBarBadge();
+     void setTabBarBadge(const jni::local_ref<JOptional<jni::JString>>& tabBarBadge);
++    jni::local_ref<JTabBarRole> getTabBarRole();
++    void setTabBarRole(const jni::local_ref<JTabBarRole>& tabBarRole);
+     jni::local_ref<JOptional<jni::JArrayDouble>> getSheetAllowedDetents();
+     void setSheetAllowedDetents(const jni::local_ref<JOptional<jni::JArrayDouble>>& sheetAllowedDetents);
+     jni::local_ref<JOptional<jni::JDouble>> getSheetInitialDetentIndex();
+diff --git a/nitrogen/generated/android/c++/include/NitroUINavigation/private/JTabBarRole.hpp b/nitrogen/generated/android/c++/include/NitroUINavigation/private/JTabBarRole.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..144def9d5421d8890b68a3704f037ed60a8cd23d
+--- /dev/null
++++ b/nitrogen/generated/android/c++/include/NitroUINavigation/private/JTabBarRole.hpp
+@@ -0,0 +1,72 @@
++///
++/// JTabBarRole.hpp
++/// This file was generated by nitrogen. DO NOT MODIFY THIS FILE.
++/// https://github.com/margelo/nitro
++/// Copyright © Marc Rousavy @ Margelo
++///
++
++#pragma once
++
++#include <fbjni/fbjni.h>
++#include <NitroModules/JSIConverter.hpp>
++#include <stdexcept>
++
++namespace margelo::nitro::navigation {
++
++  namespace jni = facebook::jni;
++
++  /** JNI access to the Kotlin enum TabBarRole. */
++  struct JTabBarRole final : public jni::JavaClass<JTabBarRole> {
++    static constexpr auto kJavaDescriptor = "Lcom/margelo/nitro/navigation/TabBarRole;";
++
++    int32_t value() const {
++      static const auto field = javaClassStatic()->getField<jint>("value");
++      return getFieldValue(field);
++    }
++
++    static jni::local_ref<JTabBarRole> fromValue(int32_t value) {
++      return jni::make_local(borrowedFromValue(value));
++    }
++
++    static jni::alias_ref<JTabBarRole> borrowedFromValue(int32_t value) {
++      static const auto clazz = javaClassStatic();
++      switch (value) {
++        case 0: {
++          static const auto field_TAB = clazz->getStaticField<JTabBarRole>("TAB");
++          static const auto instance_TAB = jni::make_global(clazz->getStaticFieldValue(field_TAB));
++          return instance_TAB;
++        }
++        case 1: {
++          static const auto field_SEARCH = clazz->getStaticField<JTabBarRole>("SEARCH");
++          static const auto instance_SEARCH = jni::make_global(clazz->getStaticFieldValue(field_SEARCH));
++          return instance_SEARCH;
++        }
++        default: [[unlikely]]
++          throw std::invalid_argument("Invalid TabBarRole value: " + std::to_string(value));
++      }
++    }
++  };
++
++} // namespace margelo::nitro::navigation
++
++namespace margelo::nitro {
++
++  namespace jni = facebook::jni;
++  namespace jsi = facebook::jsi;
++
++  template <>
++  struct JSIConverter<jni::local_ref<margelo::nitro::navigation::JTabBarRole>> {
++    static jni::local_ref<margelo::nitro::navigation::JTabBarRole> fromJSI(jsi::Runtime& runtime, const jsi::Value& value);
++    static jsi::Value toJSI(jsi::Runtime& runtime, jni::alias_ref<margelo::nitro::navigation::JTabBarRole> value);
++    static bool canConvert(jsi::Runtime& runtime, const jsi::Value& value);
++  protected:
++    static int32_t valueFromJSI(jsi::Runtime& runtime, const jsi::Value& value);
++  };
++
++  // These aliases borrow the immutable singleton owners in borrowedFromValue().
++  template <>
++  struct JSIConverter<jni::alias_ref<margelo::nitro::navigation::JTabBarRole>> : JSIConverter<jni::local_ref<margelo::nitro::navigation::JTabBarRole>> {
++    static jni::alias_ref<margelo::nitro::navigation::JTabBarRole> fromJSI(jsi::Runtime& runtime, const jsi::Value& value);
++  };
++
++} // namespace margelo::nitro
+diff --git a/nitrogen/generated/android/kotlin/com/margelo/nitro/navigation/HybridNavigationScreenSpec.kt b/nitrogen/generated/android/kotlin/com/margelo/nitro/navigation/HybridNavigationScreenSpec.kt
+index 0467de1121167d8e41bb96bb2586d4455703af75..ede7e1563c13f8c90cb0cd4a12049b61bc192a9c 100644
+--- a/nitrogen/generated/android/kotlin/com/margelo/nitro/navigation/HybridNavigationScreenSpec.kt
++++ b/nitrogen/generated/android/kotlin/com/margelo/nitro/navigation/HybridNavigationScreenSpec.kt
+@@ -96,6 +96,12 @@ abstract class HybridNavigationScreenSpec: com.margelo.nitro.renderer.HybridView
+   @set:Keep
+   abstract var tabBarBadge: String?
+ 
++  @get:DoNotStrip
++  @get:Keep
++  @set:DoNotStrip
++  @set:Keep
++  abstract var tabBarRole: TabBarRole
++
+   @get:DoNotStrip
+   @get:Keep
+   @set:DoNotStrip
+diff --git a/nitrogen/generated/android/kotlin/com/margelo/nitro/navigation/TabBarRole.kt b/nitrogen/generated/android/kotlin/com/margelo/nitro/navigation/TabBarRole.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f220f79a69d4209b3e8ca7f250672954379243f4
+--- /dev/null
++++ b/nitrogen/generated/android/kotlin/com/margelo/nitro/navigation/TabBarRole.kt
+@@ -0,0 +1,46 @@
++///
++/// TabBarRole.kt
++/// This file was generated by nitrogen. DO NOT MODIFY THIS FILE.
++/// https://github.com/margelo/nitro
++/// Copyright © Marc Rousavy @ Margelo
++///
++
++package com.margelo.nitro.navigation
++
++import androidx.annotation.Keep
++import com.facebook.proguard.annotations.DoNotStrip
++
++/**
++ * Represents the JavaScript enum/union "TabBarRole".
++ */
++@DoNotStrip
++@Keep
++enum class TabBarRole(@DoNotStrip @Keep val value: Int) {
++  TAB(0),
++  SEARCH(1);
++
++  /**
++   * Get the String value this TabBarRole represents.
++   */
++  val stringValue: String
++    get() =
++      when (this) {
++        TAB -> "tab"
++        SEARCH -> "search"
++      }
++
++  override fun toString(): String = stringValue
++
++  companion object {
++    /**
++     * Get a TabBarRole for the given String value, or
++     * return `null` if the given value was invalid/unknown.
++     */
++    fun fromString(value: String): TabBarRole? =
++      when (value) {
++        "tab" -> TAB
++        "search" -> SEARCH
++        else -> null
++      }
++  }
++}
+diff --git a/nitrogen/generated/apple/NitroUINavigationAppleCxx/include/NitroUINavigationAppleCxx/NitroUINavigationAppleCxx.h b/nitrogen/generated/apple/NitroUINavigationAppleCxx/include/NitroUINavigationAppleCxx/NitroUINavigationAppleCxx.h
+index 324ffd73abfd7b069387d6042fab04bb209a6f69..c190d6c0994efac2809c77ddcb12c46a8d60e6df 100644
+--- a/nitrogen/generated/apple/NitroUINavigationAppleCxx/include/NitroUINavigationAppleCxx/NitroUINavigationAppleCxx.h
++++ b/nitrogen/generated/apple/NitroUINavigationAppleCxx/include/NitroUINavigationAppleCxx/NitroUINavigationAppleCxx.h
+@@ -57,6 +57,8 @@ namespace NitroUIRenderer { class HybridImageSpec_cxx; }
+ namespace NitroUIRenderer { class HybridImageLoaderSpec_cxx; }
+ // Forward declaration of `TabBarImage_cxx` to properly resolve imports.
+ namespace NitroUINavigation { class TabBarImage_cxx; }
++// Forward declaration of `TabBarRole` to properly resolve imports.
++namespace NitroUINavigation { class TabBarRole; }
+ // Forward declaration of `HybridNavigationSharedElementSpec_cxx` to properly resolve imports.
+ namespace NitroUINavigation { class HybridNavigationSharedElementSpec_cxx; }
+ // Forward declaration of `HybridNavigationSplitSpec_cxx` to properly resolve imports.
+diff --git a/nitrogen/generated/apple/c++/HybridNavigationScreenSpecSwift.cpp b/nitrogen/generated/apple/c++/HybridNavigationScreenSpecSwift.cpp
+index 0bdd7ac5ac87de624d23139b6a7d1eba59ae2076..39936c0f05cf64257805cc2683b57683576f3776 100644
+--- a/nitrogen/generated/apple/c++/HybridNavigationScreenSpecSwift.cpp
++++ b/nitrogen/generated/apple/c++/HybridNavigationScreenSpecSwift.cpp
+@@ -102,6 +102,14 @@ namespace margelo::nitro::navigation {
+     return _swiftPart.setTabBarBadge(tabBarBadge);
+   }
+ 
++  ::NitroUINavigation::TabBarRole HybridNavigationScreenSpecSwift::getTabBarRole() {
++    return _swiftPart.getTabBarRole();
++  }
++
++  void HybridNavigationScreenSpecSwift::setTabBarRole(::NitroUINavigation::TabBarRole tabBarRole) {
++    return _swiftPart.setTabBarRole(tabBarRole);
++  }
++
+   swift::Optional<swift::Array<double>> HybridNavigationScreenSpecSwift::getSheetAllowedDetents() {
+     return _swiftPart.getSheetAllowedDetents();
+   }
+@@ -159,6 +167,7 @@ namespace margelo::nitro::navigation {
+       clazz.registerHybridProperty("tabBarImage", &HybridNavigationScreenSpecSwift::getTabBarImage, &HybridNavigationScreenSpecSwift::setTabBarImage);
+       clazz.registerHybridProperty("tabBarSFSymbol", &HybridNavigationScreenSpecSwift::getTabBarSFSymbol, &HybridNavigationScreenSpecSwift::setTabBarSFSymbol);
+       clazz.registerHybridProperty("tabBarBadge", &HybridNavigationScreenSpecSwift::getTabBarBadge, &HybridNavigationScreenSpecSwift::setTabBarBadge);
++      clazz.registerHybridProperty("tabBarRole", &HybridNavigationScreenSpecSwift::getTabBarRole, &HybridNavigationScreenSpecSwift::setTabBarRole);
+       clazz.registerHybridProperty("sheetAllowedDetents", &HybridNavigationScreenSpecSwift::getSheetAllowedDetents, &HybridNavigationScreenSpecSwift::setSheetAllowedDetents);
+       clazz.registerHybridProperty("sheetInitialDetentIndex", &HybridNavigationScreenSpecSwift::getSheetInitialDetentIndex, &HybridNavigationScreenSpecSwift::setSheetInitialDetentIndex);
+       clazz.registerHybridProperty("sheetGrabberVisible", &HybridNavigationScreenSpecSwift::getSheetGrabberVisible, &HybridNavigationScreenSpecSwift::setSheetGrabberVisible);
+diff --git a/nitrogen/generated/apple/c++/TabBarRole-Swift.cpp b/nitrogen/generated/apple/c++/TabBarRole-Swift.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..72a0f13e6a4a5e877453d8d47de1253b004ac91b
+--- /dev/null
++++ b/nitrogen/generated/apple/c++/TabBarRole-Swift.cpp
+@@ -0,0 +1,46 @@
++///
++/// TabBarRole-Swift.cpp
++/// This file was generated by nitrogen. DO NOT MODIFY THIS FILE.
++/// https://github.com/margelo/nitro
++/// Copyright © Marc Rousavy @ Margelo
++///
++
++#include <NitroUINavigation/private/TabBarRole-Swift.hpp>
++#include <NitroUINavigation/private/NitroUINavigation-Swift-Cxx-Umbrella.hpp>
++#include <NitroModules/NitroDefines.hpp>
++#include <NitroModules/NitroHash.hpp>
++#include <NitroModules/NumberUtils.hpp>
++#include <NitroModules/JSIString.hpp>
++
++namespace margelo::nitro {
++
++  ::NitroUINavigation::TabBarRole JSIConverter<::NitroUINavigation::TabBarRole>::fromJSI(jsi::Runtime& runtime, const jsi::Value& value) {
++    const auto string = value.asString(runtime).utf8(runtime);
++    switch (hashString(string)) {
++      case hashString("tab"): return ::NitroUINavigation::TabBarRole::fromRawValue(0);
++      case hashString("search"): return ::NitroUINavigation::TabBarRole::fromRawValue(1);
++      default: [[unlikely]]
++        throw std::invalid_argument("Cannot convert \"" + string + "\" to enum TabBarRole - invalid value!");
++    }
++  }
++
++  jsi::Value JSIConverter<::NitroUINavigation::TabBarRole>::toJSI(jsi::Runtime& runtime, const ::NitroUINavigation::TabBarRole& value) {
++    switch (value.getRawValue()) {
++      case 0: return createJSIString<"tab">(runtime);
++      case 1: return createJSIString<"search">(runtime);
++      default: [[unlikely]]
++        throw std::invalid_argument("Cannot convert TabBarRole to JS - invalid value: " + std::to_string(value.getRawValue()) + "!");
++    }
++  }
++
++  bool JSIConverter<::NitroUINavigation::TabBarRole>::canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
++    if (!value.isString()) return false;
++    const auto string = value.getString(runtime).utf8(runtime);
++    switch (hashString(string)) {
++      case hashString("tab"): return true;
++      case hashString("search"): return true;
++      default: return false;
++    }
++  }
++
++} // namespace margelo::nitro
+diff --git a/nitrogen/generated/apple/c++/include/NitroUINavigation/private/HybridNavigationScreenSpecSwift.hpp b/nitrogen/generated/apple/c++/include/NitroUINavigation/private/HybridNavigationScreenSpecSwift.hpp
+index 5f3938c2e47f6bd5e05d0559831450cdae9cdc3c..3b898e9fed21861abe78f581a09988a84a9e10d9 100644
+--- a/nitrogen/generated/apple/c++/include/NitroUINavigation/private/HybridNavigationScreenSpecSwift.hpp
++++ b/nitrogen/generated/apple/c++/include/NitroUINavigation/private/HybridNavigationScreenSpecSwift.hpp
+@@ -77,6 +77,8 @@ namespace margelo::nitro::navigation {
+     void setTabBarSFSymbol(const swift::Optional<swift::String>& tabBarSFSymbol);
+     swift::Optional<swift::String> getTabBarBadge();
+     void setTabBarBadge(const swift::Optional<swift::String>& tabBarBadge);
++    ::NitroUINavigation::TabBarRole getTabBarRole();
++    void setTabBarRole(::NitroUINavigation::TabBarRole tabBarRole);
+     swift::Optional<swift::Array<double>> getSheetAllowedDetents();
+     void setSheetAllowedDetents(const swift::Optional<swift::Array<double>>& sheetAllowedDetents);
+     swift::Optional<double> getSheetInitialDetentIndex();
+diff --git a/nitrogen/generated/apple/c++/include/NitroUINavigation/private/NitroUINavigation-Swift-Cxx-Umbrella.hpp b/nitrogen/generated/apple/c++/include/NitroUINavigation/private/NitroUINavigation-Swift-Cxx-Umbrella.hpp
+index c3199d78e5d343ff3c21ce849b167f55cf2a4940..07ff30cffc9b61db386d64d314fa660c3dfca9b2 100644
+--- a/nitrogen/generated/apple/c++/include/NitroUINavigation/private/NitroUINavigation-Swift-Cxx-Umbrella.hpp
++++ b/nitrogen/generated/apple/c++/include/NitroUINavigation/private/NitroUINavigation-Swift-Cxx-Umbrella.hpp
+@@ -60,6 +60,7 @@
+ #include <NitroUIRenderer/private/HybridImageSpec_cxx-Swift.hpp>
+ #include <NitroUIRenderer/private/HybridImageLoaderSpec_cxx-Swift.hpp>
+ #include <NitroUINavigation/private/TabBarImage-Swift.hpp>
++#include <NitroUINavigation/private/TabBarRole-Swift.hpp>
+ #include <NitroUINavigation/private/HybridNavigationSharedElementSpec_cxx-Swift.hpp>
+ #include <NitroUINavigation/private/HybridNavigationSplitSpec_cxx-Swift.hpp>
+ #include <NitroUINavigation/private/SplitDisplayMode-Swift.hpp>
+diff --git a/nitrogen/generated/apple/c++/include/NitroUINavigation/private/TabBarRole-Swift.hpp b/nitrogen/generated/apple/c++/include/NitroUINavigation/private/TabBarRole-Swift.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..953f7a22dbc077f1de71fe819326350a1d4d506f
+--- /dev/null
++++ b/nitrogen/generated/apple/c++/include/NitroUINavigation/private/TabBarRole-Swift.hpp
+@@ -0,0 +1,23 @@
++///
++/// TabBarRole-Swift.hpp
++/// This file was generated by nitrogen. DO NOT MODIFY THIS FILE.
++/// https://github.com/margelo/nitro
++/// Copyright © Marc Rousavy @ Margelo
++///
++
++#pragma once
++
++#include <NitroModules/JSIConverter.hpp>
++// Forward declaration of `TabBarRole` to properly resolve imports.
++namespace NitroUINavigation { class TabBarRole; }
++
++namespace margelo::nitro {
++
++  template <>
++  struct JSIConverter<::NitroUINavigation::TabBarRole> {
++    static ::NitroUINavigation::TabBarRole fromJSI(jsi::Runtime& runtime, const jsi::Value& value);
++    static jsi::Value toJSI(jsi::Runtime& runtime, const ::NitroUINavigation::TabBarRole& value);
++    static bool canConvert(jsi::Runtime& runtime, const jsi::Value& value);
++  };
++
++} // namespace margelo::nitro
+diff --git a/nitrogen/generated/apple/swift/HybridNavigationScreenSpec.swift b/nitrogen/generated/apple/swift/HybridNavigationScreenSpec.swift
+index c2e97a40e4d13761a46fae99cd33636673a23e15..f7f1ec50f03de1db99510d74912c45b398f96c0d 100644
+--- a/nitrogen/generated/apple/swift/HybridNavigationScreenSpec.swift
++++ b/nitrogen/generated/apple/swift/HybridNavigationScreenSpec.swift
+@@ -25,6 +25,7 @@ public protocol HybridNavigationScreenSpec_protocol: HybridNavigationScreenSpec_
+   var tabBarImage: TabBarImage? { get set }
+   var tabBarSFSymbol: String? { get set }
+   var tabBarBadge: String? { get set }
++  var tabBarRole: TabBarRole { get set }
+   var sheetAllowedDetents: [Double]? { get set }
+   var sheetInitialDetentIndex: Double? { get set }
+   var sheetGrabberVisible: Bool? { get set }
+diff --git a/nitrogen/generated/apple/swift/HybridNavigationScreenSpec_cxx.swift b/nitrogen/generated/apple/swift/HybridNavigationScreenSpec_cxx.swift
+index 1b21520dc0b39f7f1023052eedfb82fbe291c693..bf2334324e07fe39e0f49017fcf6a23baa0f5c22 100644
+--- a/nitrogen/generated/apple/swift/HybridNavigationScreenSpec_cxx.swift
++++ b/nitrogen/generated/apple/swift/HybridNavigationScreenSpec_cxx.swift
+@@ -229,6 +229,15 @@ public final class HybridNavigationScreenSpec_cxx: HybridViewSpec_cxx {
+     __implementation.tabBarBadge = tabBarBadge
+   }
+ 
++  public final func getTabBarRole() -> TabBarRole {
++    let value = __implementation.tabBarRole
++    return value
++  }
++
++  public final func setTabBarRole(tabBarRole: TabBarRole) -> Void {
++    __implementation.tabBarRole = tabBarRole
++  }
++
+   public final func getSheetAllowedDetents() -> [Double]? {
+     let value = __implementation.sheetAllowedDetents
+     return value
+diff --git a/nitrogen/generated/apple/swift/TabBarRole.swift b/nitrogen/generated/apple/swift/TabBarRole.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..37b4dafc1cadf6335f7dadfe51d13ecda7c4c018
+--- /dev/null
++++ b/nitrogen/generated/apple/swift/TabBarRole.swift
+@@ -0,0 +1,54 @@
++///
++/// TabBarRole.swift
++/// This file was generated by nitrogen. DO NOT MODIFY THIS FILE.
++/// https://github.com/margelo/nitro
++/// Copyright © Marc Rousavy @ Margelo
++///
++
++
++
++/**
++ * Represents the JS union `TabBarRole`.
++ */
++@_expose(Cxx)
++public enum TabBarRole: Int32, CaseIterable, Sendable, CustomStringConvertible {
++  case `tab` = 0
++  case `search` = 1
++
++  public static func fromRawValue(_ value: Int32) -> Self {
++    return Self(rawValue: value)!
++  }
++}
++
++public extension TabBarRole {
++  /**
++   * Get a TabBarRole for the given String value, or
++   * return `nil` if the given value was invalid/unknown.
++   */
++  init?(fromString string: String) {
++    switch string {
++      case "tab":
++        self = .tab
++      case "search":
++        self = .search
++      default:
++        return nil
++    }
++  }
++
++  /**
++   * Get the String value this TabBarRole represents.
++   */
++  var stringValue: String {
++    switch self {
++      case .tab:
++        return "tab"
++      case .search:
++        return "search"
++    }
++  }
++
++  var description: String {
++    return stringValue
++  }
++}
+diff --git a/src/NativeScreenHost.ts b/src/NativeScreenHost.ts
+index bfc34cec265e52fca63765d7d64ede23c871f290..cb44b360d1b7e1181c09e5c2b21a06bef170082b 100644
+--- a/src/NativeScreenHost.ts
++++ b/src/NativeScreenHost.ts
+@@ -1,5 +1,5 @@
+ import { processColor, registerView, viewPropsSetters, type ColorValue, type SharedViewProps } from 'nitro-ui-renderer'
+-import type { NavigationScreen, ScreenPresentation, TabBarImage } from './specs/NavigationScreen.nitro'
++import type { NavigationScreen, ScreenPresentation, TabBarImage, TabBarRole } from './specs/NavigationScreen.nitro'
+ 
+ interface NativeScreenHostProps extends SharedViewProps {
+   screen: NavigationScreen
+@@ -15,6 +15,7 @@ interface NativeScreenHostProps extends SharedViewProps {
+   tabBarImage: TabBarImage | undefined
+   tabBarSFSymbol: string | undefined
+   tabBarBadge: string | undefined
++  tabBarRole: TabBarRole
+ }
+ 
+ declare module 'nitro-ui-renderer' {
+@@ -37,4 +38,5 @@ export const NativeScreenHost = registerView('NavigationScreen', (props) => prop
+   tabBarImage: (screen, image) => { screen.tabBarImage = image },
+   tabBarSFSymbol: (screen, symbol) => { screen.tabBarSFSymbol = symbol },
+   tabBarBadge: (screen, badge) => { screen.tabBarBadge = badge },
++  tabBarRole: (screen, role) => { screen.tabBarRole = role },
+ })
+diff --git a/src/StackScreen.tsx b/src/StackScreen.tsx
+index b645789f3f12e4e4c5ec070b6e9013dc6f855643..72c17272f10eb06641b38edf9da5a31c10f558ef 100644
+--- a/src/StackScreen.tsx
++++ b/src/StackScreen.tsx
+@@ -3,7 +3,7 @@ import { ViewControllerContext, type ColorValue } from 'nitro-ui-renderer'
+ import { NativeScreenHost } from './NativeScreenHost'
+ import { useViewControllerSize } from './useViewControllerSize'
+ import type { AndroidBackTransition } from './specs/AndroidBackTransition'
+-import { NavigationScreen, type ScreenPresentation, type TabBarImage } from './specs/NavigationScreen.nitro'
++import { NavigationScreen, type ScreenPresentation, type TabBarImage, type TabBarRole } from './specs/NavigationScreen.nitro'
+ 
+ export function StackScreen({
+   children,
+@@ -21,6 +21,7 @@ export function StackScreen({
+   tabBarImage,
+   tabBarSFSymbol,
+   tabBarBadge,
++  tabBarRole,
+ }: {
+   children: ReactNode
+   title: string
+@@ -37,6 +38,7 @@ export function StackScreen({
+   tabBarImage: TabBarImage | undefined
+   tabBarSFSymbol: string | undefined
+   tabBarBadge: string | undefined
++  tabBarRole: TabBarRole
+ }) {
+   const [screen] = useState(() => new NavigationScreen())
+   const size = useViewControllerSize(screen.viewController)
+@@ -66,6 +68,7 @@ export function StackScreen({
+         tabBarImage={tabBarImage}
+         tabBarSFSymbol={tabBarSFSymbol}
+         tabBarBadge={tabBarBadge}
++        tabBarRole={tabBarRole}
+         layout={{ position: 'absolute', top: 0, left: 0, width: size.width, height: size.height }}
+       >
+         {children}
+diff --git a/src/TabNavigationOptions.ts b/src/TabNavigationOptions.ts
+index 7c7203e9ae22fbbaaddebea7a838c5ac0c4e82c9..8ecc2b6e6f2e79ae4e6cabd8d0f6cbdd388b0f5c 100644
+--- a/src/TabNavigationOptions.ts
++++ b/src/TabNavigationOptions.ts
+@@ -1,6 +1,6 @@
+ import type { SFSymbol } from 'sf-symbols-typescript'
+ import type { createBottomTabNavigator } from './createBottomTabNavigator'
+-import type { TabBarImage } from './specs/NavigationScreen.nitro'
++import type { TabBarImage, TabBarRole } from './specs/NavigationScreen.nitro'
+ 
+ /** An SF Symbol shown in the native tab bar. iOS only. */
+ export interface TabBarSymbol {
+@@ -22,6 +22,14 @@ export interface TabNavigationOptions {
+   tabBarIcon?: TabBarIcon
+   /** Text shown in a badge on the native tab bar icon. */
+   tabBarBadge?: number | string
++  /**
++   * The tab's role. `'search'` shows the tab as the system search tab: on iOS 26 and later, a separate
++   * Liquid Glass button beside the tab bar, with its title and icon from the system. Selecting it activates
++   * the search field of the screen's navigation bar, and cancelling search returns to the previous tab.
++   * Available on iOS 18+.
++   * Material 3 has no search tab; Android apps show search in the top app bar instead. Defaults to `'tab'`.
++   */
++  tabBarRole?: TabBarRole
+   /** Whether the screen renders only when its tab is first opened. Defaults to `true`. */
+   lazy?: boolean
+ }
+diff --git a/src/createBottomTabNavigator.tsx b/src/createBottomTabNavigator.tsx
+index ea6b201786e676361f5487b98fa5b15f3289ccb3..0d91b048086c9371a9c64efdace6ced0e4dba04b 100644
+--- a/src/createBottomTabNavigator.tsx
++++ b/src/createBottomTabNavigator.tsx
+@@ -69,7 +69,7 @@ function BottomTabNavigator(props: NavigatorProps) {
+     else tabBarImage = icon
+     const badge = descriptor.options.tabBarBadge?.toString()
+     return (
+-      <StackScreen key={route.key} title={title} headerShown={true} headerTintColor={undefined} presentation="card" sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={tabBarImage} tabBarSFSymbol={tabBarSFSymbol} tabBarBadge={badge}>
++      <StackScreen key={route.key} title={title} headerShown={true} headerTintColor={undefined} presentation="card" sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={tabBarImage} tabBarSFSymbol={tabBarSFSymbol} tabBarBadge={badge} tabBarRole={descriptor.options.tabBarRole ?? 'tab'}>
+         {element}
+       </StackScreen>
+     )
+diff --git a/src/createSplitNavigator.tsx b/src/createSplitNavigator.tsx
+index 584ad4a69504055e15f27cee496e557853986ca4..8e41b3853789699b1c92cfc79c374e8ac32d0cc4 100644
+--- a/src/createSplitNavigator.tsx
++++ b/src/createSplitNavigator.tsx
+@@ -159,7 +159,7 @@ function SplitNavigator({ collapsed = false, displayMode = 'automatic', onDispla
+     const title = descriptor.options.title ?? route.name
+     const headerShown = descriptor.options.headerShown ?? true
+     const element = descriptor.render()
+-    return <StackScreen key={route.key} title={title} headerShown={headerShown} headerTintColor={descriptor.options.headerTintColor} presentation="card" onAndroidBackPress={descriptor.options.onAndroidBackPress} sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={undefined} tabBarSFSymbol={undefined} tabBarBadge={undefined}>{element}</StackScreen>
++    return <StackScreen key={route.key} title={title} headerShown={headerShown} headerTintColor={descriptor.options.headerTintColor} presentation="card" onAndroidBackPress={descriptor.options.onAndroidBackPress} sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={undefined} tabBarSFSymbol={undefined} tabBarBadge={undefined} tabBarRole="tab">{element}</StackScreen>
+   })
+   const sidebar = state.routes[0]
+   const sidebarDescriptor = sidebar === undefined ? undefined : descriptors[sidebar.key]
+@@ -182,8 +182,8 @@ function SplitNavigator({ collapsed = false, displayMode = 'automatic', onDispla
+   // The first shows its bar like the sidebar does, because the system button that brings a hidden sidebar back goes there. The inspector takes the tint of the screen it is about.
+   const content = (
+     <NativeSplitHost split={split} collapsed={collapsed} displayMode={displayMode} splitBehavior={splitBehavior} showsSidebarToggle={showsSidebarToggle} sidebarWidth={sidebarWidth} minimumSidebarWidth={minimumSidebarWidth} maximumSidebarWidth={maximumSidebarWidth} inspectorVisible={isInspectorVisible} inspectorWidth={inspectorWidth} minimumDetailWidth={minimumDetailWidth} layout={{ flex: 1 }}>
+-      <StackScreen key="placeholder" title="" headerShown={sidebarDescriptor?.options.headerShown ?? true} headerTintColor={sidebarDescriptor?.options.headerTintColor} presentation="card" sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={undefined} tabBarSFSymbol={undefined} tabBarBadge={undefined}>{placeholderContent}</StackScreen>
+-      <StackScreen key="inspector" title={inspectorTitle} headerShown={true} headerTintColor={focusedDescriptor?.options.headerTintColor} presentation="modal" sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={undefined} tabBarSFSymbol={undefined} tabBarBadge={undefined}>{inspectorContent}</StackScreen>
++      <StackScreen key="placeholder" title="" headerShown={sidebarDescriptor?.options.headerShown ?? true} headerTintColor={sidebarDescriptor?.options.headerTintColor} presentation="card" sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={undefined} tabBarSFSymbol={undefined} tabBarBadge={undefined} tabBarRole="tab">{placeholderContent}</StackScreen>
++      <StackScreen key="inspector" title={inspectorTitle} headerShown={true} headerTintColor={focusedDescriptor?.options.headerTintColor} presentation="modal" sharedElementId={undefined} sheetAllowedDetents={undefined} sheetInitialDetentIndex={undefined} sheetGrabberVisible={undefined} sheetCornerRadius={undefined} tabBarImage={undefined} tabBarSFSymbol={undefined} tabBarBadge={undefined} tabBarRole="tab">{inspectorContent}</StackScreen>
+       {screens}
+     </NativeSplitHost>
+   )
+diff --git a/src/createStackNavigator.tsx b/src/createStackNavigator.tsx
+index af85a3259746e4daf4203f4604b1dd98328448df..cb077ba5a9f73e71f58271f976cb1f03d7275a4d 100644
+--- a/src/createStackNavigator.tsx
++++ b/src/createStackNavigator.tsx
+@@ -70,6 +70,7 @@ function StackNavigator(props: NavigatorProps) {
+         tabBarImage={undefined}
+         tabBarSFSymbol={undefined}
+         tabBarBadge={undefined}
++        tabBarRole="tab"
+       >
+         {element}
+       </StackScreen>
+diff --git a/src/index.ts b/src/index.ts
+index 7172c64a884fa4a2a4fc9e09fa18da6716f00a50..10fe0cd253863b447c2078aa8be38119b6a0fb52 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -15,7 +15,7 @@ export type { SplitNavigationOptions } from './SplitNavigationOptions'
+ export type { SplitNavigationProp } from './SplitNavigationProp'
+ export type { StackNavigationOptions } from './StackNavigationOptions'
+ export type { StackNavigationProp } from './StackNavigationProp'
+-export type { ScreenPresentation, TabBarImage } from './specs/NavigationScreen.nitro'
++export type { ScreenPresentation, TabBarImage, TabBarRole } from './specs/NavigationScreen.nitro'
+ export type { SplitBehavior, SplitDisplayMode } from './specs/NavigationSplit.nitro'
+ export type { TabBarIcon, TabBarSymbol, TabNavigationOptions } from './TabNavigationOptions'
+ export type { TabNavigationProp } from './TabNavigationProp'
+diff --git a/src/specs/NavigationScreen.nitro.ts b/src/specs/NavigationScreen.nitro.ts
+index a159b886476e7025df44a3a4501dd12d22fc0fbb..dcf40cad3eeae5def308c9446076535331e46930 100644
+--- a/src/specs/NavigationScreen.nitro.ts
++++ b/src/specs/NavigationScreen.nitro.ts
+@@ -7,6 +7,9 @@ export * from '#nitro/NavigationScreen'
+ /** An image shown in the native tab bar. */
+ export type TabBarImage = Image | ImageLoader
+ 
++/** A tab's role: a regular `tab`, or the system `search` tab, which iOS 26 and later show as a separate Liquid Glass button beside the tab bar. */
++export type TabBarRole = 'tab' | 'search'
++
+ /** How a stack shows a screen: pushed onto it, or presented as a sheet over the screens below. */
+ export type ScreenPresentation = 'card' | 'modal'
+ 
+@@ -43,6 +46,8 @@ export declare class NavigationScreen extends View {
+   tabBarSFSymbol: string | undefined
+   /** Text shown in a badge on the native tab bar icon. */
+   tabBarBadge: string | undefined
++  /** The tab's role in the native tab bar. */
++  tabBarRole: TabBarRole
+   /** Heights a modal sheet can rest at, as fractions of the screen height, from lowest to highest. Android allows at most 3. */
+   sheetAllowedDetents: number[] | undefined
+   /** The height a modal sheet opens at: an index into {@linkcode sheetAllowedDetents}, or -1 for the highest. */

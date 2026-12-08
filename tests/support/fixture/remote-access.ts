@@ -4,12 +4,21 @@ import type { Duplex } from "node:stream";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { X509Certificate } from "node:crypto";
+import { request } from "node:https";
+import { text } from "node:stream/consumers";
 import type {
+  ClientAccessGrant,
+  ClientPlatform,
   FactoryClient,
   Result,
   ServerUpdateAction,
 } from "../../../packages/contracts/src/index.ts";
-import { FACTORY_PROTOCOL } from "../../../packages/domain-validation/src/client-access.ts";
+import {
+  FACTORY_MINIMUM_SERVER_PROTOCOL,
+  FACTORY_PROTOCOL,
+  parsePhonePairingLink,
+} from "../../../packages/domain-validation/src/client-access.ts";
 import { unavailableGitHub } from "../../../apps/backend/src/adapters/github.ts";
 import { startServer } from "../../../apps/backend/src/server.ts";
 import { loadConfiguration } from "../../../apps/backend/src/config.ts";
@@ -48,7 +57,7 @@ export function recordedServerUpdates() {
   };
 }
 
-async function remoteFactory(protocol: { protocol: number; minimumPeerProtocol: number }) {
+export async function remoteFactory(protocol?: { protocol: number; minimumPeerProtocol: number }) {
   const home = await mkdtemp(join(tmpdir(), "factory-remote-ui-"));
   const config = await loadConfiguration({
     FACTORY_HOME: home,
@@ -64,7 +73,7 @@ async function remoteFactory(protocol: { protocol: number; minimumPeerProtocol: 
     git: new ControlledGit(),
     github: unavailableGitHub,
     connectionRetryMs: 1000,
-    protocol,
+    ...(protocol && { protocol }),
     applicationVersion: "9.0.0",
   });
   return {
@@ -169,8 +178,48 @@ export async function remoteAccessFixture(
     return `factory_client=${requested.value.credential}; Path=/; HttpOnly; Secure; SameSite=Strict`;
   }
 
+  async function redeemPairing(payload: string, label: string, platform: ClientPlatform) {
+    const pairing = parsePhonePairingLink(payload);
+    assert(pairing, "The pairing code is not a pairing link");
+    assert.equal(new X509Certificate(current.anchor).fingerprint256, pairing.fingerprint);
+    const address = new URL(pairing.addresses[0]!);
+    const body = JSON.stringify({ token: pairing.token, label, platform });
+    accessRequests.set(current, [...(accessRequests.get(current) ?? []), Date.now()]);
+    const reply = await new Promise<string>((resolve, reject) => {
+      const outgoing = request(
+        {
+          hostname: address.hostname,
+          port: address.port,
+          path: "/api/client-access/phone-pairing",
+          method: "POST",
+          ca: current.anchor,
+          headers: {
+            "content-type": "application/json",
+            "x-factory-request": "1",
+            "x-factory-protocol": String(FACTORY_PROTOCOL),
+            "x-factory-protocol-minimum": String(FACTORY_MINIMUM_SERVER_PROTOCOL),
+          },
+        },
+        (response) => void text(response).then(resolve, reject),
+      );
+      outgoing.on("error", reject);
+      outgoing.end(body);
+    });
+    const granted = JSON.parse(reply) as Result<ClientAccessGrant>;
+    if (!granted.ok) throw new Error(`The phone's pairing was refused: ${granted.error.message}`);
+  }
+
   return {
     actions: {
+      redeemPhonePairing: ({
+        payload,
+        label,
+        platform,
+      }: {
+        payload: string;
+        label: string;
+        platform: ClientPlatform;
+      }) => redeemPairing(payload, label, platform),
       /** A device's access request, made through host operations like the approved journey browser. */
       async requestAccess({ label }: { label: string }) {
         assert(label, "A device label is required");

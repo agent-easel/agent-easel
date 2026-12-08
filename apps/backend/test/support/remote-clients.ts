@@ -1,15 +1,29 @@
 import { assert, type TestContext } from "@effect/vitest";
 import { text as readStreamText, buffer as readStreamBuffer } from "node:stream/consumers";
 import { Agent, request } from "node:https";
+import { X509Certificate, createHash } from "node:crypto";
+import { connect, type DetailedPeerCertificate } from "node:tls";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ClientKind, FactoryClient, Result, ServerUpdateAction } from "@agent-easel/contracts";
-import { FACTORY_MINIMUM_SERVER_PROTOCOL, FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
+import type {
+  ClientAccessGrant,
+  ClientKind,
+  ClientPlatform,
+  FactoryClient,
+  Result,
+  ServerUpdateAction,
+} from "@agent-easel/contracts";
+import {
+  FACTORY_MINIMUM_SERVER_PROTOCOL,
+  FACTORY_PROTOCOL,
+  parsePhonePairingLink,
+} from "@agent-easel/domain-validation";
 import { loadConfiguration } from "../../src/config.ts";
 import { startServer, type ApplicationUpdates, type ServerOptions } from "../../src/server.ts";
 import { prepared } from "./prepared-runner.ts";
 import { installFirstReportingTarget, reportingFixture } from "./reporting.ts";
+import type { ReadyFlowShape } from "./scenarios.ts";
 import type { LiveEndpoint } from "./live.ts";
 
 interface Reply<A = unknown> {
@@ -18,10 +32,6 @@ interface Reply<A = unknown> {
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
 }
 
-/**
- * One desktop installation or browser profile on another device: its own TLS trust,
- * kept-alive session and credential, talking to the approved-client listener.
- */
 class RemoteClient {
   id = "";
   credential = "";
@@ -32,6 +42,7 @@ class RemoteClient {
     private readonly trustAnchor: string,
     readonly kind: ClientKind,
     readonly protocol = { protocol: FACTORY_PROTOCOL, minimum: FACTORY_MINIMUM_SERVER_PROTOCOL },
+    readonly platform?: ClientPlatform,
   ) {
     this.agent = new Agent({ keepAlive: true, ca: trustAnchor });
   }
@@ -185,10 +196,10 @@ class RemoteClient {
     const reply = await this.send<{ client: FactoryClient; credential: string }>(
       "POST",
       "/api/client-access/requests",
-      { label, kind: this.kind },
+      { label, kind: this.kind, ...(this.platform ? { platform: this.platform } : {}) },
     );
     assert(reply.body.ok);
-    if (this.kind === "desktop") this.credential = reply.body.value.credential;
+    if (this.kind !== "browser") this.credential = reply.body.value.credential;
     else this.cookie = String(reply.headers["set-cookie"]).split(";")[0]!;
     this.id = reply.body.value.client.id;
     return reply.body.value.client;
@@ -197,6 +208,71 @@ class RemoteClient {
   close() {
     this.agent.destroy();
   }
+}
+
+class PairingPhone extends RemoteClient {
+  constructor(
+    base: () => string,
+    trustAnchor: string,
+    platform: ClientPlatform,
+    private readonly token: string,
+  ) {
+    super(base, trustAnchor, "phone", undefined, platform);
+  }
+
+  async redeemPairing(label: string, token = this.token): Promise<Reply<ClientAccessGrant>> {
+    const reply = await this.send<ClientAccessGrant>("POST", "/api/client-access/phone-pairing", {
+      token,
+      label,
+      platform: this.platform,
+    });
+    if (reply.body.ok) {
+      this.credential = reply.body.value.credential;
+      this.id = reply.body.value.client.id;
+    }
+    return reply;
+  }
+}
+
+function presentedAuthority(address: string): Promise<DetailedPeerCertificate> {
+  const url = new URL(address);
+  return new Promise((resolve, reject) => {
+    const socket = connect({
+      host: url.hostname.replace(/^\[|\]$/g, ""),
+      port: Number(url.port),
+      rejectUnauthorized: false,
+    });
+    socket.once("secureConnect", () => {
+      let current = socket.getPeerCertificate(true);
+      while (current.issuerCertificate && current.issuerCertificate !== current)
+        current = current.issuerCertificate;
+      socket.end();
+      resolve(current);
+    });
+    socket.once("error", reject);
+  });
+}
+
+export async function pairingPhone(context: TestContext, link: string, platform: ClientPlatform) {
+  const pairing = parsePhonePairingLink(link);
+  assert(pairing, `Not a pairing link: ${link}`);
+  const address = pairing.addresses[0]!;
+  const authority = await presentedAuthority(address);
+  const fingerprint = createHash("sha256")
+    .update(authority.raw)
+    .digest("hex")
+    .toUpperCase()
+    .match(/../g)!
+    .join(":");
+  assert.strictEqual(fingerprint, pairing.fingerprint);
+  const phone = new PairingPhone(
+    () => address,
+    new X509Certificate(authority.raw).toString(),
+    platform,
+    pairing.token,
+  );
+  context.onTestFinished(() => phone.close());
+  return phone;
 }
 
 /** A desktop server's updater holding a downloaded beta; it records requested actions. */
@@ -303,6 +379,11 @@ export async function remoteServer(
       clients.push(client);
       return client;
     },
+    phone(platform: ClientPlatform, protocol?: RemoteClient["protocol"]) {
+      const client = new RemoteClient(remoteBase, trustAnchor(), "phone", protocol, platform);
+      clients.push(client);
+      return client;
+    },
     /** The owner's host-local panel on the loopback listener. */
     async host<A = unknown>(method: string, path: string, body?: unknown): Promise<Reply<A>> {
       const response = await fetch(hostBase() + path, {
@@ -329,6 +410,12 @@ export async function remoteServer(
       assert((await this.host("POST", `/api/host/clients/${requested.id}/approve`)).body.ok);
       return client;
     },
+    async approvedPhone(label: string, platform: ClientPlatform) {
+      const phone = this.phone(platform);
+      const requested = await phone.requestAccess(label);
+      assert((await this.host("POST", `/api/host/clients/${requested.id}/approve`)).body.ok);
+      return phone;
+    },
     async restart() {
       await server.close();
       server = await startServer(configured, { uiDirectory: null, ...serverOptions });
@@ -336,9 +423,8 @@ export async function remoteServer(
   };
 }
 
-/** A ready single-Agent Flow on a server whose approved desktop client can Start it remotely. */
-export async function remotePrepared(context: TestContext) {
-  const fixture = await prepared(context);
+export async function remotePrepared(context: TestContext, shape?: ReadyFlowShape) {
+  const fixture = await prepared(context, shape);
   await fixture.f.close();
   const server = await remoteServer(context, {
     home: fixture.h.processHome,

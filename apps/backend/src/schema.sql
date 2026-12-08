@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: diagnostic_log
+-- Newest applied migration: phone_clients
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -386,16 +386,19 @@ CREATE TABLE chat_status_cards (
   final INTEGER NOT NULL DEFAULT 0 CHECK (final IN (0, 1))
 );
 
-CREATE TABLE client_grants (
+CREATE TABLE "client_grants" (
   id TEXT PRIMARY KEY,
   label TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('desktop', 'browser')),
+  kind TEXT NOT NULL CHECK (kind IN ('desktop', 'browser', 'phone')),
+  -- Set for a phone and only for a phone.
+  platform TEXT CHECK (platform IN ('ios', 'android')),
   status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'revoked')),
   secret_hash TEXT NOT NULL,
   verification_code TEXT NOT NULL,
   requested_at TEXT NOT NULL,
   decided_at TEXT,
-  last_seen_at TEXT
+  last_seen_at TEXT,
+  CHECK ((kind = 'phone') = (platform IS NOT NULL))
 );
 
 CREATE INDEX client_grants_status ON client_grants(status, requested_at)

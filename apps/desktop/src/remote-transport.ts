@@ -1,4 +1,5 @@
 import { clientAccessServerOperations, operationPath } from "@agent-easel/contracts";
+import { parseServerAddress } from "@agent-easel/domain-validation";
 import { X509Certificate, createHash } from "node:crypto";
 import { Agent, request } from "node:https";
 import { isIP } from "node:net";
@@ -23,24 +24,6 @@ export interface ServerProbe {
   readonly fingerprint: string;
   readonly matchesExpected: boolean;
   readonly systemTrusted: boolean;
-}
-
-/** The address the user typed, plus an optional `#sha256=<fingerprint>` from the host panel. */
-function parseServerAddress(
-  address: string,
-): { readonly url: URL; readonly expected: string | null } | undefined {
-  let url: URL;
-  try {
-    url = new URL(address.trim());
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== "https:" || url.username || url.password) return undefined;
-  const expected = /^#sha256=([0-9A-Fa-f:]{64,95})$/.exec(url.hash)?.[1] ?? null;
-  return {
-    url: new URL(url.origin),
-    expected: expected ? expected.replaceAll(":", "").toUpperCase().match(/../g)!.join(":") : null,
-  };
 }
 
 /** The certificate a client should pin: the self-signed authority at the top of the chain. */
@@ -177,13 +160,14 @@ export async function probeServer(address: string, signal: AbortSignal): Promise
     throw new Error(
       "Enter the server's https:// address, for example https://factory.tail.example:4312.",
     );
-  const { peer, systemTrusted } = await presentedChain(parsed.url, signal);
+  const url = new URL(parsed.origin);
+  const { peer, systemTrusted } = await presentedChain(url, signal);
   const anchor = trustAnchor(peer);
   const fingerprint = fingerprintOf(anchor);
   const trust: ServerTrust = systemTrusted
     ? { mode: "system", fingerprint }
     : { mode: "pinned", anchor: toPem(anchor), fingerprint };
-  const transport = new RemoteTransport({ url: parsed.url.origin, trust });
+  const transport = new RemoteTransport({ url: parsed.origin, trust });
   let reply: RemoteReply;
   try {
     reply = await transport.request(
@@ -203,10 +187,10 @@ export async function probeServer(address: string, signal: AbortSignal): Promise
   if (reply.status !== 200 || body.ok !== true || typeof body.value?.protocol !== "number")
     throw new Error("That address answered, but not as an AgentEasel server.");
   return {
-    url: parsed.url.origin,
+    url: parsed.origin,
     trust,
     fingerprint,
-    matchesExpected: parsed.expected === fingerprint,
+    matchesExpected: parsed.expectedFingerprint === fingerprint,
     systemTrusted,
   };
 }

@@ -25,8 +25,49 @@ function isProse(path) {
   );
 }
 
+const phoneJourneyFile = /^tests\/mobile-[\w-]+\.e2e\.ts$/;
+
+function isPhoneOwned(path) {
+  return (
+    path.startsWith("apps/mobile/") ||
+    phoneJourneyFile.test(path) ||
+    path === "tests/support/mobile.ts" ||
+    path === "tests/support/phone-trust.ts" ||
+    path.startsWith("tests/support/phone-pairing") ||
+    path.startsWith("patches/nitro-ui-") ||
+    path === ".github/workflows/phone-journeys.yml"
+  );
+}
+
+const phoneSharedInputs = new Set([
+  "e2e.config.ts",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tsconfig.base.json",
+  ".github/workflows/ui-journeys.yml",
+]);
+
+const phoneSharedTrees = [
+  "packages/contracts/",
+  "packages/domain-validation/",
+  "tests/support/fixture/",
+];
+
 export function shouldRunUiJourneys(paths) {
-  return paths.length === 0 || !paths.every(isProse);
+  return paths.length === 0 || !paths.every((path) => isProse(path) || isPhoneOwned(path));
+}
+
+export function shouldRunPhoneJourneys(paths) {
+  return (
+    paths.length === 0 ||
+    paths.some(
+      (path) =>
+        isPhoneOwned(path) ||
+        phoneSharedInputs.has(path) ||
+        phoneSharedTrees.some((tree) => path.startsWith(tree)),
+    )
+  );
 }
 
 // Map feature-owned code only. Shared components, infrastructure and unknown paths
@@ -77,21 +118,22 @@ const journeyFile = /^tests\/[\w-]+\.e2e\.ts$/;
 const unitTestFile =
   /^(?:apps\/[^/]+\/test\/[^/]+\.test\.ts|scripts\/(?:[^/]+\/)*[^/]+\.test\.[cm]?[jt]s)$/;
 
+function journeysFor(path, availableSpecs) {
+  if (isProse(path) || unitTestFile.test(path)) return [];
+  if (journeyFile.test(path)) return availableSpecs.has(path) ? [path] : [];
+  if (isPhoneOwned(path)) return [...availableSpecs].filter((spec) => phoneJourneyFile.test(spec));
+
+  const area = journeyAreas.find(([pattern]) => pattern.test(path));
+  const specs = area?.[1].map((name) => `tests/${name}.e2e.ts`);
+  return specs?.every((spec) => availableSpecs.has(spec)) ? specs : null;
+}
+
 // null means the full suite; [] means no journeys are needed.
 export function selectAffectedJourneys(paths, availableSpecs) {
   const selected = new Set();
   for (const path of paths) {
-    if (isProse(path) || unitTestFile.test(path)) continue;
-    if (journeyFile.test(path)) {
-      if (availableSpecs.has(path)) selected.add(path);
-      continue;
-    }
-
-    const area = journeyAreas.find(([pattern]) => pattern.test(path));
-    if (!area) return null;
-
-    const specs = area[1].map((name) => `tests/${name}.e2e.ts`);
-    if (!specs.every((spec) => availableSpecs.has(spec))) return null;
+    const specs = journeysFor(path, availableSpecs);
+    if (!specs) return null;
     for (const spec of specs) selected.add(spec);
   }
   return [...selected].sort((left, right) => left.localeCompare(right, "en"));
@@ -127,8 +169,19 @@ function affected(args) {
     process.stdout.write(`${JSON.stringify(specs)}\n`);
     return;
   }
+  const phoneSpecs = specs?.filter((spec) => phoneJourneyFile.test(spec)) ?? [];
+  if (phoneSpecs.length) {
+    process.stdout.write(
+      `Affected phone journeys (run with pnpm test:e2e:ios or pnpm test:e2e:android):\n${phoneSpecs.join("\n")}\n`,
+    );
+  }
+  const desktopSpecs = specs?.filter((spec) => !phoneJourneyFile.test(spec)) ?? null;
+  runDesktopJourneys(desktopSpecs);
+}
+
+function runDesktopJourneys(specs) {
   if (specs?.length === 0) {
-    process.stdout.write("No affected UI journeys.\n");
+    process.stdout.write("No affected desktop journeys.\n");
     return;
   }
   process.stdout.write(
@@ -145,7 +198,7 @@ function selectForCi([base, head, ...extra]) {
   }
   // base...head diffs from the merge base. Disabling renames includes both sides.
   const paths = gitPaths("diff", "--no-renames", "--name-only", "-z", `${base}...${head}`);
-  const output = `run=${shouldRunUiJourneys(paths)}\n`;
+  const output = `run=${shouldRunUiJourneys(paths)}\nphone=${shouldRunPhoneJourneys(paths)}\n`;
   process.stdout.write(output);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
 }

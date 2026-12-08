@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "deviceaccess"],
+  "apple": {
+    "moduleName": "DeviceAccess"
+  },
+  "android": {
+    "namespace": ["app", "deviceaccess"],
+    "cxxLibName": "DeviceAccess"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

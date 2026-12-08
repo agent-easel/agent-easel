@@ -152,6 +152,25 @@ export function checkPackageInvariants(packages, manifestVersion) {
   return issues;
 }
 
+function workspaceGlobs(workspace) {
+  const globs = [];
+  let inPackages = false;
+  for (const line of workspace.split("\n")) {
+    if (/^\S/.test(line)) inPackages = line.trim() === "packages:";
+    const item = inPackages && /^\s+-\s+(\S+)\s*$/.exec(line);
+    if (item) globs.push(item[1]);
+  }
+  return globs;
+}
+
+export function isWorkspaceManifest(path, workspace) {
+  if (path === "package.json") return true;
+  return workspaceGlobs(workspace).some((glob) => {
+    const directory = glob.split("/").map((part) => (part === "*" ? "[^/]+" : RegExp.escape(part)));
+    return new RegExp(`^${directory.join("/")}/package\\.json$`).test(path);
+  });
+}
+
 function trackedFiles(cwd) {
   return execFileSync("git", ["ls-files", "-z"], { cwd, encoding: "utf8" })
     .split("\0")
@@ -160,6 +179,7 @@ function trackedFiles(cwd) {
 
 function loadRepoState(cwd) {
   const tracked = trackedFiles(cwd);
+  const workspace = readFileSync(resolve(cwd, "pnpm-workspace.yaml"), "utf8");
   const fileMap = new Map();
   const packages = new Map();
 
@@ -171,7 +191,7 @@ function loadRepoState(cwd) {
     } else {
       fileMap.set(rel, null);
     }
-    if (rel === "package.json" || /^(?:apps|packages)\/[^/]+\/package\.json$/.test(rel)) {
+    if (isWorkspaceManifest(rel, workspace)) {
       packages.set(rel, JSON.parse(readFileSync(abs, "utf8")));
     }
   }
