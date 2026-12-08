@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { connectionDetails } from "../src/connection/connection-details.ts";
 
 const paired = {
@@ -10,7 +10,7 @@ const paired = {
   pairedAt: new Date(2026, 11, 6, 14, 10).toISOString(),
 } as const;
 
-await test("the Connection screen shows the server and this phone as the design lists them", () => {
+test("the Connection screen shows the server and this phone as the design lists them", () => {
   // Act
   const details = connectionDetails(paired, { reachable: true, version: "0.32.0" });
 
@@ -31,7 +31,7 @@ await test("the Connection screen shows the server and this phone as the design 
   });
 });
 
-await test("a phone paired over one address has no second address row", () => {
+test("a phone paired over one address has no second address row", () => {
   // Act
   const details = connectionDetails(
     { ...paired, origins: [paired.origins[0]] },
@@ -45,7 +45,7 @@ await test("a phone paired over one address has no second address row", () => {
   );
 });
 
-await test("an unreachable computer is shown as such, with the version not yet known", () => {
+test("an unreachable computer is shown as such, with the version not yet known", () => {
   // Act
   const details = connectionDetails(paired, { reachable: false, version: null });
 
@@ -54,7 +54,7 @@ await test("an unreachable computer is shown as such, with the version not yet k
   assert.equal(details.server.at(-1)?.value, "—");
 });
 
-await test("a check still under way is not shown as Connected", () => {
+test("a check still under way is not shown as Connected", () => {
   // Act
   const details = connectionDetails(paired, { reachable: null, version: null });
 
@@ -62,7 +62,7 @@ await test("a check still under way is not shown as Connected", () => {
   assert.deepEqual(details.status, { kind: "checking", label: "Checking…" });
 });
 
-await test("a pairing from before the paired date was recorded shows no date", () => {
+test("a pairing from before the paired date was recorded shows no date", () => {
   // Act
   const { pairedAt: _pairedAt, ...legacy } = paired;
   const details = connectionDetails(legacy, { reachable: true, version: "0.32.0" });

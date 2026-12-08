@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { PairingScope } from "../src/access/pairing-scope.ts";
 import { OfflineCache } from "../src/access/offline-cache.ts";
 import { PhoneStorage, pairedWith } from "./support/phone-storage.ts";
@@ -17,7 +17,7 @@ function phone(fingerprint: string | null = "AA", record = "pairing-1") {
   return { storage, pairing, scope, open };
 }
 
-await test("the last answer and its refresh time survive a restart of the app", async () => {
+test("the last answer and its refresh time survive a restart of the app", async () => {
   // Arrange
   const { open } = phone();
   await open().write("runs", [{ id: "run-1" }], AT);
@@ -29,7 +29,7 @@ await test("the last answer and its refresh time survive a restart of the app", 
   assert.deepEqual(restarted, { data: [{ id: "run-1" }], fetchedAt: AT });
 });
 
-await test("another server's answers are never shown", async () => {
+test("another server's answers are never shown", async () => {
   // Arrange
   const { open, pairing } = phone("AA");
   await open().write("runs", ["old server"], AT);
@@ -41,7 +41,7 @@ await test("another server's answers are never shown", async () => {
   assert.equal(await open().read("runs"), undefined);
 });
 
-await test("a new pairing with the same server does not inherit the previous pairing's answers", async () => {
+test("a new pairing with the same server does not inherit the previous pairing's answers", async () => {
   // Arrange
   const { open, pairing } = phone("AA", "pairing-1");
   await open().write("runs", ["first pairing"], AT);
@@ -53,7 +53,7 @@ await test("a new pairing with the same server does not inherit the previous pai
   assert.equal(await open().read("runs"), undefined);
 });
 
-await test("leaving a pairing erases what it cached, even if the same pairing returns", async () => {
+test("leaving a pairing erases what it cached, even if the same pairing returns", async () => {
   // Arrange
   const { open, pairing, scope } = phone("AA", "pairing-1");
   await open().write("runs", ["kept"], AT);
@@ -71,7 +71,7 @@ await test("leaving a pairing erases what it cached, even if the same pairing re
   assert.equal(await open().read("runs"), undefined);
 });
 
-await test("an answer that arrives after the pairing changed is not stored", async () => {
+test("an answer that arrives after the pairing changed is not stored", async () => {
   // Arrange
   const { open, scope } = phone();
   const cache = open();
@@ -85,7 +85,7 @@ await test("an answer that arrives after the pairing changed is not stored", asy
   assert.equal(await open().read("runs"), undefined);
 });
 
-await test("each entry keeps its own refresh time", async () => {
+test("each entry keeps its own refresh time", async () => {
   // Arrange
   const { open } = phone();
   const cache = open();
@@ -101,7 +101,7 @@ await test("each entry keeps its own refresh time", async () => {
   assert.equal(library?.fetchedAt, LATER);
 });
 
-await test("only the most recently refreshed Run details are kept", async () => {
+test("only the most recently refreshed Run details are kept", async () => {
   // Arrange
   const { open } = phone();
   const cache = open();
@@ -124,7 +124,7 @@ await test("only the most recently refreshed Run details are kept", async () => 
   assert.deepEqual(newest?.data, { n: 11 });
 });
 
-await test("unreadable stored data is treated as nothing cached", async () => {
+test("unreadable stored data is treated as nothing cached", async () => {
   // Arrange
   const { open, storage } = phone();
   await open().write("runs", [], AT);
@@ -137,7 +137,7 @@ await test("unreadable stored data is treated as nothing cached", async () => {
   assert.equal(read, undefined);
 });
 
-await test("an unchanged answer is not rewritten on every refresh", async () => {
+test("an unchanged answer is not rewritten on every refresh", async () => {
   // Arrange
   const { open, storage } = phone();
   const cache = open();
@@ -152,7 +152,7 @@ await test("an unchanged answer is not rewritten on every refresh", async () => 
   assert.equal(storage.values.get(key), stored);
 });
 
-await test("an unchanged answer is rewritten once its stored refresh time is a minute old", async () => {
+test("an unchanged answer is rewritten once its stored refresh time is a minute old", async () => {
   // Arrange
   const { open } = phone();
   const cache = open();

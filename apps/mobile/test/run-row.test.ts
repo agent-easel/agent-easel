@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { runRowAge, runRowContext, runRowStatus } from "../src/runs/run-row.ts";
 import {
   daysAgo,
@@ -12,7 +12,7 @@ import {
   workingRow,
 } from "./support/run-navigation.ts";
 
-await test("the row badge names the attention the Run asks for", () => {
+test("the row badge names the attention the Run asks for", () => {
   // Act
   const statuses = [
     problemRow(),
@@ -25,7 +25,7 @@ await test("the row badge names the attention the Run asks for", () => {
   assert.deepEqual(statuses, ["problem", "needs-input", "working", "waiting"]);
 });
 
-await test("a settled Run's badge says whether it left a result behind", () => {
+test("a settled Run's badge says whether it left a result behind", () => {
   // Act
   const statuses = [settledRow("Merged."), settledRow(null)].map(runRowStatus);
 
@@ -33,7 +33,7 @@ await test("a settled Run's badge says whether it left a result behind", () => {
   assert.deepEqual(statuses, ["finished", "stopped"]);
 });
 
-await test("the row context line reads what the Run is doing or what it left", () => {
+test("the row context line reads what the Run is doing or what it left", () => {
   // Act
   const contexts = [
     workingRow(),
@@ -73,7 +73,7 @@ await test("the row context line reads what the Run is doing or what it left", (
   ]);
 });
 
-await test("the row age tells how long ago the Run last moved", () => {
+test("the row age tells how long ago the Run last moved", () => {
   // Act
   const ages = [
     minutesAgo(0),
@@ -87,7 +87,7 @@ await test("the row age tells how long ago the Run last moved", () => {
   assert.deepEqual(ages, ["just now", "4 min ago", "3 h ago", "20 h ago", "3 d ago"]);
 });
 
-await test("a settled Run that last moved yesterday reads as yesterday", () => {
+test("a settled Run that last moved yesterday reads as yesterday", () => {
   // Act
   const age = runRowAge(daysAgo(1, NOW), NOW);
 

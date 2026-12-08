@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { PairingScope } from "../src/access/pairing-scope.ts";
 import { ImageBytesCache } from "../src/runs/image-bytes.ts";
 import { canStartRun, startAvailableActions } from "../src/runs/start-availability.ts";
@@ -8,7 +8,7 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 const READY = { starting: false, flowId: "flow", prompt: "Fix it", images: 0, reachable: true };
 
-await test("a ready sheet can start only while the server is reachable", () => {
+test("a ready sheet can start only while the server is reachable", () => {
   // Arrange
   const offline = { ...READY, reachable: false };
 
@@ -21,7 +21,7 @@ await test("a ready sheet can start only while the server is reachable", () => {
   assert.equal(unreachable, false);
 });
 
-await test("an unready or busy sheet cannot start even when the server is reachable", () => {
+test("an unready or busy sheet cannot start even when the server is reachable", () => {
   // Arrange
   const cases = [
     { ...READY, starting: true },
@@ -37,7 +37,7 @@ await test("an unready or busy sheet cannot start even when the server is reacha
   assert.deepEqual(answers, [false, false, false, false]);
 });
 
-await test("New Run in the header is disabled while unreachable and the other actions are untouched", () => {
+test("New Run in the header is disabled while unreachable and the other actions are untouched", () => {
   // Arrange
   const actions = [
     { id: "settings", label: "Settings" },
@@ -56,7 +56,7 @@ await test("New Run in the header is disabled while unreachable and the other ac
   assert.deepEqual(reachable, actions);
 });
 
-await test("an image read once is served again without asking the server", async () => {
+test("an image read once is served again without asking the server", async () => {
   // Arrange
   const cache = new ImageBytesCache(new PairingScope());
   let asked = 0;
@@ -74,7 +74,7 @@ await test("an image read once is served again without asking the server", async
   assert.equal(asked, 1);
 });
 
-await test("a pairing change drops every cached image", async () => {
+test("a pairing change drops every cached image", async () => {
   // Arrange
   const scope = new PairingScope();
   const cache = new ImageBytesCache(scope);
@@ -90,7 +90,7 @@ await test("a pairing change drops every cached image", async () => {
   );
 });
 
-await test("an image that arrives after the pairing changed is not kept for the new one", async () => {
+test("an image that arrives after the pairing changed is not kept for the new one", async () => {
   // Arrange
   const scope = new PairingScope();
   const cache = new ImageBytesCache(scope);
@@ -114,7 +114,7 @@ await test("an image that arrives after the pairing changed is not kept for the 
   );
 });
 
-await test("the oldest images are evicted once the cache holds more than its byte budget", async () => {
+test("the oldest images are evicted once the cache holds more than its byte budget", async () => {
   // Arrange
   const cache = new ImageBytesCache(new PairingScope(), 10);
   await cache.read("old", () => Promise.resolve(new Uint8Array(6)));

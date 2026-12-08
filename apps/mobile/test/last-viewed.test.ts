@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { groupInboxRuns } from "../src/runs/inbox-groups.ts";
 import { LastViewed, type LastViewedDeps } from "../src/inbox/last-viewed.ts";
 import { pairedWith, PhoneStorage } from "./support/phone-storage.ts";
@@ -17,7 +17,7 @@ const openedAgain = async (deps: Omit<LastViewedDeps, "now">) => {
   return reopened.view;
 };
 
-await test("a phone that restarts still knows which Runs it viewed", async () => {
+test("a phone that restarts still knows which Runs it viewed", async () => {
   // Arrange
   const storage = new PhoneStorage();
   const pairing = pairedWith("AA11");
@@ -32,7 +32,7 @@ await test("a phone that restarts still knows which Runs it viewed", async () =>
   assert.equal(after.at.get(RUN), daysAgo(1, NOW));
 });
 
-await test("another server the phone pairs with starts with nothing viewed", async () => {
+test("another server the phone pairs with starts with nothing viewed", async () => {
   // Arrange
   const storage = new PhoneStorage();
   const atlas = pairedWith("AA11");
@@ -49,7 +49,7 @@ await test("another server the phone pairs with starts with nothing viewed", asy
   assert.equal(backOnAtlas.at.get(RUN), daysAgo(1, NOW));
 });
 
-await test("an unpaired phone reads and keeps no Last viewed at all", async () => {
+test("an unpaired phone reads and keeps no Last viewed at all", async () => {
   // Arrange
   const storage = new PhoneStorage();
   const stored = journal({ local: storage, pairing: pairedWith("AA11") });
@@ -63,7 +63,7 @@ await test("an unpaired phone reads and keeps no Last viewed at all", async () =
   assert.equal(unpaired.at.size, 0);
 });
 
-await test("the phone stops storing views the New results window has already passed", async () => {
+test("the phone stops storing views the New results window has already passed", async () => {
   // Arrange
   const storage = new PhoneStorage();
   const pairing = pairedWith("AA11");
@@ -79,7 +79,7 @@ await test("the phone stops storing views the New results window has already pas
   assert.deepEqual([...after.at.keys()], ["seen-yesterday"]);
 });
 
-await test("a Run opened right after the phone pairs with another server is viewed there", async () => {
+test("a Run opened right after the phone pairs with another server is viewed there", async () => {
   // Arrange
   const storage = new PhoneStorage();
   const pairing = pairedWith("AA11");
@@ -98,7 +98,7 @@ await test("a Run opened right after the phone pairs with another server is view
   assert.equal(onAtlas.at.has("atlas-run"), true);
 });
 
-await test("a result that lands after the phone forgot it viewed the Run is still a New result", async () => {
+test("a result that lands after the phone forgot it viewed the Run is still a New result", async () => {
   // Arrange
   const storage = new PhoneStorage();
   const pairing = pairedWith("AA11");

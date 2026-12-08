@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import type { RunNavigationEntry } from "@agent-easel/contracts";
 import { OfflineCache } from "../src/access/offline-cache.ts";
 import { PairingScope } from "../src/access/pairing-scope.ts";
@@ -20,7 +20,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-await test("a pairing change drops the previous server's Runs and its refresh window", async () => {
+test("a pairing change drops the previous server's Runs and its refresh window", async () => {
   // Arrange
   const scope = new PairingScope();
   const calls: string[] = [];
@@ -50,7 +50,7 @@ await test("a pairing change drops the previous server's Runs and its refresh wi
   );
 });
 
-await test("a load started under a superseded pairing neither publishes nor blocks the new one", async () => {
+test("a load started under a superseded pairing neither publishes nor blocks the new one", async () => {
   // Arrange
   const scope = new PairingScope();
   const first = deferred();
@@ -72,7 +72,7 @@ await test("a load started under a superseded pairing neither publishes nor bloc
   );
 });
 
-await test("a failure from a superseded pairing is not shown on the new one", async () => {
+test("a failure from a superseded pairing is not shown on the new one", async () => {
   // Arrange
   const scope = new PairingScope();
   const first = deferred();
@@ -105,7 +105,7 @@ function phone() {
 
 const unreachable = () => Promise.reject(new AccessFailure("unreachable"));
 
-await test("an unreachable server keeps the last Runs and when they were refreshed, without an error", async () => {
+test("an unreachable server keeps the last Runs and when they were refreshed, without an error", async () => {
   // Arrange
   const { store } = phone();
   const loads = [Promise.resolve([runRow({ id: "kept" })]), unreachable()];
@@ -127,7 +127,7 @@ await test("an unreachable server keeps the last Runs and when they were refresh
   assert.equal(shown.refreshing, false);
 });
 
-await test("a restarted phone shows the cached Runs with their refresh time while the server is unreachable", async () => {
+test("a restarted phone shows the cached Runs with their refresh time while the server is unreachable", async () => {
   // Arrange
   const { store } = phone();
   const before = store(() => Promise.resolve([runRow({ id: "cached" })]));
@@ -148,7 +148,7 @@ await test("a restarted phone shows the cached Runs with their refresh time whil
   assert.equal(restarted.snapshot().fetchedAt, refreshed);
 });
 
-await test("cached Runs never replace what the server just answered", async () => {
+test("cached Runs never replace what the server just answered", async () => {
   // Arrange
   const { cache, store } = phone();
   await cache().write("runs", [runRow({ id: "cached" })], AT);
@@ -165,7 +165,7 @@ await test("cached Runs never replace what the server just answered", async () =
   );
 });
 
-await test("another pairing's cached Runs are not shown after the pairing changes", async () => {
+test("another pairing's cached Runs are not shown after the pairing changes", async () => {
   // Arrange
   const { cache, scope, store, pairing } = phone();
   await cache().write("runs", [runRow({ id: "cached" })], AT);
@@ -184,7 +184,7 @@ await test("another pairing's cached Runs are not shown after the pairing change
   assert.deepEqual(runs.snapshot().rows, []);
 });
 
-await test("a refusal still surfaces its message while the last Runs stay", async () => {
+test("a refusal still surfaces its message while the last Runs stay", async () => {
   // Arrange
   const { store } = phone();
   const loads = [

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { groupInboxRuns } from "../src/runs/inbox-groups.ts";
 import {
   askedInT3Row,
@@ -18,7 +18,7 @@ const seen =
   (runId: string) =>
     viewed[runId];
 
-await test("a Run with Needs input or Problem lands in Needs you first", () => {
+test("a Run with Needs input or Problem lands in Needs you first", () => {
   // Arrange
   const rows = [settledRow("Merged."), workingRow(), problemRow(), needsInputRow()];
 
@@ -40,7 +40,7 @@ await test("a Run with Needs input or Problem lands in Needs you first", () => {
   );
 });
 
-await test("a worker that ended its turn with a question in T3 is still asked for", () => {
+test("a worker that ended its turn with a question in T3 is still asked for", () => {
   // Arrange
   const rows = [askedInT3Row(), workingRow()];
 
@@ -58,7 +58,7 @@ await test("a worker that ended its turn with a question in T3 is still asked fo
   );
 });
 
-await test("a Snoozed Run is never asked for again", () => {
+test("a Snoozed Run is never asked for again", () => {
   // Arrange
   const rows = [needsInputRow({ presentation: { snoozed: true, woke: false } })];
 
@@ -73,7 +73,7 @@ await test("a Snoozed Run is never asked for again", () => {
   );
 });
 
-await test("a Run the phone opened after it settled is no longer a new result", () => {
+test("a Run the phone opened after it settled is no longer a new result", () => {
   // Arrange
   const settled = settledRow("Merged.");
   const rows = [settled];
@@ -93,7 +93,7 @@ await test("a Run the phone opened after it settled is no longer a new result", 
   assert.deepEqual(read.newResults, []);
 });
 
-await test("a result the phone has not seen for longer than the recent window is no longer new", () => {
+test("a result the phone has not seen for longer than the recent window is no longer new", () => {
   // Arrange
   const rows = [settledRow("Merged.", { lastActivityAt: daysAgo(8) }), settledRow("Shipped.")];
 
@@ -107,7 +107,7 @@ await test("a result the phone has not seen for longer than the recent window is
   );
 });
 
-await test("a settled Run that recorded no result is not a new result", () => {
+test("a settled Run that recorded no result is not a new result", () => {
   // Arrange
   const rows = [settledRow(null), runRow({ id: "waiting", blocks: [] })];
 
@@ -122,7 +122,7 @@ await test("a settled Run that recorded no result is not a new result", () => {
   );
 });
 
-await test("each group reads newest activity first", () => {
+test("each group reads newest activity first", () => {
   // Arrange
   const rows = [
     settledRow("First.", { id: "older", lastActivityAt: minutesAgo(300) }),

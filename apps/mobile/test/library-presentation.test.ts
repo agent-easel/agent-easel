@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import type {
   AgentCapabilities,
   AgentDefinition,
@@ -74,7 +74,7 @@ const graph = (
   },
 });
 
-await test("a Flow with only sequential blocks shows the block count", () => {
+test("a Flow with only sequential blocks shows the block count", () => {
   // Arrange
   const flow = graph([block("a", "human"), block("b", "human"), block("c", "human")]);
 
@@ -85,7 +85,7 @@ await test("a Flow with only sequential blocks shows the block count", () => {
   assert.equal(meta, "3 blocks");
 });
 
-await test("a Flow with multiple starts reports branches", () => {
+test("a Flow with multiple starts reports branches", () => {
   // Arrange
   const flow = graph([block("a", "human"), block("b", "human"), block("c", "join")], {
     targets: ["a", "b"],
@@ -98,7 +98,7 @@ await test("a Flow with multiple starts reports branches", () => {
   assert.equal(meta, "3 blocks · branches · Join");
 });
 
-await test("a Flow with a cycle reports loop", () => {
+test("a Flow with a cycle reports loop", () => {
   // Arrange
   const flow = graph(
     [block("a", "human"), block("b", "human"), block("c", "human"), block("d", "human")],
@@ -118,7 +118,7 @@ await test("a Flow with a cycle reports loop", () => {
   assert.equal(meta, "4 blocks · loop");
 });
 
-await test("a Flow with a Subflow leads with Subflow then the block count", () => {
+test("a Flow with a Subflow leads with Subflow then the block count", () => {
   // Arrange
   const flow = graph([block("nested", "subflow"), block("done", "human")]);
 
@@ -129,7 +129,7 @@ await test("a Flow with a Subflow leads with Subflow then the block count", () =
   assert.equal(meta, "Subflow · 2 blocks");
 });
 
-await test("run counts use singular and plural labels", () => {
+test("run counts use singular and plural labels", () => {
   // Arrange
   const counts = [0, 1, 12] as const;
 
@@ -140,7 +140,7 @@ await test("run counts use singular and plural labels", () => {
   assert.deepEqual(labels, ["0 runs", "1 run", "12 runs"]);
 });
 
-await test("a Flow list row carries name, structure meta and run count", () => {
+test("a Flow list row carries name, structure meta and run count", () => {
   // Arrange
   const draft = {
     id: "flow-1",
@@ -176,7 +176,7 @@ await test("a Flow list row carries name, structure meta and run count", () => {
   });
 });
 
-await test("Owning Project labels are Mine, Global or built-in", () => {
+test("Owning Project labels are Mine, Global or built-in", () => {
   // Arrange
   const projects = [
     { id: "proj-mine", title: "agent-easel" },
@@ -195,7 +195,7 @@ await test("Owning Project labels are Mine, Global or built-in", () => {
   assert.deepEqual(labels, ["Global", "Mine", "Mine", "built-in"]);
 });
 
-await test("an Agent list row shows provider, model and Owning Project", () => {
+test("an Agent list row shows provider, model and Owning Project", () => {
   // Arrange
   const execution: AgentExecutionSettings = {
     environmentId: "env-1",
@@ -247,7 +247,7 @@ await test("an Agent list row shows provider, model and Owning Project", () => {
   });
 });
 
-await test("an Agent without execution settings needs a model", () => {
+test("an Agent without execution settings needs a model", () => {
   // Arrange
   const agent = {
     id: "agent-2",
@@ -273,7 +273,7 @@ await test("an Agent without execution settings needs a model", () => {
   });
 });
 
-await test("Flow detail lists each Block's kind and name", () => {
+test("Flow detail lists each Block's kind and name", () => {
   // Arrange
   const flow = graph([
     block("review", "human"),
@@ -292,7 +292,7 @@ await test("Flow detail lists each Block's kind and name", () => {
   ]);
 });
 
-await test("Agent detail lists execution settings and exits", () => {
+test("Agent detail lists execution settings and exits", () => {
   // Arrange
   const agent = {
     id: "agent-1",

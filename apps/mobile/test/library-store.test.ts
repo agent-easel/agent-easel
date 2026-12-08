@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import type { FlowDraft } from "@agent-easel/contracts";
 import { OfflineCache } from "../src/access/offline-cache.ts";
 import { PairingChanged, PairingScope } from "../src/access/pairing-scope.ts";
@@ -40,7 +40,7 @@ function phone() {
 
 const unreachable = () => Promise.reject(new AccessFailure("unreachable"));
 
-await test("a refresh publishes the Library with the time it was refreshed", async () => {
+test("a refresh publishes the Library with the time it was refreshed", async () => {
   // Arrange
   const { reading } = phone();
   const store = reading(() => Promise.resolve(library()));
@@ -55,7 +55,7 @@ await test("a refresh publishes the Library with the time it was refreshed", asy
   assert.equal(shown.error, null);
 });
 
-await test("an unreachable server keeps the Library and when it was refreshed, without an error", async () => {
+test("an unreachable server keeps the Library and when it was refreshed, without an error", async () => {
   // Arrange
   const { reading } = phone();
   const loads = [Promise.resolve(library()), unreachable()];
@@ -72,7 +72,7 @@ await test("an unreachable server keeps the Library and when it was refreshed, w
   assert.equal(store.snapshot().error, null);
 });
 
-await test("a restarted phone shows the cached Library, Flow definitions included, while offline", async () => {
+test("a restarted phone shows the cached Library, Flow definitions included, while offline", async () => {
   // Arrange
   const { reading } = phone();
   const first = reading(() => Promise.resolve(library()));
@@ -92,7 +92,7 @@ await test("a restarted phone shows the cached Library, Flow definitions include
   assert.equal(shown.library?.flows[0]?.runs, "2 Runs");
 });
 
-await test("a refusal shows its message and keeps the Library", async () => {
+test("a refusal shows its message and keeps the Library", async () => {
   // Arrange
   const { reading } = phone();
   const loads = [Promise.resolve(library()), Promise.reject(new Error("Not approved."))];
@@ -107,7 +107,7 @@ await test("a refusal shows its message and keeps the Library", async () => {
   assert.equal(store.snapshot().library?.flows.length, 1);
 });
 
-await test("a pairing change empties the Library and drops an answer still on its way", async () => {
+test("a pairing change empties the Library and drops an answer still on its way", async () => {
   // Arrange
   const { reading, scope } = phone();
   let release!: () => void;
@@ -133,7 +133,7 @@ await test("a pairing change empties the Library and drops an answer still on it
   });
 });
 
-await test("a load that crosses a pairing change is stopped by its guard and shows nothing", async () => {
+test("a load that crosses a pairing change is stopped by its guard and shows nothing", async () => {
   // Arrange
   const { reading, scope } = phone();
   const store = reading((current) => {

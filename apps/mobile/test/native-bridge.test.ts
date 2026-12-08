@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import {
   bridgeRequest,
   bridgeSend,
@@ -43,7 +43,7 @@ const replyWith = (bridge: Bridge, value: unknown) => {
   bridge.reply = { status: 200, body: encodeBase64(encoder.encode(JSON.stringify(value))) };
 };
 
-await test("a call with no image body stays on the plain request bridge", async () => {
+test("a call with no image body stays on the plain request bridge", async () => {
   // Arrange
   const bridge = new Bridge();
   bridge.reply = { status: 200, body: '{"ok":true,"value":[]}' };
@@ -57,7 +57,7 @@ await test("a call with no image body stays on the plain request bridge", async 
   assert.equal(bridge.plain[0]?.path, "/api/runs");
 });
 
-await test("an image body crosses as the Base64 of its own bytes and its reply reads as text", async () => {
+test("an image body crosses as the Base64 of its own bytes and its reply reads as text", async () => {
   // Arrange
   const bridge = new Bridge();
   replyWith(bridge, { ok: true, value: { sha256: "a", mimeType: "image/png", sizeBytes: 8 } });
@@ -77,7 +77,7 @@ await test("an image body crosses as the Base64 of its own bytes and its reply r
   assert.equal(bridge.plain.length, 0);
 });
 
-await test("a bytes answer comes back as the bytes behind their Base64 text", async () => {
+test("a bytes answer comes back as the bytes behind their Base64 text", async () => {
   // Arrange
   const bridge = new Bridge();
   bridge.reply = { status: 200, body: encodeBase64(PNG) };
@@ -91,7 +91,7 @@ await test("a bytes answer comes back as the bytes behind their Base64 text", as
   assert.equal(bridge.binary[0]?.body, "");
 });
 
-await test("the bridge carries the pairing store as plain fields, never as image bytes", async () => {
+test("the bridge carries the pairing store as plain fields, never as image bytes", async () => {
   // Arrange
   const staged = request({ bodyBytes: PNG, store: { origins: ["https://a"], record: "record" } });
 

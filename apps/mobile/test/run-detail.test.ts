@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import {
   runOperations,
   type OperationDefinition,
@@ -121,7 +121,7 @@ const countingStore = (detail: RunDetail, clock = { at: 0 }) => {
   };
 };
 
-await test("opening a Run reads it and every page of its Subflow placements", async () => {
+test("opening a Run reads it and every page of its Subflow placements", async () => {
   // Arrange
   const { call, seen } = named({
     getRun: () => inner,
@@ -145,7 +145,7 @@ await test("opening a Run reads it and every page of its Subflow placements", as
   assert.ok(seen.includes("listSubflowInvocations:run,sub,,cursor-2"));
 });
 
-await test("opening a Subflow reads its ancestors and the placements inside it", async () => {
+test("opening a Subflow reads its ancestors and the placements inside it", async () => {
   // Arrange
   const outer = invocation("inv-2", 2, "sub", REVIEW);
   const nested = invocation("inv-9", 1, "inner", REVIEW, { parentInvocationId: "inv-2" });
@@ -171,7 +171,7 @@ await test("opening a Subflow reads its ancestors and the placements inside it",
   assert.ok(seen.includes("listSubflowInvocations:run,inner,,"));
 });
 
-await test("a Subflow scope shows its own visits and the Subflow placed inside it", async () => {
+test("a Subflow scope shows its own visits and the Subflow placed inside it", async () => {
   // Arrange
   const visit = {
     ...runBlock("inv-2/review", "Reviewer", "finished"),
@@ -212,7 +212,7 @@ await test("a Subflow scope shows its own visits and the Subflow placed inside i
   assert.deepEqual(rowStates(rows), ["Reviewer:finished", "Nested reviewer:working"]);
 });
 
-await test("the last result of a Subflow visit is its own Result", async () => {
+test("the last result of a Subflow visit is its own Result", async () => {
   // Arrange
   const returned = invocation("inv-2", 2, "sub", REVIEW, {
     state: "returned",
@@ -250,7 +250,7 @@ await test("the last result of a Subflow visit is its own Result", async () => {
   assert.equal(scope.input, "Review the change");
 });
 
-await test("the detail store reads every open scope together and survives a failed refresh", async () => {
+test("the detail store reads every open scope together and survives a failed refresh", async () => {
   // Arrange
   const { store, state } = scriptedStore(inner);
   store.open("detail", []);
@@ -274,7 +274,7 @@ await test("the detail store reads every open scope together and survives a fail
   assert.equal(store.getSnapshot().refreshing, false);
 });
 
-await test("an open Run detail reads again once its interval has passed", async () => {
+test("an open Run detail reads again once its interval has passed", async () => {
   // Arrange
   const { clock, counted, store } = countingStore(detailRun());
   store.open("detail", []);
@@ -289,7 +289,7 @@ await test("an open Run detail reads again once its interval has passed", async 
   assert.equal(counted.reads, 2);
 });
 
-await test("a refresh inside the interval asks the server once", async () => {
+test("a refresh inside the interval asks the server once", async () => {
   // Arrange
   const { counted, store } = countingStore(detailRun());
   store.open("detail", []);
@@ -329,7 +329,7 @@ const unreachableReader: RunDetailReader = {
   read: () => Promise.reject(new AccessFailure("unreachable")),
 };
 
-await test("an unreachable server keeps the open Run, its refresh time and shows no error", async () => {
+test("an unreachable server keeps the open Run, its refresh time and shows no error", async () => {
   // Arrange
   const { reading } = offlinePhone();
   const live = { reader: answering(inner) };
@@ -349,7 +349,7 @@ await test("an unreachable server keeps the open Run, its refresh time and shows
   assert.equal(kept.error, null);
 });
 
-await test("a restarted phone opens the cached Run with its Subflow visits and refresh time while offline", async () => {
+test("a restarted phone opens the cached Run with its Subflow visits and refresh time while offline", async () => {
   // Arrange
   const { reading } = offlinePhone();
   const first = reading(answering(inner));
@@ -371,7 +371,7 @@ await test("a restarted phone opens the cached Run with its Subflow visits and r
   assert.deepEqual([...(shown.bundle?.invocations.keys() ?? [])], ["inv-1"]);
 });
 
-await test("a pairing change empties the open Run and drops an answer still on its way", async () => {
+test("a pairing change empties the open Run and drops an answer still on its way", async () => {
   // Arrange
   const { reading, scope } = offlinePhone();
   let release!: () => void;
@@ -400,7 +400,7 @@ await test("a pairing change empties the open Run and drops an answer still on i
   });
 });
 
-await test("a read that began under a superseded pairing sends no further request", async () => {
+test("a read that began under a superseded pairing sends no further request", async () => {
   // Arrange
   const scope = new PairingScope();
   let release!: () => void;
@@ -424,7 +424,7 @@ await test("a read that began under a superseded pairing sends no further reques
   assert.deepEqual(sent, ["getRun:run"]);
 });
 
-await test("Subflow placements learned under one pairing are not read under the next", async () => {
+test("Subflow placements learned under one pairing are not read under the next", async () => {
   // Arrange
   const scope = new PairingScope();
   const answers = [inner, detailRun()];

@@ -6,5 +6,5 @@
     "allowImportingTsExtensions": true,
     "customConditions": ["factory-source"]
   },
-  "include": ["test", "src/theme"]
+  "include": ["test/**/*.ts", "src/theme"]
 }

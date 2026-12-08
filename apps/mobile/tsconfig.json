@@ -4,5 +4,5 @@
     "allowImportingTsExtensions": true,
     "customConditions": ["factory-source"]
   },
-  "include": ["src"]
+  "include": ["src", "test/*.test.tsx"]
 }

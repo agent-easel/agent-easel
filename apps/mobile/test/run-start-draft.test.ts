@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import type { FlowDraft, RunImage } from "@agent-easel/contracts";
 import {
   openingChoice,
@@ -53,7 +53,7 @@ const draft = (overrides: Partial<StartDraft> = {}): StartDraft => ({
   ...overrides,
 });
 
-await test("the Flow chips offer only ready Flows the Project may place", () => {
+test("the Flow chips offer only ready Flows the Project may place", () => {
   // Act
   const choices = readyFlows(FLOWS, "project-1");
 
@@ -64,7 +64,7 @@ await test("the Flow chips offer only ready Flows the Project may place", () => 
   );
 });
 
-await test("with no Project every global ready Flow is still offered", () => {
+test("with no Project every global ready Flow is still offered", () => {
   // Act
   const choices = readyFlows(FLOWS, "");
 
@@ -75,7 +75,7 @@ await test("with no Project every global ready Flow is still offered", () => {
   );
 });
 
-await test("a Start request names the Flow, Project and prompt the draft holds", () => {
+test("a Start request names the Flow, Project and prompt the draft holds", () => {
   // Act
   const request = startRequestOf(draft(), {
     requestId: "draft-1",
@@ -95,7 +95,7 @@ await test("a Start request names the Flow, Project and prompt the draft holds",
   });
 });
 
-await test("attached images follow the prompt text in manifest order", () => {
+test("attached images follow the prompt text in manifest order", () => {
   // Act
   const request = startRequestOf(
     draft({ images: [IMAGE, { ...IMAGE, imageId: "image-2", sha256: "c".repeat(64) }] }),
@@ -115,7 +115,7 @@ await test("attached images follow the prompt text in manifest order", () => {
   );
 });
 
-await test("the automatic title is the prompt's first line, trimmed", () => {
+test("the automatic title is the prompt's first line, trimmed", () => {
   // Act
   const request = startRequestOf(draft({ prompt: "\n  Ship the sheet  \nsecond line" }), {
     requestId: "draft-3",
@@ -127,7 +127,7 @@ await test("the automatic title is the prompt's first line, trimmed", () => {
   assert.equal(request.titleProvenance, "automatic");
 });
 
-await test("Start again prefills the Flow, Project, prompt and images the Run froze", () => {
+test("Start again prefills the Flow, Project, prompt and images the Run froze", () => {
   // Arrange
   const run = detailRun({
     flowId: "project-ready",
@@ -148,7 +148,7 @@ await test("Start again prefills the Flow, Project, prompt and images the Run fr
   });
 });
 
-await test("Start again hands back the prompt text without its image references", () => {
+test("Start again hands back the prompt text without its image references", () => {
   const run = detailRun({
     segments: [
       { type: "text", text: "Compare the two." },
@@ -176,7 +176,7 @@ const OFFER: StartOffer = {
 };
 const CHOICES = readyFlows(FLOWS, "project-1");
 
-await test("without a draft the sheet opens on the host's Project and its first ready Flow", () => {
+test("without a draft the sheet opens on the host's Project and its first ready Flow", () => {
   // Act
   const opening = openingChoice(OFFER, CHOICES);
 
@@ -184,7 +184,7 @@ await test("without a draft the sheet opens on the host's Project and its first 
   assert.deepEqual(opening, { projectId: "project-2", flowId: "global-ready" });
 });
 
-await test("a draft keeps its own Project and Flow while this host still offers them", () => {
+test("a draft keeps its own Project and Flow while this host still offers them", () => {
   // Act
   const opening = openingChoice(OFFER, CHOICES, draft());
 
@@ -192,7 +192,7 @@ await test("a draft keeps its own Project and Flow while this host still offers 
   assert.deepEqual(opening, { projectId: "project-1", flowId: "global-ready" });
 });
 
-await test("a draft whose Flow stopped being ready opens on another Flow of its Project", () => {
+test("a draft whose Flow stopped being ready opens on another Flow of its Project", () => {
   // Act
   const opening = openingChoice(OFFER, readyFlows(FLOWS, "project-1").slice(1), draft());
 
@@ -200,7 +200,7 @@ await test("a draft whose Flow stopped being ready opens on another Flow of its 
   assert.deepEqual(opening, { projectId: "project-1", flowId: "project-ready" });
 });
 
-await test("a draft whose Project left this computer falls back to the host's defaults", () => {
+test("a draft whose Project left this computer falls back to the host's defaults", () => {
   // Arrange
   const offer: StartOffer = {
     projects: [{ id: "project-3", name: "moved" }],
@@ -214,7 +214,7 @@ await test("a draft whose Project left this computer falls back to the host's de
   assert.deepEqual(opening, { projectId: "project-3", flowId: "global-ready" });
 });
 
-await test("with nothing to offer the sheet opens with no choice at all", () => {
+test("with nothing to offer the sheet opens with no choice at all", () => {
   // Act
   const opening = openingChoice({ projects: [], selectedProjectId: null }, []);
 

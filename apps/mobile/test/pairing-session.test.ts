@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { PairingSession } from "../src/access/pairing-session.ts";
 import { Host } from "./support/host.ts";
 import {
@@ -35,7 +35,7 @@ function session(host: Host) {
 const sentBody = (host: Host, index: number): unknown =>
   JSON.parse(host.received.at(index)?.body ?? "null");
 
-await test("a pairing payload redeems the code over the pinned address and waits for approval", async () => {
+test("a pairing payload redeems the code over the pinned address and waits for approval", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).listen(TAILNET, PINNED).issueCode(TOKEN);
   const { pairing } = session(host);
@@ -62,7 +62,7 @@ await test("a pairing payload redeems the code over the pinned address and waits
   assert.equal(host.storedCredential(), "credential-1");
 });
 
-await test("approval on the computer keeps the stored credential and pairs the phone", async () => {
+test("approval on the computer keeps the stored credential and pairs the phone", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   const { pairing, recheckOnce } = session(host);
@@ -96,7 +96,7 @@ await test("approval on the computer keeps the stored credential and pairs the p
   );
 });
 
-await test("a denied request forgets the credential and returns to Connect with a message", async () => {
+test("a denied request forgets the credential and returns to Connect with a message", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   const { pairing, recheckOnce } = session(host);
@@ -115,7 +115,7 @@ await test("a denied request forgets the credential and returns to Connect with 
   assert.equal(host.storedCredential(), undefined);
 });
 
-await test("Cancel while waiting forgets the credential, and a later approval does not pair", async () => {
+test("Cancel while waiting forgets the credential, and a later approval does not pair", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   const { pairing, recheckOnce } = session(host);
@@ -136,7 +136,7 @@ await test("Cancel while waiting forgets the credential, and a later approval do
   );
 });
 
-await test("Cancel before the redeem answers forgets the credential it captures", async () => {
+test("Cancel before the redeem answers forgets the credential it captures", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   let release!: () => void;
@@ -157,7 +157,7 @@ await test("Cancel before the redeem answers forgets the credential it captures"
   assert.equal(host.storedCredential(), undefined);
 });
 
-await test("a certificate authority other than the pinned one stops pairing before the code is sent", async () => {
+test("a certificate authority other than the pinned one stops pairing before the code is sent", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, OTHER).issueCode(TOKEN);
   const { pairing } = session(host);
@@ -177,7 +177,7 @@ await test("a certificate authority other than the pinned one stops pairing befo
   assert.equal(host.storedCredential(), undefined);
 });
 
-await test("an unreachable address falls back to the next one the host advertises", async () => {
+test("an unreachable address falls back to the next one the host advertises", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED, false).listen(TAILNET, PINNED).issueCode(TOKEN);
   const { pairing } = session(host);
@@ -195,7 +195,7 @@ await test("an unreachable address falls back to the next one the host advertise
   assert.deepEqual((await host.stored())!.origins, [LAN, TAILNET]);
 });
 
-await test("when no address answers, Try again repeats the pairing once the computer is reachable", async () => {
+test("when no address answers, Try again repeats the pairing once the computer is reachable", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED, false).issueCode(TOKEN);
   const { pairing } = session(host);
@@ -217,7 +217,7 @@ await test("when no address answers, Try again repeats the pairing once the comp
   assert.equal(state.step, "waiting");
 });
 
-await test("a used or expired pairing code returns to Connect with the host's instruction", async () => {
+test("a used or expired pairing code returns to Connect with the host's instruction", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = session(host);
@@ -236,7 +236,7 @@ await test("a used or expired pairing code returns to Connect with the host's in
   assert.equal(host.storedCredential(), undefined);
 });
 
-await test("a server older than the phone requires is refused before the code is sent", async () => {
+test("a server older than the phone requires is refused before the code is sent", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   host.protocol = { protocol: 28, minimumPeerProtocol: 27, application: "0.9.0" };
@@ -259,7 +259,7 @@ await test("a server older than the phone requires is refused before the code is
   );
 });
 
-await test("an entered address shows the presented fingerprint and sends nothing until confirmed", async () => {
+test("an entered address shows the presented fingerprint and sends nothing until confirmed", async () => {
   // Arrange
   const host: Host = new Host().listen(TAILNET, PINNED);
   const { pairing } = session(host);
@@ -278,7 +278,7 @@ await test("an entered address shows the presented fingerprint and sends nothing
   assert.deepEqual(host.received, []);
 });
 
-await test("confirming the fingerprint requests access as a phone over the pinned address", async () => {
+test("confirming the fingerprint requests access as a phone over the pinned address", async () => {
   // Arrange
   const host: Host = new Host().listen(TAILNET, PINNED);
   const { pairing } = session(host);
@@ -315,7 +315,7 @@ await test("confirming the fingerprint requests access as a phone over the pinne
   });
 });
 
-await test("a typed address or link that cannot be a server is refused without a request", async () => {
+test("a typed address or link that cannot be a server is refused without a request", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = session(host);
@@ -333,7 +333,7 @@ await test("a typed address or link that cannot be a server is refused without a
   assert.deepEqual(host.received, []);
 });
 
-await test("an unreachable recheck keeps waiting for approval", async () => {
+test("an unreachable recheck keeps waiting for approval", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   const { pairing, recheckOnce } = session(host);
@@ -351,7 +351,7 @@ await test("an unreachable recheck keeps waiting for approval", async () => {
   assert.equal(pairing.state.step, "paired");
 });
 
-await test("a phone restarted while waiting resumes waiting, and an approved phone opens paired", async () => {
+test("a phone restarted while waiting resumes waiting, and an approved phone opens paired", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   const first = session(host);
@@ -379,7 +379,7 @@ await test("a phone restarted while waiting resumes waiting, and an approved pho
   });
 });
 
-await test("a request revoked or forgotten on the computer returns to Connect", async () => {
+test("a request revoked or forgotten on the computer returns to Connect", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).issueCode(TOKEN);
   const { pairing, recheckOnce } = session(host);

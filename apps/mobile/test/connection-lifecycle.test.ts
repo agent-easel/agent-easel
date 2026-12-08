@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { runOperations } from "@agent-easel/contracts";
 import { callPaired, watchPairedRejections } from "../src/access/paired-client.ts";
 import { DISCONNECTED_MESSAGE, PairingSession } from "../src/access/pairing-session.ts";
@@ -30,7 +30,7 @@ async function idle(pairing: PairingSession) {
   return pairing.state;
 }
 
-await test("the paired state carries what the Connection screen shows", async () => {
+test("the paired state carries what the Connection screen shows", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).listen(TAILNET, PINNED);
 
@@ -47,7 +47,7 @@ await test("the paired state carries what the Connection screen shows", async ()
   });
 });
 
-await test("a restarted phone shows the same pairing details", async () => {
+test("a restarted phone shows the same pairing details", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED).listen(TAILNET, PINNED);
   const { pairing } = await pairApproved(host, [LAN, TAILNET]);
@@ -60,7 +60,7 @@ await test("a restarted phone shows the same pairing details", async () => {
   assert.deepEqual(restarted.state, pairing.state);
 });
 
-await test("Disconnect ends only this phone's credential, forgets it and returns to Connect", async () => {
+test("Disconnect ends only this phone's credential, forgets it and returns to Connect", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -78,7 +78,7 @@ await test("Disconnect ends only this phone's credential, forgets it and returns
   assert.equal([...host.clients.values()][0]?.status, "revoked");
 });
 
-await test("Disconnect while the computer is unreachable still forgets the credential and says so", async () => {
+test("Disconnect while the computer is unreachable still forgets the credential and says so", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -96,7 +96,7 @@ await test("Disconnect while the computer is unreachable still forgets the crede
   });
 });
 
-await test("a revocation seen by any paired request returns to Connect with the disconnected message", async () => {
+test("a revocation seen by any paired request returns to Connect with the disconnected message", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -113,7 +113,7 @@ await test("a revocation seen by any paired request returns to Connect with the 
   assert.equal(host.storedCredential(), undefined);
 });
 
-await test("a refusal the server does not call a revocation keeps the phone paired", async () => {
+test("a refusal the server does not call a revocation keeps the phone paired", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -131,7 +131,7 @@ await test("a refusal the server does not call a revocation keeps the phone pair
   assert.equal(host.storedCredential(), "credential-1");
 });
 
-await test("an unreachable computer is a network failure, never a revocation", async () => {
+test("an unreachable computer is a network failure, never a revocation", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -151,7 +151,7 @@ await test("an unreachable computer is a network failure, never a revocation", a
   assert.equal(host.storedCredential(), "credential-1");
 });
 
-await test("losing the network between the refusal and the revocation check keeps the credential", async () => {
+test("losing the network between the refusal and the revocation check keeps the credential", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -170,7 +170,7 @@ await test("losing the network between the refusal and the revocation check keep
   assert.equal(host.storedCredential(), "credential-1");
 });
 
-await test("a late refusal from a superseded pairing does not disconnect the pairing that replaced it", async () => {
+test("a late refusal from a superseded pairing does not disconnect the pairing that replaced it", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const first = await pairApproved(host);
@@ -196,7 +196,7 @@ await test("a late refusal from a superseded pairing does not disconnect the pai
   assert.equal(host.storedCredential(), "credential-2");
 });
 
-await test("a refusal reported after the phone already left is ignored", async () => {
+test("a refusal reported after the phone already left is ignored", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -217,7 +217,7 @@ await test("a refusal reported after the phone already left is ignored", async (
   assert.deepEqual(pairing.state, { step: "idle" });
 });
 
-await test("a revocation answer for a superseded pairing, arriving after the phone paired again, is ignored", async () => {
+test("a revocation answer for a superseded pairing, arriving after the phone paired again, is ignored", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const first = await pairApproved(host);
@@ -242,7 +242,7 @@ await test("a revocation answer for a superseded pairing, arriving after the pho
   assert.equal(host.storedCredential(), "credential-2");
 });
 
-await test("the cache scope advances when a pairing starts and when it ends, however it ends", async () => {
+test("the cache scope advances when a pairing starts and when it ends, however it ends", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing, scope } = await pairApproved(host);
@@ -260,7 +260,7 @@ await test("the cache scope advances when a pairing starts and when it ends, how
   assert.ok(scope.current > pairedAt);
 });
 
-await test("Disconnect advances the cache scope once", async () => {
+test("Disconnect advances the cache scope once", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing, scope } = await pairApproved(host);
@@ -273,7 +273,7 @@ await test("Disconnect advances the cache scope once", async () => {
   assert.equal(scope.current, pairedAt + 1);
 });
 
-await test("a screen that makes no authenticated request can still ask whether the phone was revoked", async () => {
+test("a screen that makes no authenticated request can still ask whether the phone was revoked", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);
@@ -290,7 +290,7 @@ await test("a screen that makes no authenticated request can still ask whether t
   assert.equal(host.storedCredential(), undefined);
 });
 
-await test("asking while the computer is unreachable keeps the phone paired", async () => {
+test("asking while the computer is unreachable keeps the phone paired", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { pairing } = await pairApproved(host);

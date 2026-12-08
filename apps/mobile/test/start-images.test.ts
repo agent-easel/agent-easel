@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import type { FlowDraft, FactoryProject, ProjectCatalog } from "@agent-easel/contracts";
 import {
   bridgeServerAccess,
@@ -129,7 +129,7 @@ const project = (
 const chosen = { name: "mock.png", sha256: digest(PNG), data: PNG };
 const imageId = (sha256: string) => `/api/run-images/${sha256}`;
 
-await test("the sheet is offered only Projects this computer can start a Run in", async () => {
+test("the sheet is offered only Projects this computer can start a Run in", async () => {
   // Arrange
   const bridge = new StartBridge();
   const access = bridgeServerAccess(bridge);
@@ -155,7 +155,7 @@ await test("the sheet is offered only Projects this computer can start a Run in"
   );
 });
 
-await test("a chosen image crosses to the host as bytes under its own digest", async () => {
+test("a chosen image crosses to the host as bytes under its own digest", async () => {
   // Arrange
   const bridge = new StartBridge();
   const access = bridgeServerAccess(bridge);
@@ -179,7 +179,7 @@ await test("a chosen image crosses to the host as bytes under its own digest", a
   assert.equal(bridge.binary[0]?.path, imageId(digest(PNG)));
 });
 
-await test("image bytes never travel on the plain request bridge", async () => {
+test("image bytes never travel on the plain request bridge", async () => {
   // Arrange
   const bridge = new StartBridge();
   const access = bridgeServerAccess(bridge);
@@ -194,7 +194,7 @@ await test("image bytes never travel on the plain request bridge", async () => {
   );
 });
 
-await test("bytes that are not a picture the host takes never leave the phone", async () => {
+test("bytes that are not a picture the host takes never leave the phone", async () => {
   // Arrange
   const bridge = new StartBridge();
   const access = bridgeServerAccess(bridge);
@@ -209,7 +209,7 @@ await test("bytes that are not a picture the host takes never leave the phone", 
   assert.deepEqual(bridge.binary, []);
 });
 
-await test("starting again puts a Run's own bytes back on the host under the same digest", async () => {
+test("starting again puts a Run's own bytes back on the host under the same digest", async () => {
   // Arrange
   const bridge = new StartBridge();
   const access = bridgeServerAccess(bridge);

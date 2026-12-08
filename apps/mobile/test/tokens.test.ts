@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { Color, RUN_STATES, Radius, Spacing, runState } from "../src/theme/tokens.ts";
 
 const desktopCss = readFileSync(new URL("../../frontend/src/styles.css", import.meta.url), "utf8");
@@ -12,7 +12,7 @@ function desktopToken(name: string) {
   return Number.parseInt(`${value.slice(1)}ff`, 16);
 }
 
-await test("dark colours match the desktop tokens", () => {
+test("dark colours match the desktop tokens", () => {
   // Act
   const phone = [
     Color.background,
@@ -43,7 +43,7 @@ await test("dark colours match the desktop tokens", () => {
   );
 });
 
-await test("Run states use the desktop names in the desktop order", () => {
+test("Run states use the desktop names in the desktop order", () => {
   // Act
   const labels = RUN_STATES.map((kind) => runState(kind).label);
 
@@ -51,7 +51,7 @@ await test("Run states use the desktop names in the desktop order", () => {
   assert.deepEqual(labels, ["Working", "Waiting", "Needs input", "Problem", "Finished", "Stopped"]);
 });
 
-await test("each Run state takes the desktop status colour", () => {
+test("each Run state takes the desktop status colour", () => {
   // Act
   const colors = RUN_STATES.map((kind) => runState(kind).color);
 
@@ -69,7 +69,7 @@ await test("each Run state takes the desktop status colour", () => {
   );
 });
 
-await test("a Run state badge tints its colour at 16% like the desktop", () => {
+test("a Run state badge tints its colour at 16% like the desktop", () => {
   // Act
   const tints = [runState("working").tint, runState("stopped").tint];
 
@@ -77,7 +77,7 @@ await test("a Run state badge tints its colour at 16% like the desktop", () => {
   assert.deepEqual(tints, [0x22d3ee29, 0xa1a1aa29]);
 });
 
-await test("spacing follows the Figma 4-point scale and radius the Figma corner tokens", () => {
+test("spacing follows the Figma 4-point scale and radius the Figma corner tokens", () => {
   // Act
   const spacing = [Spacing[1], Spacing[2], Spacing[3], Spacing[4], Spacing[6]];
   const radius = [Radius.sm, Radius.md, Radius.lg, Radius.xl];

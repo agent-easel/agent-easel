@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { atMinute, attentionMatter, detailRun, result, runBlock } from "./support/run-detail.ts";
 import { clockTime } from "../src/runs/time-labels.ts";
 import { runDetailMeta, runDetailStatus } from "../src/runs/detail-summary.ts";
 
-await test("a Run with a pending question is Needs input", () => {
+test("a Run with a pending question is Needs input", () => {
   // Arrange
   const run = detailRun({ attention: [attentionMatter("human")] });
 
@@ -15,7 +15,7 @@ await test("a Run with a pending question is Needs input", () => {
   assert.equal(status, "needs-input");
 });
 
-await test("a Problem outranks a pending question", () => {
+test("a Problem outranks a pending question", () => {
   // Arrange
   const run = detailRun({
     attention: [attentionMatter("human"), attentionMatter("execution-failed")],
@@ -28,7 +28,7 @@ await test("a Problem outranks a pending question", () => {
   assert.equal(status, "problem");
 });
 
-await test("a settled Run is Finished only when its result carried an output", () => {
+test("a settled Run is Finished only when its result carried an output", () => {
   // Arrange
   const settled = detailRun({
     lifecycle: "settled",
@@ -48,7 +48,7 @@ await test("a settled Run is Finished only when its result carried an output", (
   assert.deepEqual(statuses, ["finished", "stopped", "stopped"]);
 });
 
-await test("an Active Run is Working while any Block reports", () => {
+test("an Active Run is Working while any Block reports", () => {
   // Arrange
   const working = detailRun();
   const waiting = detailRun({ blocks: [runBlock("worker", "Entry worker", "waiting")] });
@@ -60,7 +60,7 @@ await test("an Active Run is Working while any Block reports", () => {
   assert.deepEqual(statuses, ["working", "waiting"]);
 });
 
-await test("the header meta names the Flow, the Project and the moment it turned", () => {
+test("the header meta names the Flow, the Project and the moment it turned", () => {
   // Arrange
   const started = detailRun();
   const settled = detailRun({

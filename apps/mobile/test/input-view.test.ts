@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import type { RunImage, RunOrigin } from "@agent-easel/contracts";
 import { detailRun } from "./support/run-detail.ts";
 import { inputView } from "../src/runs/input-view.ts";
@@ -31,7 +31,7 @@ const rowLabels = (rows: readonly { label: string }[]) => rows.map((row) => row.
 const rowTexts = (rows: readonly { label: string; value: string; accent: boolean }[]) =>
   rows.map((row) => `${row.label} ${row.value} ${row.accent}`);
 
-await test("a prompt with no images is shown as written", () => {
+test("a prompt with no images is shown as written", () => {
   // Act
   const view = viewOf();
 
@@ -40,7 +40,7 @@ await test("a prompt with no images is shown as written", () => {
   assert.deepEqual(view.images, []);
 });
 
-await test("the prompt is what the worker was sent, image references included", () => {
+test("the prompt is what the worker was sent, image references included", () => {
   // Arrange
   const run = {
     input: "Look at [Image 1: settings-mock.png] before changing the row.",
@@ -66,7 +66,7 @@ await test("the prompt is what the worker was sent, image references included", 
   ]);
 });
 
-await test("the input rows name the Flow, Project and when it started", () => {
+test("the input rows name the Flow, Project and when it started", () => {
   // Act
   const rows = viewOf().rows;
 
@@ -78,7 +78,7 @@ await test("the input rows name the Flow, Project and when it started", () => {
   ]);
 });
 
-await test("a Trigger-started Run names the Trigger and its issue", () => {
+test("a Trigger-started Run names the Trigger and its issue", () => {
   // Act
   const rows = viewOf({ origin: ORIGIN }).rows;
 
@@ -91,7 +91,7 @@ await test("a Trigger-started Run names the Trigger and its issue", () => {
   ]);
 });
 
-await test("a Run whose Project the phone does not know shows no Project row", () => {
+test("a Run whose Project the phone does not know shows no Project row", () => {
   // Act
   const view = inputView(detailRun(), { projectTitle: null, time: clock });
 

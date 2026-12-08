@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { decodeBase64, encodeBase64, UnusableBase64 } from "../src/access/base64.ts";
 
 const KNOWN: readonly [number[], string][] = [
@@ -24,7 +24,7 @@ const refusedLengths = (bytes: Uint8Array) => {
 const sameBytes = (left: Uint8Array, right: Uint8Array) =>
   left.length === right.length && left.every((byte, index) => byte === right[index]);
 
-await test("every byte length encodes to the Base64 its decoder reads back", () => {
+test("every byte length encodes to the Base64 its decoder reads back", () => {
   // Arrange
   const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);
 
@@ -36,7 +36,7 @@ await test("every byte length encodes to the Base64 its decoder reads back", () 
 });
 
 for (const [raw, text] of KNOWN) {
-  await test(`bytes ${String(raw)} are the Base64 ${text}`, () => {
+  test(`bytes ${String(raw)} are the Base64 ${text}`, () => {
     // Arrange
     const bytes = Uint8Array.from(raw);
 
@@ -58,7 +58,7 @@ const refusedText = (text: string) => {
   }
 };
 
-await test("text that is not Base64 is refused, not half read", () => {
+test("text that is not Base64 is refused, not half read", () => {
   // Arrange
   const notBase64 = ["Zm9", "Zm9*", "Zm9v="];
 

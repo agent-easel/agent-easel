@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { runOperations } from "@agent-easel/contracts";
 import { callPaired, watchPairedReachability } from "../src/access/paired-client.ts";
 import { PairingScope } from "../src/access/pairing-scope.ts";
@@ -16,7 +16,7 @@ function watched(scope: PairingScope) {
   return { reachability, unwatch };
 }
 
-await test("a paired request that cannot reach the computer marks the server unreachable", async () => {
+test("a paired request that cannot reach the computer marks the server unreachable", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { scope } = await pairApproved(host);
@@ -31,7 +31,7 @@ await test("a paired request that cannot reach the computer marks the server unr
   assert.equal(reachability.state, "unreachable");
 });
 
-await test("the next answered request makes the server reachable again", async () => {
+test("the next answered request makes the server reachable again", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { scope } = await pairApproved(host);
@@ -48,7 +48,7 @@ await test("the next answered request makes the server reachable again", async (
   assert.equal(reachability.state, "reachable");
 });
 
-await test("a refusal is an answer: a revoked phone is not an unreachable server", async () => {
+test("a refusal is an answer: a revoked phone is not an unreachable server", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { scope } = await pairApproved(host);
@@ -66,7 +66,7 @@ await test("a refusal is an answer: a revoked phone is not an unreachable server
   assert.equal(reachability.state, "reachable");
 });
 
-await test("a pairing change forgets that the previous pairing's server was unreachable", async () => {
+test("a pairing change forgets that the previous pairing's server was unreachable", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { scope } = await pairApproved(host);
@@ -85,7 +85,7 @@ await test("a pairing change forgets that the previous pairing's server was unre
   assert.equal(heard, 1);
 });
 
-await test("an outcome from a request begun under a superseded pairing does not touch the new one", async () => {
+test("an outcome from a request begun under a superseded pairing does not touch the new one", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED);
   const { scope } = await pairApproved(host);

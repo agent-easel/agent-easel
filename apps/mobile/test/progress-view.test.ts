@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import type { ProgressJoin, ProgressSubflow, ProgressVisit } from "@agent-easel/domain-validation";
 import {
   parallelLabel,
@@ -64,7 +64,7 @@ const artefacts = (row: DetailRow) => {
   return [view.title, view.state, view.exit, view.visits, view.progress, view.opens];
 };
 
-await test("a visit row names the Block, its exit and the time it started", () => {
+test("a visit row names the Block, its exit and the time it started", () => {
   // Arrange
   const row = visit({ exit: { id: "needs", name: "needs design" } });
 
@@ -85,7 +85,7 @@ await test("a visit row names the Block, its exit and the time it started", () =
   });
 });
 
-await test("a second visit of the same Block is tagged with its number", () => {
+test("a second visit of the same Block is tagged with its number", () => {
   // Act
   const tags = [1, 2, 3, 11, 21].map((count) => visitTag(count));
 
@@ -101,7 +101,7 @@ await test("a second visit of the same Block is tagged with its number", () => {
   ]);
 });
 
-await test("pending attention outranks the state the timeline derived", () => {
+test("pending attention outranks the state the timeline derived", () => {
   // Arrange
   const asked = visit({ attention: "needs-input" });
   const broken = subflow({ attention: "problem" });
@@ -114,7 +114,7 @@ await test("pending attention outranks the state the timeline derived", () => {
   assert.equal(progressRowView(broken).title, "Review");
 });
 
-await test("a Join row shows how many sources have arrived", () => {
+test("a Join row shows how many sources have arrived", () => {
   // Arrange
   const rows = [join(), join({ arrived: 2 }), join({ round: 2 }), join({ arrived: null })];
 
@@ -130,7 +130,7 @@ await test("a Join row shows how many sources have arrived", () => {
   ]);
 });
 
-await test("a Subflow row opens and names the Ending it returned by", () => {
+test("a Subflow row opens and names the Ending it returned by", () => {
   // Arrange
   const row = subflow();
 
@@ -144,7 +144,7 @@ await test("a Subflow row opens and names the Ending it returned by", () => {
   );
 });
 
-await test("a parallel group names its lanes", () => {
+test("a parallel group names its lanes", () => {
   // Act
   const labels = [1, 2].map((branches) => parallelLabel(branches));
 
