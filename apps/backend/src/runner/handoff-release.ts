@@ -79,8 +79,7 @@ function releaseResult(
     if (!threadId) return false;
     const worker = yield* Effect.tryPromise(() => readWorkerThread(t3, run, threadId));
     const problem = worker.settlementProblem ?? null;
-    if (handoff && handoff.problem !== problem)
-      yield* store.setHandoffProblem(run, handoff, problem);
+    if (handoff && handoff.problem !== problem) yield* store.setWaitProblem(run, handoff, problem);
     if (!worker.finished) return false;
     return yield* store.releaseFinalResult(run, reportId);
   });
@@ -124,9 +123,10 @@ export function previousVisitReleased(
   t3: T3Threads,
   current: RunRow,
   previous: { readonly result_id: string | null },
+  handoff: Handoff,
 ) {
   return previous.result_id
-    ? releaseResult(store, t3, current, previous.result_id)
+    ? releaseResult(store, t3, current, previous.result_id, handoff)
     : Effect.succeed(false);
 }
 
@@ -141,6 +141,8 @@ export function releaseAtReservation(store: RunStore, t3: T3Threads, run: RunRow
     const { threadId } = JSON.parse(send.target_json) as { threadId: string };
     if (yield* store.threadOwesOtherTask(run.id, threadId, send.block_id)) return held;
     const recipient = yield* Effect.tryPromise(() => readWorkerThread(t3, release.run, threadId));
+    const problem = recipient.settlementProblem ?? null;
+    if (send.problem !== problem) yield* store.setWaitProblem(release.run, send, problem);
     return recipient.finished || neverRan(recipient.thread) ? release : held;
   });
 }

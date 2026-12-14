@@ -206,7 +206,7 @@ export function openRunActivations(database: RunnerDatabase) {
               )
             : launched,
         );
-        yield* sql`UPDATE operation_intents SET kind=${kind},payload_json=${body},fingerprint=${fingerprint(body)} WHERE id=${handoff.id} AND kind='handoff' AND state='pending'`;
+        yield* sql`UPDATE operation_intents SET kind=${kind},payload_json=${body},fingerprint=${fingerprint(body)},problem=NULL WHERE id=${handoff.id} AND kind='handoff' AND state='pending'`;
         yield* clearSpentArrivalMessages(sql, current.id);
         yield* advanceGeneration(sql, current.id);
         const [delivery] =
