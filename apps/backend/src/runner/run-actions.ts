@@ -17,7 +17,7 @@ import { recoverOperation } from "./runner-effects.ts";
 import { recoveryReady } from "./runner-recovery.ts";
 import type { RunnerSettlement } from "./runner-settle.ts";
 import { runConnected, runTarget, type RunRow, type RunnerLifecycle } from "./runner-types.ts";
-import { readWorkerThread } from "./worker-thread.ts";
+import { awaitingBackgroundWork, readWorkerThread } from "./worker-thread.ts";
 import { T3Failure } from "../t3/connection.ts";
 import { fingerprint } from "../fingerprint.ts";
 import { now } from "../time.ts";
@@ -207,15 +207,34 @@ export function openRunActions({
     );
   }
 
+  async function archivedTurnRuns(run: RunRow, threadId: string, executionId: string) {
+    const { thread } = await readWorkerThread(t3, run, threadId);
+    if (thread.activeRunId) return thread.activeRunId === executionId;
+    const queued = new Set(
+      thread.recentRuns.filter((entry) => entry.status === "queued").map((entry) => entry.runId),
+    );
+    const judged =
+      thread.latestRunId && !queued.has(thread.latestRunId)
+        ? thread.latestRunId
+        : thread.recentRuns
+            .filter((entry) => !queued.has(entry.runId))
+            .reduce<(typeof thread.recentRuns)[number] | null>(
+              (best, entry) =>
+                !best || (entry.ordinal ?? 0) >= (best.ordinal ?? 0) ? entry : best,
+              null,
+            )?.runId;
+    if (judged !== executionId) return false;
+    if (thread.pendingRequestCount !== 0 || awaitingBackgroundWork(thread)) return true;
+    const settlement = await t3.readDelegatedSettlement(runTarget(run), threadId, executionId);
+    return settlement.state !== "settled";
+  }
+
   function archivedTurnRunning(run: RunRow, threadId: string, executionId: string) {
     return recoverOperation(
-      Effect.map(
-        Effect.tryPromise({
-          try: () => readWorkerThread(t3, run, threadId),
-          catch: (error) => error,
-        }),
-        (worker) => worker.latest?.runId === executionId && !worker.finished,
-      ),
+      Effect.tryPromise({
+        try: () => archivedTurnRuns(run, threadId, executionId),
+        catch: (error) => error,
+      }),
       (error) =>
         Effect.succeed(error instanceof T3Failure && error.kind !== "refused" ? undefined : false),
     );
@@ -228,8 +247,11 @@ export function openRunActions({
       const stop = ownedThreads.stopper(runTarget(run), yield* freshSnapshot());
       if (!stop) return;
       const { thread_id: threadId, execution_id: executionId } = deferred;
+      const sameWorker =
+        threadId !== null &&
+        fingerprint(`${deferred.run_id}:archive:${threadId}`) === deferred.request_key;
       const running =
-        threadId && executionId ? yield* archivedTurnRunning(run, threadId, executionId) : false;
+        sameWorker && executionId ? yield* archivedTurnRunning(run, threadId, executionId) : false;
       if (running === undefined) return;
       if (!running || !threadId || !executionId) {
         yield* store.resolveArchiveStop(deferred, "worker-stop-withdrawn");

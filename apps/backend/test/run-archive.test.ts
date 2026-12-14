@@ -1,4 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
+import type { RunDetail } from "@agent-easel/contracts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { prepared, preparedServer } from "./support/prepared-runner.ts";
 import { launchedBlockId, nextThreadInterrupt } from "./support/run-worker.ts";
@@ -7,14 +8,23 @@ import {
   expireAuthorizationAtStop,
   handoffFlow,
   humanReviewFlow,
+  parallelJoinFlow,
+  queuedTurnStarts,
   resultReleasedToHumanReview,
   resultReleasedToSameWorker,
   resultReported,
+  sentTurnBegins,
+  twoWorkersStarted,
   workerAtWork,
   workerFinal,
   workerLaunched,
   workerWorking,
 } from "./support/scenarios.ts";
+
+const archiveStopEvents = (run: RunDetail) =>
+  run.events
+    .filter((event) => event.kind.startsWith("worker-stop-"))
+    .map(({ kind, executionId, causeId }) => ({ kind, executionId, causeId }));
 
 it("archiving closes the gate, cancels the unsent handoff and archives the Run at once", async (c) => {
   // Arrange
@@ -94,11 +104,7 @@ it("an Archive interrupt rejected for expired authorization is sent with its key
   ]);
   const run = await restored.getRun(worker.runId);
   assert(run.ok);
-  expect(
-    run.value.events
-      .filter((event) => event.kind.startsWith("worker-stop-"))
-      .map(({ kind, executionId, causeId }) => ({ kind, executionId, causeId })),
-  ).toStrictEqual([
+  expect(archiveStopEvents(run.value)).toStrictEqual([
     { kind: "worker-stop-deferred", executionId: worker.executionId, causeId: rejectedKey },
     { kind: "worker-stop-resent", executionId: worker.executionId, causeId: rejectedKey },
   ]);
@@ -125,13 +131,141 @@ it("an Archive interrupt rejected for expired authorization is withdrawn when th
   expect(t3.threads.threadStops).toStrictEqual([]);
   const run = await f.getRun(worker.runId);
   assert(run.ok);
-  expect(
-    run.value.events
-      .filter((event) => event.kind.startsWith("worker-stop-"))
-      .map(({ kind, executionId, causeId }) => ({ kind, executionId, causeId })),
-  ).toStrictEqual([
+  expect(archiveStopEvents(run.value)).toStrictEqual([
     { kind: "worker-stop-deferred", executionId: worker.executionId, causeId: rejectedKey },
     { kind: "worker-stop-withdrawn", executionId: worker.executionId, causeId: rejectedKey },
+  ]);
+});
+
+it("an Archive interrupt rejected for expired authorization targets the revisit T3 Code has not shown yet and is sent after reauthorization", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, { revisit: true });
+  const worker = await workerAtWork(world, input);
+  await t3.threads.recordLaunchedThread(worker.threadId);
+  const sent = t3.threads.nextSend();
+  await resultReported(world, worker);
+  await resultReleasedToSameWorker(world, worker);
+  await sent;
+  assert((await f.reconcileRuns()).ok);
+  const revisit = sentTurnBegins(world, worker);
+  const rejected = expireAuthorizationAtStop(t3);
+  assert((await f.archiveRun(worker.runId)).ok);
+  const rejectedKey = await rejected;
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  expect(t3.threads.threadStops).toStrictEqual([
+    { threadId: worker.threadId, clientRequestId: rejectedKey },
+  ]);
+  const run = await f.getRun(worker.runId);
+  assert(run.ok);
+  expect(archiveStopEvents(run.value)).toStrictEqual([
+    { kind: "worker-stop-deferred", executionId: revisit.executionId, causeId: rejectedKey },
+    { kind: "worker-stop-resent", executionId: revisit.executionId, causeId: rejectedKey },
+  ]);
+});
+
+it("an Archive interrupt rejected for expired authorization targets the running worker turn, not a queued user turn, and is sent while that turn runs", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  await t3.threads.recordLaunchedThread(worker.threadId);
+  t3.threads.queueUserMessage(worker.threadId, "user-turn");
+  assert((await f.reconcileRuns()).ok);
+  const rejected = expireAuthorizationAtStop(t3);
+  assert((await f.archiveRun(worker.runId)).ok);
+  const rejectedKey = await rejected;
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  expect(t3.threads.threadStops).toStrictEqual([
+    { threadId: worker.threadId, clientRequestId: rejectedKey },
+  ]);
+  const run = await f.getRun(worker.runId);
+  assert(run.ok);
+  expect(archiveStopEvents(run.value)).toStrictEqual([
+    { kind: "worker-stop-deferred", executionId: worker.executionId, causeId: rejectedKey },
+    { kind: "worker-stop-resent", executionId: worker.executionId, causeId: rejectedKey },
+  ]);
+});
+
+it("an Archive interrupt rejected for expired authorization is withdrawn when a user turn queued before Archive starts before reauthorization", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  await t3.threads.recordLaunchedThread(worker.threadId);
+  t3.threads.queueUserMessage(worker.threadId, "user-turn");
+  assert((await f.reconcileRuns()).ok);
+  const rejected = expireAuthorizationAtStop(t3);
+  assert((await f.archiveRun(worker.runId)).ok);
+  const rejectedKey = await rejected;
+  t3.threads.endThreadRun(worker.threadId, worker.executionId);
+  queuedTurnStarts(world, worker, "user-turn");
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  expect(t3.threads.threadStops).toStrictEqual([]);
+  const run = await f.getRun(worker.runId);
+  assert(run.ok);
+  expect(archiveStopEvents(run.value)).toStrictEqual([
+    { kind: "worker-stop-deferred", executionId: worker.executionId, causeId: rejectedKey },
+    { kind: "worker-stop-withdrawn", executionId: worker.executionId, causeId: rejectedKey },
+  ]);
+});
+
+it("an Archive interrupt rejected for expired authorization is sent when T3 Code shows its turn active without listing recent runs", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  await t3.threads.recordLaunchedThread(worker.threadId);
+  const rejected = expireAuthorizationAtStop(t3);
+  assert((await f.archiveRun(worker.runId)).ok);
+  const rejectedKey = await rejected;
+  const shown = t3.threads.executionObservations.get(worker.threadId);
+  assert(shown?.activeRunId === worker.executionId);
+  t3.threads.executionObservations.set(worker.threadId, { ...shown, recentRuns: [] });
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  expect(t3.threads.threadStops).toStrictEqual([
+    { threadId: worker.threadId, clientRequestId: rejectedKey },
+  ]);
+});
+
+it("an Archive interrupt rejected for expired authorization is sent to its own worker when two workers share an execution id", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, parallelJoinFlow);
+  t3.threads.sharedLaunchRunId = "shared-execution";
+  const [first, second] = await twoWorkersStarted(world, input);
+  const rejected = expireAuthorizationAtStop(t3, () => second.threadId);
+  assert((await f.archiveRun(first.runId)).ok);
+  const rejectedKey = await rejected;
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  expect(t3.threads.threadStops).toStrictEqual([
+    { threadId: first.threadId, clientRequestId: expect.not.stringMatching(rejectedKey) },
+    { threadId: second.threadId, clientRequestId: rejectedKey },
   ]);
 });
 

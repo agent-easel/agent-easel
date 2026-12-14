@@ -4,6 +4,7 @@ import type { RunImageMimeType } from "@agent-easel/contracts";
 import { definitionsAtBlock } from "./run-definitions.ts";
 import type { BlockRow } from "../runner-types.ts";
 import type { RunnerDatabase } from "./database.ts";
+import { threadStopTarget } from "./thread-target.ts";
 
 type ImageRow = {
   image_id: string;
@@ -18,13 +19,13 @@ export function openRunReads(database: RunnerDatabase) {
   return {
     invocationStopAlreadyRequested: (runId: string, threadId: string) =>
       transaction((sql) =>
-        Effect.map(
-          sql`SELECT 1 FROM subflow_worker_stops s JOIN subflow_invocations i ON i.id=s.invocation_id
-        WHERE i.run_id=${runId} AND s.thread_id=${threadId} AND s.execution_id IS (
-          SELECT execution_id FROM run_executions WHERE run_id=${runId} AND thread_id=${threadId}
-          ORDER BY ordinal DESC,rowid DESC LIMIT 1)`,
-          (rows) => rows.length > 0,
-        ),
+        Effect.gen(function* () {
+          const target = yield* threadStopTarget(sql, runId, threadId);
+          const rows =
+            yield* sql`SELECT 1 FROM subflow_worker_stops s JOIN subflow_invocations i ON i.id=s.invocation_id
+        WHERE i.run_id=${runId} AND s.thread_id=${threadId} AND s.execution_id IS ${target}`;
+          return rows.length > 0;
+        }),
       ),
     invocationInput: (invocationId: string) =>
       transaction((sql) =>

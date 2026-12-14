@@ -5,6 +5,7 @@ import { failure } from "../../result.ts";
 import { newId } from "../../ids.ts";
 import { now } from "../../time.ts";
 import { guardsHold } from "./guards.ts";
+import { threadStopTarget } from "./thread-target.ts";
 import { withLifecycle } from "./lifecycle.ts";
 import { cancelOwedWork } from "./owed-work.ts";
 import { cancelWorkerTitleSync } from "./worker-titles.ts";
@@ -76,17 +77,13 @@ export function openRunArchive(database: RunnerDatabase) {
   ) {
     return database.mutate(runId, (sql) =>
       Effect.gen(function* () {
-        const [latest] =
-          worker.executionId === undefined
-            ? yield* sql<{
-                execution_id: string;
-              }>`SELECT execution_id FROM run_executions WHERE run_id=${runId} AND thread_id=${worker.threadId} ORDER BY ordinal DESC,rowid DESC LIMIT 1`
-            : [{ execution_id: worker.executionId }];
+        const executionId =
+          worker.executionId ?? (yield* threadStopTarget(sql, runId, worker.threadId));
         yield* appendTimelineEvent(sql, {
           kind: "worker-stop-deferred",
           runId,
           blockId: worker.blockId,
-          executionId: latest?.execution_id ?? null,
+          executionId,
           requestKey,
           deferral: yield* newId,
           observedAt: yield* now,
@@ -98,7 +95,7 @@ export function openRunArchive(database: RunnerDatabase) {
   const deferredArchiveStops = () =>
     database.transaction(
       (sql) =>
-        sql<DeferredArchiveStop>`SELECT e.run_id,e.block_id,e.execution_id,e.cause_id AS request_key,substr(e.source_key,length('stop-deferred:')+1) AS deferral,(SELECT x.thread_id FROM run_executions x WHERE x.run_id=e.run_id AND x.execution_id=e.execution_id LIMIT 1) AS thread_id FROM runs r CROSS JOIN run_events e ON e.run_id=r.id AND e.source_key>='stop-deferred:' AND e.source_key<'stop-deferred;' WHERE r.archived_at IS NOT NULL AND e.kind='worker-stop-deferred' AND NOT EXISTS(SELECT 1 FROM run_events d WHERE d.run_id=e.run_id AND d.source_key='stop-resolved:'||substr(e.source_key,length('stop-deferred:')+1)) ORDER BY e.sequence`,
+        sql<DeferredArchiveStop>`SELECT e.run_id,e.block_id,e.execution_id,e.cause_id AS request_key,substr(e.source_key,length('stop-deferred:')+1) AS deferral,(SELECT b.thread_id FROM run_blocks b WHERE b.run_id=e.run_id AND b.block_id=e.block_id) AS thread_id FROM runs r CROSS JOIN run_events e ON e.run_id=r.id AND e.source_key>='stop-deferred:' AND e.source_key<'stop-deferred;' WHERE r.archived_at IS NOT NULL AND e.kind='worker-stop-deferred' AND NOT EXISTS(SELECT 1 FROM run_events d WHERE d.run_id=e.run_id AND d.source_key='stop-resolved:'||substr(e.source_key,length('stop-deferred:')+1)) ORDER BY e.sequence`,
     );
 
   function resolveArchiveStop(

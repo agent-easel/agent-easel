@@ -72,8 +72,9 @@ export class ControlledT3Threads implements T3Threads {
     this.uploads.set(id, { upload, data: Uint8Array.from(data) });
     return id;
   }
+  sharedLaunchRunId?: string;
   protected launchIds(n: number) {
-    return { threadId: `thread-${n}`, runId: `execution-${n}` };
+    return { threadId: `thread-${n}`, runId: this.sharedLaunchRunId ?? `execution-${n}` };
   }
   private readonly launchWaiters: ((payload: LaunchPayload) => void)[] = [];
   /** Resolves with the payload of the next worker launch T3 records: a completion signal for
@@ -468,6 +469,11 @@ export class ControlledT3Threads implements T3Threads {
       if (send.reference.runId === runId)
         send.reference = { ...send.reference, status: "running", delivery: "started" };
     return true;
+  }
+
+  queuedRunStarts(threadId: string, runId: string) {
+    if (!this.startQueuedSend(threadId, runId))
+      throw Error(`T3 Code fact "queued run starts": ${runId} cannot start on ${threadId}.`);
   }
 
   /** T3 cancels a turn queued on the thread: run `runId` shows status cancelled with `start` as its
