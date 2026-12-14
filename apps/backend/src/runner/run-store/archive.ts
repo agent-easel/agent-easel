@@ -5,7 +5,6 @@ import { failure } from "../../result.ts";
 import { newId } from "../../ids.ts";
 import { now } from "../../time.ts";
 import { guardsHold } from "./guards.ts";
-import { threadStopTarget } from "./thread-target.ts";
 import { withLifecycle } from "./lifecycle.ts";
 import { cancelOwedWork } from "./owed-work.ts";
 import { cancelWorkerTitleSync } from "./worker-titles.ts";
@@ -19,7 +18,6 @@ export type DeferredArchiveStop = {
   readonly run_id: string;
   readonly block_id: string;
   readonly thread_id: string | null;
-  readonly execution_id: string | null;
   readonly request_key: string;
   readonly deferral: string;
 };
@@ -68,22 +66,16 @@ export function openRunArchive(database: RunnerDatabase) {
 
   function deferArchiveStop(
     runId: string,
-    worker: {
-      readonly threadId: string;
-      readonly blockId: string;
-      readonly executionId?: string;
-    },
+    worker: { readonly blockId: string },
     requestKey: string,
   ) {
     return database.mutate(runId, (sql) =>
       Effect.gen(function* () {
-        const executionId =
-          worker.executionId ?? (yield* threadStopTarget(sql, runId, worker.threadId));
         yield* appendTimelineEvent(sql, {
           kind: "worker-stop-deferred",
           runId,
           blockId: worker.blockId,
-          executionId,
+          executionId: null,
           requestKey,
           deferral: yield* newId,
           observedAt: yield* now,
@@ -92,15 +84,26 @@ export function openRunArchive(database: RunnerDatabase) {
     );
   }
 
+  const factoryThreadRuns = (runId: string, threadId: string) =>
+    database.transaction((sql) =>
+      Effect.map(
+        sql<{
+          execution_id: string;
+        }>`SELECT json_extract(result_json,'$.runId') AS execution_id FROM operation_intents WHERE run_id=${runId} AND kind IN ('launch','send') AND state='acknowledged' AND json_extract(result_json,'$.threadId')=${threadId}`,
+        (rows) => new Set(rows.map((row) => row.execution_id)),
+      ),
+    );
+
   const deferredArchiveStops = () =>
     database.transaction(
       (sql) =>
-        sql<DeferredArchiveStop>`SELECT e.run_id,e.block_id,e.execution_id,e.cause_id AS request_key,substr(e.source_key,length('stop-deferred:')+1) AS deferral,(SELECT b.thread_id FROM run_blocks b WHERE b.run_id=e.run_id AND b.block_id=e.block_id) AS thread_id FROM runs r CROSS JOIN run_events e ON e.run_id=r.id AND e.source_key>='stop-deferred:' AND e.source_key<'stop-deferred;' WHERE r.archived_at IS NOT NULL AND e.kind='worker-stop-deferred' AND NOT EXISTS(SELECT 1 FROM run_events d WHERE d.run_id=e.run_id AND d.source_key='stop-resolved:'||substr(e.source_key,length('stop-deferred:')+1)) ORDER BY e.sequence`,
+        sql<DeferredArchiveStop>`SELECT e.run_id,e.block_id,e.cause_id AS request_key,substr(e.source_key,length('stop-deferred:')+1) AS deferral,(SELECT b.thread_id FROM run_blocks b WHERE b.run_id=e.run_id AND b.block_id=e.block_id) AS thread_id FROM runs r CROSS JOIN run_events e ON e.run_id=r.id AND e.source_key>='stop-deferred:' AND e.source_key<'stop-deferred;' WHERE r.archived_at IS NOT NULL AND e.kind='worker-stop-deferred' AND NOT EXISTS(SELECT 1 FROM run_events d WHERE d.run_id=e.run_id AND d.source_key='stop-resolved:'||substr(e.source_key,length('stop-deferred:')+1)) ORDER BY e.sequence`,
     );
 
   function resolveArchiveStop(
     stop: DeferredArchiveStop,
     resolution: "worker-stop-resent" | "worker-stop-withdrawn",
+    executionId: string | null,
   ) {
     return database.mutate(
       stop.run_id,
@@ -120,7 +123,7 @@ export function openRunArchive(database: RunnerDatabase) {
             kind: resolution,
             runId: stop.run_id,
             blockId: stop.block_id,
-            executionId: stop.execution_id,
+            executionId,
             requestKey: stop.request_key,
             deferral: stop.deferral,
             observedAt: yield* now,
@@ -131,5 +134,11 @@ export function openRunArchive(database: RunnerDatabase) {
     );
   }
 
-  return { archive, deferArchiveStop, deferredArchiveStops, resolveArchiveStop };
+  return {
+    archive,
+    deferArchiveStop,
+    deferredArchiveStops,
+    factoryThreadRuns,
+    resolveArchiveStop,
+  };
 }
