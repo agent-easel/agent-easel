@@ -2,6 +2,7 @@ import type { Result } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { failure } from "../../result.ts";
+import { newId } from "../../ids.ts";
 import { now } from "../../time.ts";
 import { guardsHold } from "./guards.ts";
 import { withLifecycle } from "./lifecycle.ts";
@@ -12,6 +13,15 @@ import type { RunnerDatabase } from "./database.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 
 type ArchiveTransition = "unchanged" | "settled" | "active" | "closing";
+
+export type DeferredArchiveStop = {
+  readonly run_id: string;
+  readonly block_id: string;
+  readonly thread_id: string | null;
+  readonly execution_id: string | null;
+  readonly request_key: string;
+  readonly deferral: string;
+};
 
 /** An Archive of a Run already archived: no change, unless it is another request's Archive. */
 function alreadyArchived(sql: SqlClient.SqlClient, id: string, requestId: string | undefined) {
@@ -55,5 +65,74 @@ export function openRunArchive(database: RunnerDatabase) {
     );
   }
 
-  return { archive };
+  function deferArchiveStop(
+    runId: string,
+    worker: {
+      readonly threadId: string;
+      readonly blockId: string;
+      readonly executionId?: string;
+    },
+    requestKey: string,
+  ) {
+    return database.mutate(runId, (sql) =>
+      Effect.gen(function* () {
+        const [latest] =
+          worker.executionId === undefined
+            ? yield* sql<{
+                execution_id: string;
+              }>`SELECT execution_id FROM run_executions WHERE run_id=${runId} AND thread_id=${worker.threadId} ORDER BY ordinal DESC,rowid DESC LIMIT 1`
+            : [{ execution_id: worker.executionId }];
+        yield* appendTimelineEvent(sql, {
+          kind: "worker-stop-deferred",
+          runId,
+          blockId: worker.blockId,
+          executionId: latest?.execution_id ?? null,
+          requestKey,
+          deferral: yield* newId,
+          observedAt: yield* now,
+        });
+      }),
+    );
+  }
+
+  const deferredArchiveStops = () =>
+    database.transaction(
+      (sql) =>
+        sql<DeferredArchiveStop>`SELECT e.run_id,e.block_id,e.execution_id,e.cause_id AS request_key,substr(e.source_key,length('stop-deferred:')+1) AS deferral,(SELECT x.thread_id FROM run_executions x WHERE x.run_id=e.run_id AND x.execution_id=e.execution_id LIMIT 1) AS thread_id FROM runs r CROSS JOIN run_events e ON e.run_id=r.id AND e.source_key>='stop-deferred:' AND e.source_key<'stop-deferred;' WHERE r.archived_at IS NOT NULL AND e.kind='worker-stop-deferred' AND NOT EXISTS(SELECT 1 FROM run_events d WHERE d.run_id=e.run_id AND d.source_key='stop-resolved:'||substr(e.source_key,length('stop-deferred:')+1)) ORDER BY e.sequence`,
+    );
+
+  function resolveArchiveStop(
+    stop: DeferredArchiveStop,
+    resolution: "worker-stop-resent" | "worker-stop-withdrawn",
+  ) {
+    return database.mutate(
+      stop.run_id,
+      (sql) =>
+        Effect.gen(function* () {
+          if (
+            !(yield* guardsHold(sql, database.owner.token, stop.run_id, {
+              owner: true,
+              liveEnvironment: true,
+            }))
+          )
+            return false;
+          const resolved =
+            yield* sql`SELECT 1 FROM run_events WHERE run_id=${stop.run_id} AND source_key=${"stop-resolved:" + stop.deferral}`;
+          if (resolved.length) return false;
+          yield* appendTimelineEvent(sql, {
+            kind: resolution,
+            runId: stop.run_id,
+            blockId: stop.block_id,
+            executionId: stop.execution_id,
+            requestKey: stop.request_key,
+            deferral: stop.deferral,
+            observedAt: yield* now,
+          });
+          return true;
+        }),
+      (resolved) => resolved,
+    );
+  }
+
+  return { archive, deferArchiveStop, deferredArchiveStops, resolveArchiveStop };
 }

@@ -34,6 +34,13 @@ export type TimelineEvent = { readonly runId: string; readonly observedAt: strin
       readonly executionId: string | null;
       readonly requestKey: string;
     }
+  | {
+      readonly kind: "worker-stop-deferred" | "worker-stop-resent" | "worker-stop-withdrawn";
+      readonly blockId: string;
+      readonly executionId: string | null;
+      readonly requestKey: string;
+      readonly deferral: string;
+    }
   /** Settlement confirmed finished a worker thread whose Stop T3 acknowledged. */
   | {
       readonly kind: "worker-stopped";
@@ -206,6 +213,9 @@ type LifecycleEvent = Extract<
       | "run-archived"
       | "settlement-requested"
       | "worker-stop-requested"
+      | "worker-stop-deferred"
+      | "worker-stop-resent"
+      | "worker-stop-withdrawn"
       | "worker-stopped";
   }
 >;
@@ -216,6 +226,9 @@ const LIFECYCLE_KINDS: ReadonlySet<TimelineEvent["kind"]> = new Set<LifecycleEve
   "run-archived",
   "settlement-requested",
   "worker-stop-requested",
+  "worker-stop-deferred",
+  "worker-stop-resent",
+  "worker-stop-withdrawn",
   "worker-stopped",
 ]);
 
@@ -253,6 +266,17 @@ function storedLifecycleEvent(event: LifecycleEvent) {
           blockId: event.blockId,
           executionId: event.executionId,
           sourceKey: "stop-requested:" + event.requestKey,
+          causeId: event.requestKey,
+        };
+      case "worker-stop-deferred":
+      case "worker-stop-resent":
+      case "worker-stop-withdrawn":
+        return {
+          blockId: event.blockId,
+          executionId: event.executionId,
+          sourceKey:
+            (event.kind === "worker-stop-deferred" ? "stop-deferred:" : "stop-resolved:") +
+            event.deferral,
           causeId: event.requestKey,
         };
       case "worker-stopped":

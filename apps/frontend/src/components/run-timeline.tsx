@@ -374,6 +374,9 @@ const phrases: Record<string, (run: RunDetail, event: RunEvent) => EventPhrase> 
   "operation-unresolved": operationUnresolved,
   "settlement-requested": said("settlement requested · automatic work held"),
   "worker-stop-requested": said("worker Stop requested · awaiting completion confirmation"),
+  "worker-stop-deferred": said("worker Stop waits for T3 Code reauthorization"),
+  "worker-stop-resent": said("worker Stop sent again after T3 Code reauthorization"),
+  "worker-stop-withdrawn": said("worker Stop withdrawn · the archived turn is no longer running"),
   "worker-stopped": said("worker stopped · completion confirmed"),
   "ending-reached": (run) => ({
     actorId: null,

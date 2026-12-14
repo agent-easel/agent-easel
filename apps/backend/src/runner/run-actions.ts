@@ -11,12 +11,14 @@ import type { T3Threads } from "../t3/threads.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
 import type { RuntimeReply, RuntimeReport } from "../runtime-types.ts";
-import type { RunStore, WaitForwarding } from "./run-store/run-store.ts";
+import type { DeferredArchiveStop, RunStore, WaitForwarding } from "./run-store/run-store.ts";
 import type { OwnedThreads } from "./owned-thread.ts";
 import { recoverOperation } from "./runner-effects.ts";
 import { recoveryReady } from "./runner-recovery.ts";
 import type { RunnerSettlement } from "./runner-settle.ts";
-import { runConnected, runTarget, type RunnerLifecycle } from "./runner-types.ts";
+import { runConnected, runTarget, type RunRow, type RunnerLifecycle } from "./runner-types.ts";
+import { readWorkerThread } from "./worker-thread.ts";
+import { T3Failure } from "../t3/connection.ts";
 import { fingerprint } from "../fingerprint.ts";
 import { now } from "../time.ts";
 
@@ -175,54 +177,82 @@ export function openRunActions({
     });
   }
 
-  const deferredInterrupts = new Map<string, Set<string>>();
-
   /** One best-effort interrupt per worker thread, sent once after Archive; T3 stops the thread
    * and its delegated work. Factory neither waits for nor confirms termination. */
-  function interruptWorkerThreads(id: string, threadIds?: ReadonlySet<string>) {
+  function interruptWorkerThreads(id: string) {
     return recoverOperation(
       Effect.gen(function* () {
         const run = yield* store.readRun(id);
         if (!run) return;
-        const threads = (yield* store.boundWorkers(id)).filter(
-          ({ thread_id: threadId }) => !threadIds || threadIds.has(threadId),
-        );
+        const threads = yield* store.boundWorkers(id);
         if (!threads.length) return;
         const stop = ownedThreads.stopper(runTarget(run), yield* freshSnapshot());
         if (!stop) return;
-        for (const { thread_id: threadId } of threads)
+        for (const { thread_id: threadId, block_id: blockId } of threads) {
+          const clientRequestId = fingerprint(`${id}:archive:${threadId}`);
           yield* stop({
             threadId,
             // Only the call whose Archive transition changed the Run interrupts, so that
             // transition is the claim.
-            claim: threadIds
-              ? Effect.sync(() => deferredInterrupts.get(id)?.delete(threadId) ?? false)
-              : Effect.map(
-                  store.invocationStopAlreadyRequested(id, threadId),
-                  (requested) => !requested,
-                ),
-            release: Effect.sync(() => {
-              const deferred = deferredInterrupts.get(id) ?? new Set<string>();
-              deferred.add(threadId);
-              deferredInterrupts.set(id, deferred);
-            }),
-            clientRequestId: fingerprint(`${id}:archive:${threadId}`),
+            claim: Effect.map(
+              store.invocationStopAlreadyRequested(id, threadId),
+              (requested) => !requested,
+            ),
+            release: store.deferArchiveStop(id, { threadId, blockId }, clientRequestId),
+            clientRequestId,
           });
+        }
       }),
       () => Effect.void,
     );
   }
 
-  function retryDeferredInterrupts() {
-    return Effect.forEach(
-      [...deferredInterrupts].filter(([id, threads]) => {
-        if (threads.size) return true;
-        deferredInterrupts.delete(id);
-        return false;
-      }),
-      ([id, threads]) => interruptWorkerThreads(id, new Set(threads)),
-      { discard: true },
+  function archivedTurnRunning(run: RunRow, threadId: string, executionId: string) {
+    return recoverOperation(
+      Effect.map(
+        Effect.tryPromise({
+          try: () => readWorkerThread(t3, run, threadId),
+          catch: (error) => error,
+        }),
+        (worker) => worker.latest?.runId === executionId && !worker.finished,
+      ),
+      (error) =>
+        Effect.succeed(error instanceof T3Failure && error.kind !== "refused" ? undefined : false),
     );
+  }
+
+  function resumeArchiveStop(deferred: DeferredArchiveStop) {
+    return Effect.gen(function* () {
+      const run = yield* store.readRun(deferred.run_id);
+      if (!run) return;
+      const stop = ownedThreads.stopper(runTarget(run), yield* freshSnapshot());
+      if (!stop) return;
+      const { thread_id: threadId, execution_id: executionId } = deferred;
+      const running =
+        threadId && executionId ? yield* archivedTurnRunning(run, threadId, executionId) : false;
+      if (running === undefined) return;
+      if (!running || !threadId || !executionId) {
+        yield* store.resolveArchiveStop(deferred, "worker-stop-withdrawn");
+        return;
+      }
+      yield* stop({
+        threadId,
+        claim: store.resolveArchiveStop(deferred, "worker-stop-resent"),
+        release: store.deferArchiveStop(
+          deferred.run_id,
+          { threadId, blockId: deferred.block_id, executionId },
+          deferred.request_key,
+        ),
+        clientRequestId: deferred.request_key,
+      });
+    });
+  }
+
+  function resumeArchiveStops() {
+    return Effect.gen(function* () {
+      for (const deferred of yield* store.deferredArchiveStops())
+        yield* recoverOperation(resumeArchiveStop(deferred), () => Effect.void);
+    });
   }
 
   /** Archive and manual settlement cancel a pending title generation; its cleanup follows in the
@@ -389,6 +419,6 @@ export function openRunActions({
     settleRun,
     stopAndSettle,
     requestReport,
-    retryDeferredInterrupts,
+    resumeArchiveStops,
   };
 }
