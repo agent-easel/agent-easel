@@ -277,7 +277,7 @@ export function openRunInvocations(database: RunnerDatabase) {
               liveContext: contextId,
             }))
           )
-            return null;
+            return { held: false as const };
           const key = fingerprint(
             run.id +
               ":subflow-stop:" +
@@ -295,7 +295,7 @@ export function openRunInvocations(database: RunnerDatabase) {
         AND NOT EXISTS(SELECT 1 FROM subflow_worker_stops s JOIN subflow_invocations p ON p.id=s.invocation_id WHERE p.run_id=${run.id} AND s.thread_id=${worker.thread_id}
           AND s.execution_id IS ${executionId} AND s.invocation_id<>${invocation.id} AND ${invocation.stop_attempt}=1)
         ON CONFLICT DO NOTHING RETURNING request_key`;
-          if (!claimed) return null;
+          if (!claimed) return { held: true as const, key: null };
           yield* appendTimelineEvent(sql, {
             kind: "worker-stop-requested",
             runId: run.id,
@@ -304,9 +304,9 @@ export function openRunInvocations(database: RunnerDatabase) {
             requestKey: key,
             observedAt: time,
           });
-          return key;
+          return { held: true as const, key };
         }),
-      (key) => key !== null,
+      (claim) => claim.held && claim.key !== null,
     );
   }
 

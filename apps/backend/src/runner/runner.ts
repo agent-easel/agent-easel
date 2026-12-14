@@ -251,6 +251,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
           yield* Effect.forEach(settling, (run) => advanceSettlement(run.run_id), {
             concurrency: "unbounded",
           });
+          yield* actions.retryDeferredInterrupts();
           // Title generations run beside their Runs, also Archived ones still owing cleanup.
           yield* titles.reconcileTitleGenerations();
           for (const run of yield* store.runsPendingWorkerTitleSync()) titleSync.queue(run.id);

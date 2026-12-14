@@ -9,6 +9,7 @@ import {
   controlledTitleModel,
   enableRunTitles,
   enableRunTitlesWithCheapModel,
+  expireAuthorizationAtStop,
   expireAuthorizationAtTitleLaunch,
   handoffFlow,
   holdTitleThreadLaunch,
@@ -944,6 +945,29 @@ it("after a title is applied, AgentEasel requests one keyed Stop of the title th
     { threadId: titleThreadReference(fixture.t3).threadId, clientRequestId: expect.any(String) },
   ]);
   expect(fixture.t3.threads.settlements).toStrictEqual([]);
+});
+
+it("a title thread Stop rejected for expired authorization is sent with its key after reauthorization", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+  const thread = await titleThreadLaunched(fixture.world, fixture.input);
+  const rejected = expireAuthorizationAtStop(fixture.t3);
+  const applied = await fixture.f.runtime.title({
+    arguments: { titleGenerationId: thread.titleGenerationId, title: "Search ranking" },
+  });
+  expect(applied.code).toBe("TITLE_APPLIED");
+  await fixture.f.reconcileRuns();
+  const rejectedKey = await rejected;
+
+  // Act
+  fixture.t3.connection.approve("replacement-grant");
+  await fixture.f.reconcileRuns();
+
+  // Assert
+  expect(titleThreadStops(fixture.t3)).toStrictEqual([
+    { threadId: titleThreadReference(fixture.t3).threadId, clientRequestId: rejectedKey },
+  ]);
 });
 
 it("a title thread Stop requested before a restart is not requested again after it", async (c) => {

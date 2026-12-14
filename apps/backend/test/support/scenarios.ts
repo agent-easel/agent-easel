@@ -241,6 +241,18 @@ export function expireAuthorizationAtTitleLaunch(t3: ControlledT3) {
     };
   });
 }
+export function expireAuthorizationAtStop(t3: ControlledT3, threadId?: () => string) {
+  const stop = t3.threads.stopThread.bind(t3.threads);
+  return new Promise<string>((resolve) => {
+    t3.threads.stopThread = async (target, payload) => {
+      if (threadId && payload.threadId !== threadId()) return stop(target, payload);
+      t3.threads.stopThread = stop;
+      t3.connection.authorized = false;
+      resolve(payload.clientRequestId);
+      t3.connection.requireConnection("The grant expired.");
+    };
+  });
+}
 /** Resolves with the next Stop request T3 receives for the title thread it launched. */
 export function titleThreadStopRequested(t3: ControlledT3) {
   const stop = t3.threads.stopThread.bind(t3.threads);

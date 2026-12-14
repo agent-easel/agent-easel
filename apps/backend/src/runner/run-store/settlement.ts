@@ -187,6 +187,14 @@ export function openRunSettlement(database: RunnerDatabase) {
     );
   }
 
+  const releaseThreadSettlement = (runId: string, threadId: string, executionId: string) =>
+    database.mutate(
+      runId,
+      (sql) =>
+        sql`DELETE FROM t3_thread_settlements WHERE run_id=${runId} AND thread_id=${threadId} AND execution_id=${executionId}`,
+      () => false,
+    );
+
   return {
     reportedBlockThreads,
     settleAutomatically,
@@ -194,5 +202,6 @@ export function openRunSettlement(database: RunnerDatabase) {
     claimBlockThreadSettlement,
     settledRunThreads,
     claimSettledRunThreadSettlement,
+    releaseThreadSettlement,
   };
 }

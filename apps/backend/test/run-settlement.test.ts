@@ -35,6 +35,7 @@ import {
   workerFinal,
   workerWorking,
   workingReport,
+  expireAuthorizationAtStop,
 } from "./support/scenarios.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import { promptSent, responseForwarded } from "./support/continuation.ts";
@@ -1317,6 +1318,47 @@ it("a Stop rejected for expired authorization resumes the same settlement after 
 
   // Assert
   const settled = await f.getRun(worker.runId);
+  assert(settled.ok);
+  expect(settled.value).toMatchObject({ lifecycle: "settled", settlement: null });
+  expect(
+    settled.value.events.filter((event) => event.kind === "settlement-requested"),
+  ).toHaveLength(1);
+  expect(t3.threads.threadStops).toStrictEqual([
+    { threadId: worker.threadId, clientRequestId: rejectedKey },
+  ]);
+});
+
+it("a Stop rejected for expired authorization is sent with its key by a restarted backend after reauthorization", async (c) => {
+  // Arrange
+  const { h, f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  t3.threads.stopsEndThreads();
+  const rejected = expireAuthorizationAtStop(t3);
+  assert((await f.settleRun(worker.runId, { stopWorkers: true })).ok);
+  const rejectedKey = await rejected;
+  assert((await f.reconcileRuns()).ok);
+  const waiting = await f.getRun(worker.runId);
+  assert(waiting.ok);
+  await f.close();
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  const restored = await h.open({ t3, connectionRetryMs: 60_000 });
+  c.onTestFinished(() => restored.close());
+
+  // Assert
+  expect(waiting.value.settlement).toMatchObject({
+    attempt: 1,
+    workers: [
+      {
+        state: "unresolved",
+        stopRequestedAt: null,
+        stopOutcome: null,
+        problem: expect.stringContaining("needs authorization again"),
+      },
+    ],
+  });
+  const settled = await restored.getRun(worker.runId);
   assert(settled.ok);
   expect(settled.value).toMatchObject({ lifecycle: "settled", settlement: null });
   expect(

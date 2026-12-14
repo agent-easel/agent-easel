@@ -125,10 +125,29 @@ export function openRunDeliveries(database: RunnerDatabase) {
       (sql) =>
         Effect.gen(function* () {
           const time = yield* now;
-          const changed = yield* sql`UPDATE operation_intents
-            SET state='pending',reserved_by=NULL,reserved_at=NULL,problem=${DELIVERY_AUTHORIZATION_REQUIRED},reconciled_at=${time}
-            WHERE id=${delivery.id} AND state='reserved' AND reserved_by=${owner.token} RETURNING id`;
+          const [cutoff] = yield* sql<{
+            problem: string;
+          }>`SELECT CASE WHEN r.archived_at IS NOT NULL
+              THEN 'cancelled-on-Archive' ELSE 'cancelled-on-Subflow-Finish' END AS problem
+            FROM runs r WHERE r.id=${delivery.run_id} AND (r.archived_at IS NOT NULL OR EXISTS(
+              SELECT 1 FROM run_blocks b JOIN subflow_invocations i ON i.id=b.invocation_id
+              WHERE b.run_id=r.id AND b.block_id=${delivery.block_id} AND i.state<>'active'))`;
+          const changed = cutoff
+            ? yield* sql`UPDATE operation_intents
+              SET state='cancelled',payload_json=NULL,reserved_by=NULL,reserved_at=NULL,problem=${cutoff.problem},reconciled_at=${time}
+              WHERE id=${delivery.id} AND state='reserved' AND reserved_by=${owner.token} RETURNING id`
+            : yield* sql`UPDATE operation_intents
+              SET state='pending',reserved_by=NULL,reserved_at=NULL,problem=${DELIVERY_AUTHORIZATION_REQUIRED},reconciled_at=${time}
+              WHERE id=${delivery.id} AND state='reserved' AND reserved_by=${owner.token} RETURNING id`;
           if (!changed.length) return false;
+          if (cutoff)
+            yield* appendTimelineEvent(sql, {
+              kind: "operation-cancelled",
+              runId: delivery.run_id,
+              blockId: delivery.block_id,
+              intentId: delivery.id,
+              observedAt: time,
+            });
           yield* advanceGeneration(sql, delivery.run_id);
           return true;
         }),

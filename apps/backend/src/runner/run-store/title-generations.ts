@@ -393,6 +393,16 @@ export function claimTitleCleanup(
   });
 }
 
+export function releaseTitleCleanup(
+  sql: SqlClient.SqlClient,
+  generationId: string,
+  request: "stop" | "settle",
+) {
+  return request === "stop"
+    ? sql`UPDATE run_title_generations SET stop_requested_at=NULL WHERE id=${generationId}`
+    : sql`UPDATE run_title_generations SET settle_requested_at=NULL WHERE id=${generationId}`;
+}
+
 /** The generation a title submission names, read in the submission's transaction. */
 export function readSubmittedTitleGeneration(sql: SqlClient.SqlClient, generationId: string) {
   return Effect.map(

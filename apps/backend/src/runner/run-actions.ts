@@ -175,14 +175,18 @@ export function openRunActions({
     });
   }
 
+  const deferredInterrupts = new Map<string, Set<string>>();
+
   /** One best-effort interrupt per worker thread, sent once after Archive; T3 stops the thread
    * and its delegated work. Factory neither waits for nor confirms termination. */
-  function interruptWorkerThreads(id: string) {
+  function interruptWorkerThreads(id: string, threadIds?: ReadonlySet<string>) {
     return recoverOperation(
       Effect.gen(function* () {
         const run = yield* store.readRun(id);
         if (!run) return;
-        const threads = yield* store.boundWorkers(id);
+        const threads = (yield* store.boundWorkers(id)).filter(
+          ({ thread_id: threadId }) => !threadIds || threadIds.has(threadId),
+        );
         if (!threads.length) return;
         const stop = ownedThreads.stopper(runTarget(run), yield* freshSnapshot());
         if (!stop) return;
@@ -191,14 +195,33 @@ export function openRunActions({
             threadId,
             // Only the call whose Archive transition changed the Run interrupts, so that
             // transition is the claim.
-            claim: Effect.map(
-              store.invocationStopAlreadyRequested(id, threadId),
-              (requested) => !requested,
-            ),
+            claim: threadIds
+              ? Effect.sync(() => deferredInterrupts.get(id)?.delete(threadId) ?? false)
+              : Effect.map(
+                  store.invocationStopAlreadyRequested(id, threadId),
+                  (requested) => !requested,
+                ),
+            release: Effect.sync(() => {
+              const deferred = deferredInterrupts.get(id) ?? new Set<string>();
+              deferred.add(threadId);
+              deferredInterrupts.set(id, deferred);
+            }),
             clientRequestId: fingerprint(`${id}:archive:${threadId}`),
           });
       }),
       () => Effect.void,
+    );
+  }
+
+  function retryDeferredInterrupts() {
+    return Effect.forEach(
+      [...deferredInterrupts].filter(([id, threads]) => {
+        if (threads.size) return true;
+        deferredInterrupts.delete(id);
+        return false;
+      }),
+      ([id, threads]) => interruptWorkerThreads(id, new Set(threads)),
+      { discard: true },
     );
   }
 
@@ -366,5 +389,6 @@ export function openRunActions({
     settleRun,
     stopAndSettle,
     requestReport,
+    retryDeferredInterrupts,
   };
 }

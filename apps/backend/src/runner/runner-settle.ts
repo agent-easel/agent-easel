@@ -2,11 +2,17 @@ import type { Result, RunSettlementOutcome, RunSettlementWorker } from "@agent-e
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type { T3Threads } from "../t3/threads.ts";
+import { isT3AuthorizationRequired } from "../t3/connection.ts";
 import { NO_T3_SUPPORT, type T3ContractSnapshot } from "../t3/contract.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
 import { threadHref } from "../thread-link.ts";
-import type { BoundWorker, RunStore, SettlementWorkerRecord } from "./run-store/run-store.ts";
+import {
+  stopDeferredForAuthorization,
+  type BoundWorker,
+  type RunStore,
+  type SettlementWorkerRecord,
+} from "./run-store/run-store.ts";
 import { runConnected, runTarget, type RunnerLifecycle, type RunRow } from "./runner-types.ts";
 import { recoverOperation, requestThreadStop } from "./runner-effects.ts";
 import { fingerprint } from "../fingerprint.ts";
@@ -30,6 +36,7 @@ export type SettlementRead =
        * Run's scope, which Factory never stops, or when only queued work keeps it unfinished. */
       readonly stoppable: boolean;
       readonly problem: string;
+      readonly authorizationRequired?: true;
     };
 
 const UNREADABLE: SettlementRead = {
@@ -37,6 +44,13 @@ const UNREADABLE: SettlementRead = {
   latest: null,
   stoppable: false,
   problem: "T3 Code could not show this worker thread in the Run's project and workspace.",
+};
+const AUTHORIZATION_REQUIRED: SettlementRead = {
+  finished: false,
+  latest: null,
+  stoppable: false,
+  problem: "T3 Code needs authorization again before AgentEasel can read this worker thread.",
+  authorizationRequired: true,
 };
 const ENVIRONMENT_UNAVAILABLE: SettlementRead = {
   finished: false,
@@ -75,6 +89,12 @@ function progress(read: SettlementRead, stop: SettlementWorkerRecord | undefined
       : { state: "unresolved" as const, problem: `T3 Code acknowledged Stop, but ${read.problem}` };
   }
   if (stop?.stop_outcome) return { state: "unresolved" as const, problem: stop.stop_problem };
+  if (stop && stopDeferredForAuthorization(stop))
+    return {
+      state: "unresolved" as const,
+      problem:
+        "T3 Code needs authorization again before AgentEasel can request Stop. AgentEasel requests it after reauthorization.",
+    };
   if (stop?.stop_key)
     return {
       state: "unresolved" as const,
@@ -139,6 +159,11 @@ export function openRunnerSettle(
         yield* settle({
           threadId: candidate.thread_id,
           claim: store.claimBlockThreadSettlement(run, candidate),
+          release: store.releaseThreadSettlement(
+            run.id,
+            candidate.thread_id,
+            candidate.execution_id,
+          ),
         });
       }
     });
@@ -157,6 +182,7 @@ export function openRunnerSettle(
         yield* settle({
           threadId: thread.thread_id,
           claim: store.claimSettledRunThreadSettlement(run, thread.thread_id, thread.execution_id),
+          release: store.releaseThreadSettlement(run.id, thread.thread_id, thread.execution_id),
         });
     });
   }
@@ -181,22 +207,26 @@ export function openRunnerSettle(
    * which Stop would not end: it is not stopped. */
   function readForSettlement(run: RunRow, threadId: string) {
     return recoverOperation(
-      Effect.tryPromise(async (): Promise<SettlementRead> => {
-        const worker = await readWorkerThread(t3, run, threadId);
-        const queued = worker.thread.recentRuns.some((entry) => entry.status === "queued");
-        if (worker.finished && !queued)
-          return { finished: true, latest: worker.latest, recentRuns: worker.thread.recentRuns };
-        const judged = judgedRun(worker);
-        const stoppable =
-          judged === worker.latest
-            ? !worker.finished
-            : !!judged &&
-              (awaitingBackgroundWork(worker.thread) ||
-                (await t3.readDelegatedSettlement(runTarget(run), threadId, judged.runId)).state !==
-                  "settled");
-        return { finished: false, latest: judged, stoppable, problem: blocker(worker) };
+      Effect.tryPromise({
+        try: async (): Promise<SettlementRead> => {
+          const worker = await readWorkerThread(t3, run, threadId);
+          const queued = worker.thread.recentRuns.some((entry) => entry.status === "queued");
+          if (worker.finished && !queued)
+            return { finished: true, latest: worker.latest, recentRuns: worker.thread.recentRuns };
+          const judged = judgedRun(worker);
+          const stoppable =
+            judged === worker.latest
+              ? !worker.finished
+              : !!judged &&
+                (awaitingBackgroundWork(worker.thread) ||
+                  (await t3.readDelegatedSettlement(runTarget(run), threadId, judged.runId))
+                    .state !== "settled");
+          return { finished: false, latest: judged, stoppable, problem: blocker(worker) };
+        },
+        catch: (error) => error,
       }),
-      () => Effect.succeed(UNREADABLE),
+      (error) =>
+        Effect.succeed(isT3AuthorizationRequired(error) ? AUTHORIZATION_REQUIRED : UNREADABLE),
     );
   }
 
@@ -349,16 +379,17 @@ export function openRunnerSettle(
           const stops =
             stoppable.length && (yield* store.claimStopPass(run, operation.attempt))
               ? stoppable
-              : operation.owned
-                ? stoppable.filter(
-                    (worker) =>
-                      !operation.workers.some(
-                        (record) =>
-                          record.thread_id === worker.thread_id &&
-                          (record.stop_key !== null || record.stop_outcome !== null),
-                      ),
-                  )
-                : [];
+              : stoppable.filter((worker) => {
+                  const record = operation.workers.find(
+                    (entry) => entry.thread_id === worker.thread_id,
+                  );
+                  const unclaimed =
+                    !record || (record.stop_key === null && record.stop_outcome === null);
+                  return (
+                    (operation.owned && unclaimed) ||
+                    (!!record && stopDeferredForAuthorization(record))
+                  );
+                });
           if (stops.length) yield* stopAndReread(run, operation.attempt, stops, reads, snapshot);
           const launchesResolved = !(yield* store.unresolvedLaunches(id)).length;
           if (

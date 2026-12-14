@@ -415,6 +415,7 @@ export const makeRunTitles = (
             yield* settle({
               threadId,
               claim: store.claimTitleCleanup(sql, generation.id, "settle"),
+              release: store.releaseTitleCleanup(sql, generation.id, "settle"),
             });
           return;
         }
@@ -424,6 +425,7 @@ export const makeRunTitles = (
           yield* stop({
             threadId,
             claim: store.claimTitleCleanup(sql, generation.id, "stop"),
+            release: store.releaseTitleCleanup(sql, generation.id, "stop"),
             clientRequestId: fingerprint(`${generation.id}:title-stop`),
           });
       });

@@ -83,6 +83,10 @@ export type SettlementWorkerRecord = {
   readonly stop_problem: string | null;
 };
 
+export function stopDeferredForAuthorization(record: SettlementWorkerRecord) {
+  return record.stop_key !== null && record.stop_requested_at === null && !record.stop_outcome;
+}
+
 /** What the caller's fresh read showed for a worker when it settles the Run: its latest T3 run,
  * finished, if T3 showed one, and every run the read showed, such as the run Stop ended when a
  * newer run became the latest before the Run settled. */
@@ -402,6 +406,15 @@ export function openRunManualSettlement(database: RunnerDatabase) {
           return false;
         const time = yield* now;
         yield* recordWorker(sql, run.id, attempt, worker);
+        const [deferred] = yield* sql`SELECT 1 FROM run_settlement_workers
+          WHERE run_id=${run.id} AND attempt=${attempt} AND thread_id=${worker.thread_id}
+          AND stop_key=${request.key} AND stop_requested_at IS NULL AND stop_outcome IS NULL
+          AND EXISTS(SELECT 1 FROM run_settlements WHERE run_id=${run.id} AND attempt=${attempt})`;
+        if (deferred) {
+          yield* sql`UPDATE run_settlement_workers SET stop_requested_at=${time}
+            WHERE run_id=${run.id} AND attempt=${attempt} AND thread_id=${worker.thread_id}`;
+          return true;
+        }
         const inherited =
           attempt === 1
             ? yield* priorInvocationStop(sql, run.id, worker.thread_id, request.executionId)
@@ -433,10 +446,9 @@ export function openRunManualSettlement(database: RunnerDatabase) {
     settlementMutation(run, (sql) =>
       Effect.gen(function* () {
         if (outcome === "authorization-required") {
-          const deferred =
-            yield* sql`UPDATE run_settlement_workers SET stop_key=NULL,stop_requested_at=NULL
+          const deferred = yield* sql`UPDATE run_settlement_workers SET stop_requested_at=NULL
             WHERE run_id=${run.id} AND attempt=${attempt} AND thread_id=${worker.thread_id}
-            AND stop_outcome IS NULL RETURNING thread_id`;
+            AND stop_key IS NOT NULL AND stop_outcome IS NULL RETURNING thread_id`;
           return deferred.length > 0;
         }
         yield* recordWorker(sql, run.id, attempt, worker);
