@@ -134,9 +134,10 @@ it("a reported worker's result stays held while T3 Code's delegated wait times o
   expect(f.t3.threads.launches.size).toBe(1);
 });
 
-it("a delegated wait answered for another run keeps a reported result held", async (c) => {
+it("a held handoff shows a delegated wait error until T3 returns valid evidence", async (c) => {
   // Arrange
-  const f = await wireWorker(c, () => settledAnswer("another-run"));
+  let answer: typeof settledAnswer = () => settledAnswer("another-run");
+  const f = await wireWorker(c, (runId) => answer(runId));
   assert((await report(f.world, f.worker, finishedReport())) === "ACCEPTED");
   allTurnsEnd(f.world, f.worker);
 
@@ -147,7 +148,20 @@ it("a delegated wait answered for another run keeps a reported result held", asy
   const run = await f.f.getRun(f.runId);
   assert(run.ok);
   expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
+  expect(run.value.intents.find((intent) => intent.kind === "handoff")?.problem).toBe(
+    "Wait answer names another thread or run.",
+  );
+  answer = (runId) => ({ ...settledAnswer(runId), timedOut: true });
+  await f.f.reconcileRuns();
+  const pending = await f.f.getRun(f.runId);
+  assert(pending.ok);
+  expect(pending.value.intents.find((intent) => intent.kind === "handoff")?.problem).toBeNull();
+  expect(pending.value.reports[0]?.completionEligibleAt).toBeNull();
   expect(f.t3.threads.launches.size).toBe(1);
+
+  answer = settledAnswer;
+  await f.f.reconcileRuns();
+  expect(f.t3.threads.launches.size).toBe(2);
 });
 
 it("a reported worker's result is released when the live thread read and delegated wait show it finished", async (c) => {

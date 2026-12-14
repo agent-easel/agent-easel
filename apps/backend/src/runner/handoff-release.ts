@@ -65,13 +65,22 @@ const neverRan = (thread: ExecutionObservation) =>
 /** Asks the Handoff release rule for one Final result version. The Run store answers what the
  * release still waits for and applies the local part; this reads the T3 part, whether the source
  * worker thread is finished, at `run`'s generation. A replaced version is never released. */
-function releaseResult(store: RunStore, t3: T3Threads, run: RunRow, reportId: string) {
+function releaseResult(
+  store: RunStore,
+  t3: T3Threads,
+  run: RunRow,
+  reportId: string,
+  handoff?: Handoff,
+) {
   return Effect.gen(function* () {
     const wait = yield* store.releaseWait(run, reportId);
     if (wait.released) return true;
     const threadId = wait.sourceThreadId;
     if (!threadId) return false;
     const worker = yield* Effect.tryPromise(() => readWorkerThread(t3, run, threadId));
+    const problem = worker.settlementProblem ?? null;
+    if (handoff && handoff.problem !== problem)
+      yield* store.setHandoffProblem(run, handoff, problem);
     if (!worker.finished) return false;
     return yield* store.releaseFinalResult(run, reportId);
   });
@@ -91,10 +100,11 @@ export function releaseAtPreparation(
     if (!current?.gate_open) return held;
     const source = sourceOf(record);
     switch (source.kind) {
-      case "result":
-        return (yield* releaseResult(store, t3, current, source.reportId))
-          ? { state: "released", run: current }
-          : held;
+      case "result": {
+        const handoff = record.kind === "handoff" ? record : undefined;
+        const released = yield* releaseResult(store, t3, current, source.reportId, handoff);
+        return released ? { state: "released", run: current } : held;
+      }
       case "direct":
         return (yield* store.directSourceReleased(run.id, record))
           ? { state: "durable", run: current }

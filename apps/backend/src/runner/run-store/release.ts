@@ -2,8 +2,9 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { RunRow } from "../runner-types.ts";
 import { now } from "../../time.ts";
-import { guardsHold } from "./guards.ts";
+import { guardsHold, pendingHandoffHolds } from "./guards.ts";
 import type { RunnerDatabase } from "./database.ts";
+import type { Handoff } from "./records.ts";
 import { writeBlockState } from "./blocks.ts";
 import { resultBinding } from "./handoffs.ts";
 import { appendTimelineEvent } from "./steps.ts";
@@ -159,6 +160,18 @@ export function openRunRelease(database: RunnerDatabase) {
   return {
     releaseWait,
     releaseFinalResult,
+    setHandoffProblem: (run: RunRow, handoff: Handoff, problem: string | null) =>
+      database.mutate(
+        run.id,
+        (sql) =>
+          Effect.gen(function* () {
+            if (!(yield* pendingHandoffHolds(sql, ownerToken, run, handoff.id))) return false;
+            const changed = yield* sql`UPDATE operation_intents SET problem=${problem}
+              WHERE id=${handoff.id} AND problem IS ${handoff.problem} RETURNING id`;
+            return changed.length > 0;
+          }),
+        (changed) => changed,
+      ),
     /** Whether the Human answer, Wait forwarding, Condition selection or pass-through behind a
      * Handoff or its delivery is recorded, read at Handoff preparation and again at reservation. */
     directSourceReleased: (runId: string, source: HandoffSource) =>
