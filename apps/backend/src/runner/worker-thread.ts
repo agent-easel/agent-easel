@@ -14,6 +14,7 @@ export interface WorkerThread {
   readonly latest: ExecutionObservation["recentRuns"][number] | null;
   /** The shared "worker thread finished" rule; see {@link readWorkerThread}. */
   readonly finished: boolean;
+  readonly settlementProblem?: string;
 }
 
 export function awaitingBackgroundWork(thread: ExecutionObservation): boolean {
@@ -46,5 +47,10 @@ export async function readWorkerThread(
   )
     return { thread, latest, finished: false };
   const settlement = await t3.readDelegatedSettlement(target, threadId, latestId);
-  return { thread, latest, finished: settlement.state === "settled" };
+  return {
+    thread,
+    latest,
+    finished: settlement.state === "settled",
+    ...(settlement.problem && { settlementProblem: settlement.problem }),
+  };
 }

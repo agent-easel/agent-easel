@@ -41,7 +41,7 @@ export async function launchFixture(c: TestContext) {
       launchSchema: schema,
       wait: (args) => {
         expect(args.threadId).toBe("thread");
-        expect(args.timeoutMs).toBe(0);
+        expect(args.timeoutMs).toBe(1);
         exactReads.push(String(args.runId));
         return {
           threadId: "thread",

@@ -19,6 +19,7 @@ import {
   humanReviewFlow,
   missingReport,
   nextSend,
+  queuedContinuationFlow,
   replyTurnRunning,
   replyTurnObserved,
   workingReported,
@@ -248,6 +249,35 @@ it("an accepted result stays held while T3 Code has not settled the worker's del
   expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
   expect(run.value.blocks[0]?.state).toBe("working");
   expect(f.t3.threads.launches.size).toBe(1);
+});
+
+it("releasing one result clears wait errors on all its handoffs before dispatch", async (c) => {
+  // Arrange
+  const f = await prepared(c, queuedContinuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  f.t3.threads.delegatedSettlements.clear();
+  await f.f.reconcileRuns();
+  const held = await f.f.getRun(worker.runId);
+  assert(held.ok);
+  expect(held.value.intents.filter((i) => i.kind === "handoff")).toMatchObject([
+    { problem: expect.any(String) },
+    { problem: expect.any(String) },
+  ]);
+
+  const problems: (string | null)[] = [];
+  f.t3.threads.beforeSend = async () => {
+    const run = await f.f.getRun(worker.runId);
+    assert(run.ok);
+    problems.push(...run.value.intents.filter((i) => i.kind === "handoff").map((i) => i.problem));
+  };
+
+  // Act
+  f.t3.threads.answerDelegatedWait(worker.threadId, worker.executionId, "settled", "completed");
+  await f.f.reconcileRuns();
+
+  // Assert
+  expect(problems).toStrictEqual([null]);
 });
 
 it("a queued turn T3 Code cancels before it starts after the worker reported keeps the result releasing", async (c) => {
@@ -911,6 +941,39 @@ it("a prepared revisit is not sent while its worker thread has started another r
   expect(run.value.intents.find((intent) => intent.kind === "send")?.state).toBe("pending");
   expect(f.t3.threads.sends.size).toBe(0);
 });
+it("a pending revisit shows a recipient wait error and recovers when the thread settles", async (c) => {
+  // Arrange
+  const f = await prepared(c, { revisit: true });
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  f.t3.contract.support.send = false;
+  await resultReleasedToSameWorker(f.world, worker);
+  f.t3.contract.support.send = true;
+
+  // Act
+  f.t3.threads.delegatedSettlements.clear();
+  await f.f.reconcileRuns();
+
+  // Assert
+  const held = await f.f.getRun(worker.runId);
+  assert(held.ok);
+  expect(held.value.intents.find((i) => i.kind === "send")).toMatchObject({
+    state: "pending",
+    problem: "Controlled delegated settlement has not been supplied.",
+  });
+  expect(f.t3.threads.sends.size).toBe(0);
+
+  f.t3.threads.answerDelegatedWait(worker.threadId, worker.executionId, "settled", "completed");
+  await f.f.reconcileRuns();
+  const sent = await f.f.getRun(worker.runId);
+  assert(sent.ok);
+  expect(sent.value.intents.find((i) => i.kind === "send")).toMatchObject({
+    state: "acknowledged",
+    problem: null,
+  });
+  expect(f.t3.threads.sends.size).toBe(1);
+});
+
 it("startup retries persisted revisits independently when one target cannot be read", async (c) => {
   // Arrange
   const { h, t3, first, second } = await pendingRevisits(c);

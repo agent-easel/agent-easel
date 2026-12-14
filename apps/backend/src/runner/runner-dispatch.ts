@@ -137,7 +137,7 @@ export function openRunnerDispatch(
       const strategy = launchStrategy(current.workspace, handoff.block_id);
       if (!strategy) return undefined;
       const previous = arrival.previousVisit;
-      if (previous && !(yield* previousVisitReleased(store, t3, current, previous)))
+      if (previous && !(yield* previousVisitReleased(store, t3, current, previous, handoff)))
         return undefined;
       return yield* store.handoffToActivation(current, handoff, previous, strategy);
     });
