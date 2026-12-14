@@ -23,7 +23,7 @@ it("a settled delegated wait counts as finished when its result run names an ear
       args: {
         threadId: "worker",
         runId: "latest-run",
-        timeoutMs: 0,
+        timeoutMs: 1,
         untilDelegatedWorkSettled: true,
       },
     },

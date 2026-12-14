@@ -11,6 +11,7 @@ export interface DelegatedSettlement {
 }
 const terminal = ["completed", "failed", "cancelled", "interrupted", "rolled_back"];
 const statuses = ["queued", "running", "waiting", ...terminal];
+const SHORTEST_WAIT_T3_ACCEPTS_MS = 1;
 
 /** Settled means a terminal status that did not time out. `resultRun` names whichever run T3
  * answered from (for example an earlier run when a notification resumed the thread), so it is
@@ -22,7 +23,12 @@ export async function readDelegatedSettlement(
 ): Promise<DelegatedSettlement> {
   const base = { threadId, runId };
   try {
-    const body = await call({ threadId, runId, timeoutMs: 0, untilDelegatedWorkSettled: true });
+    const body = await call({
+      threadId,
+      runId,
+      timeoutMs: SHORTEST_WAIT_T3_ACCEPTS_MS,
+      untilDelegatedWorkSettled: true,
+    });
     if (typeof body !== "object" || body === null) throw Error("Missing wait answer.");
     const answer = body as Record<string, unknown>;
     if (answer.threadId !== threadId || answer.runId !== runId)
