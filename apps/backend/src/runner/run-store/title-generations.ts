@@ -252,7 +252,6 @@ export type LaunchedTitleGeneration = {
   ended_at: string | null;
   stop_requested_at: string | null;
   settle_requested_at: string | null;
-  context_id: string;
   workspace_root: string;
   endpoint: string;
   environment_id: string;
@@ -261,7 +260,7 @@ export type LaunchedTitleGeneration = {
 /** The Run's generation when it carries a launch request; undefined otherwise. */
 export function readLaunchedTitleGeneration(sql: SqlClient.SqlClient, runId: string) {
   return Effect.map(
-    sql<LaunchedTitleGeneration>`SELECT g.id,g.run_id,g.state,g.provider_instance_id,g.model_id,g.model_options_json,g.deadline_at,g.launch_payload_json,g.launch_sent_at,g.thread_id,g.ended_at,g.stop_requested_at,g.settle_requested_at,r.context_id,r.workspace_root,c.endpoint,c.environment_id
+    sql<LaunchedTitleGeneration>`SELECT g.id,g.run_id,g.state,g.provider_instance_id,g.model_id,g.model_options_json,g.deadline_at,g.launch_payload_json,g.launch_sent_at,g.thread_id,g.ended_at,g.stop_requested_at,g.settle_requested_at,r.workspace_root,c.endpoint,c.environment_id
       FROM run_title_generations g JOIN runs r ON r.id=g.run_id JOIN t3_authorization_contexts c ON c.id=r.context_id
       WHERE g.run_id=${runId} AND g.launch_payload_json IS NOT NULL`,
     ([row]) => row,
@@ -340,18 +339,29 @@ export function endPendingTitleGeneration(
 export function markTitleLaunchSent(
   sql: SqlClient.SqlClient,
   generation: Pick<LaunchedTitleGeneration, "id" | "run_id">,
+  contextId: string,
 ) {
   return Effect.gen(function* () {
     const time = yield* now;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const rows =
-          yield* sql`UPDATE run_title_generations SET launch_sent_at=${time} WHERE id=${generation.id} AND state='pending' AND launch_sent_at IS NULL RETURNING id`;
+        const rows = yield* sql`UPDATE run_title_generations SET launch_sent_at=${time}
+            WHERE id=${generation.id} AND state='pending' AND launch_sent_at IS NULL
+            AND EXISTS(SELECT 1 FROM t3_connection WHERE singleton=1 AND context_id=${contextId}) RETURNING id`;
         if (rows.length) yield* titleEvent(sql, generation.run_id, "started", time);
         return rows.length > 0;
       }),
     );
   });
+}
+
+export function deferTitleLaunch(sql: SqlClient.SqlClient, generationId: string) {
+  return Effect.map(
+    sql`UPDATE run_title_generations SET launch_sent_at=NULL
+      WHERE id=${generationId} AND state='pending' AND launch_sent_at IS NOT NULL AND thread_id IS NULL
+      RETURNING id`,
+    (rows) => rows.length > 0,
+  );
 }
 
 /** Binds the title thread T3 launched, also when the generation ended meanwhile, so the thread is

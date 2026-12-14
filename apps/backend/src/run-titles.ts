@@ -18,7 +18,7 @@ import {
 import type { StartPrompt } from "@agent-easel/domain-validation";
 import type { LaunchPayload, T3Threads } from "./t3/threads.ts";
 import type { T3ContractSnapshot } from "./t3/contract.ts";
-import { isT3Refusal } from "./t3/connection.ts";
+import { isT3AuthorizationRequired, isT3Refusal, sameT3Environment } from "./t3/connection.ts";
 import type { ContractSnapshots } from "./connection.ts";
 import type { EffectOperations } from "./effect-operations.ts";
 import { reportingInstallationProblem } from "./explicit-readiness.ts";
@@ -289,20 +289,23 @@ export const makeRunTitles = (
         if (bound) changes.runChanged(generation.run_id);
       });
 
-    /** T3 effects on the title thread happen only under the Run's authorization context. */
-    const contextLive = (generation: LaunchedTitleGeneration) =>
-      Effect.map(snapshots.latest(), (snapshot) => snapshot.contextId === generation.context_id);
+    const titleTarget = (generation: LaunchedTitleGeneration) => ({
+      endpoint: generation.endpoint,
+      environmentId: generation.environment_id,
+    });
+    const environmentLive = (generation: LaunchedTitleGeneration) =>
+      Effect.map(snapshots.latest(), (snapshot) =>
+        sameT3Environment(snapshot.environment, titleTarget(generation)),
+      );
 
-    /**
-     * Launches the pending title thread once, beside the Flow: eligibility is checked again, the
-     * launch is marked sent, then T3 is asked once. A lost reply leaves the launch uncertain; a
-     * definitive rejection fails the generation. Like every operation intent, the launch is sent
-     * only under the authorization context it was recorded with: after reauthorization it stays
-     * unsent and times out at its deadline.
-     */
     const dispatch = (generation: LaunchedTitleGeneration) =>
       Effect.gen(function* () {
         const snapshot = yield* snapshots.fresh();
+        if (
+          !snapshot.contextId ||
+          !sameT3Environment(snapshot.environment, titleTarget(generation))
+        )
+          return;
         const problem = yield* eligibilityProblem(
           {
             providerInstanceId: generation.provider_instance_id,
@@ -314,21 +317,22 @@ export const makeRunTitles = (
           yield* ops.getAgentCapabilities(),
           snapshot,
         );
+        if ((yield* snapshots.latest()).contextId !== snapshot.contextId) return;
         if (problem !== undefined)
           return yield* skipBeforeLaunch(generation.run_id, generation.id, problem);
-        // Eligibility reads awaited T3, so the launch is fenced on the context current after them.
-        if (!(yield* contextLive(generation))) return;
-        if (!(yield* store.markTitleLaunchSent(sql, generation))) return;
+        if (!(yield* store.markTitleLaunchSent(sql, generation, snapshot.contextId))) return;
         changes.runChanged(generation.run_id);
         const launched = yield* Effect.tryPromise({
           try: () => t3.launchThread({ endpoint: generation.endpoint }, launchPayload(generation)),
           catch: (error) => error,
-        }).pipe(
-          Effect.map((reference) => ({ threadId: reference.threadId, rejected: false })),
-          Effect.catch((error) => Effect.succeed({ threadId: null, rejected: isT3Refusal(error) })),
-        );
-        if (launched.threadId) yield* bindThread(generation, launched.threadId);
-        else if (launched.rejected) yield* endPending(generation, "failed", LAUNCH_REJECTED);
+        }).pipe(Effect.result);
+        if (launched._tag === "Success") yield* bindThread(generation, launched.success.threadId);
+        else if (isT3Refusal(launched.failure))
+          yield* endPending(generation, "failed", LAUNCH_REJECTED);
+        else if (isT3AuthorizationRequired(launched.failure)) {
+          if (yield* store.deferTitleLaunch(sql, generation.id))
+            changes.runChanged(generation.run_id);
+        }
       });
 
     /** The title thread under the worker thread completion rule, read in the Project checkout;
@@ -363,7 +367,7 @@ export const makeRunTitles = (
         if ((yield* Clock.currentTimeMillis) >= Date.parse(generation.deadline_at))
           return yield* endPending(generation, "timed-out", store.TITLE_TIMED_OUT);
         if (!generation.launch_sent_at) return yield* dispatch(generation);
-        if (!(yield* contextLive(generation))) return;
+        if (!(yield* environmentLive(generation))) return;
         if (!generation.thread_id) return yield* recoverLaunch(generation);
         const thread = yield* readTitleThread(generation, generation.thread_id);
         if (thread?.finished) yield* endPending(generation, "failed", FINISHED_WITHOUT_TITLE);
@@ -379,7 +383,7 @@ export const makeRunTitles = (
           !generation.launch_sent_at ||
           generation.thread_id ||
           (yield* Clock.currentTimeMillis) >= Date.parse(generation.deadline_at) ||
-          !(yield* contextLive(generation))
+          !(yield* environmentLive(generation))
         )
           return;
         yield* recoverLaunch(generation);
@@ -400,16 +404,13 @@ export const makeRunTitles = (
           !generation.ended_at ||
           generation.settle_requested_at ||
           (yield* Clock.currentTimeMillis) - Date.parse(generation.ended_at) > CLEANUP_WINDOW_MS ||
-          !(yield* contextLive(generation))
+          !(yield* environmentLive(generation))
         )
           return;
-        const owner = {
-          target: { endpoint: generation.endpoint },
-          contextId: generation.context_id,
-        };
+        const target = titleTarget(generation);
         const thread = yield* readTitleThread(generation, threadId);
         if (thread?.finished) {
-          const settle = ownedThreads.settler(owner, yield* snapshots.fresh());
+          const settle = ownedThreads.settler(target, yield* snapshots.fresh());
           if (settle)
             yield* settle({
               threadId,
@@ -418,7 +419,7 @@ export const makeRunTitles = (
           return;
         }
         if (generation.stop_requested_at) return;
-        const stop = ownedThreads.stopper(owner, yield* snapshots.fresh());
+        const stop = ownedThreads.stopper(target, yield* snapshots.fresh());
         if (stop)
           yield* stop({
             threadId,

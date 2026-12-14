@@ -203,20 +203,6 @@ export function readConditionSummaries(
 export function openRunConditions(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
 
-  /** Accepts a released Handoff to a Condition in one transaction. `generation`, when given, is
-   * the snapshot at which the caller read its Final result released. Guards: owner, open gate, the
-   * Handoff's authorization context is live and that generation holds. The Handoff, while still
-   * pending, is recorded once as the Condition's newest pending delivery (a redelivery finds its
-   * arrival and records nothing). Then the Condition's pending deliveries are numbered oldest
-   * first, so none overtakes an earlier one: each gets the next arrival number, its first matching
-   * rule or Otherwise is selected, released Handoffs to every recipient of that output carry its
-   * message and provenance, its incoming Handoff is acknowledged, the count moves and
-   * "condition-selected" is appended. An unwired output still counts and ends the arrival. An
-   * integrity refusal stops numbering and, in the same transaction, latches the Condition's
-   * integrity Problem, which holds every later delivery to it unnumbered. Sets the
-   * Condition waiting while a delivery is pending, else finished, and advances the generation.
-   * Any failure rolls back everything, so no number is consumed. Answers whether it changed the
-   * Run. */
   function handoffToConditionArrival(
     runRow: RunRow,
     handoff: Handoff,
@@ -229,7 +215,7 @@ export function openRunConditions(database: RunnerDatabase) {
           const held = yield* guardsHold(sql, ownerToken, runRow.id, {
             owner: true,
             gateOpen: true,
-            liveContext: handoff.context_id,
+            liveEnvironment: true,
             ...(generation === undefined ? {} : { generation }),
           });
           if (!held) return false;

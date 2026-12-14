@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import type { ContractSnapshots } from "../connection.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 import type { T3Threads } from "../t3/threads.ts";
+import { sameT3Environment } from "../t3/connection.ts";
 import type { RunStore } from "./run-store/run-store.ts";
 
 function canRename(snapshot: T3ContractSnapshot, contextId: string) {
@@ -97,10 +98,15 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
                 const first = due[0];
                 if (!first) return;
                 const snapshot = yield* snapshots.fresh();
-                if (!canRename(snapshot, first.context_id)) return;
+                if (
+                  !snapshot.contextId ||
+                  !snapshot.support.rename.supported ||
+                  !sameT3Environment(snapshot.environment, first)
+                )
+                  return;
                 pending.set(id, {
                   capability: {
-                    contextId: first.context_id,
+                    contextId: snapshot.contextId,
                     includeEnvironmentId: snapshot.support.rename.includeEnvironmentId,
                   },
                   bindings: new Set(due.map((item) => item.id)),

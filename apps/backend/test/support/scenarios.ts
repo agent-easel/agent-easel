@@ -229,6 +229,18 @@ export function loseTitleThreadLaunchReply(t3: ControlledT3) {
     return reference;
   };
 }
+
+export function expireAuthorizationAtTitleLaunch(t3: ControlledT3) {
+  return new Promise<string>((resolve) => {
+    t3.threads.beforeLaunch = async (payload) => {
+      if (!payload.clientRequestId.startsWith("factory-title:")) return;
+      delete t3.threads.beforeLaunch;
+      t3.connection.authorized = false;
+      resolve(payload.clientRequestId);
+      t3.connection.requireConnection("The grant expired.");
+    };
+  });
+}
 /** Resolves with the next Stop request T3 receives for the title thread it launched. */
 export function titleThreadStopRequested(t3: ControlledT3) {
   const stop = t3.threads.stopThread.bind(t3.threads);

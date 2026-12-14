@@ -128,7 +128,7 @@ export function openRunInvocations(database: RunnerDatabase) {
       run.id,
       (sql) =>
         Effect.gen(function* () {
-          if (!(yield* database.runHeldUnderContext(sql, run, true))) return false;
+          if (!(yield* database.runHeldInEnvironment(sql, run, true))) return false;
           const [quiet] = yield* sql<{
             id: string;
             placement_block_id: string;
@@ -172,7 +172,7 @@ export function openRunInvocations(database: RunnerDatabase) {
             !(yield* guardsHold(sql, owner.token, run.id, {
               gateOpen: true,
               owner: true,
-              liveContext: run.context_id,
+              liveEnvironment: true,
               generation,
             }))
           )
@@ -262,12 +262,22 @@ export function openRunInvocations(database: RunnerDatabase) {
     invocation: StoppingInvocation,
     worker: { thread_id: string; block_id: string },
     executionId: string | null,
+    contextId: string,
   ) {
     return mutate(
       run.id,
       (sql) =>
         Effect.gen(function* () {
-          if (!(yield* database.runHeldUnderContext(sql, run, true))) return null;
+          if (
+            !(yield* guardsHold(sql, owner.token, run.id, {
+              owner: true,
+              notArchived: true,
+              gateOpen: true,
+              liveEnvironment: true,
+              liveContext: contextId,
+            }))
+          )
+            return null;
           const key = fingerprint(
             run.id +
               ":subflow-stop:" +
@@ -333,10 +343,16 @@ export function openRunInvocations(database: RunnerDatabase) {
         }),
       ),
     stoppingInvocations: (runId: string) => transaction((sql) => readStopping(sql, runId)),
-    recordInvocationStop: (runId: string, key: string, outcome: "acknowledged" | "failed") =>
+    recordInvocationStop: (
+      runId: string,
+      key: string,
+      outcome: "acknowledged" | "failed" | "authorization-required",
+    ) =>
       mutate(runId, (sql) =>
         Effect.asVoid(
-          sql`UPDATE subflow_worker_stops SET outcome=${outcome} WHERE request_key=${key}`,
+          outcome === "authorization-required"
+            ? sql`DELETE FROM subflow_worker_stops WHERE request_key=${key} AND outcome IS NULL`
+            : sql`UPDATE subflow_worker_stops SET outcome=${outcome} WHERE request_key=${key}`,
         ),
       ),
     invocationUnresolved: (run: RunRow, invocation: StoppingInvocation, problem: string) =>
@@ -357,7 +373,7 @@ export function openRunInvocations(database: RunnerDatabase) {
           }),
         Boolean,
       ),
-    retryInvocation: (runId: string, invocationId: string, contextId: string) =>
+    retryInvocation: (runId: string, invocationId: string) =>
       mutate(
         runId,
         (sql) =>
@@ -365,10 +381,13 @@ export function openRunInvocations(database: RunnerDatabase) {
             const held = yield* guardsHold(sql, owner.token, runId, {
               owner: true,
               gateOpen: true,
-              liveContext: contextId,
+              liveEnvironment: true,
             });
             if (!held)
-              return failure("conflict", "The Run is closed or the authorization has changed.");
+              return failure(
+                "conflict",
+                "The Run is closed or its T3 Code environment is unavailable.",
+              );
             const [retry] = yield* sql`UPDATE subflow_invocations SET stop_attempt=stop_attempt+1
           WHERE run_id=${runId} AND id=${invocationId} AND state='stopping'
           AND EXISTS(SELECT 1 FROM run_attention WHERE run_id=${runId} AND execution_id=${invocationId} AND kind='subflow-stop-unresolved' AND settled_at IS NULL)

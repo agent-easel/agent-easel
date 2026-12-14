@@ -282,7 +282,7 @@ it("a return to the launch title repairs a rename whose acknowledgement was lost
   expect(t3.threads.renames.at(-1)?.clientRequestId).not.toBe(intermediate.clientRequestId);
 });
 
-it("a replacement grant selected after the claim cannot dispatch the old Run's rename", async (c) => {
+it("a rename claimed before reauthorization waits for a new claim under the replacement grant", async (c) => {
   // Arrange
   const { f, t3, world, input } = await prepared(c);
   const worker = await workerAtWork(world, input);
@@ -295,6 +295,13 @@ it("a replacement grant selected after the claim cannot dispatch the old Run's r
   await f.awaitWorkerTitles();
   expect(t3.connection.identity).toBe("replacement-grant");
   expect(t3.threads.renames).toStrictEqual([]);
+
+  delete t3.threads.beforeRename;
+  assert((await f.renameRun(worker.runId, { title: "Current subject" })).ok);
+  await f.awaitWorkerTitles();
+  expect(t3.threads.renames).toMatchObject([
+    { threadId: worker.threadId, title: "EASEL-1 Entry worker · Current subject" },
+  ]);
 });
 
 it.for(["thread-not-found", "capability-denied"] as const)(

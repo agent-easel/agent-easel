@@ -38,10 +38,9 @@ function directSourceReleased(sql: SqlClient.SqlClient, runId: string, source: H
   return Effect.map(recorded, (rows) => rows.length > 0);
 }
 
-/** A Final result version is released once its release record exists under the Run's context. */
-function resultReleased(sql: SqlClient.SqlClient, contextId: string, reportId: string) {
+function resultReleased(sql: SqlClient.SqlClient, reportId: string) {
   return Effect.map(
-    sql`SELECT report_id FROM result_releases WHERE report_id=${reportId} AND context_id=${contextId}`,
+    sql`SELECT report_id FROM result_releases WHERE report_id=${reportId}`,
     (rows) => rows.length > 0,
   );
 }
@@ -104,29 +103,21 @@ export function openRunRelease(database: RunnerDatabase) {
     guardsHold(sql, ownerToken, run.id, {
       owner: true,
       notArchived: true,
-      liveContext: run.context_id,
+      liveEnvironment: true,
       gateOpen: true,
       generation: run.generation,
     });
 
-  /** What releasing Final result version `reportId` waits for, under `run`'s authorization context. */
-  const releaseWait = (run: RunRow, reportId: string) =>
+  const releaseWait = (reportId: string) =>
     database.transaction((sql) =>
       Effect.gen(function* (): Effect.fn.Return<ReleaseWait, unknown> {
         const source = yield* releaseSource(sql, reportId);
         if (!source?.thread_id) return { released: false, sourceThreadId: null };
-        if (yield* resultReleased(sql, run.context_id, reportId)) return { released: true };
+        if (yield* resultReleased(sql, reportId)) return { released: true };
         return { released: false, sourceThreadId: source.current ? source.thread_id : null };
       }),
     );
 
-  /** Releases Final result version `reportId` once; the caller read its source worker thread
-   * finished at `run`, the snapshot the release is stamped with. Guards: owner, not Archived, live
-   * authorization context, open gate and `run`'s generation (a report accepted since may have
-   * replaced the version); the version is still its activation's newest Final result and no
-   * execution failure is pending on the Block. It records the release, marks the version
-   * completion-eligible and appends "Handoff released" for each of its Handoffs, and does not
-   * advance the generation. Answers whether this call released it. */
   function releaseFinalResult(run: RunRow, reportId: string) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {

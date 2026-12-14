@@ -64,12 +64,11 @@ export function openRunnerDatabase(
         return yield* readRunRow(yield* SqlClient.SqlClient, id);
       }),
     );
-  /** Observations apply only to an open Run under this owner and its unchanged authorization context. */
-  function runHeldUnderContext(sql: SqlClient.SqlClient, runRow: RunRow, requireOpenGate = false) {
+  function runHeldInEnvironment(sql: SqlClient.SqlClient, runRow: RunRow, requireOpenGate = false) {
     return guardsHold(sql, owner.token, runRow.id, {
       owner: true,
       notArchived: true,
-      liveContext: runRow.context_id,
+      liveEnvironment: true,
       ...(requireOpenGate ? { gateOpen: true as const } : {}),
     });
   }
@@ -80,7 +79,7 @@ export function openRunnerDatabase(
     mutate,
     row,
     transaction,
-    runHeldUnderContext,
+    runHeldInEnvironment,
   };
 }
 export type RunnerDatabase = ReturnType<typeof openRunnerDatabase>;

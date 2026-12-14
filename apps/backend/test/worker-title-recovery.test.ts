@@ -145,7 +145,7 @@ it.effect(
 );
 
 it.effect(
-  "a denied worker stays paused across time and never replays under replacement authorization",
+  "a denied worker rename stays paused until replacement authorization and then sends the latest title",
   (c) =>
     Effect.gen(function* () {
       // Arrange
@@ -169,9 +169,16 @@ it.effect(
 
       // Assert
       yield* f.factory.awaitWorkerTitles();
-      expect(f.t3.threads.renames).toStrictEqual([sent]);
+      expect(f.t3.threads.renames).toStrictEqual([
+        sent,
+        {
+          threadId: worker.threadId,
+          title: "EASEL-1 Entry worker · After approval",
+          clientRequestId: expect.any(String),
+        },
+      ]);
       expect(f.t3.threads.threadTitle(worker.threadId)).toBe(
-        "EASEL-1 Entry worker · Improve search",
+        "EASEL-1 Entry worker · After approval",
       );
     }),
 );

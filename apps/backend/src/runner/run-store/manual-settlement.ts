@@ -35,25 +35,24 @@ const NOT_WORKING: readonly BlockState[] = [
 const UNRESOLVED_SEND_ON_SETTLE =
   "The Run was settled before AgentEasel confirmed whether T3 Code received this message; AgentEasel will not resend it.";
 
-/** Settle's refusal for a Run whose authorization context Factory knows was replaced. */
-const REPLACED_AUTHORIZATION =
-  "This Run started under an earlier T3 Code authorization, so AgentEasel cannot read or stop its workers to settle it. Archive it instead.";
+const DIFFERENT_ENVIRONMENT =
+  "This Run started in a different T3 Code environment. Reconnect to that environment to settle its workers.";
 
-/** Whether Factory knows an authorization context other than the Run's while the Run has work
- * only T3 can confirm under the Run's context: a bound worker or a launch whose outcome is
- * unresolved. The known context is kept while T3 is unavailable and cleared while
- * reauthorization is pending. A Run without such work settles without reading T3. */
-const authorizationReplaced = (sql: SqlClient.SqlClient, runId: string) =>
+const hasDifferentEnvironment = (sql: SqlClient.SqlClient, runId: string) =>
   Effect.map(
-    sql`SELECT 1 FROM runs r JOIN t3_connection c ON c.singleton=1 WHERE r.id=${runId} AND c.context_id IS NOT NULL AND c.context_id!=r.context_id AND (EXISTS(SELECT 1 FROM run_blocks b WHERE b.run_id=r.id AND b.thread_id IS NOT NULL) OR EXISTS(SELECT 1 FROM operation_intents o WHERE o.run_id=r.id AND o.kind='launch' AND o.state IN ('reserved','uncertain')))`,
+    sql`SELECT 1 FROM runs r JOIN t3_authorization_contexts accepted ON accepted.id=r.context_id
+      JOIN t3_connection c ON c.singleton=1 JOIN t3_authorization_contexts live ON live.id=c.context_id
+      WHERE r.id=${runId} AND (accepted.endpoint!=live.endpoint OR accepted.environment_id!=live.environment_id)
+      AND (EXISTS(SELECT 1 FROM run_blocks b WHERE b.run_id=r.id AND b.thread_id IS NOT NULL)
+        OR EXISTS(SELECT 1 FROM operation_intents o WHERE o.run_id=r.id AND o.kind='launch' AND o.state IN ('reserved','uncertain')))`,
     (rows) => rows.length > 0,
   );
 
-const refusedForReplacedAuthorization = (sql: SqlClient.SqlClient, runId: string, retry: boolean) =>
+const refusedForDifferentEnvironment = (sql: SqlClient.SqlClient, runId: string, retry: boolean) =>
   Effect.gen(function* () {
     if (!retry && (yield* sql`SELECT 1 FROM run_results WHERE run_id=${runId}`).length)
       return false;
-    return yield* authorizationReplaced(sql, runId);
+    return yield* hasDifferentEnvironment(sql, runId);
   });
 
 /** A bound worker thread of a Run, which manual settlement reads and Archive interrupts. */
@@ -299,11 +298,10 @@ export function openRunManualSettlement(database: RunnerDatabase) {
       Effect.map(unresolvedLaunchRows(sql, runId), (rows) => rows.map(unresolvedLaunchWorker)),
     );
 
-  /** Settle's conflict when the Run's known authorization context was replaced, else null. */
-  const replacedAuthorization = (runId: string) =>
+  const differentEnvironment = (runId: string) =>
     database.transaction((sql) =>
-      Effect.map(authorizationReplaced(sql, runId), (replaced) =>
-        replaced ? failure("conflict", REPLACED_AUTHORIZATION) : null,
+      Effect.map(hasDifferentEnvironment(sql, runId), (different) =>
+        different ? failure("conflict", DIFFERENT_ENVIRONMENT) : null,
       ),
     );
 
@@ -335,8 +333,8 @@ export function openRunManualSettlement(database: RunnerDatabase) {
           return failure("conflict", "Runner ownership changed.");
         const [current] =
           yield* sql<SettlementRow>`SELECT * FROM run_settlements WHERE run_id=${id}`;
-        if (yield* refusedForReplacedAuthorization(sql, id, !!current))
-          return failure("conflict", REPLACED_AUTHORIZATION);
+        if (yield* refusedForDifferentEnvironment(sql, id, !!current))
+          return failure("conflict", DIFFERENT_ENVIRONMENT);
         const time = yield* now;
         let accepted: AcceptedSettlement = "retry";
         if (current) {
@@ -383,19 +381,24 @@ export function openRunManualSettlement(database: RunnerDatabase) {
       }),
     );
 
-  /** Records Stop for `worker` before its one request in `attempt`. Guards: owner, not Archived,
-   * the Run's live authorization context, the attempt is current and this backend accepted it, and
-   * no Stop is recorded for the worker in it. Appends "worker stop requested"; does not advance the
-   * generation. Answers whether the caller may send it. */
   const claimWorkerStop = (
     run: RunRow,
     attempt: number,
     worker: BoundWorker,
-    request: { readonly key: string; readonly executionId: string | null },
+    request: {
+      readonly key: string;
+      readonly executionId: string | null;
+      readonly contextId: string;
+    },
   ) =>
     settlementMutation(run, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* guardsHold(sql, ownerToken, run.id, { liveContext: run.context_id })))
+        if (
+          !(yield* guardsHold(sql, ownerToken, run.id, {
+            liveEnvironment: true,
+            liveContext: request.contextId,
+          }))
+        )
           return false;
         const time = yield* now;
         yield* recordWorker(sql, run.id, attempt, worker);
@@ -424,11 +427,18 @@ export function openRunManualSettlement(database: RunnerDatabase) {
     run: RunRow,
     attempt: number,
     worker: BoundWorker,
-    outcome: "acknowledged" | "failed" | "unsupported",
+    outcome: "acknowledged" | "failed" | "unsupported" | "authorization-required",
     problem: string | null,
   ) =>
     settlementMutation(run, (sql) =>
       Effect.gen(function* () {
+        if (outcome === "authorization-required") {
+          const deferred =
+            yield* sql`UPDATE run_settlement_workers SET stop_key=NULL,stop_requested_at=NULL
+            WHERE run_id=${run.id} AND attempt=${attempt} AND thread_id=${worker.thread_id}
+            AND stop_outcome IS NULL RETURNING thread_id`;
+          return deferred.length > 0;
+        }
         yield* recordWorker(sql, run.id, attempt, worker);
         const rows =
           yield* sql`UPDATE run_settlement_workers SET stop_outcome=${outcome},stop_problem=${problem} WHERE run_id=${run.id} AND attempt=${attempt} AND thread_id=${worker.thread_id} AND EXISTS(SELECT 1 FROM run_settlements WHERE run_id=${run.id} AND attempt=${attempt}) RETURNING thread_id`;
@@ -476,7 +486,7 @@ export function openRunManualSettlement(database: RunnerDatabase) {
           owner: true,
           notArchived: true,
           generation: run.generation,
-          ...(workers.length ? { liveContext: run.context_id } : {}),
+          ...(workers.length ? { liveEnvironment: true } : {}),
         });
         if (!held) return false;
         const [current] = yield* sql<{
@@ -541,7 +551,7 @@ export function openRunManualSettlement(database: RunnerDatabase) {
     runsWithSettlement,
     boundWorkers,
     unresolvedLaunches,
-    replacedAuthorization,
+    differentEnvironment,
     readSettlementAttempt,
     acceptSettlement,
     claimStopPass,

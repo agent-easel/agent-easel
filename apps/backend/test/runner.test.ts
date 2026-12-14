@@ -94,27 +94,65 @@ it("after lost launch replies and a Run rename, restart binds each colliding wor
   expect(t3.threads.launchCalls).toBe(2);
 });
 
-it("changed grant identity leaves an uncertain worker launch unresolved", async (c) => {
+it.for([
+  { environmentId: "controlled-environment", threadId: "thread-1", recovery: null },
+  { environmentId: "other-environment", threadId: null, recovery: "pending" },
+] as const)(
+  "reconciling an uncertain worker launch after reauthorization in $environmentId",
+  async ({ environmentId, threadId, recovery }, c) => {
+    // Arrange
+    const { h, f, t3, input } = await prepared(c);
+    t3.threads.loseLaunchReply = true;
+    const accepted = await f.startRun(input);
+    assert(accepted.ok);
+    await f.reconcileRuns();
+    await f.close();
+    t3.threads.loseLaunchReply = false;
+    t3.connection.approve("different-grant");
+    t3.connection.environmentId = environmentId;
+
+    // Act
+    const changed = await h.open({ t3, connectionRetryMs: 60_000 });
+
+    // Assert
+    const r = await changed.getRun(accepted.value.id);
+    assert(r.ok);
+    expect(r.value.runCoordinator).toBeNull();
+    expect(r.value.blocks[0]).toMatchObject({ threadId, recovery });
+    expect(t3.threads.launches.size).toBe(1);
+    expect(t3.threads.launchCalls).toBe(1);
+  },
+);
+
+it("a first worker launch rejected for expired authorization resumes after reauthorization", async (c) => {
   // Arrange
-  const { h, f, t3, input } = await prepared(c);
-  t3.threads.loseLaunchReply = true;
-  const accepted = await f.startRun(input);
-  assert(accepted.ok);
-  await f.reconcileRuns();
-  await f.close();
-  t3.threads.loseLaunchReply = false;
-  t3.connection.approve("different-grant");
+  const { f, t3, input } = await prepared(c);
+  let rejectedKey: string | undefined;
+  t3.threads.beforeLaunch = async ({ clientRequestId }) => {
+    delete t3.threads.beforeLaunch;
+    rejectedKey = clientRequestId;
+    t3.connection.authorized = false;
+    t3.connection.requireConnection("The grant expired.");
+  };
+  const started = await f.startRun(input);
+  assert(started.ok);
+  assert((await f.reconcileRuns()).ok);
+  const held = await f.getRun(started.value.id);
+  assert(held.ok);
+  expect(held.value.intents).toMatchObject([{ kind: "launch", state: "pending" }]);
+  expect(t3.threads.launches.size).toBe(0);
 
   // Act
-  const changed = await h.open({ t3, connectionRetryMs: 60_000 });
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
 
   // Assert
-  const r = await changed.getRun(accepted.value.id);
-  assert(r.ok);
-  expect(r.value.runCoordinator).toBeNull();
-  expect(r.value.blocks[0]?.threadId).toBeNull();
-  expect(r.value.blocks[0]?.recovery).toBe("pending");
-  expect(t3.threads.launches.size).toBe(1);
+  const resumed = await f.getRun(started.value.id);
+  assert(resumed.ok);
+  expect(resumed.value.blocks[0]?.threadId).toBe("thread-1");
+  expect(resumed.value.intents).toMatchObject([{ kind: "launch", state: "acknowledged" }]);
+  expect([...t3.threads.launches.keys()]).toStrictEqual([rejectedKey]);
+  expect(t3.threads.launchCalls).toBe(1);
 });
 
 it("runtime readiness without report support blocks Start", async (c) => {

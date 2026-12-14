@@ -72,12 +72,6 @@ export function openRunContinuations(database: RunnerDatabase) {
       ),
     );
 
-  /** Turns the first released Handoff to a Continuation into its prompt visit: an activation the
-   * worker reports against, delivered by a send queued on the Handoff's worker thread. `current`
-   * is the snapshot the caller read the release at. Guards: owner, not Archived, live
-   * authorization context, open gate and `current`'s generation; the Handoff is still pending and
-   * no prompt visit exists. A Handoff without a worker thread is a Block error. Advances the
-   * generation and answers the delivery. */
   function sendContinuationPrompt(current: RunRow, handoff: Handoff) {
     return database.mutate(current.id, (sql) =>
       Effect.gen(function* () {
@@ -138,16 +132,13 @@ export function openRunContinuations(database: RunnerDatabase) {
     );
   }
 
-  /** Records a message that reached a Continuation while its prompt is pending; it waits as a
-   * Handoff. Guards: owner, not Archived and live authorization context. Advances the generation
-   * when it records the wait. */
   function queueContinuationArrival(current: RunRow, handoff: Handoff) {
     return database.mutate(current.id, (sql) =>
       Effect.gen(function* () {
         const held = yield* guardsHold(sql, ownerToken, current.id, {
           owner: true,
           notArchived: true,
-          liveContext: current.context_id,
+          liveEnvironment: true,
         });
         if (!held) return;
         const time = yield* now;
@@ -166,11 +157,6 @@ export function openRunContinuations(database: RunnerDatabase) {
     );
   }
 
-  /** Forwards a message unchanged to the Continuation's recipients, keeping the message's worker
-   * thread and activation,
-   * once the prompt's response is out. Guards: owner, not Archived, live authorization context,
-   * open gate and `current`'s generation; the Handoff is still pending. Acknowledges the arrival,
-   * creates released Handoffs, advances the generation and appends "passed through". */
   function passThroughArrival(current: RunRow, handoff: Handoff) {
     return database.mutate(current.id, (sql) =>
       Effect.gen(function* () {

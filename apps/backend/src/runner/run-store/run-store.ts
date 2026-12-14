@@ -32,6 +32,7 @@ import { openRunWaits } from "./waits.ts";
 import { openWorkerTitles, resumeWorkerTitleClaims } from "./worker-titles.ts";
 
 export type { Delivery, Handoff } from "./records.ts";
+export { DELIVERY_AUTHORIZATION_REQUIRED } from "./deliveries.ts";
 export { passedThrough } from "./release.ts";
 export { queryPageLimit } from "./condition-evidence.ts";
 export type { AcceptanceCommit, StartPlan, StartWorkspace } from "./start.ts";
