@@ -7,24 +7,16 @@ import type {
 } from "@agent-easel/contracts";
 import { TASK_TITLE_LIMIT } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
-import type { ExecutionObservation, T3Threads } from "../t3/threads.ts";
-import type { DelegatedSettlement } from "../t3/delegated-settlement.ts";
+import type { T3Threads } from "../t3/threads.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
 import type { RuntimeReply, RuntimeReport } from "../runtime-types.ts";
-import type {
-  ArchiveStopState,
-  DeferredArchiveStop,
-  RunStore,
-  WaitForwarding,
-} from "./run-store/run-store.ts";
+import type { RunStore, WaitForwarding } from "./run-store/run-store.ts";
 import type { OwnedThreads } from "./owned-thread.ts";
 import { recoverOperation } from "./runner-effects.ts";
 import { recoveryReady } from "./runner-recovery.ts";
 import type { RunnerSettlement } from "./runner-settle.ts";
-import { runConnected, runTarget, type RunRow, type RunnerLifecycle } from "./runner-types.ts";
-import { awaitingBackgroundWork, readWorkerThread } from "./worker-thread.ts";
-import { T3Failure } from "../t3/connection.ts";
+import { runConnected, runTarget, type RunnerLifecycle } from "./runner-types.ts";
 import { fingerprint } from "../fingerprint.ts";
 import { now } from "../time.ts";
 
@@ -41,24 +33,6 @@ const waitRefusals: Record<Exclude<WaitForwarding, "forwarded">, Result<never>> 
     "This Run is archived, stopping its workers to settle, or no longer run by this AgentEasel, so it forwards no Wait arrival.",
   ),
 };
-
-type RecentRuns = ExecutionObservation["recentRuns"];
-
-function latestStarted(recentRuns: RecentRuns): string[] {
-  const started = recentRuns.filter((entry) => entry.status !== "queued");
-  const ordinals = started.map((entry) => entry.ordinal);
-  if (started.length > 1 && ordinals.every((ordinal) => ordinal !== undefined)) {
-    const highest = Math.max(...ordinals.map(Number));
-    const last = started.filter((entry) => entry.ordinal === highest);
-    if (last.length === 1) return last.map((entry) => entry.runId);
-  }
-  return started.map((entry) => entry.runId);
-}
-
-function targetState(settlement: DelegatedSettlement, threadWide: boolean): ArchiveStopState {
-  if (settlement.state === "pending" && settlement.status !== "queued") return "unfinished";
-  return settlement.state === "settled" && !threadWide ? "settled" : "unknown";
-}
 
 export type StopAndSettle =
   | { readonly authorization: "user-confirmed"; readonly reason: "manual" }
@@ -212,8 +186,7 @@ export function openRunActions({
         if (!threads.length) return;
         const stop = ownedThreads.stopper(runTarget(run), yield* freshSnapshot());
         if (!stop) return;
-        for (const { thread_id: threadId, block_id: blockId } of threads) {
-          const clientRequestId = fingerprint(`${id}:archive:${threadId}`);
+        for (const { thread_id: threadId } of threads)
           yield* stop({
             threadId,
             // Only the call whose Archive transition changed the Run interrupts, so that
@@ -222,112 +195,12 @@ export function openRunActions({
               store.invocationStopAlreadyRequested(id, threadId),
               (requested) => !requested,
             ),
-            release: store.deferArchiveStop(id, { blockId }, clientRequestId),
-            clientRequestId,
+            release: Effect.void,
+            clientRequestId: fingerprint(`${id}:archive:${threadId}`),
           });
-        }
       }),
       () => Effect.void,
     );
-  }
-
-  async function archivedStopRead(run: RunRow, threadId: string, factoryRuns: readonly string[]) {
-    const { thread } = await readWorkerThread(t3, run, threadId);
-    const settlementOf = (runId: string) =>
-      t3.readDelegatedSettlement(runTarget(run), threadId, runId);
-    const shown = new Set([
-      thread.activeRunId,
-      thread.latestRunId,
-      ...thread.recentRuns.map((entry) => entry.runId),
-    ]);
-    const unshown = await Promise.all(
-      factoryRuns.filter((runId) => !shown.has(runId)).map(settlementOf),
-    );
-    const unresolved = [
-      ...thread.recentRuns.filter((entry) => entry.status === "queued").map((entry) => entry.runId),
-      ...unshown.filter((answer) => answer.state !== "settled").map((answer) => answer.runId),
-    ];
-    if (thread.activeRunId)
-      return {
-        targets: [{ runId: thread.activeRunId, state: "unfinished" as const }],
-        unresolvedRuns: unresolved,
-      };
-    const latestId = thread.latestRunId;
-    const listed = thread.recentRuns.find((entry) => entry.runId === latestId);
-    const unlisted = latestId && !listed ? await settlementOf(latestId) : undefined;
-    const latestQueued = listed?.status === "queued" || unlisted?.status === "queued";
-    const targets =
-      !latestId || latestQueued
-        ? latestStarted(thread.recentRuns)
-        : unlisted?.state === "unknown"
-          ? [latestId, ...latestStarted(thread.recentRuns)]
-          : [latestId];
-    const threadWide = thread.pendingRequestCount !== 0 || awaitingBackgroundWork(thread);
-    return {
-      targets: await Promise.all(
-        targets.map(async (runId) => ({
-          runId,
-          state: targetState(await settlementOf(runId), threadWide),
-        })),
-      ),
-      unresolvedRuns: latestId && latestQueued && !listed ? [...unresolved, latestId] : unresolved,
-    };
-  }
-
-  function archiveStopJudgement(run: RunRow, threadId: string) {
-    return Effect.gen(function* () {
-      const factoryRuns = yield* store.factoryThreadRuns(run.id, threadId);
-      return yield* recoverOperation(
-        Effect.tryPromise({
-          try: async () => {
-            const read = await archivedStopRead(run, threadId, factoryRuns);
-            return { ...read, factoryRuns };
-          },
-          catch: (error) => error,
-        }),
-        (error) =>
-          Effect.succeed(error instanceof T3Failure && error.kind !== "refused" ? undefined : null),
-      );
-    });
-  }
-
-  function resumeArchiveStop(deferred: DeferredArchiveStop) {
-    return Effect.gen(function* () {
-      const run = yield* store.readRun(deferred.run_id);
-      if (!run) return;
-      const stop = ownedThreads.stopper(runTarget(run), yield* freshSnapshot());
-      if (!stop) return;
-      const threadId = deferred.thread_id;
-      const sameWorker =
-        threadId !== null &&
-        fingerprint(`${deferred.run_id}:archive:${threadId}`) === deferred.request_key;
-      const judgement = sameWorker ? yield* archiveStopJudgement(run, threadId) : null;
-      if (judgement === undefined) return;
-      if (!judgement || !threadId) {
-        yield* store.settleArchiveStop(deferred, null);
-        return;
-      }
-      yield* stop({
-        threadId,
-        claim: Effect.map(
-          store.settleArchiveStop(deferred, judgement),
-          (outcome) => outcome === "resent",
-        ),
-        release: store.deferArchiveStop(
-          deferred.run_id,
-          { blockId: deferred.block_id },
-          deferred.request_key,
-        ),
-        clientRequestId: deferred.request_key,
-      });
-    });
-  }
-
-  function resumeArchiveStops() {
-    return Effect.gen(function* () {
-      for (const deferred of yield* store.deferredArchiveStops())
-        yield* recoverOperation(resumeArchiveStop(deferred), () => Effect.void);
-    });
   }
 
   /** Archive and manual settlement cancel a pending title generation; its cleanup follows in the
@@ -494,6 +367,5 @@ export function openRunActions({
     settleRun,
     stopAndSettle,
     requestReport,
-    resumeArchiveStops,
   };
 }

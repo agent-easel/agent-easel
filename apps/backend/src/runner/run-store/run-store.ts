@@ -38,7 +38,6 @@ export { queryPageLimit } from "./condition-evidence.ts";
 export type { AcceptanceCommit, StartPlan, StartWorkspace } from "./start.ts";
 export type { RequestReportSettlement } from "./request-report.ts";
 export type { BoundWorker, SettlementWorkerRecord } from "./manual-settlement.ts";
-export type { ArchiveStopState, DeferredArchiveStop } from "./archive.ts";
 export { stopDeferredForAuthorization } from "./manual-settlement.ts";
 export type { ScheduledWait, WaitForwarding } from "./waits.ts";
 export * as titleGenerations from "./title-generations.ts";

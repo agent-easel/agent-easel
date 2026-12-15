@@ -627,11 +627,6 @@ export function turnBegins(world: ScenarioWorld, worker: WorkerHandle, runId: st
   return { ...worker, executionId: runId };
 }
 
-export function queuedTurnStarts(world: ScenarioWorld, worker: WorkerHandle, runId: string) {
-  world.t3.threads.queuedRunStarts(worker.threadId, runId);
-  return { ...worker, executionId: runId };
-}
-
 /** T3 runs Factory's latest send to the worker's thread as its next turn; the returned handle is
  * on that run. */
 export function sentTurnBegins(world: ScenarioWorld, worker: WorkerHandle) {
