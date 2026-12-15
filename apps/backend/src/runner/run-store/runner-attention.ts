@@ -21,10 +21,10 @@ interface StatusBlock {
   readonly link: string | null;
 }
 
-export function readStatusBlocks(sql: SqlClient.SqlClient, runId?: string) {
+export function readStatusBlocks(sql: SqlClient.SqlClient) {
   return sql<StatusBlock>`SELECT b.run_id,b.block_id,b.state,b.freshness,b.report_status,b.engine_status,b.worker_finished,b.link
     FROM run_blocks b JOIN runs r ON r.id=b.run_id
-    WHERE (${runId ?? null} IS NULL AND r.archived_at IS NULL OR b.run_id=${runId ?? null})
+    WHERE r.archived_at IS NULL
       AND (b.invocation_id IS NOT NULL AND b.template_block_id IS NOT NULL
         OR EXISTS(SELECT 1 FROM flow_revision_blocks f WHERE f.flow_revision_id=r.flow_revision_id AND f.block_id=b.block_id))
     ORDER BY b.rowid`;
@@ -40,31 +40,30 @@ export function reviewsInT3(block: StatusBlock, progressOverdue: boolean) {
   });
 }
 
-export function readDetailStatusSummary(
-  sql: SqlClient.SqlClient,
-  run: Pick<RunDetail, "id" | "attention" | "lifecycle" | "settlement" | "workspace">,
+export function detailStatusSummary(
+  run: Pick<RunDetail, "attention" | "lifecycle" | "settlement" | "workspace">,
+  blocks: readonly StatusBlock[],
   progress: ReadonlyMap<string, { overdue: boolean }>,
 ) {
-  return Effect.gen(function* () {
-    const blocks = run.lifecycle === "active" ? yield* readStatusBlocks(sql, run.id) : [];
-    const reviews = (run.settlement === null ? blocks : []).filter((block) =>
-      reviewsInT3(block, progress.get(block.block_id)?.overdue ?? false),
-    );
-    const flags = runAttentionFlags(
-      {
-        lifecycle: run.lifecycle,
-        settling: run.settlement !== null,
-        workspaceFailed: run.workspace.mode === "worktree" && run.workspace.state === "failed",
-        reviewInT3: reviews.length > 0,
-      },
-      run.attention.filter((matter) => matter.settledAt === null),
-    );
-    return {
-      ...flags,
-      reviewLink: threadHref(reviews.find((block) => block.link)?.link ?? null),
-      working: blocks.some((block) => runBlockWorking(block.state)),
-    };
-  });
+  const active = run.lifecycle === "active";
+  const reviewAllowed = active && run.settlement === null;
+  const reviews = (reviewAllowed ? blocks : []).filter((block) =>
+    reviewsInT3(block, progress.get(block.block_id)?.overdue ?? false),
+  );
+  const flags = runAttentionFlags(
+    {
+      lifecycle: run.lifecycle,
+      settling: run.settlement !== null,
+      workspaceFailed: run.workspace.mode === "worktree" && run.workspace.state === "failed",
+      reviewInT3: reviews.length > 0,
+    },
+    run.attention.filter((matter) => matter.settledAt === null),
+  );
+  return {
+    ...flags,
+    reviewLink: threadHref(reviews.find((block) => block.link)?.link ?? null),
+    working: active && blocks.some((block) => runBlockWorking(block.state)),
+  };
 }
 /** Every attention matter, newest first. A Run-level matter has no Block, link or observation:
  * it is Factory's own record, so it reads fresh. */
