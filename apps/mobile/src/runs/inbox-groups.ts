@@ -1,12 +1,12 @@
 import type { RunNavigationEntry } from "@agent-easel/contracts";
 
-export interface InboxGroups {
+interface InboxGroups {
   readonly needsYou: readonly RunNavigationEntry[];
   readonly working: readonly RunNavigationEntry[];
   readonly newResults: readonly RunNavigationEntry[];
 }
 
-export interface InboxView {
+interface InboxView {
   readonly now: string;
   readonly lastViewedAt: (runId: string) => string | undefined;
 }

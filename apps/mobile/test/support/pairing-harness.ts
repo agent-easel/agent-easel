@@ -19,7 +19,7 @@ export async function until(pairing: PairingSession, step: PairingState["step"])
   return pairing.state;
 }
 
-export interface PairedSession {
+interface PairedSession {
   readonly pairing: PairingSession;
   readonly scope: PairingScope;
   recheckOnce(): Promise<void>;

@@ -147,7 +147,7 @@ const emptyDetailSnapshot = (): RunDetailSnapshot => ({
   refreshing: false,
 });
 
-export interface RunDetailStoreDeps {
+interface RunDetailStoreDeps {
   readonly runId: string;
   readonly reader: RunDetailReader;
   readonly scope: PairingScope;

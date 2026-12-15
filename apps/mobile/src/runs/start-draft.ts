@@ -19,7 +19,7 @@ export interface StartDraft {
   readonly images: readonly RunImage[];
 }
 
-export interface StartRequestId {
+interface StartRequestId {
   readonly requestId: string;
   readonly createdAt: string;
 }

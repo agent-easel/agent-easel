@@ -1,8 +1,8 @@
 import type { PairingScope } from "./pairing-scope.ts";
 
-export type Reachability = "reachable" | "unreachable";
+type Reachability = "reachable" | "unreachable";
 
-export type ReachabilityOutcome = "answered" | "unreachable";
+type ReachabilityOutcome = "answered" | "unreachable";
 
 export type ReachabilityReport = (outcome: ReachabilityOutcome) => void;
 

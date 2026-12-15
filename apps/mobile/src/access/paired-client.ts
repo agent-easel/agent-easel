@@ -10,7 +10,7 @@ import {
 import type { ReachabilityReport } from "./reachability.ts";
 import { AccessFailure, type ServerAccess } from "./server-access.ts";
 
-export type PairedRejection = (pairing: string) => Promise<void>;
+type PairedRejection = (pairing: string) => Promise<void>;
 
 let rejection: PairedRejection | undefined;
 
@@ -21,7 +21,7 @@ export function watchPairedRejections(watcher: PairedRejection): () => void {
   };
 }
 
-export type PairedReachability = () => ReachabilityReport;
+type PairedReachability = () => ReachabilityReport;
 
 let reachability: PairedReachability | undefined;
 

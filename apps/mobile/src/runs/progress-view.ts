@@ -1,7 +1,7 @@
 import type { ProgressJoin, ProgressSubflow, ProgressVisit } from "@agent-easel/domain-validation";
 import type { RunStateKind } from "../theme/tokens.ts";
 
-export interface ProgressRowView {
+interface ProgressRowView {
   readonly key: string;
   readonly title: string;
   readonly state: RunStateKind;

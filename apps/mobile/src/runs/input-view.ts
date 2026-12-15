@@ -1,19 +1,19 @@
 import type { RunDetail } from "@agent-easel/contracts";
 
-export interface InputImageRow {
+interface InputImageRow {
   readonly label: string;
   readonly name: string;
   readonly sha256: string;
   readonly sizeBytes: number;
 }
 
-export interface InputRowView {
+interface InputRowView {
   readonly label: string;
   readonly value: string;
   readonly accent: boolean;
 }
 
-export interface InputView {
+interface InputView {
   readonly prompt: string;
   readonly images: readonly InputImageRow[];
   readonly rows: readonly InputRowView[];

@@ -10,7 +10,7 @@ const ios = Platform.OS === "ios";
 
 const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
 
-export type HeaderAction = ScreenHeaderAction;
+type HeaderAction = ScreenHeaderAction;
 
 export const backNavigation = ios
   ? { id: "back", label: "Back", sfSymbol: "chevron.left" }

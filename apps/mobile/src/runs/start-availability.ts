@@ -2,7 +2,7 @@ import { RUN_IMAGE_LIMIT } from "@agent-easel/domain-validation";
 
 const NEW_RUN_ACTION_ID = "new-run";
 
-export interface StartReadiness {
+interface StartReadiness {
   readonly starting: boolean;
   readonly projectId: string;
   readonly flowId: string;

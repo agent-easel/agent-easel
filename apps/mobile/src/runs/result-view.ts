@@ -1,14 +1,14 @@
 import type { RunDetail, RunPullRequest, RunResult } from "@agent-easel/contracts";
 
-export interface ResultArtefact {
+interface ResultArtefact {
   readonly label: string;
   readonly value: string;
   readonly url: string | null;
 }
 
-export type ResultViewState = "reached" | "not-yet" | "not-reached" | "none";
+type ResultViewState = "reached" | "not-yet" | "not-reached" | "none";
 
-export interface ResultView {
+interface ResultView {
   readonly state: ResultViewState;
   readonly title: string;
   readonly body: string | null;

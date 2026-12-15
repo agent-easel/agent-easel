@@ -5,7 +5,7 @@ import {
   type ServerAddress,
 } from "@agent-easel/domain-validation";
 
-export type PairingInput =
+type PairingInput =
   | { readonly kind: "payload"; readonly payload: PhonePairingPayload }
   | ({ readonly kind: "address" } & ServerAddress)
   | { readonly kind: "invalid"; readonly message: string };

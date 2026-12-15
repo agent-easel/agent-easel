@@ -14,7 +14,7 @@ export interface ResourceCodec<Data, Stored> {
   readonly unpack: (stored: Stored) => Data;
 }
 
-export interface PairedResourceOptions<Data, Stored> {
+interface PairedResourceOptions<Data, Stored> {
   readonly load: (current: () => void) => Promise<Data>;
   readonly scope: PairingScope;
   readonly cache?: CacheSlot<Stored>;

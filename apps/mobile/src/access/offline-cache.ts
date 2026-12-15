@@ -2,7 +2,7 @@ import type { LocalStore } from "./local-store.ts";
 import type { PairingScope } from "./pairing-scope.ts";
 import type { ServerAccess } from "./server-access.ts";
 
-export interface CachedEntry<T> {
+interface CachedEntry<T> {
   readonly data: T;
   readonly fetchedAt: string;
 }
@@ -22,7 +22,7 @@ const DETAIL_PREFIX = "detail:";
 const DETAIL_LIMIT = 8;
 const REWRITE_AFTER_MS = 60_000;
 
-export interface OfflineCacheDeps {
+interface OfflineCacheDeps {
   readonly local: LocalStore;
   readonly pairing: Pick<ServerAccess, "stored">;
   readonly scope: PairingScope;

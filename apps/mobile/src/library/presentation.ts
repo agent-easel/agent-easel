@@ -24,7 +24,7 @@ export type AgentListRow = {
 
 export type DetailRow = { readonly id: string; readonly title: string };
 
-export type AgentDetailSections = {
+type AgentDetailSections = {
   readonly execution: readonly { readonly label: string; readonly value: string }[];
   readonly exits: readonly DetailRow[];
 };

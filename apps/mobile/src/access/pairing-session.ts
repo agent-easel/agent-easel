@@ -50,7 +50,7 @@ export type PairingState =
       readonly pairedAt?: string;
     };
 
-export interface PairingOptions {
+interface PairingOptions {
   readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly scope?: PairingScope;
 }
