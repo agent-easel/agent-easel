@@ -2,6 +2,10 @@ import "vite-plus/test/config";
 import { fileURLToPath } from "node:url";
 import { defaultServerConditions, defineConfig } from "vite-plus";
 
+const nodeConditionsWithoutBundlerModule = defaultServerConditions.filter(
+  (condition) => condition !== "module",
+);
+
 export default defineConfig({
   run: {
     tasks: {
@@ -21,7 +25,7 @@ export default defineConfig({
     },
   },
   // Tests run the shared packages from source, so a result reflects the working tree.
-  ssr: { resolve: { conditions: ["factory-source", ...defaultServerConditions] } },
+  ssr: { resolve: { conditions: ["factory-source", ...nodeConditionsWithoutBundlerModule] } },
   test: {
     environment: "node",
     include: ["test/*.test.ts"],

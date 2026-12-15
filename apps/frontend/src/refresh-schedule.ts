@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 /** A failed read, shown until a later read succeeds. */
-export interface RefreshFailure {
+interface RefreshFailure {
   readonly cause: unknown;
 }
 
@@ -24,7 +24,7 @@ const documentPage: RefreshPage = {
   },
 };
 
-export interface RefreshReads<T> {
+interface RefreshReads<T> {
   readonly read: () => Promise<T>;
   readonly apply: (value: T) => void;
   /** Called with a failed read, and with null once a later read succeeds. */

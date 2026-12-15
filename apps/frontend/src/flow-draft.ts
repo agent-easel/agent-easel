@@ -15,13 +15,13 @@ import { canonical, createRevisionedDraft, type RevisionedDraftState } from "./r
 export type FlowContent = Pick<FlowDraft, "name" | "workspace" | "graph">;
 
 /** Studio's saved definitions, which hold this Flow's saved revisions, and its Flow writes. */
-export type FlowDraftSource = Pick<
+type FlowDraftSource = Pick<
   StudioDefinitions,
   "getSnapshot" | "hasObserved" | "subscribe" | "updateFlow" | "removeFlow"
 >;
 
 /** The Factory operations one Flow draft uses beyond Studio's; the HTTP client in the app. */
-export type FlowDraftOperations = Pick<typeof api, "validateFlow" | "getFlow">;
+type FlowDraftOperations = Pick<typeof api, "validateFlow" | "getFlow">;
 
 export interface FlowDraftSnapshot extends RevisionedDraftState<FlowDraft, FlowContent> {
   readonly status: "loading" | "failed" | "loaded";

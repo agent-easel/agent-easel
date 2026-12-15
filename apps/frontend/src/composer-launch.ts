@@ -4,7 +4,7 @@ import type { ConnectionPresentation } from "./connection-state.tsx";
 /** The one composer card, so a field can point its description at it. */
 export const composerLaunchCardId = "composer-launch-card";
 
-export type StartDestination = "reporting" | "connection" | "flows" | "agents";
+type StartDestination = "reporting" | "connection" | "flows" | "agents";
 
 export interface StartCause {
   readonly message: string;

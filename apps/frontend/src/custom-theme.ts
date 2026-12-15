@@ -5,7 +5,7 @@ import { applyCustomColors } from "./appearance.ts";
 
 const storageKey = "factory.custom-theme";
 
-export interface CustomThemeState {
+interface CustomThemeState {
   readonly presentation: CustomThemePresentation | null;
   readonly rawJson: string | null;
 }

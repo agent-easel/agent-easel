@@ -34,7 +34,7 @@ const sameContent = (a: unknown, b: unknown) => canonical(a) === canonical(b);
  * synchronizing. `unknown`: the connection failed after sending, so Factory may or may not have
  * accepted it.
  */
-export type SaveOutcome = "pending" | "succeeded" | "rejected" | "not-sent" | "unknown";
+type SaveOutcome = "pending" | "succeeded" | "rejected" | "not-sent" | "unknown";
 
 /**
  * Factory holds a newer revision than the unsaved draft's baseline: saved elsewhere or found by

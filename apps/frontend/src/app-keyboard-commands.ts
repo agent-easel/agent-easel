@@ -12,7 +12,7 @@ function isEditableTarget(target: EventTarget | null) {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-export type MatchedShortcut = { id: ShortcutId; binding: ShortcutBinding };
+type MatchedShortcut = { id: ShortcutId; binding: ShortcutBinding };
 
 export function matchShortcutCommand(
   event: KeyboardEvent,
@@ -28,7 +28,7 @@ export function matchShortcutCommand(
   return undefined;
 }
 
-export type AppCommandHandlers = Partial<Record<ShortcutId, () => void>>;
+type AppCommandHandlers = Partial<Record<ShortcutId, () => void>>;
 
 let handlers: AppCommandHandlers = {};
 let blocked: (id: ShortcutId) => boolean = () => false;

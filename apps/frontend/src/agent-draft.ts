@@ -283,7 +283,7 @@ function exitProblems(exits: readonly BlockExit[]) {
  * After a Create whose reply was lost, only Factory's confirmed `absent` outcome allows
  * another Create. A failed lookup leaves the original request available to check again.
  */
-export type CreateCheck =
+type CreateCheck =
   | { readonly status: "none" }
   | { readonly status: "checking" }
   | AgentCreateOutcome;

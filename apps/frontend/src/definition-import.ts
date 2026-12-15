@@ -15,9 +15,9 @@ import { api, ApiError } from "./api.ts";
 import { randomId } from "./lib/ids.ts";
 
 /** The Factory calls an import makes; the HTTP client in the app, fakes in tests. */
-export type DefinitionImportOperations = Pick<typeof api, "reviewImport" | "commitImport">;
+type DefinitionImportOperations = Pick<typeof api, "reviewImport" | "commitImport">;
 
-export interface ImportFile {
+interface ImportFile {
   readonly name: string;
   readonly data: Blob;
 }
@@ -45,7 +45,7 @@ export interface DefinitionImportSnapshot {
 }
 
 /** A model the review's picker offers: a reporting-capable provider's model in the connected environment. */
-export interface ImportModelChoice {
+interface ImportModelChoice {
   readonly providerInstanceId: string;
   readonly modelId: string;
   readonly label: string;

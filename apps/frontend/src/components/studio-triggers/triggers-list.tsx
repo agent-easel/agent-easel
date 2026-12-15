@@ -33,7 +33,7 @@ const refusalNotice = (revision: number, refused: RevisionRefusal) =>
     ? `Revision ${revision} was saved after your review, so nothing was enabled. Review these settings before enabling.`
     : `Revision ${revision} was saved after the revision you checked, so nothing was checked. Review these settings before checking.`;
 
-export interface ReviewOptions {
+interface ReviewOptions {
   readonly refused?: RevisionRefusal;
   readonly onChecked?: (reply: TriggerCheckReply) => void;
 }

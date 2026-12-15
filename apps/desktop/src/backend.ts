@@ -2,7 +2,7 @@ import { utilityProcess, type UtilityProcess } from "electron";
 import type { ServerUpdateAction } from "@agent-easel/contracts";
 import type { ApplicationUpdates } from "@agent-easel/backend/server";
 
-export type BackendState = {
+type BackendState = {
   readonly state: "stopped" | "starting" | "running" | "failed";
   readonly message: string | null;
 };

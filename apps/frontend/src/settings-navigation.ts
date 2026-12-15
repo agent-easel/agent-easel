@@ -30,7 +30,7 @@ export type StudioSelection =
   /** A Flow and its optional Trigger stay open beneath the Agent. */
   | { tab: "agents"; agentId?: string; fromFlow?: string; fromTrigger?: string }
   | TriggerSelection;
-export type AppSearch = { settings?: SettingsSelection; studio?: StudioSelection };
+type AppSearch = { settings?: SettingsSelection; studio?: StudioSelection };
 
 function searchRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};

@@ -23,7 +23,7 @@ export type AppearanceState =
   | { readonly state: "definitely-failed"; readonly notification: string }
   | { readonly state: "resolved"; readonly notification: string | null };
 
-export interface MatterRecord {
+interface MatterRecord {
   readonly runId: string;
   /** The last observed native pending request count; null until one was observed. */
   count: number | null;
@@ -56,7 +56,7 @@ export interface CompletionNotificationRecord {
 
 export type NotificationRecord = AttentionNotificationRecord | CompletionNotificationRecord;
 
-export type CompletionState =
+type CompletionState =
   | { readonly state: "seen" }
   | { readonly state: "attempted-unknown"; readonly notification: string }
   | { readonly state: "delivered"; readonly notification: string }

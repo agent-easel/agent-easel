@@ -6,7 +6,7 @@ import type { SettingKind } from "./status-badge.tsx";
 import { TechnicalDetails, type TechnicalDetail } from "./technical-details.tsx";
 
 /** The card tones are the status badge's Setting kinds, so a field tag and its card agree. */
-export type ProblemTone = Extract<SettingKind, "error" | "attention" | "info" | "neutral">;
+type ProblemTone = Extract<SettingKind, "error" | "attention" | "info" | "neutral">;
 
 const density = {
   // Figma settings and Studio cards: 16 × 12 padding, 12 px icon gap, relaxed body.

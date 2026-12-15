@@ -37,9 +37,9 @@ const BUDGET_CODES: ReadonlySet<string> = new Set([
 
 export type SubflowCollapseReason = "cycle" | "budget" | "missing" | "unset";
 
-export type SubflowPreviewPoint = { readonly x: number; readonly y: number };
+type SubflowPreviewPoint = { readonly x: number; readonly y: number };
 
-export type SubflowEndingRoute = {
+type SubflowEndingRoute = {
   readonly endingId: string;
   readonly from: SubflowPreviewPoint;
   readonly to: SubflowPreviewPoint;
