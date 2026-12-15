@@ -55,9 +55,9 @@ function latestStarted(recentRuns: RecentRuns): string[] {
   return started.map((entry) => entry.runId);
 }
 
-function startedEvidence(settlement: DelegatedSettlement): ArchiveStopState {
+function targetState(settlement: DelegatedSettlement, threadWide: boolean): ArchiveStopState {
   if (settlement.state === "pending" && settlement.status !== "queued") return "unfinished";
-  return settlement.state === "settled" ? "settled" : "unknown";
+  return settlement.state === "settled" && !threadWide ? "settled" : "unknown";
 }
 
 export type StopAndSettle =
@@ -231,38 +231,30 @@ export function openRunActions({
     );
   }
 
-  async function targetsState(
-    run: RunRow,
-    threadId: string,
-    targets: readonly string[],
-    threadWide: boolean,
-  ): Promise<ArchiveStopState> {
-    const evidence = await Promise.all(
-      targets.map(async (runId) =>
-        startedEvidence(await t3.readDelegatedSettlement(runTarget(run), threadId, runId)),
-      ),
-    );
-    if (evidence.length === 1 && evidence[0] === "unfinished") return "unfinished";
-    return !threadWide && evidence.every((state) => state === "settled") ? "settled" : "unknown";
-  }
-
-  async function archivedStopRead(run: RunRow, threadId: string) {
+  async function archivedStopRead(run: RunRow, threadId: string, factoryRuns: readonly string[]) {
     const { thread } = await readWorkerThread(t3, run, threadId);
-    const listedQueued = thread.recentRuns
-      .filter((entry) => entry.status === "queued")
-      .map((entry) => entry.runId);
+    const settlementOf = (runId: string) =>
+      t3.readDelegatedSettlement(runTarget(run), threadId, runId);
+    const shown = new Set([
+      thread.activeRunId,
+      thread.latestRunId,
+      ...thread.recentRuns.map((entry) => entry.runId),
+    ]);
+    const unshown = await Promise.all(
+      factoryRuns.filter((runId) => !shown.has(runId)).map(settlementOf),
+    );
+    const unresolved = [
+      ...thread.recentRuns.filter((entry) => entry.status === "queued").map((entry) => entry.runId),
+      ...unshown.filter((answer) => answer.state !== "settled").map((answer) => answer.runId),
+    ];
     if (thread.activeRunId)
       return {
-        targets: [thread.activeRunId],
-        state: "unfinished" as const,
-        queuedRuns: listedQueued,
+        targets: [{ runId: thread.activeRunId, state: "unfinished" as const }],
+        unresolvedRuns: unresolved,
       };
     const latestId = thread.latestRunId;
     const listed = thread.recentRuns.find((entry) => entry.runId === latestId);
-    const unlisted =
-      latestId && !listed
-        ? await t3.readDelegatedSettlement(runTarget(run), threadId, latestId)
-        : undefined;
+    const unlisted = latestId && !listed ? await settlementOf(latestId) : undefined;
     const latestQueued = listed?.status === "queued" || unlisted?.status === "queued";
     const targets =
       !latestId || latestQueued
@@ -272,10 +264,13 @@ export function openRunActions({
           : [latestId];
     const threadWide = thread.pendingRequestCount !== 0 || awaitingBackgroundWork(thread);
     return {
-      targets,
-      state: await targetsState(run, threadId, targets, threadWide),
-      queuedRuns:
-        latestId && unlisted?.status === "queued" ? [...listedQueued, latestId] : listedQueued,
+      targets: await Promise.all(
+        targets.map(async (runId) => ({
+          runId,
+          state: targetState(await settlementOf(runId), threadWide),
+        })),
+      ),
+      unresolvedRuns: latestId && latestQueued && !listed ? [...unresolved, latestId] : unresolved,
     };
   }
 
@@ -285,7 +280,7 @@ export function openRunActions({
       return yield* recoverOperation(
         Effect.tryPromise({
           try: async () => {
-            const read = await archivedStopRead(run, threadId);
+            const read = await archivedStopRead(run, threadId, factoryRuns);
             return { ...read, factoryRuns };
           },
           catch: (error) => error,

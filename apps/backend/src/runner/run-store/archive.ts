@@ -25,9 +25,8 @@ export type DeferredArchiveStop = {
 export type ArchiveStopState = "unfinished" | "settled" | "unknown";
 
 type ArchiveStopJudgement = {
-  readonly targets: readonly string[];
-  readonly state: ArchiveStopState;
-  readonly queuedRuns: readonly string[];
+  readonly targets: readonly { readonly runId: string; readonly state: ArchiveStopState }[];
+  readonly unresolvedRuns: readonly string[];
   readonly factoryRuns: readonly string[];
 };
 
@@ -38,14 +37,14 @@ function archiveStopDecision(
   owned: readonly string[],
   sending: boolean,
 ) {
-  const ownedTargets = judgement.targets.filter((runId) => owned.includes(runId));
-  const [target] = ownedTargets;
-  if (judgement.state === "unfinished" && judgement.targets.length === 1 && target)
-    return { resend: target };
+  const owns = (runId: string) => owned.includes(runId);
+  const [only, ...others] = judgement.targets;
+  if (only && !others.length && only.state === "unfinished" && owns(only.runId))
+    return { resend: only.runId };
   const evidenceChanging = sending || owned.join("\n") !== judgement.factoryRuns.join("\n");
   const factoryWorkPending =
-    (judgement.state === "unknown" && ownedTargets.length > 0) ||
-    judgement.queuedRuns.some((runId) => owned.includes(runId));
+    judgement.targets.some((target) => target.state !== "settled" && owns(target.runId)) ||
+    judgement.unresolvedRuns.some(owns);
   return evidenceChanging || factoryWorkPending ? ("kept" as const) : ("withdraw" as const);
 }
 
