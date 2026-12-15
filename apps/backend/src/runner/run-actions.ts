@@ -8,10 +8,16 @@ import type {
 import { TASK_TITLE_LIMIT } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type { ExecutionObservation, T3Threads } from "../t3/threads.ts";
+import type { DelegatedSettlement } from "../t3/delegated-settlement.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
 import type { RuntimeReply, RuntimeReport } from "../runtime-types.ts";
-import type { DeferredArchiveStop, RunStore, WaitForwarding } from "./run-store/run-store.ts";
+import type {
+  ArchiveStopState,
+  DeferredArchiveStop,
+  RunStore,
+  WaitForwarding,
+} from "./run-store/run-store.ts";
 import type { OwnedThreads } from "./owned-thread.ts";
 import { recoverOperation } from "./runner-effects.ts";
 import { recoveryReady } from "./runner-recovery.ts";
@@ -36,17 +42,22 @@ const waitRefusals: Record<Exclude<WaitForwarding, "forwarded">, Result<never>> 
   ),
 };
 
-function stoppableRun(thread: ExecutionObservation): string | null | undefined {
-  const latest = thread.recentRuns.find((entry) => entry.runId === thread.latestRunId);
-  if (thread.latestRunId && (thread.pendingRequestCount > 0 || latest?.status !== "queued"))
-    return thread.latestRunId;
-  const started = thread.recentRuns.filter((entry) => entry.status !== "queued");
-  if (started.length <= 1) return started[0]?.runId ?? null;
+type RecentRuns = ExecutionObservation["recentRuns"];
+
+function latestStarted(recentRuns: RecentRuns): string[] {
+  const started = recentRuns.filter((entry) => entry.status !== "queued");
   const ordinals = started.map((entry) => entry.ordinal);
-  if (ordinals.some((ordinal) => ordinal === undefined)) return undefined;
-  const highest = Math.max(...ordinals.map(Number));
-  const last = started.filter((entry) => entry.ordinal === highest);
-  return last.length === 1 ? last[0]?.runId : undefined;
+  if (started.length > 1 && ordinals.every((ordinal) => ordinal !== undefined)) {
+    const highest = Math.max(...ordinals.map(Number));
+    const last = started.filter((entry) => entry.ordinal === highest);
+    if (last.length === 1) return last.map((entry) => entry.runId);
+  }
+  return started.map((entry) => entry.runId);
+}
+
+function startedEvidence(settlement: DelegatedSettlement): ArchiveStopState {
+  if (settlement.state === "pending" && settlement.status !== "queued") return "unfinished";
+  return settlement.state === "settled" ? "settled" : "unknown";
 }
 
 export type StopAndSettle =
@@ -220,23 +231,52 @@ export function openRunActions({
     );
   }
 
-  async function archivedStopRun(run: RunRow, threadId: string) {
-    const worker = await readWorkerThread(t3, run, threadId);
-    const { thread } = worker;
-    const queuedRuns = thread.recentRuns
+  async function targetsState(
+    run: RunRow,
+    threadId: string,
+    targets: readonly string[],
+    threadWide: boolean,
+  ): Promise<ArchiveStopState> {
+    const evidence = await Promise.all(
+      targets.map(async (runId) =>
+        startedEvidence(await t3.readDelegatedSettlement(runTarget(run), threadId, runId)),
+      ),
+    );
+    if (evidence.length === 1 && evidence[0] === "unfinished") return "unfinished";
+    return !threadWide && evidence.every((state) => state === "settled") ? "settled" : "unknown";
+  }
+
+  async function archivedStopRead(run: RunRow, threadId: string) {
+    const { thread } = await readWorkerThread(t3, run, threadId);
+    const listedQueued = thread.recentRuns
       .filter((entry) => entry.status === "queued")
       .map((entry) => entry.runId);
-    if (thread.activeRunId) return { stopRun: thread.activeRunId, queuedRuns };
-    const judged = stoppableRun(thread);
-    if (judged === undefined) return undefined;
-    const unfinished =
-      judged !== null &&
-      (judged === thread.latestRunId
-        ? !worker.finished
-        : thread.pendingRequestCount !== 0 ||
-          awaitingBackgroundWork(thread) ||
-          (await t3.readDelegatedSettlement(runTarget(run), threadId, judged)).state !== "settled");
-    return { stopRun: unfinished ? judged : null, queuedRuns };
+    if (thread.activeRunId)
+      return {
+        targets: [thread.activeRunId],
+        state: "unfinished" as const,
+        queuedRuns: listedQueued,
+      };
+    const latestId = thread.latestRunId;
+    const listed = thread.recentRuns.find((entry) => entry.runId === latestId);
+    const unlisted =
+      latestId && !listed
+        ? await t3.readDelegatedSettlement(runTarget(run), threadId, latestId)
+        : undefined;
+    const latestQueued = listed?.status === "queued" || unlisted?.status === "queued";
+    const targets =
+      !latestId || latestQueued
+        ? latestStarted(thread.recentRuns)
+        : unlisted?.state === "unknown"
+          ? [latestId, ...latestStarted(thread.recentRuns)]
+          : [latestId];
+    const threadWide = thread.pendingRequestCount !== 0 || awaitingBackgroundWork(thread);
+    return {
+      targets,
+      state: await targetsState(run, threadId, targets, threadWide),
+      queuedRuns:
+        latestId && unlisted?.status === "queued" ? [...listedQueued, latestId] : listedQueued,
+    };
   }
 
   function archiveStopJudgement(run: RunRow, threadId: string) {
@@ -245,8 +285,8 @@ export function openRunActions({
       return yield* recoverOperation(
         Effect.tryPromise({
           try: async () => {
-            const read = await archivedStopRun(run, threadId);
-            return read && { ...read, factoryRuns };
+            const read = await archivedStopRead(run, threadId);
+            return { ...read, factoryRuns };
           },
           catch: (error) => error,
         }),

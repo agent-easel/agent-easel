@@ -22,13 +22,32 @@ export type DeferredArchiveStop = {
   readonly deferral: string;
 };
 
+export type ArchiveStopState = "unfinished" | "settled" | "unknown";
+
 type ArchiveStopJudgement = {
-  readonly stopRun: string | null;
+  readonly targets: readonly string[];
+  readonly state: ArchiveStopState;
   readonly queuedRuns: readonly string[];
   readonly factoryRuns: readonly string[];
 };
 
 type ArchiveStopOutcome = "resent" | "withdrawn" | "kept";
+
+function archiveStopDecision(
+  judgement: ArchiveStopJudgement,
+  owned: readonly string[],
+  sending: boolean,
+) {
+  const ownedTargets = judgement.targets.filter((runId) => owned.includes(runId));
+  const [target] = ownedTargets;
+  if (judgement.state === "unfinished" && judgement.targets.length === 1 && target)
+    return { resend: target };
+  const evidenceChanging = sending || owned.join("\n") !== judgement.factoryRuns.join("\n");
+  const factoryWorkPending =
+    (judgement.state === "unknown" && ownedTargets.length > 0) ||
+    judgement.queuedRuns.some((runId) => owned.includes(runId));
+  return evidenceChanging || factoryWorkPending ? ("kept" as const) : ("withdraw" as const);
+}
 
 /** An Archive of a Run already archived: no change, unless it is another request's Archive. */
 function alreadyArchived(sql: SqlClient.SqlClient, id: string, requestId: string | undefined) {
@@ -100,6 +119,19 @@ export function openRunArchive(database: RunnerDatabase) {
       (rows) => rows.map((row) => row.execution_id),
     );
 
+  const decideArchiveStop = (
+    sql: SqlClient.SqlClient,
+    stop: DeferredArchiveStop,
+    threadId: string,
+    judgement: ArchiveStopJudgement,
+  ) =>
+    Effect.gen(function* () {
+      const owned = yield* factoryRuns(sql, stop.run_id, threadId);
+      const sending =
+        yield* sql`SELECT 1 FROM operation_intents WHERE run_id=${stop.run_id} AND kind='send' AND state='reserved' AND json_extract(payload_json,'$.threadId')=${threadId}`;
+      return archiveStopDecision(judgement, owned, sending.length > 0);
+    });
+
   const factoryThreadRuns = (runId: string, threadId: string) =>
     database.transaction((sql) => factoryRuns(sql, runId, threadId));
 
@@ -124,20 +156,12 @@ export function openRunArchive(database: RunnerDatabase) {
           const resolved =
             yield* sql`SELECT 1 FROM run_events WHERE run_id=${stop.run_id} AND source_key=${"stop-resolved:" + stop.deferral}`;
           if (resolved.length) return "kept";
-          const owned =
-            judgement && stop.thread_id ? yield* factoryRuns(sql, stop.run_id, stop.thread_id) : [];
-          const target =
-            judgement?.stopRun && owned.includes(judgement.stopRun) ? judgement.stopRun : null;
-          if (!target && judgement) {
-            const reserved =
-              yield* sql`SELECT 1 FROM operation_intents WHERE run_id=${stop.run_id} AND kind IN ('launch','send') AND state='reserved'`;
-            if (
-              reserved.length ||
-              owned.join("\n") !== judgement.factoryRuns.join("\n") ||
-              judgement.queuedRuns.some((runId) => owned.includes(runId))
-            )
-              return "kept";
-          }
+          const decision =
+            judgement && stop.thread_id
+              ? yield* decideArchiveStop(sql, stop, stop.thread_id, judgement)
+              : "withdraw";
+          if (decision === "kept") return "kept";
+          const target = decision === "withdraw" ? null : decision.resend;
           yield* appendTimelineEvent(sql, {
             kind: target ? "worker-stop-resent" : "worker-stop-withdrawn",
             runId: stop.run_id,
