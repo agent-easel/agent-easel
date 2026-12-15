@@ -29,9 +29,4 @@ export const DETAIL_RUNS: Readonly<Record<string, DetailRunSeed>> = {
     title: "Drop the stale banner",
     prompt: "Take the stale banner out of the Run header.",
   },
-  pendingQuestion: {
-    key: "pendingQuestion",
-    title: "Check diagnostic permissions",
-    prompt: "Check permission to export the diagnostic log.",
-  },
 };

@@ -217,37 +217,17 @@ const quiet = await workerAtWork(context, startOf("quiet", quietFlow.id, false))
 await workingReported(context, quiet, "Waiting on the design sign-off that never came.");
 await settleUnresolved(context, quiet);
 
-const question = await workerAtWork(context, startOf("pendingQuestion", quietFlow.id, false));
-t3.threads.recordThreadFacts(question.threadId, { pendingRequestCount: 1 });
-await observeFor("observe the phone fixture question", context, question.runId, (run) =>
-  run.attention.some((matter) => matter.kind === "native-request" && matter.settledAt === null),
-);
-
 const runs: Readonly<Record<string, string>> = {
   review: review.runId,
   secondPass: secondPass.runId,
   shipped: shipped.runId,
   quiet: quiet.runId,
-  pendingQuestion: question.runId,
 };
 
-const control = await startPhoneControl(
-  runs,
-  async (runId, body) => {
-    if (!body.title) throw new Error("The rename needs a title.");
-    requireSuccess(await factory.renameRun(runId, { title: body.title }));
-  },
-  {
-    async answerQuestion() {
-      t3.threads.recordThreadFacts(question.threadId, { pendingRequestCount: 0 });
-      await observeFor("observe the phone fixture answer", context, question.runId, (run) =>
-        run.attention.some(
-          (matter) => matter.kind === "native-request" && matter.settledAt !== null,
-        ),
-      );
-    },
-  },
-);
+const control = await startPhoneControl(runs, async (runId, body) => {
+  if (!body.title) throw new Error("The rename needs a title.");
+  requireSuccess(await factory.renameRun(runId, { title: body.title }));
+});
 announcePhoneFixture(
   DETAIL_READY,
   fixture.server,

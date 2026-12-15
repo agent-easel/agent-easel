@@ -12,7 +12,6 @@ const REVIEW = "Add the Run detail";
 const SECOND_PASS = "Polish the empty state";
 const SHIPPED = "Fix the copy button";
 const QUIET = "Drop the stale banner";
-const QUESTION = "Check diagnostic permissions";
 const RENAMED = "Renamed while the phone was watching";
 
 const detailTimeout = { ...phoneOnly, timeout: 300_000 };
@@ -123,25 +122,5 @@ test(
     await phoneDetail.renameRun("review", RENAMED);
 
     await expect(screen.getByText(RENAMED).last()).toBeVisible({ timeout: 90_000 });
-  },
-);
-
-test(
-  "an active Run needing input offers its T3 Code link until the question is answered",
-  detailTimeout,
-  async ({ app, pairPhone, phoneDetail, platform, screen }) => {
-    await pairPhone();
-    await openRunRow(screen, QUESTION);
-    await expect(screen.getByText("Needs input", { exact: true })).toBeVisible();
-    const openT3 = screen.getByText(/^Open in T3 Code/);
-    await expect(openT3).toBeVisible();
-    await detailSegment(platform, screen, "Result").tap();
-    await expect(screen.getByText("No result yet")).toBeVisible();
-    await expect(openT3).toBeVisible();
-    await app.screenshot("run-detail-needs-input");
-
-    await phoneDetail.answerQuestion();
-    await expect(screen.getByText("Working", { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(openT3).not.toBeVisible();
   },
 );

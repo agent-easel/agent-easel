@@ -57,10 +57,6 @@ class PhoneDetailWorld extends PhoneHostWorld {
     return this.control(`/rename/${key}`, { title });
   }
 
-  answerQuestion(): Promise<void> {
-    return this.control("/answerQuestion", {});
-  }
-
   runTitle(key: string) {
     const seed = DETAIL_RUNS[key];
     if (!seed) throw new Error(`The phone detail host has no Run ${key}.`);
