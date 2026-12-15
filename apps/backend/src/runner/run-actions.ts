@@ -7,7 +7,7 @@ import type {
 } from "@agent-easel/contracts";
 import { TASK_TITLE_LIMIT } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
-import type { T3Threads } from "../t3/threads.ts";
+import type { ExecutionObservation, T3Threads } from "../t3/threads.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
 import type { RuntimeReply, RuntimeReport } from "../runtime-types.ts";
@@ -17,7 +17,7 @@ import { recoverOperation } from "./runner-effects.ts";
 import { recoveryReady } from "./runner-recovery.ts";
 import type { RunnerSettlement } from "./runner-settle.ts";
 import { runConnected, runTarget, type RunRow, type RunnerLifecycle } from "./runner-types.ts";
-import { readWorkerThread } from "./worker-thread.ts";
+import { awaitingBackgroundWork, readWorkerThread } from "./worker-thread.ts";
 import { T3Failure } from "../t3/connection.ts";
 import { fingerprint } from "../fingerprint.ts";
 import { now } from "../time.ts";
@@ -35,6 +35,19 @@ const waitRefusals: Record<Exclude<WaitForwarding, "forwarded">, Result<never>> 
     "This Run is archived, stopping its workers to settle, or no longer run by this AgentEasel, so it forwards no Wait arrival.",
   ),
 };
+
+function stoppableRun(thread: ExecutionObservation): string | null | undefined {
+  const latest = thread.recentRuns.find((entry) => entry.runId === thread.latestRunId);
+  if (thread.latestRunId && (thread.pendingRequestCount > 0 || latest?.status !== "queued"))
+    return thread.latestRunId;
+  const started = thread.recentRuns.filter((entry) => entry.status !== "queued");
+  if (started.length <= 1) return started[0]?.runId ?? null;
+  const ordinals = started.map((entry) => entry.ordinal);
+  if (ordinals.some((ordinal) => ordinal === undefined)) return undefined;
+  const highest = Math.max(...ordinals.map(Number));
+  const last = started.filter((entry) => entry.ordinal === highest);
+  return last.length === 1 ? last[0]?.runId : undefined;
+}
 
 export type StopAndSettle =
   | { readonly authorization: "user-confirmed"; readonly reason: "manual" }
@@ -207,22 +220,34 @@ export function openRunActions({
     );
   }
 
-  async function archivedWorkRunning(
-    run: RunRow,
-    threadId: string,
-    factoryRuns: ReadonlySet<string>,
-  ) {
+  async function archivedStopRun(run: RunRow, threadId: string) {
     const worker = await readWorkerThread(t3, run, threadId);
-    const current = worker.thread.activeRunId ?? worker.thread.latestRunId ?? null;
-    return current && factoryRuns.has(current) && !worker.finished ? current : null;
+    const { thread } = worker;
+    const queuedRuns = thread.recentRuns
+      .filter((entry) => entry.status === "queued")
+      .map((entry) => entry.runId);
+    if (thread.activeRunId) return { stopRun: thread.activeRunId, queuedRuns };
+    const judged = stoppableRun(thread);
+    if (judged === undefined) return undefined;
+    const unfinished =
+      judged !== null &&
+      (judged === thread.latestRunId
+        ? !worker.finished
+        : thread.pendingRequestCount !== 0 ||
+          awaitingBackgroundWork(thread) ||
+          (await t3.readDelegatedSettlement(runTarget(run), threadId, judged)).state !== "settled");
+    return { stopRun: unfinished ? judged : null, queuedRuns };
   }
 
-  function archivedWorkTarget(run: RunRow, threadId: string) {
+  function archiveStopJudgement(run: RunRow, threadId: string) {
     return Effect.gen(function* () {
       const factoryRuns = yield* store.factoryThreadRuns(run.id, threadId);
       return yield* recoverOperation(
         Effect.tryPromise({
-          try: () => archivedWorkRunning(run, threadId, factoryRuns),
+          try: async () => {
+            const read = await archivedStopRun(run, threadId);
+            return read && { ...read, factoryRuns };
+          },
           catch: (error) => error,
         }),
         (error) =>
@@ -241,15 +266,18 @@ export function openRunActions({
       const sameWorker =
         threadId !== null &&
         fingerprint(`${deferred.run_id}:archive:${threadId}`) === deferred.request_key;
-      const target = sameWorker ? yield* archivedWorkTarget(run, threadId) : null;
-      if (target === undefined) return;
-      if (!target || !threadId) {
-        yield* store.resolveArchiveStop(deferred, "worker-stop-withdrawn", null);
+      const judgement = sameWorker ? yield* archiveStopJudgement(run, threadId) : null;
+      if (judgement === undefined) return;
+      if (!judgement || !threadId) {
+        yield* store.settleArchiveStop(deferred, null);
         return;
       }
       yield* stop({
         threadId,
-        claim: store.resolveArchiveStop(deferred, "worker-stop-resent", target),
+        claim: Effect.map(
+          store.settleArchiveStop(deferred, judgement),
+          (outcome) => outcome === "resent",
+        ),
         release: store.deferArchiveStop(
           deferred.run_id,
           { blockId: deferred.block_id },
