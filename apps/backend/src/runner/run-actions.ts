@@ -16,7 +16,7 @@ import type { OwnedThreads } from "./owned-thread.ts";
 import { recoverOperation } from "./runner-effects.ts";
 import { recoveryReady } from "./runner-recovery.ts";
 import type { RunnerSettlement } from "./runner-settle.ts";
-import { runTarget, type RunnerLifecycle } from "./runner-types.ts";
+import { runConnected, runTarget, type RunnerLifecycle } from "./runner-types.ts";
 import { fingerprint } from "../fingerprint.ts";
 import { now } from "../time.ts";
 
@@ -184,10 +184,7 @@ export function openRunActions({
         if (!run) return;
         const threads = yield* store.boundWorkers(id);
         if (!threads.length) return;
-        const stop = ownedThreads.stopper(
-          { target: runTarget(run), contextId: run.context_id },
-          yield* freshSnapshot(),
-        );
+        const stop = ownedThreads.stopper(runTarget(run), yield* freshSnapshot());
         if (!stop) return;
         for (const { thread_id: threadId } of threads)
           yield* stop({
@@ -198,6 +195,7 @@ export function openRunActions({
               store.invocationStopAlreadyRequested(id, threadId),
               (requested) => !requested,
             ),
+            release: Effect.void,
             clientRequestId: fingerprint(`${id}:archive:${threadId}`),
           });
       }),
@@ -328,7 +326,7 @@ export function openRunActions({
         const preflight = yield* recoverOperation(
           Effect.gen(function* () {
             if (
-              (yield* freshSnapshot()).contextId !== current.context_id ||
+              !runConnected(current, yield* freshSnapshot()) ||
               !(yield* recoveryReady(t3, current, threadId, executionId))
             )
               return failure(

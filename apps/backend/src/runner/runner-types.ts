@@ -10,7 +10,7 @@ import type {
   RuntimeReadiness,
 } from "@agent-easel/contracts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
-import type { T3Target } from "../t3/connection.ts";
+import { sameT3Environment, type T3Target } from "../t3/connection.ts";
 import type { RunWorkspace } from "./run-workspace.ts";
 
 export type ExecutionDefinitions = RunDefinitions & {
@@ -131,6 +131,10 @@ export function runTarget(
     projectId: runRow.t3_project_id,
     workspaceRoot: runRow.workspace_root,
   };
+}
+
+export function runConnected(run: RunRow, snapshot: T3ContractSnapshot) {
+  return sameT3Environment(snapshot.environment, runTarget(run));
 }
 
 export type StoredTarget = T3Target & {

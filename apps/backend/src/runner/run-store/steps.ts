@@ -389,8 +389,6 @@ function stored(
   });
 }
 
-/** "Handoff released" keeps main's idempotent write: its key is derived from the Handoff, so a
- * repeat is a no-op instead of aborting the release. Other kinds keep their plain insert. */
 export function appendTimelineEvent(sql: SqlClient.SqlClient, event: TimelineEvent) {
   return Effect.gen(function* () {
     const { blockId, executionId, bindingId, engineStatus, sourceKey, causeId } =
@@ -401,6 +399,10 @@ export function appendTimelineEvent(sql: SqlClient.SqlClient, event: TimelineEve
           : "invocationId" in event
             ? yield* storedInvocationEvent(event)
             : yield* stored(event);
-    yield* sql`INSERT INTO run_events(run_id,block_id,execution_id,binding_id,kind,source_key,cause_id,observed_at,engine_status) VALUES(${event.runId},${blockId},${executionId},${bindingId ?? null},${event.kind},${sourceKey},${causeId},${event.observedAt},${engineStatus ?? null}) ${event.kind === "handoff-released" ? sql`ON CONFLICT DO NOTHING` : sql``}`;
+    const idempotent =
+      event.kind === "handoff-released" ||
+      event.kind === "worker-stop-requested" ||
+      event.kind === "title-generation-started";
+    yield* sql`INSERT INTO run_events(run_id,block_id,execution_id,binding_id,kind,source_key,cause_id,observed_at,engine_status) VALUES(${event.runId},${blockId},${executionId},${bindingId ?? null},${event.kind},${sourceKey},${causeId},${event.observedAt},${engineStatus ?? null}) ${idempotent ? sql`ON CONFLICT DO NOTHING` : sql``}`;
   });
 }

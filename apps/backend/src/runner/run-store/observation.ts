@@ -428,15 +428,10 @@ function recordWorkerThread(
 export function openRunObservation(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
 
-  /** Records what T3 showed of `block`'s worker thread: work periods, native-request,
-   * execution-failed and missing-report attention, the activation's phase, Block state and worker
-   * repository metadata. `run` is the snapshot the thread was read at. Guards: owner, not
-   * Archived, `run`'s authorization context is live and its generation holds, since a report or
-   * Handoff accepted during the read makes the observation stale. Advances the generation. */
   const recordWorkerObservation = (run: RunRow, block: BlockRow, worker: WorkerThread) =>
     database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* database.runHeldUnderContext(sql, run))) return;
+        if (!(yield* database.runHeldInEnvironment(sql, run))) return;
         const unchanged = yield* guardsHold(sql, ownerToken, run.id, {
           generation: run.generation,
         });
@@ -445,12 +440,10 @@ export function openRunObservation(database: RunnerDatabase) {
       }),
     );
 
-  /** Marks `blockId`'s worker thread observation stale and unavailable. Guards: owner, not
-   * Archived, `run`'s authorization context is live. Advances the generation. */
   const markObservationUnavailable = (run: RunRow, blockId: string) =>
     database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* database.runHeldUnderContext(sql, run))) return;
+        if (!(yield* database.runHeldInEnvironment(sql, run))) return;
         yield* sql`UPDATE run_blocks SET freshness='stale',problem='Worker thread observation unavailable.' WHERE run_id=${run.id} AND block_id=${blockId} AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=run_blocks.invocation_id AND i.state<>'active')`;
         yield* advanceGeneration(sql, run.id);
       }),

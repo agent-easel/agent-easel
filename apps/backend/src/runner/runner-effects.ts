@@ -1,6 +1,6 @@
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import type { T3Target } from "../t3/connection.ts";
+import { isT3AuthorizationRequired, type T3Target } from "../t3/connection.ts";
 import type { T3Threads } from "../t3/threads.ts";
 
 /** Remote/protocol failures become uncertainty; cancellation never fabricates evidence. */
@@ -17,8 +17,14 @@ export const recoverOperation = <A, E, R, B, E2, R2>(
 export const requestThreadStop = (t3: T3Threads, target: T3Target, threadId: string, key: string) =>
   recoverOperation(
     Effect.as(
-      Effect.tryPromise(() => t3.stopThread(target, { threadId, clientRequestId: key })),
-      true,
+      Effect.tryPromise({
+        try: () => t3.stopThread(target, { threadId, clientRequestId: key }),
+        catch: (error) => error,
+      }),
+      "acknowledged" as const,
     ),
-    () => Effect.succeed(false),
+    (error) =>
+      Effect.succeed<"authorization-required" | "failed">(
+        isT3AuthorizationRequired(error) ? "authorization-required" : "failed",
+      ),
   );

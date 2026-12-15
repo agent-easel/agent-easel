@@ -9,6 +9,8 @@ import {
   controlledTitleModel,
   enableRunTitles,
   enableRunTitlesWithCheapModel,
+  expireAuthorizationAtStop,
+  expireAuthorizationAtTitleLaunch,
   handoffFlow,
   holdTitleThreadLaunch,
   loseTitleThreadLaunchReply,
@@ -810,7 +812,7 @@ it("a restart before the deadline recovers and stops the title thread of a gener
   expect(fixture.t3.threads.launchCalls).toBe(2);
 });
 
-it("a title launch recorded under an authorization context that reauthorization replaced is never sent, also after a restart", async (c) => {
+it("a title launch uses the replacement T3 Code grant and is recorded once across a restart", async (c) => {
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
@@ -827,16 +829,40 @@ it("a title launch recorded under an authorization context that reauthorization 
   // Assert
   const run = await restored.getRun(started.value.id);
   assert(run.ok);
-  expect(run.value.titleGeneration).toMatchObject({ state: "pending", threadLink: null });
-  expect(titleEvents(run.value)).toStrictEqual([]);
+  expect(run.value.titleGeneration).toMatchObject({
+    state: "pending",
+    threadLink: expect.any(String),
+  });
+  expect(titleEvents(run.value)).toHaveLength(1);
   expect(
     [...fixture.t3.threads.launches.values()].filter((launch) =>
       launch.payload.title.startsWith("AgentEasel title · "),
     ),
-  ).toStrictEqual([]);
+  ).toHaveLength(1);
 });
 
-it("a title launch is never sent when reauthorization replaces its authorization context while dispatch checks eligibility", async (c) => {
+it("a title launch rejected for expired authorization can be sent after reauthorization", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+  const rejected = expireAuthorizationAtTitleLaunch(fixture.t3);
+  const started = await fixture.f.startRun(fixture.input);
+  assert(started.ok);
+  const requestKey = await rejected;
+  assert((await fixture.f.reconcileRuns()).ok);
+
+  // Act
+  fixture.t3.connection.approve("replacement-grant");
+  const launch = await titleGenerationLaunched(fixture.world, started.value.id);
+
+  // Assert
+  expect(launch.clientRequestId).toBe(requestKey);
+  const run = await fixture.f.getRun(started.value.id);
+  assert(run.ok);
+  expect(titleEvents(run.value)).toHaveLength(1);
+});
+
+it("a title launch checks eligibility again when the grant changes during its first check", async (c) => {
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
@@ -854,6 +880,13 @@ it("a title launch is never sent when reauthorization replaces its authorization
       launch.payload.title.startsWith("AgentEasel title · "),
     ),
   ).toStrictEqual([]);
+  const restored = await fixture.h.open({ t3: fixture.t3, connectionRetryMs: 60_000 });
+  c.onTestFinished(() => restored.close());
+  const launch = await titleGenerationLaunched(
+    { ...fixture.world, factory: restored },
+    started.value.id,
+  );
+  expect(launch.clientRequestId).toBe(`factory-title:${started.value.id}`);
 });
 
 it("a title thread that finishes without a valid title records failed quietly with a diagnostic on the setting, keeps the automatic title and settles the thread", async (c) => {
@@ -912,6 +945,29 @@ it("after a title is applied, AgentEasel requests one keyed Stop of the title th
     { threadId: titleThreadReference(fixture.t3).threadId, clientRequestId: expect.any(String) },
   ]);
   expect(fixture.t3.threads.settlements).toStrictEqual([]);
+});
+
+it("a title thread Stop rejected for expired authorization is sent with its key after reauthorization", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+  const thread = await titleThreadLaunched(fixture.world, fixture.input);
+  const rejected = expireAuthorizationAtStop(fixture.t3);
+  const applied = await fixture.f.runtime.title({
+    arguments: { titleGenerationId: thread.titleGenerationId, title: "Search ranking" },
+  });
+  expect(applied.code).toBe("TITLE_APPLIED");
+  await fixture.f.reconcileRuns();
+  const rejectedKey = await rejected;
+
+  // Act
+  fixture.t3.connection.approve("replacement-grant");
+  await fixture.f.reconcileRuns();
+
+  // Assert
+  expect(titleThreadStops(fixture.t3)).toStrictEqual([
+    { threadId: titleThreadReference(fixture.t3).threadId, clientRequestId: rejectedKey },
+  ]);
 });
 
 it("a title thread Stop requested before a restart is not requested again after it", async (c) => {

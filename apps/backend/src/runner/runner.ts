@@ -13,8 +13,12 @@ import type { T3Threads } from "../t3/threads.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
-import type { BlockRow, RunnerOptions, RunRow } from "./runner-types.ts";
-import { openRunStore, queryPageLimit } from "./run-store/run-store.ts";
+import { runConnected, type BlockRow, type RunnerOptions, type RunRow } from "./runner-types.ts";
+import {
+  DELIVERY_AUTHORIZATION_REQUIRED,
+  openRunStore,
+  queryPageLimit,
+} from "./run-store/run-store.ts";
 import { openRunnerDispatch } from "./runner-dispatch.ts";
 import { advanceInvocations } from "./runner-invocations.ts";
 import { openRunnerStart, type StartAuthorization } from "./runner-start.ts";
@@ -119,10 +123,11 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
 
   /** Observes a Block's worker thread and derives its execution failure, missing report and
    * native-request attention from the shared thread-finished rule. */
-  function observe(runRow: RunRow, block: BlockRow, contextId: string | null) {
+  function observe(runRow: RunRow, block: BlockRow, snapshot: T3ContractSnapshot) {
     return recoverOperation(
       Effect.gen(function* () {
-        if (contextId !== runRow.context_id) throw Error("Authorization context changed.");
+        if (!runConnected(runRow, snapshot))
+          throw Error("Run's T3 Code environment is unavailable.");
         const before = yield* store.readRun(runRow.id);
         const bound = !!before && (yield* bindRunWorkspace(store, t3, before));
         const run = bound ? yield* store.readRun(runRow.id) : before;
@@ -160,11 +165,12 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
       const id = runRow.id;
       const blocks = yield* store.blocksWithWorkers(id);
       if (runRow.gate_open && phase !== "dispatch")
-        for (const block of blocks) yield* observe((yield* row(id))!, block, snapshot.contextId);
-      yield* settleRecoveries(store, lifecycle, t3, id);
+        for (const block of blocks) yield* observe((yield* row(id))!, block, snapshot);
+      if (runConnected(runRow, snapshot)) yield* settleRecoveries(store, lifecycle, t3, id);
       if (phase === "observe") return;
       yield* forwardDueWaits(id);
-      yield* releaseContinuationResults(store, t3, (yield* row(id)) ?? runRow);
+      if (runConnected(runRow, snapshot))
+        yield* releaseContinuationResults(store, t3, (yield* row(id)) ?? runRow);
       const observed = (yield* row(id)) ?? runRow;
       const attempted = new Set<string>();
       yield* dispatchIntents(observed, snapshot, attempted);
@@ -204,7 +210,11 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
     return Effect.gen(function* () {
       for (const work of yield* store.dispatchable(runRow)) {
         if (closed) break;
-        if (work.state !== "pending" && attempted.has(work.id)) continue;
+        if (
+          attempted.has(work.id) &&
+          (work.state !== "pending" || work.problem === DELIVERY_AUTHORIZATION_REQUIRED)
+        )
+          continue;
         attempted.add(work.id);
         yield* dispatchIntent(runRow, work, snapshot);
       }
@@ -289,12 +299,12 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
         const snapshot = yield* freshSnapshot();
         const run = yield* row(runId);
         if (!run) return failure("not_found", "This Run does not exist.");
-        if (closed || snapshot.contextId !== run.context_id)
+        if (closed || !runConnected(run, snapshot))
           return failure(
             "conflict",
-            "The Runner or this Run’s T3 Code authorization is unavailable.",
+            "The Runner or this Run’s T3 Code environment is unavailable.",
           );
-        const attempted = yield* store.retryInvocation(runId, invocationId, run.context_id);
+        const attempted = yield* store.retryInvocation(runId, invocationId);
         if (!attempted.ok) return attempted;
         yield* fork(drive(runId, "dispatch"));
         return yield* getRun(runId);

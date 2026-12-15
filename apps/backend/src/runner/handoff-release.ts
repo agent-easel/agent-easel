@@ -73,7 +73,7 @@ function releaseResult(
   handoff?: Handoff,
 ) {
   return Effect.gen(function* () {
-    const wait = yield* store.releaseWait(run, reportId);
+    const wait = yield* store.releaseWait(reportId);
     if (wait.released) return true;
     const threadId = wait.sourceThreadId;
     if (!threadId) return false;

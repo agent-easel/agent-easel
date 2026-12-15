@@ -12,7 +12,7 @@ import { newId } from "./ids.ts";
 import { periodicWorker } from "./periodic.ts";
 import { failure } from "./result.ts";
 import { referenceOf } from "./runner/run-reference.ts";
-import { T3Failure } from "./t3/connection.ts";
+import { sameT3Environment, T3Failure } from "./t3/connection.ts";
 import type { T3Threads } from "./t3/threads.ts";
 import { now } from "./time.ts";
 
@@ -155,18 +155,6 @@ export const makeRunUpdates = (
     let signal = yield* Deferred.make<void>();
     const notify = () => Deferred.doneUnsafe(signal, Effect.void);
 
-    const currentEnvironment = (
-      snapshot: Effect.Success<ReturnType<ContractSnapshots["latest"]>>,
-    ) =>
-      Effect.gen(function* () {
-        if (snapshot.contextId === null) return undefined;
-        const [context] = yield* sql<{
-          endpoint: string;
-          environment_id: string;
-        }>`SELECT endpoint,environment_id FROM t3_authorization_contexts WHERE id=${snapshot.contextId}`;
-        return context;
-      });
-
     const insertMatters = (
       runId: string,
       deliveryId: string | null,
@@ -297,12 +285,12 @@ export const makeRunUpdates = (
     const connectedTo = (delivery: OwedRow) =>
       Effect.gen(function* () {
         const snapshot = yield* snapshots.latest();
-        const environment = yield* currentEnvironment(snapshot);
         return (
-          environment !== undefined &&
           snapshot.support.send.supported &&
-          environment.endpoint === delivery.endpoint &&
-          environment.environment_id === delivery.environment_id
+          sameT3Environment(snapshot.environment, {
+            endpoint: delivery.endpoint,
+            environmentId: delivery.environment_id,
+          })
         );
       });
 
@@ -345,15 +333,20 @@ export const makeRunUpdates = (
     const originRefusal = (target: Target, thread: string) =>
       Effect.gen(function* () {
         const snapshot = yield* snapshots.fresh();
-        const environment = yield* currentEnvironment(snapshot);
-        if (!environment || !snapshot.support.send.supported || !snapshot.support.reportReads)
+        if (
+          !snapshot.environment ||
+          !snapshot.support.send.supported ||
+          !snapshot.support.reportReads
+        )
           return unsupported(
             "T3 Code cannot carry Run updates now.",
             "AgentEasel needs a connected T3 Code that queues sends with a request key and reads thread activity.",
           );
         if (
-          environment.endpoint !== target.endpoint ||
-          environment.environment_id !== target.environment_id
+          !sameT3Environment(snapshot.environment, {
+            endpoint: target.endpoint,
+            environmentId: target.environment_id,
+          })
         )
           return unsupported(
             "This Run was started in another T3 Code environment.",
