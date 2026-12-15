@@ -472,29 +472,29 @@ importers:
         version: link:Modules/PlatformChrome
       nitro-ui-cli:
         specifier: 0.4.0
-        version: 0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.0)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
+        version: 0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
       nitro-ui-core:
         specifier: 0.4.0
         version: 0.4.0
       nitro-ui-glass:
         specifier: 0.4.0
-        version: 0.4.0(@types/react@19.3.0)
+        version: 0.4.0(@types/react@19.3.3)
       nitro-ui-navigation:
         specifier: 0.4.0
-        version: 0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.0)
+        version: 0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.3)
       nitro-ui-renderer:
         specifier: 0.4.0
-        version: 0.4.0(@types/react@19.3.0)
+        version: 0.4.0(@types/react@19.3.3)
       react:
         specifier: 19.3.0
         version: 19.3.0
     devDependencies:
       '@types/react':
-        specifier: 19.3.0
-        version: 19.3.0
+        specifier: 19.3.3
+        version: 19.3.3
       nitro-ui-testing-library:
         specifier: 0.1.0
-        version: 0.1.0(@types/react@19.3.0)(nitro-ui-renderer@0.4.0(@types/react@19.3.0))(react@19.3.0)
+        version: 0.1.0(@types/react@19.3.3)(nitro-ui-renderer@0.4.0(@types/react@19.3.3))(react@19.3.0)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -3102,9 +3102,6 @@ packages:
     resolution: {integrity: sha512-XAzeH3rARrfApMETpkcFmfJQRS3rPpXsSR/XA8H3sV8WgA0bp6UE7sLNM92l1ZbCclUKmrH28Ik2fSejh9UxRg==}
     peerDependencies:
       '@types/react': '*'
-
-  '@types/react@19.3.0':
-    resolution: {integrity: sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==}
 
   '@types/react@19.3.3':
     resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
@@ -8037,17 +8034,9 @@ snapshots:
     dependencies:
       '@types/react': 19.3.3
 
-  '@types/react-reconciler@0.34.1(@types/react@19.3.0)':
-    dependencies:
-      '@types/react': 19.3.0
-
   '@types/react-reconciler@0.34.1(@types/react@19.3.3)':
     dependencies:
       '@types/react': 19.3.3
-
-  '@types/react@19.3.0':
-    dependencies:
-      csstype: 3.2.3
 
   '@types/react@19.3.3':
     dependencies:
@@ -10024,7 +10013,7 @@ snapshots:
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
       web-streams-polyfill: 4.2.0
 
-  nitro-ui-bundler@0.4.0(patch_hash=bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532)(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.0)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1):
+  nitro-ui-bundler@0.4.0(patch_hash=bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532)(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1):
     dependencies:
       '@vitejs/plugin-react': 6.3.0(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(babel-plugin-react-compiler@1.0.0)(oxc-transform-react@0.156.0)
       launch-editor: 2.14.2
@@ -10032,7 +10021,7 @@ snapshots:
       nitro-networking: 0.4.0
       nitro-ui-core: 0.4.0
       nitro-ui-dev: 0.4.0
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.0)
+      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
       nitro-ui-runtime: 0.4.0
       oxc-transform-react: 0.156.0
       oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.161.0)(rolldown@1.4.0)
@@ -10068,19 +10057,19 @@ snapshots:
       - vue-tsc
       - yaml
 
-  nitro-ui-cli@0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.0)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1):
+  nitro-ui-cli@0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1):
     dependencies:
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
       nitro-hermes: 0.4.0
       nitro-networking: 0.4.0
-      nitro-ui-bundler: 0.4.0(patch_hash=bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532)(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.0)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
+      nitro-ui-bundler: 0.4.0(patch_hash=bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532)(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
       nitro-ui-core: 0.4.0
       nitro-ui-dev: 0.4.0
-      nitro-ui-harness: 0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.0)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
+      nitro-ui-harness: 0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
       nitro-ui-layout: 0.4.0
       nitro-ui-layout-starlight: 0.4.0
-      nitro-ui-navigation: 0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.0)
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.0)
+      nitro-ui-navigation: 0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.3)
+      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
       nitro-ui-runtime: 0.4.0
       nitrogen: 1.0.0-alpha.nightly.137.gd4793c40b8b8
       zod: 4.6.7
@@ -10120,21 +10109,21 @@ snapshots:
     dependencies:
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
 
-  nitro-ui-glass@0.4.0(@types/react@19.3.0):
+  nitro-ui-glass@0.4.0(@types/react@19.3.3):
     dependencies:
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.0)
+      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
       react: 19.3.0
     transitivePeerDependencies:
       - '@types/react'
 
-  nitro-ui-harness@0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.0)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1):
+  nitro-ui-harness@0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1):
     dependencies:
       nitro-networking: 0.4.0
-      nitro-ui-bundler: 0.4.0(patch_hash=bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532)(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.0)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
+      nitro-ui-bundler: 0.4.0(patch_hash=bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532)(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
       nitro-ui-core: 0.4.0
       nitro-ui-dev: 0.4.0
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.0)
+      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
       nitro-ui-runtime: 0.4.0
       react: 19.3.0
       rolldown: 1.4.0
@@ -10173,26 +10162,14 @@ snapshots:
 
   nitro-ui-layout@0.4.0: {}
 
-  nitro-ui-navigation@0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.0):
+  nitro-ui-navigation@0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.3):
     dependencies:
       '@react-navigation/core': 7.24.0(react@19.3.0)
       '@react-navigation/routers': 7.6.5
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.0)
+      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
       react: 19.3.0
       sf-symbols-typescript: 2.2.0
-    transitivePeerDependencies:
-      - '@types/react'
-
-  nitro-ui-renderer@0.4.0(@types/react@19.3.0):
-    dependencies:
-      '@types/react-reconciler': 0.34.1(@types/react@19.3.0)
-      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
-      nitro-ui-core: 0.4.0
-      nitro-ui-layout: 0.4.0
-      nitro-ui-runtime: 0.4.0
-      react: 19.3.0
-      react-reconciler: 0.34.0(react@19.3.0)
     transitivePeerDependencies:
       - '@types/react'
 
@@ -10214,12 +10191,12 @@ snapshots:
       nitro-networking: 0.4.0
       nitro-ui-core: 0.4.0
 
-  nitro-ui-testing-library@0.1.0(@types/react@19.3.0)(nitro-ui-renderer@0.4.0(@types/react@19.3.0))(react@19.3.0):
+  nitro-ui-testing-library@0.1.0(@types/react@19.3.3)(nitro-ui-renderer@0.4.0(@types/react@19.3.3))(react@19.3.0):
     dependencies:
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.0)
+      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
       pretty-format: 30.5.1
       react: 19.3.0
-      test-renderer: 1.3.3(@types/react@19.3.0)(react@19.3.0)
+      test-renderer: 1.3.3(@types/react@19.3.3)(react@19.3.0)
     transitivePeerDependencies:
       - '@types/react'
 
@@ -10965,9 +10942,9 @@ snapshots:
       mkdirp: 0.5.6
       rimraf: 2.6.3
 
-  test-renderer@1.3.3(@types/react@19.3.0)(react@19.3.0):
+  test-renderer@1.3.3(@types/react@19.3.3)(react@19.3.0):
     dependencies:
-      '@types/react-reconciler': 0.34.1(@types/react@19.3.0)
+      '@types/react-reconciler': 0.34.1(@types/react@19.3.3)
       react: 19.3.0
       react-reconciler: 0.34.0(react@19.3.0)
     transitivePeerDependencies:
