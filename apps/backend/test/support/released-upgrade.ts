@@ -168,6 +168,7 @@ export function currentRun(
     gateOpen: lifecycle === "settled",
     // Upgrading starts no manual settlement: a released Settled Run keeps its open gate.
     settlement: null,
+    statusSummary: { needsInput: false, problem: false, reviewLink: null, working: false },
     result: null,
     definitions: capturedDefinitions(snapshot),
     currentFlowRevision,
