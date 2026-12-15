@@ -70,7 +70,7 @@ export function selectEntryTargets(run: RunDetail, targets: readonly string[]): 
   return latest?.blockId ? [latest.blockId] : targets;
 }
 
-export type AutoFollowAction = "animate" | "jump" | "indicate" | "nothing";
+type AutoFollowAction = "animate" | "jump" | "indicate" | "nothing";
 
 /** Hidden canvases never move; `returned` is the first evaluation after the canvas is shown again. */
 export function decideAutoFollow(input: {

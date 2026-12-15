@@ -35,7 +35,7 @@ export type PaletteItem = {
 type Navigate = ReturnType<typeof useNavigate>;
 
 /** The palette opens Studio and Settings only through the settings navigation. */
-export type PaletteNavigation = {
+type PaletteNavigation = {
   openStudio: ReturnType<typeof useOpenStudio>;
   openSettings: ReturnType<typeof useSettingsNavigation>;
 };

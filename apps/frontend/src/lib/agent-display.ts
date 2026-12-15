@@ -58,7 +58,7 @@ export function modelOptionLabel(
 }
 
 /** What the Agent editor's Worker picker shows for the draft Worker. */
-export type WorkerTrigger =
+type WorkerTrigger =
   | { readonly state: "needs-model"; readonly label: "Needs a model" }
   /** `unknown`: T3 has not supplied the display names. */
   | { readonly state: "ok" | "unknown"; readonly label: string };

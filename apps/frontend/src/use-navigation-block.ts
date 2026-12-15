@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter, type ParsedLocation } from "@tanstack/react-router";
 
-export type NavigationBlock<Unsaved> =
+type NavigationBlock<Unsaved> =
   | { status: "blocked"; unsaved: Unsaved; reset: () => void; proceed: () => void }
   | { status: "idle" };
 

@@ -1,6 +1,6 @@
-export type VisibleSidebarRow = { kind: "run"; id: string } | { kind: "draft"; id: string };
+type VisibleSidebarRow = { kind: "run"; id: string } | { kind: "draft"; id: string };
 
-export type SidebarNavigationSnapshot = {
+type SidebarNavigationSnapshot = {
   visibleRows: readonly VisibleSidebarRow[];
   /** Title search is active, so a Run action keeps focus on the Run's row. */
   searching: boolean;

@@ -19,16 +19,16 @@
     "effect": "4.1.2",
     "electron-updater": "6.8.11",
     "fs-ext": "2.1.1",
-    "ws": "8.23.0"
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@agent-easel/frontend": "workspace:*",
     "@electron/rebuild": "4.2.1",
     "@types/fs-ext": "2.0.3",
     "@types/ws": "8.18.2",
-    "electron": "45.4.1",
+    "electron": "45.7.0",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
-    "vite-plus": "1.7.0"
+    "vite-plus": "1.10.0"
   }
 }

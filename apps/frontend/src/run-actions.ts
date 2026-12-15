@@ -6,7 +6,7 @@ import {
 } from "@agent-easel/contracts";
 
 /** The Run actions, with the ids of their shortcut and desktop menu commands. */
-export type RunActionId = "snoozeRestore" | "settle" | "archive" | "rename";
+type RunActionId = "snoozeRestore" | "settle" | "archive" | "rename";
 
 /** A Run as a surface knows it: its navigation entry, its open detail, or both. */
 export type RunActionSubject = {
@@ -16,7 +16,7 @@ export type RunActionSubject = {
 
 export type RunActionAvailability = Readonly<Record<RunActionId, boolean>>;
 
-export type RunCopyTarget = "number" | "id";
+type RunCopyTarget = "number" | "id";
 
 export function runCopyText({ entry, detail }: RunActionSubject, target: RunCopyTarget) {
   if (target === "id") return entry?.id ?? detail?.id;

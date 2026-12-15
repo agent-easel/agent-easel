@@ -5,7 +5,7 @@ import { useNavigationBlock } from "./use-navigation-block.ts";
 
 export type StudioDraft = DraftGuardState & { kind: "flow" | "agent" | "trigger"; id: string };
 
-export type StudioDraftGuardInput = {
+type StudioDraftGuardInput = {
   flow?: StudioDraft | undefined;
   agent?: StudioDraft | undefined;
   trigger?: StudioDraft | undefined;

@@ -17,7 +17,7 @@ export interface MenuActions {
   openDocumentation(): void;
 }
 
-export interface MenuEnvironment {
+interface MenuEnvironment {
   platform: NodeJS.Platform;
   /** Unpackaged builds add Force Reload and DevTools; release packages offer only Reload. */
   development: boolean;

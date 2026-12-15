@@ -110,7 +110,7 @@ async function serveStatic(pathname: string, options: ProtocolOptions): Promise<
   }
 }
 
-export interface ProtocolOptions {
+interface ProtocolOptions {
   readonly uiDirectory: string;
   readonly target: () => ApiTarget;
   readonly appearance: () => PageAppearance;

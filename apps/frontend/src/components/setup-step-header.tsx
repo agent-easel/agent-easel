@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type SetupStepState = "done" | "current" | "upcoming";
+type SetupStepState = "done" | "current" | "upcoming";
 
 const indicators: Record<SetupStepState, string> = {
   done: "bg-success text-primary-foreground",
