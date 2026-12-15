@@ -25,23 +25,42 @@ export interface StartRequestId {
 }
 
 export interface StartOffer {
+  readonly flows: readonly FlowDraft[];
   readonly projects: readonly StartChoice[];
   readonly selectedProjectId: string | null;
 }
 
-export function openingChoice(
-  offer: StartOffer,
-  flows: readonly StartChoice[],
-  draft?: StartDraft,
-): { readonly projectId: string; readonly flowId: string } {
-  const offered =
-    draft !== undefined && offer.projects.some((project) => project.id === draft.projectId);
-  if (draft !== undefined && offered) {
-    const flow = flows.some((candidate) => candidate.id === draft.flowId) ? draft.flowId : "";
-    return { projectId: draft.projectId, flowId: flow || (flows[0]?.id ?? "") };
-  }
-  const projectId = offer.selectedProjectId ?? offer.projects[0]?.id ?? "";
-  return { projectId, flowId: flows[0]?.id ?? "" };
+type StartSelection = Pick<StartDraft, "projectId" | "flowId">;
+
+const offersProject = (offer: StartOffer, id: string | null | undefined): id is string =>
+  offer.projects.some((project) => project.id === id);
+
+export const offeredFlowId = (choices: readonly StartChoice[], id: string) =>
+  choices.some((flow) => flow.id === id) ? id : "";
+
+export function openingChoice(offer: StartOffer, draft?: StartDraft): StartSelection {
+  const keptDraft = offersProject(offer, draft?.projectId) ? draft : undefined;
+  const selectedProject = offersProject(offer, offer.selectedProjectId)
+    ? offer.selectedProjectId
+    : offer.projects[0]?.id;
+  const projectId = keptDraft?.projectId ?? selectedProject ?? "";
+  const flows = readyFlows(offer.flows, projectId);
+  return {
+    projectId,
+    flowId: offeredFlowId(flows, keptDraft?.flowId ?? "") || (flows[0]?.id ?? ""),
+  };
+}
+
+export function projectChoice(
+  offer: StartOffer | null,
+  selection: StartSelection,
+  projectId: string,
+): StartSelection {
+  if (offer === null || !offersProject(offer, projectId)) return selection;
+  return {
+    projectId,
+    flowId: offeredFlowId(readyFlows(offer.flows, projectId), selection.flowId),
+  };
 }
 
 export function readyFlows(flows: readonly FlowDraft[], projectId: string): readonly StartChoice[] {

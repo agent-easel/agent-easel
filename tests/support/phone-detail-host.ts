@@ -27,7 +27,12 @@ import {
 } from "../../apps/backend/test/support/scenarios.ts";
 import { ending, subflowBlock, toEnding } from "../../apps/backend/test/support/subflow.ts";
 import { requireSuccess } from "../../scripts/dev/seed-support.ts";
-import { DETAIL_READY, DETAIL_RUNS } from "./phone-detail-shared.ts";
+import {
+  DETAIL_READY,
+  DETAIL_RUNS,
+  SWITCH_FLOW_NAME,
+  SWITCH_PROJECT_NAME,
+} from "./phone-detail-shared.ts";
 import {
   announcePhoneFixture,
   startPhoneControl,
@@ -88,11 +93,11 @@ const reviewFlow = requireSuccess(
   }),
 );
 
-const oneWorkerFlow = async (name: string) =>
+const oneWorkerFlow = async (name: string, ownerProjectId = projectId) =>
   requireSuccess(
     await factory.createFlow({
       name,
-      projectId,
+      projectId: ownerProjectId,
       graph: {
         flowInput: flowInput("worker"),
         blocks: [agentBlock("worker", "Entry worker", detailAgent.id)],
@@ -104,6 +109,19 @@ const oneWorkerFlow = async (name: string) =>
 
 const shippedFlow = await oneWorkerFlow("Shipped detail");
 const quietFlow = await oneWorkerFlow("Quiet detail");
+const switchWorkspaceRoot = join(fixture.home, "orion");
+t3.projects.catalog.push({
+  projectId: "orion",
+  title: SWITCH_PROJECT_NAME,
+  workspaceRoot: switchWorkspaceRoot,
+  available: true,
+});
+const switchedProject = requireSuccess(await factory.recheckProjects()).projects.find(
+  (project) => project.workspaceRoot === switchWorkspaceRoot,
+);
+if (!switchedProject) throw new Error("The phone detail host could not add the second Project.");
+await oneWorkerFlow(SWITCH_FLOW_NAME, switchedProject.id);
+requireSuccess(await factory.selectProject({ id: projectId }));
 
 const mockImage = solidPng(210, 120, 40);
 const phonePhoto = solidPng(40, 180, 90);
@@ -199,23 +217,48 @@ const quiet = await workerAtWork(context, startOf("quiet", quietFlow.id, false))
 await workingReported(context, quiet, "Waiting on the design sign-off that never came.");
 await settleUnresolved(context, quiet);
 
+const question = await workerAtWork(context, startOf("pendingQuestion", quietFlow.id, false));
+t3.threads.recordThreadFacts(question.threadId, { pendingRequestCount: 1 });
+await observeFor("observe the phone fixture question", context, question.runId, (run) =>
+  run.attention.some((matter) => matter.kind === "native-request" && matter.settledAt === null),
+);
+
 const runs: Readonly<Record<string, string>> = {
   review: review.runId,
   secondPass: secondPass.runId,
   shipped: shipped.runId,
   quiet: quiet.runId,
+  pendingQuestion: question.runId,
 };
 
-const control = await startPhoneControl(runs, async (runId, body) => {
-  if (!body.title) throw new Error("The rename needs a title.");
-  requireSuccess(await factory.renameRun(runId, { title: body.title }));
-});
+const control = await startPhoneControl(
+  runs,
+  async (runId, body) => {
+    if (!body.title) throw new Error("The rename needs a title.");
+    requireSuccess(await factory.renameRun(runId, { title: body.title }));
+  },
+  {
+    async answerQuestion() {
+      t3.threads.recordThreadFacts(question.threadId, { pendingRequestCount: 0 });
+      await observeFor("observe the phone fixture answer", context, question.runId, (run) =>
+        run.attention.some(
+          (matter) => matter.kind === "native-request" && matter.settledAt !== null,
+        ),
+      );
+    },
+  },
+);
 announcePhoneFixture(
   DETAIL_READY,
   fixture.server,
   control,
   runs,
   "The phone detail host's remote access listener did not start.",
-  { photoPath, photoDigest: sha256Hex(phonePhoto) },
+  {
+    photoPath,
+    photoDigest: sha256Hex(phonePhoto),
+    projectId,
+    switchedProjectId: switchedProject.id,
+  },
 );
 stopPhoneFixture(fixture, control, "Phone detail host shutdown failed.");

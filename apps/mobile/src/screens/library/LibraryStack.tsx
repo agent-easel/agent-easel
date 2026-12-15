@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { ScreenHeader, SegmentedControl, type ScreenHeaderAction } from "app-platformchrome";
+import { ScreenHeader, SegmentedControl } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { createStackNavigator, useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, TapGestureRecognizer, Text, View } from "nitro-ui-renderer";
@@ -21,7 +21,6 @@ import {
   type FlowListRow,
 } from "../../library/presentation.ts";
 import back from "../../assets/icons/arrow-left.svg";
-import search from "../../assets/icons/search.svg";
 import { Color, Radius, Spacing } from "../../theme/tokens.ts";
 
 type LibraryRoutes = {
@@ -38,8 +37,6 @@ const SEGMENTS = [
 ] as const;
 
 const ios = Platform.OS === "ios";
-const SEARCH_ACTION: ScreenHeaderAction = { id: "search", label: "Search", icon: search };
-const HEADER_ACTIONS: ScreenHeaderAction[] = ios ? [] : [SEARCH_ACTION];
 const cardRadius = ios ? 22 : Radius.xl;
 
 const Stack = createStackNavigator<LibraryRoutes>();
@@ -272,12 +269,7 @@ function LibraryHome() {
   const loaded = snapshot !== null;
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
-      <ScreenHeader
-        title="Library"
-        largeTitle
-        tintColor={Color.foreground}
-        actions={HEADER_ACTIONS}
-      />
+      <ScreenHeader title="Library" largeTitle tintColor={Color.foreground} />
       <ScrollView
         layout={{ flex: 1 }}
         contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}

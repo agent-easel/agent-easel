@@ -11,13 +11,15 @@ import {
   startRun,
   stageImage,
 } from "./native-start.ts";
-import type { StartCatalog } from "./start-catalog.ts";
 import {
+  offeredFlowId,
   openingChoice,
+  projectChoice,
   readyFlows,
   startRequestOf,
   type StartChoice,
   type StartDraft,
+  type StartOffer,
 } from "./start-draft.ts";
 
 const IMAGE_LIMIT_NOTE = `Attach at most ${String(RUN_IMAGE_LIMIT)} images.`;
@@ -36,12 +38,12 @@ const messageOf = (cause: unknown, fallback: string) =>
 const newRequestId = () =>
   `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-const offeredFlows = (catalog: StartCatalog | null, projectId: string) =>
+const offeredFlows = (catalog: StartOffer | null, projectId: string) =>
   catalog === null ? [] : readyFlows(catalog.flows, projectId);
 
-const offeredProjects = (catalog: StartCatalog | null) => catalog?.projects ?? [];
+const offeredProjects = (catalog: StartOffer | null) => catalog?.projects ?? [];
 
-const projectNamed = (catalog: StartCatalog | null, projectId: string) =>
+const chosenProject = (catalog: StartOffer | null, projectId: string) =>
   offeredProjects(catalog).find((candidate) => candidate.id === projectId) ?? NO_PROJECT;
 
 function attachImage(
@@ -93,10 +95,9 @@ export interface StartSheet {
 
 export function useStartSheet(draft: StartDraft | undefined, again: boolean): StartSheet {
   const held = draft ?? BLANK;
-  const [catalog, setCatalog] = useState<StartCatalog | null>(null);
+  const [catalog, setCatalog] = useState<StartOffer | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState(held.projectId);
-  const [flowId, setFlowId] = useState(held.flowId);
+  const [selection, setSelection] = useState({ projectId: held.projectId, flowId: held.flowId });
   const [prompt, setPrompt] = useState(held.prompt);
   const [images, setImages] = useState<readonly RunImage[]>(held.images);
   const [choosingProject, setChoosingProject] = useState(false);
@@ -111,22 +112,24 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
     startCatalog().then(
       (loaded) => {
         if (!open) return;
-        const opening = openingChoice(loaded, readyFlows(loaded.flows, held.projectId), draft);
         setCatalog(loaded);
         setProblem((now) => (now === READ_CATALOG_FAILURE ? null : now));
-        setProjectId(opening.projectId);
-        setFlowId(opening.flowId);
+        setSelection(openingChoice(loaded, draft));
       },
       () => open && setProblem(READ_CATALOG_FAILURE),
     );
     return () => {
       open = false;
     };
-  }, [draft, held.projectId, catalog, unreachable]);
+  }, [draft, catalog, unreachable]);
 
+  const project = chosenProject(catalog, selection.projectId);
+  const projectId = project.id;
   const flows = useMemo(() => offeredFlows(catalog, projectId), [catalog, projectId]);
+  const flowId = offeredFlowId(flows, selection.flowId);
   const canStart = canStartRun({
     starting,
+    projectId,
     flowId,
     prompt,
     images: images.length,
@@ -157,7 +160,7 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
   return {
     flows,
     projects: offeredProjects(catalog),
-    projectName: projectNamed(catalog, projectId).name,
+    projectName: project.name,
     projectId,
     flowId,
     prompt,
@@ -166,10 +169,10 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
     choosingProject,
     canStart,
     unreachable,
-    chooseFlow: setFlowId,
+    chooseFlow: (id) => setSelection((selected) => ({ ...selected, flowId: id })),
     toggleProject: () => setChoosingProject(!choosingProject),
     chooseProject: (id) => {
-      setProjectId(id);
+      setSelection((selected) => projectChoice(catalog, selected, id));
       setChoosingProject(false);
     },
     changePrompt: setPrompt,

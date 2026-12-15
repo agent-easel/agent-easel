@@ -1,15 +1,9 @@
-import { flowOperations, projectOperations, type FlowDraft } from "@agent-easel/contracts";
+import { flowOperations, projectOperations } from "@agent-easel/contracts";
 import type { ServerAccess } from "../access/server-access.ts";
 import { callPaired } from "../access/paired-client.ts";
-import type { StartChoice } from "./start-draft.ts";
+import type { StartOffer } from "./start-draft.ts";
 
-export interface StartCatalog {
-  readonly flows: readonly FlowDraft[];
-  readonly projects: readonly StartChoice[];
-  readonly selectedProjectId: string | null;
-}
-
-export function loadStartCatalog(access: ServerAccess): Promise<StartCatalog> {
+export function loadStartCatalog(access: ServerAccess): Promise<StartOffer> {
   return Promise.all([
     callPaired(access, flowOperations.listFlows),
     callPaired(access, projectOperations.listProjects),

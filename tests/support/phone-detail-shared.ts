@@ -1,4 +1,6 @@
 export const DETAIL_READY = "phone-detail-host ready ";
+export const SWITCH_PROJECT_NAME = "Orion repository";
+export const SWITCH_FLOW_NAME = "Orion delivery";
 
 export interface DetailRunSeed {
   readonly key: string;
@@ -26,5 +28,10 @@ export const DETAIL_RUNS: Readonly<Record<string, DetailRunSeed>> = {
     key: "quiet",
     title: "Drop the stale banner",
     prompt: "Take the stale banner out of the Run header.",
+  },
+  pendingQuestion: {
+    key: "pendingQuestion",
+    title: "Check diagnostic permissions",
+    prompt: "Check permission to export the diagnostic log.",
   },
 };

@@ -1,4 +1,5 @@
 import type { OperationDefinition, OperationOutput } from "@agent-easel/contracts";
+import { storedOrigins } from "./pairing-record.ts";
 import {
   callOperation,
   callOperationBytes,
@@ -67,7 +68,7 @@ async function tryEveryOrigin<D extends OperationDefinition, T>(
   const stored = await access.stored();
   if (!stored) throw new AccessFailure("no-credential");
   let unreachable: AccessFailure | undefined;
-  for (const origin of stored.origins) {
+  for (const origin of storedOrigins(stored)) {
     const endpoint: ServerEndpoint = { origin, fingerprint: stored.fingerprint };
     try {
       return await answer(endpoint);

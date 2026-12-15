@@ -241,6 +241,12 @@ await test("phone app changes skip the desktop journeys", () => {
 for (const path of [
   "apps/mobile/android/app/src/main/res/values/splash.xml",
   "patches/nitro-ui-navigation@0.3.0.patch",
+  "tests/support/phone-detail-host.ts",
+  "tests/support/phone-fixture.ts",
+  "tests/support/phone-host.ts",
+  "tests/support/phone-library-seed.ts",
+  "tests/support/phone-world.ts",
+  "tests/support/stop-on-signal.ts",
 ]) {
   await test(`phone app change ${path} runs the phone journeys`, () => {
     // Act
@@ -248,6 +254,7 @@ for (const path of [
 
     // Assert
     assert.equal(run, true);
+    assert.equal(shouldRunUiJourneys([path]), false);
   });
 }
 

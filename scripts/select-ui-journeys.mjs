@@ -32,8 +32,8 @@ function isPhoneOwned(path) {
     path.startsWith("apps/mobile/") ||
     phoneJourneyFile.test(path) ||
     path === "tests/support/mobile.ts" ||
-    path === "tests/support/phone-trust.ts" ||
-    path.startsWith("tests/support/phone-pairing") ||
+    path.startsWith("tests/support/phone-") ||
+    path === "tests/support/stop-on-signal.ts" ||
     path.startsWith("patches/nitro-ui-") ||
     path === ".github/workflows/phone-journeys.yml"
   );

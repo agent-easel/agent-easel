@@ -1,20 +1,52 @@
-import { attentionPresentation, type RunDetail } from "@agent-easel/contracts";
-import type { RunStateKind } from "../theme/tokens.ts";
+import {
+  attentionPresentation,
+  awaitsReviewInT3,
+  runAttentionFlags,
+  runBlockWorking,
+  type RunAttention,
+  type RunDetail,
+} from "@agent-easel/contracts";
+import { runStatus } from "./run-row.ts";
 import { clockTime } from "./time-labels.ts";
 
-const isWorking = (block: RunDetail["blocks"][number]) =>
-  block.state === "working" || block.state === "sent";
+function availableStatus(run: RunDetail, pending: readonly RunAttention[]) {
+  if (run.statusSummary) return run.statusSummary;
+  const reviews = run.blocks.filter(awaitsReviewInT3);
+  return {
+    ...runAttentionFlags(
+      {
+        lifecycle: run.lifecycle,
+        settling: run.settlement !== null,
+        workspaceFailed: run.workspace.mode === "worktree" && run.workspace.state === "failed",
+        reviewInT3: reviews.length > 0,
+      },
+      pending,
+    ),
+    reviewLink: reviews.find((block) => block.link)?.link ?? null,
+    working: run.blocks.some((block) => runBlockWorking(block.state)),
+  };
+}
 
-const presented = (run: RunDetail) =>
-  new Set(run.attention.map((matter) => attentionPresentation(matter.kind)));
+function attentionLink(run: RunDetail, matter: RunAttention): string | null {
+  if (matter.link) return matter.link;
+  if (matter.bindingId)
+    return run.threadBindings.find((binding) => binding.id === matter.bindingId)?.link ?? null;
+  const block = run.blocks.find((block) => block.blockId === matter.blockId);
+  if (block?.link) return block.link;
+  const occurrence = run.humanOccurrences.find((item) => item.id === matter.occurrenceId);
+  const origin = run.intents.find((item) => item.id === occurrence?.incomingIntentId)?.origin;
+  return run.threadBindings.find((binding) => binding.threadId === origin?.threadId)?.link ?? null;
+}
 
-export function runDetailStatus(run: RunDetail): RunStateKind {
-  const kinds = presented(run);
-  if (kinds.has("problem")) return "problem";
-  if (kinds.has("needs-input")) return "needs-input";
-  if (run.lifecycle !== "active")
-    return run.result !== null && !run.result.outputMissing ? "finished" : "stopped";
-  return run.blocks.some(isWorking) ? "working" : "waiting";
+export function runDetailPresentation(run: RunDetail) {
+  const pending = run.attention.filter((matter) => matter.settledAt === null);
+  const summary = availableStatus(run, pending);
+  const status = runStatus(run, summary, summary.working);
+  if (!summary.needsInput) return { status, needsInputLink: null };
+  const links = pending
+    .filter((matter) => attentionPresentation(matter.kind) === "needs-input")
+    .map((matter) => attentionLink(run, matter));
+  return { status, needsInputLink: links.find(Boolean) ?? summary.reviewLink };
 }
 
 export function runDetailMeta(run: RunDetail, projectTitle: string | null): string {

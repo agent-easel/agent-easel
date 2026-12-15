@@ -1,7 +1,8 @@
 import { Platform } from "nitro-ui-core";
 import { Image, Text, View, type ImageProps } from "nitro-ui-renderer";
 import { usePairing } from "../access/pairing-context.ts";
-import type { PairedServer, PairingState } from "../access/pairing-session.ts";
+import type { PairedServer } from "../access/pairing-record.ts";
+import type { PairingState } from "../access/pairing-session.ts";
 import ellipsis from "../assets/icons/ellipsis.svg";
 import lock from "../assets/icons/lock.svg";
 import monitor from "../assets/icons/monitor.svg";

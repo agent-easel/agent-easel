@@ -31,7 +31,7 @@ import { failure } from "../../result.ts";
 import { readRunDefinitions } from "./run-definitions.ts";
 import { readRunWorkspace } from "./workspace-read.ts";
 import { WORKTREE_REJECTED } from "../run-workspace.ts";
-import { attentionRows } from "./runner-attention.ts";
+import { attentionRows, readDetailStatusSummary } from "./runner-attention.ts";
 import { currentProgress } from "./current-report.ts";
 import type { DeliveryRecord, ResultRecord } from "./records.ts";
 import type { RunnerDatabase } from "./database.ts";
@@ -339,6 +339,13 @@ export function openRunQueries(database: RunnerDatabase) {
         const working = new Map((yield* currentProgress(sql, id)).map((row) => [row.blockId, row]));
         const { definitions } = runRow;
         const lifecycle = runLifecycle(runRow);
+        const workspace = yield* runWorkspace(sql, id, intents);
+        const settlement = yield* readRunSettlement(sql, runRow);
+        const statusSummary = yield* readDetailStatusSummary(
+          sql,
+          { id, attention, lifecycle, settlement, workspace },
+          working,
+        );
         return {
           ok: true as const,
           value: {
@@ -358,7 +365,7 @@ export function openRunQueries(database: RunnerDatabase) {
             ...(subflows ? { subflows } : {}),
             currentFlowRevision:
               (yield* currentFlowRevisionNumber(sql, definitions.flow.id)) ?? null,
-            workspace: yield* runWorkspace(sql, id, intents),
+            workspace,
             repositories: (yield* readWorkerRepositories(sql, id)).map(
               ({ runId: _runId, ...worker }) => worker,
             ),
@@ -370,7 +377,7 @@ export function openRunQueries(database: RunnerDatabase) {
             lifecycle,
             gateOpen: !!runRow.gate_open,
             result: yield* readRunResult(sql, id),
-            settlement: yield* readRunSettlement(sql, runRow),
+            settlement,
             generation: runRow.generation,
             blocks: blocks.map((block) =>
               runBlock(block, intents, working.get(block.block_id), lifecycle === "active"),
@@ -399,6 +406,7 @@ export function openRunQueries(database: RunnerDatabase) {
             })),
             recoveries: yield* recoveryRows(sql, id),
             attention,
+            statusSummary,
             intents: intents.map(runIntent),
             events: events.map(runEvent),
           },

@@ -1,24 +1,41 @@
-import type { RunNavigationEntry, RunPullRequest } from "@agent-easel/contracts";
+import {
+  runBlockWorking,
+  type RunAttentionFlags,
+  type RunLifecycle,
+  type RunNavigationEntry,
+  type RunPullRequest,
+} from "@agent-easel/contracts";
 import type { RunStateKind } from "../theme/tokens.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-const isWorking = (block: RunNavigationEntry["blocks"][number]) =>
-  block.state === "working" || block.state === "sent";
-
-const leftAResult = (row: RunNavigationEntry) => row.result !== null && !row.result.outputMissing;
-
 const latestPullRequest = (row: RunNavigationEntry): RunPullRequest | null =>
   row.repositories.findLast((worker) => worker.pullRequests.length > 0)?.pullRequests.at(-1) ??
   null;
 
 export function runRowStatus(row: RunNavigationEntry): RunStateKind {
-  if (row.attention.problem) return "problem";
-  if (row.attention.needsInput) return "needs-input";
-  if (row.lifecycle === "settled") return leftAResult(row) ? "finished" : "stopped";
-  return row.blocks.some(isWorking) ? "working" : "waiting";
+  return runStatus(
+    row,
+    row.attention,
+    row.blocks.some((block) => runBlockWorking(block.state)),
+  );
+}
+
+export function runStatus(
+  row: {
+    readonly lifecycle: RunLifecycle;
+    readonly result: RunNavigationEntry["result"];
+  },
+  attention: RunAttentionFlags,
+  working: boolean,
+): RunStateKind {
+  if (attention.problem) return "problem";
+  if (attention.needsInput) return "needs-input";
+  if (row.lifecycle !== "active")
+    return row.result !== null && !row.result.outputMissing ? "finished" : "stopped";
+  return working ? "working" : "waiting";
 }
 
 export function runRowContext(row: RunNavigationEntry): string | null {

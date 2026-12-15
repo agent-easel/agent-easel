@@ -16,25 +16,19 @@ import {
 } from "./pinned-client.ts";
 import type { PairingScope } from "./pairing-scope.ts";
 import { readPairingInput } from "./pairing-input.ts";
+import {
+  parsePairingRecord,
+  preferOrigin,
+  storedOrigins,
+  type PairedServer,
+  type PairingRecord,
+} from "./pairing-record.ts";
 import { AccessFailure, type ServerAccess } from "./server-access.ts";
-
-export interface PairedServer {
-  readonly name: string;
-  readonly address: string;
-}
 
 interface Pending {
   readonly origins: readonly string[];
   readonly fingerprint: string;
   readonly record: PairingRecord;
-}
-
-interface PairingRecord {
-  readonly server: PairedServer;
-  readonly label: string;
-  readonly status: "pending" | "approved";
-  readonly clientId?: string;
-  readonly pairedAt?: string;
 }
 
 export type PairingState =
@@ -109,20 +103,6 @@ function stopped(cause: unknown): PairingStopped {
   return new PairingStopped("AgentEasel could not finish pairing. Try again.", true);
 }
 
-function parseRecord(text: string): PairingRecord | undefined {
-  try {
-    const record = JSON.parse(text) as Partial<PairingRecord>;
-    return typeof record.label === "string" &&
-      typeof record.server?.name === "string" &&
-      typeof record.server.address === "string" &&
-      (record.status === "pending" || record.status === "approved")
-      ? (record as PairingRecord)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function paired(record: PairingRecord, origins: readonly string[]): PairingState {
   return {
     step: "paired",
@@ -177,16 +157,17 @@ export class PairingSession {
 
   async restore() {
     const stored = await this.access.stored();
-    const record = stored && parseRecord(stored.record);
+    const record = stored && parsePairingRecord(stored.record);
     if (!stored || !record) {
       if (stored) await this.access.forget();
       return;
     }
+    const origins = storedOrigins(stored, record);
     if (record.status === "approved") {
-      this.set(paired(record, stored.origins));
+      this.set(paired(record, origins));
       return;
     }
-    const pending: Pending = { origins: stored.origins, fingerprint: stored.fingerprint, record };
+    const pending: Pending = { origins, fingerprint: stored.fingerprint, record };
     this.begin((attempt) => this.awaitApproval(attempt, pending));
     this.set({ step: "waiting", server: record.server, label: record.label });
   }
@@ -329,16 +310,13 @@ export class PairingSession {
       label,
       status: "pending",
     };
+    const origins = preferOrigin(payload.addresses, endpoint.origin);
     await callOperation(this.access, endpoint, clientAccessServerOperations.redeemPhonePairing, {
       input: { token: payload.token, label, platform: this.access.platform },
       credential: "capture",
-      store: { origins: payload.addresses, record: JSON.stringify(record) },
+      store: { origins, record: JSON.stringify(record) },
     });
-    const preferred = [
-      endpoint.origin,
-      ...payload.addresses.filter((origin) => origin !== endpoint.origin),
-    ];
-    await this.waitFor(attempt, { origins: preferred, fingerprint: payload.fingerprint, record });
+    await this.waitFor(attempt, { origins, fingerprint: payload.fingerprint, record });
   }
 
   private async waitFor(attempt: Attempt, pending: Pending) {
@@ -445,7 +423,7 @@ export class PairingSession {
     if (!stored || !(await this.holds(pairing))) return;
     let checked: Awaited<ReturnType<PairingSession["recheck"]>>;
     try {
-      checked = await this.recheck(stored);
+      checked = await this.recheck({ ...stored, origins: storedOrigins(stored) });
     } catch {
       return;
     }

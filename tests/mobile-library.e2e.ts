@@ -24,6 +24,9 @@ test(
 
     await screen.getByText("Library").tap();
     await expectChosen("Flows");
+    if (platform === "android") {
+      await expect(screen.getByRole("button", { name: "Search" })).toBeHidden();
+    }
     await expect(screen.getByText("Library Flow")).toBeVisible({ timeout: 20_000 });
     await expect(screen.getByText("Simple Flow")).toBeVisible();
     await expect(screen.getByText("3 blocks · branches · Join")).toBeVisible();

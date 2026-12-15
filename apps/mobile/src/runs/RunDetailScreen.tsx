@@ -9,6 +9,7 @@ import { RunNumber } from "../components/RunNumber.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
 import type { RunStack } from "../screens/run-routes.ts";
 import { InputPanel, ProgressPanel, ResultPanel } from "./detail-panels.tsx";
+import { OpenLink } from "./detail-parts.tsx";
 import {
   DetailHeading,
   DetailPlaceholder,
@@ -17,7 +18,7 @@ import {
   backNavigation,
   unopenedText,
 } from "./detail-shell.tsx";
-import { runDetailMeta, runDetailStatus } from "./detail-summary.ts";
+import { runDetailMeta, runDetailPresentation } from "./detail-summary.ts";
 import { startAgainDraft } from "./start-draft.ts";
 import { refreshRunDetail } from "./native-run-detail.ts";
 import type { RunDetailBundle } from "./run-detail.ts";
@@ -60,15 +61,17 @@ function RunDetailBody({
 }) {
   const [tab, setTab] = useState("progress");
   const run = bundle.detail;
+  const { status, needsInputLink } = runDetailPresentation(run);
   return (
     <>
       <DetailHeading
         leading={run.number === null ? undefined : <RunNumber number={run.number} />}
-        trailing={<StatusBadge kind={runDetailStatus(run)} />}
+        trailing={<StatusBadge kind={status} />}
         title={run.title}
         meta={runDetailMeta(run, projectTitle)}
       />
       {error ? <StaleNotice error={error} /> : null}
+      {needsInputLink ? <OpenLink label="Open in T3 Code ↗" url={needsInputLink} /> : null}
       <SegmentedControl segments={SEGMENTS} selectedId={tab} onSelect={setTab} />
       {tab === "progress" ? (
         <ProgressPanel
@@ -107,7 +110,10 @@ export function RunDetailScreen() {
       title={ios ? "Run" : numberLabel(bundle?.detail.number ?? null)}
       actions={REFRESH_ACTION}
       navigation={ios ? undefined : backNavigation}
-      onAction={() => void refreshRunDetail(runId)}
+      onAction={(id) => {
+        if (id === backNavigation.id) navigation.goBack();
+        if (id === "refresh") void refreshRunDetail(runId);
+      }}
     >
       {unreachable ? <ServerUnreachableBanner fetchedAt={fetchedAt} onRetry={retry} /> : null}
       {bundle ? (

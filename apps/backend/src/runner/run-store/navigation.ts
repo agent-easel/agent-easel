@@ -1,6 +1,6 @@
 import {
   attentionPresentation,
-  awaitsReviewInT3,
+  runAttentionFlags,
   type ArchivedRunMatch,
   type Result,
   type RunAttention,
@@ -22,6 +22,7 @@ import { dropTitleGeneration, readTitleGenerations } from "./title-generations.t
 import { queueWorkerTitleSync } from "./worker-titles.ts";
 import { runWordMatches } from "./run-word-matches.ts";
 import { parseRunReference } from "../run-reference.ts";
+import { readStatusBlocks, reviewsInT3 } from "./runner-attention.ts";
 
 export interface ArchivedRunRow {
   readonly id: string;
@@ -144,15 +145,7 @@ export function openRunNavigation(database: RunnerDatabase) {
             sql,
             rows.map((row) => row.id),
           );
-          const blocks = yield* sql<{
-            run_id: string;
-            block_id: string;
-            state: RunNavigationEntry["blocks"][number]["state"];
-            freshness: RunNavigationEntry["blocks"][number]["freshness"];
-            report_status: "working" | "finished" | null;
-            engine_status: string | null;
-            worker_finished: 0 | 1;
-          }>`SELECT b.run_id,b.block_id,b.state,b.freshness,b.report_status,b.engine_status,b.worker_finished FROM run_blocks b JOIN runs r ON r.id=b.run_id WHERE r.archived_at IS NULL AND (b.invocation_id IS NOT NULL AND b.template_block_id IS NOT NULL OR EXISTS(SELECT 1 FROM flow_revision_blocks f WHERE f.flow_revision_id=r.flow_revision_id AND f.block_id=b.block_id)) ORDER BY b.rowid`;
+          const blocks = yield* readStatusBlocks(sql);
           const working = new Map(
             (yield* currentProgress(sql)).map((row) => [`${row.runId}/${row.blockId}`, row]),
           );
@@ -160,14 +153,10 @@ export function openRunNavigation(database: RunnerDatabase) {
           const reviewInT3 = new Set(
             blocks
               .filter((block) =>
-                awaitsReviewInT3({
-                  state: block.state,
-                  reportStatus: block.report_status,
-                  engineStatus: block.engine_status,
-                  workerFinished: block.worker_finished === 1,
-                  progressOverdue:
-                    working.get(`${block.run_id}/${block.block_id}`)?.overdue ?? false,
-                }),
+                reviewsInT3(
+                  block,
+                  working.get(`${block.run_id}/${block.block_id}`)?.overdue ?? false,
+                ),
               )
               .map((block) => block.run_id),
           );
@@ -268,14 +257,15 @@ export function openRunNavigation(database: RunnerDatabase) {
                 },
                 pendingWork: !!row.pending_work,
                 attention: {
-                  needsInput:
-                    active &&
-                    settlement === null &&
-                    (reviewInT3.has(row.id) ||
-                      matters.some((matter) => matter.presentation === "needs-input")),
-                  problem:
-                    (active && row.workspace_state === "failed") ||
-                    matters.some((matter) => matter.presentation === "problem"),
+                  ...runAttentionFlags(
+                    {
+                      lifecycle,
+                      settling: settlement !== null,
+                      workspaceFailed: row.workspace_state === "failed",
+                      reviewInT3: reviewInT3.has(row.id),
+                    },
+                    matters,
+                  ),
                   matters,
                 },
               };

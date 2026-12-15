@@ -41,7 +41,9 @@ const STATUS = {
 } as const;
 
 export function connectionDetails(paired: Paired, check: ConnectionCheck): ConnectionDetails {
-  const second = paired.origins[1];
+  const second = paired.origins
+    .map((origin) => new URL(origin).host)
+    .find((address) => address !== paired.server.address);
   return {
     host: paired.server.name,
     status:
@@ -52,7 +54,7 @@ export function connectionDetails(paired: Paired, check: ConnectionCheck): Conne
           : STATUS.unreachable,
     server: [
       { label: "Address", value: paired.server.address },
-      ...(second === undefined ? [] : [{ label: "Address 2", value: new URL(second).host }]),
+      ...(second === undefined ? [] : [{ label: "Address 2", value: second }]),
       { label: "Certificate", value: "Verified", verified: true as const },
       { label: "Version", value: check.version ?? UNKNOWN },
     ],

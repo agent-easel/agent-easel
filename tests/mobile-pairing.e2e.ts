@@ -3,15 +3,21 @@ import { openPhoneApp, phoneOnly, reinstallPhone } from "./support/mobile.ts";
 import { pairingTest as test } from "./support/phone-pairing.ts";
 
 const WAITING = "Waiting for approval…";
+const UNREACHABLE_ADDRESS = "https://127.0.0.1:1";
 
 test(
-  "a phone paired from a deep link waits for approval, lands on Inbox, stays paired and starts clean after reinstall",
-  { ...phoneOnly, timeout: 180_000 },
+  "a phone pairs through the second address, shows both addresses after relaunch and starts clean after reinstall",
+  { ...phoneOnly, timeout: 300_000 },
   async ({ app, device, platform, screen, pairingHost, openPairingLink }) => {
     await openPhoneApp(app, platform);
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 60_000 });
 
-    await openPairingLink(await pairingHost.newCode());
+    const link = new URL(await pairingHost.newCode());
+    const address = link.searchParams.get("address")!;
+    link.searchParams.delete("address");
+    link.searchParams.append("address", UNREACHABLE_ADDRESS);
+    link.searchParams.append("address", address);
+    await openPairingLink(link.toString());
     await expect(screen.getByText("Approve this phone on your computer")).toBeVisible();
     await expect(screen.getByText(WAITING)).toBeVisible();
     await expect(screen.getByText(/127\.0\.0\.1:\d+ · certificate verified/)).toBeVisible();
@@ -22,6 +28,14 @@ test(
     await openPhoneApp(app, platform);
     await expect(screen.getByText("Inbox").first()).toBeVisible();
     await expect(screen.getByText("Connect to AgentEasel")).toBeHidden();
+    await screen.getByRole("button", { name: "Settings" }).tap();
+    await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(screen.getByText(new URL(address).host, { exact: true }).first()).toBeVisible();
+    await expect(screen.getByText("Address 2", { exact: true })).toBeVisible();
+    await expect(
+      screen.getByText(new URL(UNREACHABLE_ADDRESS).host, { exact: true }),
+    ).toBeVisible();
+    await app.screenshot("connection-after-second-address");
 
     await reinstallPhone(device, platform);
     await openPhoneApp(app, platform);

@@ -6,7 +6,14 @@ import { canStartRun, startAvailableActions } from "../src/runs/start-availabili
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-const READY = { starting: false, flowId: "flow", prompt: "Fix it", images: 0, reachable: true };
+const READY = {
+  starting: false,
+  projectId: "project",
+  flowId: "flow",
+  prompt: "Fix it",
+  images: 0,
+  reachable: true,
+};
 
 test("a ready sheet can start only while the server is reachable", () => {
   // Arrange
@@ -25,6 +32,7 @@ test("an unready or busy sheet cannot start even when the server is reachable", 
   // Arrange
   const cases = [
     { ...READY, starting: true },
+    { ...READY, projectId: "" },
     { ...READY, flowId: "" },
     { ...READY, prompt: "   " },
     { ...READY, images: 9 },
@@ -34,7 +42,7 @@ test("an unready or busy sheet cannot start even when the server is reachable", 
   const answers = cases.map(canStartRun);
 
   // Assert
-  assert.deepEqual(answers, [false, false, false, false]);
+  assert.deepEqual(answers, [false, false, false, false, false]);
 });
 
 test("New Run in the header is disabled while unreachable and the other actions are untouched", () => {

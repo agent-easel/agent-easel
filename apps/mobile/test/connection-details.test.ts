@@ -45,6 +45,20 @@ test("a phone paired over one address has no second address row", () => {
   );
 });
 
+test("Connection lists the successful fallback address followed by the other address", () => {
+  // Arrange
+  const fallback = { ...paired, server: { ...paired.server, address: "studio-mac.local:4312" } };
+
+  // Act
+  const details = connectionDetails(fallback, { reachable: true, version: "0.32.0" });
+
+  // Assert
+  assert.deepEqual(details.server.slice(0, 2), [
+    { label: "Address", value: "studio-mac.local:4312" },
+    { label: "Address 2", value: "192.168.1.20:4312" },
+  ]);
+});
+
 test("an unreachable computer is shown as such, with the version not yet known", () => {
   // Act
   const details = connectionDetails(paired, { reachable: false, version: null });

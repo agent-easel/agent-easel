@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "vite-plus/test";
+import { clientAccessServerOperations } from "@agent-easel/contracts";
+import { test, vi } from "vite-plus/test";
+import { callPaired } from "../src/access/paired-client.ts";
 import { PairingSession } from "../src/access/pairing-session.ts";
 import { Host } from "./support/host.ts";
 import {
@@ -180,7 +182,7 @@ test("a certificate authority other than the pinned one stops pairing before the
 test("an unreachable address falls back to the next one the host advertises", async () => {
   // Arrange
   const host: Host = new Host().listen(LAN, PINNED, false).listen(TAILNET, PINNED).issueCode(TOKEN);
-  const { pairing } = session(host);
+  const { pairing, recheckOnce } = session(host);
 
   // Act
   pairing.submit(link([LAN, TAILNET]));
@@ -192,7 +194,42 @@ test("an unreachable address falls back to the next one the host advertises", as
     server: { name: "studio-mac.local", address: "studio-mac.local:4312" },
     label: "iPhone 17",
   });
-  assert.deepEqual((await host.stored())!.origins, [LAN, TAILNET]);
+  assert.deepEqual((await host.stored())!.origins, [TAILNET, LAN]);
+  host.decide("approved");
+  await recheckOnce();
+  const restored = session(host).pairing;
+  await restored.restore();
+  assert.equal(restored.state.step, "paired");
+  assert.deepEqual(restored.state.origins, [TAILNET, LAN]);
+});
+
+test("a legacy pairing tries its recorded working origin first after restart", async () => {
+  // Arrange
+  const host = new Host().listen(LAN, PINNED).listen(TAILNET, PINNED).issueCode(TOKEN);
+  const { pairing, recheckOnce } = session(host);
+  pairing.submit(link([LAN, TAILNET]));
+  await until(pairing, "waiting");
+  host.decide("approved");
+  await recheckOnce();
+  const record = JSON.parse((await host.stored())!.record);
+  record.server.address = "studio-mac.local:4312";
+  await host.updateRecord(JSON.stringify(record));
+  host.listen(LAN, PINNED, false);
+  const send = vi.spyOn(host, "send");
+  const restored = session(host).pairing;
+
+  // Act
+  await restored.restore();
+  await callPaired(host, clientAccessServerOperations.getProtocol, { credential: "none" });
+  await restored.verify();
+
+  // Assert
+  assert.equal(restored.state.step, "paired");
+  assert.deepEqual(restored.state.origins, [TAILNET, LAN]);
+  assert.deepEqual(
+    send.mock.calls.map(([request]) => request.origin),
+    [TAILNET, TAILNET],
+  );
 });
 
 test("when no address answers, Try again repeats the pairing once the computer is reachable", async () => {

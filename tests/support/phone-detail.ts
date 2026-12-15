@@ -15,10 +15,13 @@ interface DetailAddress {
   readonly runs: Readonly<Record<string, string>>;
   readonly photoPath: string;
   readonly photoDigest: string;
+  readonly projectId: string;
+  readonly switchedProjectId: string;
 }
 
 interface StartedRun {
   readonly id: string;
+  readonly flowName: string;
   readonly input: string;
   readonly digests: readonly string[];
 }
@@ -46,8 +49,16 @@ class PhoneDetailWorld extends PhoneHostWorld {
     return this.detail.photoDigest;
   }
 
+  get switchedProjectId(): string {
+    return this.detail.switchedProjectId;
+  }
+
   renameRun(key: string, title: string): Promise<void> {
     return this.control(`/rename/${key}`, { title });
+  }
+
+  answerQuestion(): Promise<void> {
+    return this.control("/answerQuestion", {});
   }
 
   runTitle(key: string) {
@@ -56,13 +67,17 @@ class PhoneDetailWorld extends PhoneHostWorld {
     return seed.title;
   }
 
-  async runTitled(title: string): Promise<StartedRun | undefined> {
-    const rows = await this.runRows();
+  async runTitled(
+    title: string,
+    projectId = this.detail.projectId,
+  ): Promise<StartedRun | undefined> {
+    const rows = await this.runRows(projectId);
     const row = rows.find((entry) => entry.task.title === title);
     if (!row) return undefined;
     const detail = await this.call<RunDetail>(`/api/runs/${row.id}`);
     return {
       id: detail.id,
+      flowName: detail.flowName,
       input: detail.input,
       digests: detail.images.map((image) => image.sha256),
     };
@@ -77,13 +92,8 @@ class PhoneDetailWorld extends PhoneHostWorld {
     return response.status;
   }
 
-  private async runRows(): Promise<readonly RunSummary[]> {
-    const catalog = await this.call<{ readonly projects: readonly { readonly id: string }[] }>(
-      "/api/projects",
-    );
-    const project = catalog.projects[0];
-    if (!project) throw new Error("The phone detail host has no Project.");
-    return this.call<readonly RunSummary[]>(`/api/runs?projectId=${project.id}`);
+  private runRows(projectId = this.detail.projectId): Promise<readonly RunSummary[]> {
+    return this.call<readonly RunSummary[]>(`/api/runs?projectId=${projectId}`);
   }
 }
 

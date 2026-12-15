@@ -322,7 +322,7 @@ export function NewRunScreen() {
         >
           {again === true ? "New Run again" : "New Run"}
         </Text>
-        <HeaderButton glyph="✓" filled enabled={!sheet.unreachable} onPress={start} />
+        <HeaderButton glyph="✓" filled enabled={sheet.canStart} onPress={start} />
       </View>
       <SheetBody sheet={sheet} again={again === true} />
     </View>

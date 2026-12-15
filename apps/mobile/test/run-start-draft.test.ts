@@ -3,6 +3,7 @@ import { test } from "vite-plus/test";
 import type { FlowDraft, RunImage } from "@agent-easel/contracts";
 import {
   openingChoice,
+  projectChoice,
   readyFlows,
   startAgainDraft,
   startSegments,
@@ -168,56 +169,91 @@ test("Start again hands back the prompt text without its image references", () =
 });
 
 const OFFER: StartOffer = {
+  flows: FLOWS,
   projects: [
     { id: "project-1", name: "agent-easel" },
     { id: "project-2", name: "other" },
   ],
   selectedProjectId: "project-2",
 };
-const CHOICES = readyFlows(FLOWS, "project-1");
 
 test("without a draft the sheet opens on the host's Project and its first ready Flow", () => {
   // Act
-  const opening = openingChoice(OFFER, CHOICES);
+  const opening = openingChoice({
+    ...OFFER,
+    flows: FLOWS.filter((flow) => flow.projectId !== null),
+  });
 
   // Assert
-  assert.deepEqual(opening, { projectId: "project-2", flowId: "global-ready" });
+  assert.deepEqual(opening, { projectId: "project-2", flowId: "other-project" });
 });
 
 test("a draft keeps its own Project and Flow while this host still offers them", () => {
   // Act
-  const opening = openingChoice(OFFER, CHOICES, draft());
-
-  // Assert
-  assert.deepEqual(opening, { projectId: "project-1", flowId: "global-ready" });
-});
-
-test("a draft whose Flow stopped being ready opens on another Flow of its Project", () => {
-  // Act
-  const opening = openingChoice(OFFER, readyFlows(FLOWS, "project-1").slice(1), draft());
+  const opening = openingChoice(OFFER, draft({ flowId: "project-ready" }));
 
   // Assert
   assert.deepEqual(opening, { projectId: "project-1", flowId: "project-ready" });
 });
 
+test("a draft whose Flow stopped being ready opens on another Flow of its Project", () => {
+  // Act
+  const opening = openingChoice(OFFER, draft({ flowId: "project-draft" }));
+
+  // Assert
+  assert.deepEqual(opening, { projectId: "project-1", flowId: "global-ready" });
+});
+
 test("a draft whose Project left this computer falls back to the host's defaults", () => {
   // Arrange
   const offer: StartOffer = {
-    projects: [{ id: "project-3", name: "moved" }],
-    selectedProjectId: null,
+    flows: FLOWS.filter((flow) => flow.projectId !== null),
+    projects: [{ id: "project-2", name: "other" }],
+    selectedProjectId: "unavailable",
   };
 
   // Act
-  const opening = openingChoice(offer, readyFlows(FLOWS, "project-1"), draft());
+  const opening = openingChoice(offer, draft({ flowId: "project-ready" }));
 
   // Assert
-  assert.deepEqual(opening, { projectId: "project-3", flowId: "global-ready" });
+  assert.deepEqual(opening, { projectId: "project-2", flowId: "other-project" });
 });
 
 test("with nothing to offer the sheet opens with no choice at all", () => {
   // Act
-  const opening = openingChoice({ projects: [], selectedProjectId: null }, []);
+  const opening = openingChoice({ projects: [], selectedProjectId: null, flows: [] });
 
   // Assert
   assert.deepEqual(opening, { projectId: "", flowId: "" });
+});
+
+test("switching Projects clears a Flow owned by the previous Project", () => {
+  // Arrange
+  const prior = openingChoice(OFFER, draft({ flowId: "project-ready" }));
+
+  // Act
+  const switched = projectChoice(OFFER, prior, "project-2");
+
+  // Assert
+  assert.deepEqual(switched, { projectId: "project-2", flowId: "" });
+  assert.deepEqual(projectChoice(OFFER, switched, "project-1"), {
+    projectId: "project-1",
+    flowId: "",
+  });
+});
+
+test("switching Projects retains a global Flow and ignores unavailable Projects", () => {
+  // Arrange
+  const prior = openingChoice(OFFER, draft());
+
+  // Act
+  const switched = projectChoice(OFFER, prior, "project-2");
+  const rejected = projectChoice(OFFER, prior, "unavailable");
+
+  // Assert
+  assert.deepEqual(switched, {
+    projectId: "project-2",
+    flowId: "global-ready",
+  });
+  assert.deepEqual(rejected, prior);
 });
