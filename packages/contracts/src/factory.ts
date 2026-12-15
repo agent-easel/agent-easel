@@ -52,4 +52,5 @@ export interface FactoryOperations extends FacadeOperations<
   /** The identity this Factory's data home was created with; it never changes. */
   getServerId(): Promise<Result<string>>;
   authenticateClient(credential: string): Promise<Result<FactoryClient>>;
+  disconnectClient(credential: string): Promise<Result<FactoryClient>>;
 }

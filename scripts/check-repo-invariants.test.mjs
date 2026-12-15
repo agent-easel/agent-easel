@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkMarkdownLinks, checkPackageInvariants } from "./check-repo-invariants.mjs";
+import {
+  checkMarkdownLinks,
+  checkPackageInvariants,
+  isWorkspaceManifest,
+} from "./check-repo-invariants.mjs";
 
 await test("accepts valid relative Markdown links and heading anchors", () => {
   // Arrange
@@ -49,6 +53,31 @@ await test("flags desktop version drift and non-exact dependency ranges", () => 
   assert.equal(issues.length, 2);
   assert.match(issues[0], /version mismatch/);
   assert.match(issues[1], /electron must use an exact version, found "\^35\.0\.0"/);
+});
+
+await test("workspace manifests follow the pnpm workspace globs", () => {
+  // Arrange
+  const workspace =
+    "packages:\n  - apps/*\n  - apps/mobile/Modules/*\n  - packages/*\nallowBuilds:\n  esbuild: true\n";
+  const paths = [
+    "package.json",
+    "apps/backend/package.json",
+    "apps/mobile/Modules/PlatformChrome/package.json",
+    "packages/contracts/package.json",
+    "apps/backend/test/package.json",
+    "tests/package.json",
+  ];
+
+  // Act
+  const manifests = paths.filter((path) => isWorkspaceManifest(path, workspace));
+
+  // Assert
+  assert.deepEqual(manifests, [
+    "package.json",
+    "apps/backend/package.json",
+    "apps/mobile/Modules/PlatformChrome/package.json",
+    "packages/contracts/package.json",
+  ]);
 });
 
 await test("rejects floating external ranges and tags but accepts exact versions and workspace links", () => {

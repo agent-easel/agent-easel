@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="glyph">
+<path id="canvas" d="M23.5 3H8.5C7.11929 3 6 4.11929 6 5.5V16.5C6 17.8807 7.11929 19 8.5 19H23.5C24.8807 19 26 17.8807 26 16.5V5.5C26 4.11929 24.8807 3 23.5 3Z" fill="#6366F1"/>
+<path id="link" d="M10.553 12.606L20.553 7.606L21.447 9.394L11.447 14.394L10.553 12.606Z" fill="#FAFAFA"/>
+<path id="step-1" d="M11 16.25C12.5188 16.25 13.75 15.0188 13.75 13.5C13.75 11.9812 12.5188 10.75 11 10.75C9.48122 10.75 8.25 11.9812 8.25 13.5C8.25 15.0188 9.48122 16.25 11 16.25Z" fill="#FAFAFA"/>
+<path id="step-2" d="M21 11.25C22.5188 11.25 23.75 10.0188 23.75 8.5C23.75 6.98122 22.5188 5.75 21 5.75C19.4812 5.75 18.25 6.98122 18.25 8.5C18.25 10.0188 19.4812 11.25 21 11.25Z" fill="#FAFAFA"/>
+<path id="leg-left" d="M10 21H13.5L10 29H6.5L10 21Z" fill="#FAFAFA"/>
+<path id="leg-right" d="M18.5 21H22L25.5 29H22L18.5 21Z" fill="#FAFAFA"/>
+</g>
+</svg>

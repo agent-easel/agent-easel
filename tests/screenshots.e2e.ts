@@ -154,3 +154,26 @@ test("capture the Flow editor's library and toolbar at 1280 px", async ({
   await browser.evaluate(settled);
   await app.screenshot("flow-editor-more-flow-actions");
 });
+
+test("capture Devices & access with the Pair a phone dialog at Figma R11s3's size", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/settings/devices");
+  const pair = screen.getByRole("button", "Pair a phone", { exact: true });
+  await expect(pair).toBeVisible();
+  await app.screenshot("settings-devices-pair-a-phone-row");
+
+  // Act
+  await pair.tap();
+
+  // Assert
+  const dialog = screen.getByRole("dialog", "Pair a phone");
+  await expect(dialog.getByRole("img", "Pairing code", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", "New code", { exact: true })).toBeEnabled();
+  await browser.evaluate(settled);
+  await app.screenshot("settings-devices-pair-a-phone-dialog");
+});

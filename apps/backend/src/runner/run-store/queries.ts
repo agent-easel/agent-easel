@@ -31,7 +31,7 @@ import { failure } from "../../result.ts";
 import { readRunDefinitions } from "./run-definitions.ts";
 import { readRunWorkspace } from "./workspace-read.ts";
 import { WORKTREE_REJECTED } from "../run-workspace.ts";
-import { attentionRows } from "./runner-attention.ts";
+import { attentionRows, detailStatusSummary } from "./runner-attention.ts";
 import { currentProgress } from "./current-report.ts";
 import type { DeliveryRecord, ResultRecord } from "./records.ts";
 import type { RunnerDatabase } from "./database.ts";
@@ -280,6 +280,7 @@ export function openRunQueries(database: RunnerDatabase) {
         >`SELECT r.*,t.project_id,t.title AS task_title FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.id=${id}`;
         if (!saved) return failure("not_found", "This Run does not exist.");
         const runRow: RunRow = { ...saved, definitions: yield* readRunDefinitions(sql, saved) };
+        const lifecycle = runLifecycle(runRow);
         const subflows = runRow.definitions.subflows?.length
           ? yield* readSubflowSummaries(sql, id)
           : undefined;
@@ -291,8 +292,15 @@ export function openRunQueries(database: RunnerDatabase) {
         const included = visible.length
           ? sql`OR b.invocation_id IN ${sql.in(visible)} AND b.template_block_id IS NOT NULL`
           : sql``;
-        const blocks =
-          yield* sql<BlockRow>`SELECT b.* FROM run_blocks b WHERE b.run_id=${id} AND (EXISTS(SELECT 1 FROM flow_revision_blocks f WHERE f.flow_revision_id=${saved.flow_revision_id} AND f.block_id=b.block_id) ${included}) ORDER BY b.rowid`;
+        const rootBlock = sql`EXISTS(SELECT 1 FROM flow_revision_blocks f WHERE f.flow_revision_id=${saved.flow_revision_id} AND f.block_id=b.block_id)`;
+        const visibleBlock = sql`(${rootBlock} ${included})`;
+        const statusBlocks = yield* sql<BlockRow & { visible: 0 | 1 }>`
+          SELECT b.*, ${visibleBlock} AS visible FROM run_blocks b
+          WHERE b.run_id=${id} AND (${visibleBlock}
+            OR ${Number(lifecycle === "active")} AND b.invocation_id IS NOT NULL AND b.template_block_id IS NOT NULL
+              AND b.state IN ('working', 'sent'))
+          ORDER BY b.rowid`;
+        const blocks = statusBlocks.filter((block) => block.visible === 1);
         const intents =
           yield* sql<IntentRow>`SELECT i.*,t.thread_id AS origin_thread_id,json_extract(i.target_json,'$.endingId') AS target_ending_id,s.ending_id AS subflow_ending_id,s.ending_name AS subflow_ending_name FROM operation_intents i LEFT JOIN run_thread_bindings t ON t.id=i.binding_id LEFT JOIN subflow_results s ON s.invocation_id=i.subflow_invocation_id WHERE i.run_id=${id} ORDER BY i.rowid`;
         // A Condition's selections grow with every arrival, so a Run read keeps only its latest
@@ -338,8 +346,7 @@ export function openRunQueries(database: RunnerDatabase) {
         const attention = yield* attentionRows(sql, id);
         const working = new Map((yield* currentProgress(sql, id)).map((row) => [row.blockId, row]));
         const { definitions } = runRow;
-        const lifecycle = runLifecycle(runRow);
-        return {
+        const result = {
           ok: true as const,
           value: {
             id: runRow.id,
@@ -401,6 +408,13 @@ export function openRunQueries(database: RunnerDatabase) {
             attention,
             intents: intents.map(runIntent),
             events: events.map(runEvent),
+          },
+        } satisfies Result<RunDetail>;
+        return {
+          ...result,
+          value: {
+            ...result.value,
+            statusSummary: detailStatusSummary(result.value, statusBlocks, working),
           },
         };
       }),

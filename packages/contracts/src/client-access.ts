@@ -1,12 +1,13 @@
 import { operation } from "./operation.ts";
 
-/** A desktop installation or one browser profile; the label is a display hint, never authority. */
-export type ClientKind = "desktop" | "browser";
+export type ClientKind = "desktop" | "browser" | "phone";
+export type ClientPlatform = "ios" | "android";
 export type ClientAccessStatus = "pending" | "approved" | "denied" | "revoked";
 export interface FactoryClient {
   readonly id: string;
   readonly label: string;
   readonly kind: ClientKind;
+  readonly platform?: ClientPlatform | null;
   readonly status: ClientAccessStatus;
   /** Shown on the requesting device and the host so the owner approves the right request. */
   readonly verificationCode: string;
@@ -14,10 +15,9 @@ export interface FactoryClient {
   readonly decidedAt: string | null;
   readonly lastSeenAt: string | null;
 }
-export interface RequestClientAccessInput {
-  readonly label: string;
-  readonly kind: ClientKind;
-}
+export type RequestClientAccessInput =
+  | { readonly label: string; readonly kind: "desktop" | "browser" }
+  | { readonly label: string; readonly kind: "phone"; readonly platform: ClientPlatform };
 /** The secret credential is returned exactly once, to the requesting client. */
 export interface ClientAccessGrant {
   readonly client: FactoryClient;
@@ -73,6 +73,24 @@ export interface RemoteAccessStatus {
   readonly problem: string | null;
 }
 
+export const PHONE_PAIRING_LINK = "agenteasel://pair";
+export const PHONE_PAIRING_LIFETIME_MS = 5 * 60_000;
+export interface PhonePairingPayload {
+  readonly addresses: readonly string[];
+  readonly fingerprint: string;
+  readonly token: string;
+}
+export interface PhonePairing {
+  readonly payload: string;
+  readonly address: string;
+  readonly expiresAt: string;
+}
+export interface RedeemPhonePairingInput {
+  readonly token: string;
+  readonly label: string;
+  readonly platform: ClientPlatform;
+}
+
 /** Operations implemented by the Factory facade. */
 export const clientAccessOperations = {
   requestClientAccess: operation<RequestClientAccessInput, ClientAccessGrant>()({
@@ -106,6 +124,10 @@ export const clientAccessOperations = {
 export const clientAccessServerOperations = {
   getProtocol: operation<never, ProtocolDescriptor>()({ method: "GET", path: "/api/protocol" }),
   getClientScope: operation<never, ClientScope>()({ method: "GET", path: "/api/client-access" }),
+  disconnectClient: operation<never, FactoryClient>()({
+    method: "POST",
+    path: "/api/client-access/disconnect",
+  }),
   getPublicCertificate: operation<never, string>()({
     method: "GET",
     path: "/factory-ca.pem",
@@ -124,5 +146,14 @@ export const clientAccessServerOperations = {
     method: "GET",
     path: "/api/host/remote-access/certificate",
     answer: "text",
+  }),
+  createPhonePairing: operation<never, PhonePairing>()({
+    method: "POST",
+    path: "/api/host/phone-pairing",
+  }),
+  redeemPhonePairing: operation<RedeemPhonePairingInput, ClientAccessGrant>()({
+    method: "POST",
+    path: "/api/client-access/phone-pairing",
+    body: "json",
   }),
 };

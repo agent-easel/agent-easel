@@ -53,6 +53,7 @@ import {
 import { listen, type Surface } from "./listener.ts";
 import { runtimeMcpHandler } from "./runtime-mcp.ts";
 import { remoteAccessController } from "./remote-listener.ts";
+import { phonePairingCodes } from "./phone-pairing.ts";
 import { serverUpdateRoutes, type ApplicationUpdates } from "./server-update-routes.ts";
 import { startLiveTransport, type LiveTransport } from "./live-transport.ts";
 import {
@@ -917,7 +918,14 @@ export async function startServer(config: Configuration, options: ServerOptions 
   try {
     // Refuses conflicting entries before the server binds.
     routes = routeTable({
-      ...accessRoutes(factory, protocol, remote, limiter, live),
+      ...accessRoutes(
+        factory,
+        protocol,
+        remote,
+        limiter,
+        live,
+        phonePairingCodes(() => options.clock?.currentTimeMillisUnsafe() ?? Date.now()),
+      ),
       ...apiRoutes(factory),
       ...serverUpdateRoutes(factory, protocol.application, options.applicationUpdates),
     });

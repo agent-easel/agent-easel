@@ -10,6 +10,7 @@ import {
   openIncompatibleApplicationSettings,
   openRemoteBrowser,
   openUpgradeReview,
+  readPairingCode,
   serverUpdateActions,
 } from "./support/remote-access.ts";
 
@@ -50,6 +51,47 @@ test("the host approves a pending device listed first, which clears the Devices 
   await expect(
     settingsSections(screen).getByRole("link", "Devices & access", { exact: true }),
   ).toBeVisible();
+});
+
+test("a phone scans the host's pairing code, waits as a phone app, is approved and then revoked", async ({
+  fixture,
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  const label = `Journey iPhone ${randomUUID().slice(0, 8)}`;
+  await browser.setViewport({ width: 1440, height: 900 });
+  await browser.clearCookies({ name: "fixture_remote" });
+  await app.open("/settings/devices");
+  await screen.getByRole("button", "Pair a phone", { exact: true }).tap();
+  const pairing = screen.getByRole("dialog", "Pair a phone");
+  await expect(pairing.getByRole("img", "Pairing code", { exact: true })).toBeVisible();
+  await expect(pairing).toContainText(/Code expires in [45]:\d{2} · single use/);
+  await expect(pairing).toContainText("certificate pinned in the code");
+  await browser.evaluate(
+    "Promise.all([...document.querySelectorAll('[role=dialog]')].flatMap((element) => element.getAnimations({ subtree: true })).map((animation) => animation.finished)).then(() => null)",
+  );
+  const payload = readPairingCode(await app.screenshot("host-pair-a-phone"));
+
+  // Act
+  await fixture.remoteAccess.redeemPhonePairing({ payload, label, platform: "ios" });
+  await pairing.getByRole("button", "Done", { exact: true }).tap();
+
+  // Assert
+  const devices = screen.getByRole("region", "Devices");
+  const waiting = devices.getByRole("group", `${label}, Waiting`, { exact: true });
+  await expect(waiting).toContainText(/Phone app · iOS · code \d{3} \d{3}/);
+  await app.screenshot("host-phone-waiting");
+  await waiting.getByRole("button", "Approve", { exact: true }).tap();
+  const approved = devices.getByRole("group", `${label}, Approved`, { exact: true });
+  await expect(approved).toContainText("Phone app · iOS");
+  await approved.getByRole("button", "Revoke…", { exact: true }).tap();
+  await screen
+    .getByRole("dialog", `Revoke “${label}”?`)
+    .getByRole("button", "Revoke", { exact: true })
+    .tap();
+  await expect(devices.getByRole("group", `${label}, Revoked`, { exact: true })).toBeVisible();
 });
 
 test("the host denies a pending device, which clears the Devices & access attention dot", async ({

@@ -67,6 +67,7 @@ export default defineConfig({
           "@agent-easel/frontend#typecheck",
           "@agent-easel/desktop#typecheck",
           "@agent-easel/landing#typecheck",
+          "@agent-easel/mobile#typecheck",
         ],
         cache: false,
       },

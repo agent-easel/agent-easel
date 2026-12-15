@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "platformchrome"],
+  "apple": {
+    "moduleName": "PlatformChrome"
+  },
+  "android": {
+    "namespace": ["app", "platformchrome"],
+    "cxxLibName": "PlatformChrome"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

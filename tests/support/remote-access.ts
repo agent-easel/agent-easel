@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { PNG } from "pngjs";
 import { expect, type Screen } from "e2e";
 import { fixtureHandles } from "./fixture/handle.ts";
 import { approvedBrowserPath, remoteBrowserPath } from "./fixture/seam.ts";
@@ -95,3 +98,12 @@ export async function openHostDevices(
 
 /** Opens `path` as a browser profile the host already approved, without an access request. */
 export const openApproved = (app: FixtureApp, path: string) => app.open(approvedBrowserPath(path));
+
+const jsQR = createRequire(import.meta.url)("jsqr") as (typeof import("jsqr"))["default"];
+
+export function readPairingCode(screenshotPath: string): string {
+  const image = PNG.sync.read(readFileSync(screenshotPath));
+  const code = jsQR(new Uint8ClampedArray(image.data), image.width, image.height);
+  if (!code) throw new Error(`No pairing code is readable in ${screenshotPath}`);
+  return code.data;
+}

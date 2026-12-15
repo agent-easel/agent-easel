@@ -1,7 +1,13 @@
 import { clientAccessServerOperations, operationPath } from "@agent-easel/contracts";
 import { MutationGate } from "@/client-gate";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
-import type { ClientAccessStatus, FactoryClient, RemoteAccessStatus } from "@agent-easel/contracts";
+import type {
+  ClientAccessStatus,
+  ClientKind,
+  ClientPlatform,
+  FactoryClient,
+  RemoteAccessStatus,
+} from "@agent-easel/contracts";
 import { CircleX, KeyRound, type LucideIcon } from "lucide-react";
 import { dayAndTime } from "../time-format.ts";
 import { Button } from "@/components/ui/button";
@@ -10,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "../api.ts";
 import { useRefreshSchedule } from "../refresh-schedule.ts";
 import { fieldAria } from "./field-state.ts";
+import { PairPhoneButton } from "./pair-phone-dialog.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsDetailRow, SettingsGroup, SettingsPage, SettingsRow } from "./settings-page.tsx";
 import { StatusBadge, type SettingKind } from "./status-badge.tsx";
@@ -204,6 +211,9 @@ function RemoteAccessGroup({
             }
           />
         )}
+        {fingerprint && addresses.length > 0 && (
+          <SettingsRow title="Phone app" control={<PairPhoneButton />} />
+        )}
       </SettingsGroup>
       {remote?.problem && (
         <ProblemCard
@@ -242,6 +252,18 @@ const deviceStatus = {
   ClientAccessStatus,
   { kind: SettingKind; label: string; icon?: LucideIcon }
 >;
+
+const deviceKind: Record<ClientKind, string> = {
+  desktop: "Desktop app",
+  browser: "Browser",
+  phone: "Phone app",
+};
+const devicePlatform: Record<ClientPlatform, string> = { ios: "iOS", android: "Android" };
+
+const deviceDescription = (client: FactoryClient) =>
+  client.platform
+    ? `${deviceKind[client.kind]} · ${devicePlatform[client.platform]}`
+    : deviceKind[client.kind];
 
 function deviceTime(client: FactoryClient) {
   if (client.status === "revoked" && client.decidedAt)
@@ -291,7 +313,7 @@ function DeviceList({
               }
               description={
                 <>
-                  {client.kind === "browser" ? "Browser" : "Desktop app"}
+                  {deviceDescription(client)}
                   {client.status === "pending" ? (
                     <>
                       {" "}

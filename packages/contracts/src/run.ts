@@ -582,6 +582,10 @@ export interface RunDetail extends RunSummary {
   readonly conditions: readonly ConditionSummary[];
   readonly joins: readonly JoinSummary[];
   readonly attention: readonly RunAttention[];
+  readonly statusSummary?: RunAttentionFlags & {
+    readonly reviewLink: string | null;
+    readonly working: boolean;
+  };
   readonly executions: readonly {
     readonly bindingId: string;
     readonly activationId: string | null;
@@ -708,11 +712,14 @@ export interface RunAttentionMatter {
   readonly blockName: string | null;
 }
 
-export interface RunAttentionSummary {
+export interface RunAttentionFlags {
   /** A pending Needs input matter, or an Agent Block that {@link awaitsReviewInT3}; never during
    * a confirmed Settle. */
   readonly needsInput: boolean;
   readonly problem: boolean;
+}
+
+export interface RunAttentionSummary extends RunAttentionFlags {
   readonly matters: readonly RunAttentionMatter[];
 }
 
@@ -731,6 +738,32 @@ export function attentionPresentation(kind: RunAttention["kind"]): RunAttentionP
     case "subflow-stop-unresolved":
       return "problem";
   }
+}
+
+export function runAttentionFlags(
+  status: {
+    readonly lifecycle: RunLifecycle;
+    readonly settling: boolean;
+    readonly workspaceFailed: boolean;
+    readonly reviewInT3: boolean;
+  },
+  pending: readonly Pick<RunAttention, "kind">[],
+): RunAttentionFlags {
+  const active = status.lifecycle === "active";
+  return {
+    needsInput:
+      active &&
+      !status.settling &&
+      (status.reviewInT3 ||
+        pending.some((matter) => attentionPresentation(matter.kind) === "needs-input")),
+    problem:
+      (active && status.workspaceFailed) ||
+      pending.some((matter) => attentionPresentation(matter.kind) === "problem"),
+  };
+}
+
+export function runBlockWorking(state: RunBlock["state"]): boolean {
+  return state === "working" || state === "sent";
 }
 
 /**

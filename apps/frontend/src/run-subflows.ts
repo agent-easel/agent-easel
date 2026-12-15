@@ -6,47 +6,12 @@ import type {
   SubflowInvocationPath,
   SubflowPlacementSummary,
 } from "@agent-easel/contracts";
+import { subflowRun } from "@agent-easel/domain-validation";
 import { api } from "./api.ts";
 import { selectExecutionTargets } from "./execution-focus.ts";
 import { placementKey } from "./subflow-preview.ts";
 
 const EMPTY_SELECTIONS: ReadonlyMap<string, SubflowInvocation> = new Map();
-
-function scopedRun(
-  run: RunDetail,
-  invocation: SubflowInvocation,
-  blocks: ReadonlyMap<string, RunBlock>,
-) {
-  const flow = run.definitions.subflows!.find((item) => item.id === invocation.flowId)!;
-  const id = (templateId: string) => blocks.get(templateId)?.blockId ?? templateId;
-  const graph = flow.graph;
-  return {
-    ...run,
-    input: invocation.input,
-    images: invocation.carriesStartImages ? run.images : [],
-    titleGeneration: null,
-    gateOpen: run.gateOpen && invocation.state === "active",
-    result: invocation.ending,
-    blocks: invocation.blocks,
-    definitions: {
-      ...run.definitions,
-      flow: {
-        ...flow,
-        graph: {
-          ...graph,
-          blocks: graph.blocks.map((block) => ({ ...block, id: id(block.id) })),
-          connections: graph.connections.map((wire) => ({
-            ...wire,
-            sourceBlockId: id(wire.sourceBlockId),
-            targetBlockId:
-              wire.targetEndingId === undefined ? id(wire.targetBlockId) : wire.targetBlockId,
-          })),
-          flowInput: { ...graph.flowInput, targetBlockIds: graph.flowInput.targetBlockIds.map(id) },
-        },
-      },
-    },
-  } satisfies RunDetail;
-}
 
 type Scope = {
   readonly run: RunDetail;
@@ -112,7 +77,7 @@ function indexRunSubflows(
         };
         const blocks = new Map(visible.blocks.map((inner) => [inner.templateBlockId!, inner]));
         visit(runtime.path, {
-          run: scopedRun(visibleRun, visible, blocks),
+          run: subflowRun(visibleRun, visible),
           blocks,
           invocation,
         });

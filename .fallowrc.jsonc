@@ -8,6 +8,12 @@
     // e2e journeys and the app server e2e.config.ts launches by path.
     "tests/*.e2e.ts",
     "tests/support/server.ts",
+    // The phone pairing journeys start this disposable host by path.
+    "tests/support/phone-pairing-host.ts",
+    // The Inbox journeys start this disposable seeded phone world by path.
+    "tests/support/phone-world-host.ts",
+    // The Run detail journeys start this disposable seeded Run-detail host by path.
+    "tests/support/phone-detail-host.ts",
     // Desktop: Electron loads the preload and utility-process entries by path, and
     // electron-builder reads its configuration file by name.
     "apps/desktop/src/backend-host.ts",
@@ -19,9 +25,12 @@
     "apps/frontend/public/appearance.js",
   ],
   // Vite serves apps/frontend/public at the site root, which fallow does not resolve.
-  "ignoreUnresolvedImports": ["/appearance.js"],
+  // `#nitro/*` is declared in each phone module's package.json imports and names the JavaScript
+  // spec Nitro writes into that module's nitrogen directory by `native:prepare`, so it resolves in
+  // a built checkout and in the app bundle, while a bare clone has the alias but not the target.
+  "ignoreUnresolvedImports": ["/appearance.js", "#nitro/*"],
   // System binaries invoked via child_process rather than npm packages.
-  "ignoreBinaries": ["chflags", "clang++", "tailscale"],
+  "ignoreBinaries": ["adb", "chflags", "clang++", "tailscale"],
   "rules": {
     // Treat every enabled advisory rule as an error, including direct `fallow` runs.
     "unused-dev-dependencies": "error",

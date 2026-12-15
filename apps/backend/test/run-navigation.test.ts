@@ -373,6 +373,14 @@ it("a pending native request in navigation carries the worker's pending request 
   expect(navigation.value[0]?.attention.matters).toMatchObject([
     { kind: "native-request", pendingRequestCount: 2, blockName: "Entry worker" },
   ]);
+  const pending = await f.getRun(worker.runId);
+  expect(pending).toMatchObject({ value: { statusSummary: { needsInput: true } } });
+
+  world.t3.threads.recordThreadFacts(worker.threadId, { pendingRequestCount: 0 });
+  const cleared = await observeFor("observe the answered request", world, worker.runId, (run) =>
+    run.attention.some((matter) => matter.kind === "native-request" && matter.settledAt !== null),
+  );
+  expect(cleared.statusSummary).toMatchObject({ needsInput: false, problem: false });
 });
 
 it("a Run whose worktree creation failed is a Problem in navigation without an attention matter", async (c) => {
@@ -391,12 +399,15 @@ it("a Run whose worktree creation failed is a Problem in navigation without an a
   const entry = navigation.value.find((run) => run.id === started.value.id);
   expect(entry?.lifecycle).toBe("active");
   expect(entry?.attention).toStrictEqual({ needsInput: false, problem: true, matters: [] });
+  expect(await f.getRun(started.value.id)).toMatchObject({
+    value: { statusSummary: { needsInput: false, problem: true } },
+  });
 });
 
 it("an Agent idle with a working report marks its Run Needs input in navigation without an attention matter", async (c) => {
   // Arrange
   const { f, world, input } = await prepared(c);
-  await workingReportedIdle(world, await workerAtWork(world, input));
+  const worker = await workingReportedIdle(world, await workerAtWork(world, input));
 
   // Act
   const navigation = await f.listRunNavigation();
@@ -408,6 +419,14 @@ it("an Agent idle with a working report marks its Run Needs input in navigation 
     problem: false,
     matters: [],
   });
+  const detail = await f.getRun(worker.runId);
+  assert(detail.ok);
+  expect(detail.value.statusSummary).toMatchObject({
+    needsInput: true,
+    problem: false,
+    reviewLink: detail.value.blocks[0]?.link,
+  });
+  expect(detail.value.statusSummary?.reviewLink).toBeTruthy();
 });
 
 it("an Agent with a working report and pending delegated work does not ask for input", async (c) => {

@@ -1,0 +1,26 @@
+diff --git a/src/buildOptions.ts b/src/buildOptions.ts
+index 48cbc3f..90a13c3 100644
+--- a/src/buildOptions.ts
++++ b/src/buildOptions.ts
+@@ -17,7 +17,7 @@ export function buildOptions(entry: string, options: BundleOptions): InputOption
+     plugins: [appPlugins(options.appPlugins, options.platform, mode), ...plugins, ...compiler, removeRuntimeImports()],
+     platform: 'neutral',
+     resolve: {
+-      conditionNames: ['nitro-ui'],
++      conditionNames: ['nitro-ui', 'factory-source'],
+       mainFields: ['module', 'main'],
+     },
+     transform: {
+diff --git a/src/dev.ts b/src/dev.ts
+index e64660a..4cb1e95 100644
+--- a/src/dev.ts
++++ b/src/dev.ts
+@@ -78,7 +78,7 @@ const startEngine = async (platform: BundlePlatform, bundle: BundleState) => {
+     ],
+     platform: 'neutral',
+     resolve: {
+-      conditionNames: ['nitro-ui'],
++      conditionNames: ['nitro-ui', 'factory-source'],
+       mainFields: ['module', 'main'],
+     },
+     onLog(level, log, handler) {

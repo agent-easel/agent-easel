@@ -5,6 +5,7 @@ import base from "./e2e.config.ts";
 // Keep model authentication out of the deterministic regression suite and MCP.
 const config: E2EConfig = {
   ...base,
+  targets: base.targets.filter((target) => target.name === "web"),
   output: ".e2e/explore",
   agents: {
     default: {
