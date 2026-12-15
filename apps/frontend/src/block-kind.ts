@@ -155,7 +155,7 @@ interface ReferenceCard {
  * What a block runs, in each screen's wording. Screens word it differently by design, so each
  * form is spelled out per kind here rather than derived from another.
  */
-export interface BlockReference {
+interface BlockReference {
   /** The Flow authoring canvas and its drag preview. */
   readonly card: ReferenceCard;
   /** The Execution canvas line under the block's name. */

@@ -23,7 +23,7 @@ import {
 } from "./revisioned-draft.ts";
 
 /** Studio's saved Triggers as one Trigger draft follows them, and the writes it sends. */
-export type TriggerDraftSource = Pick<
+type TriggerDraftSource = Pick<
   StudioDefinitions,
   "getSnapshot" | "subscribe" | "createTrigger" | "updateTrigger" | "getTrigger"
 >;
@@ -31,7 +31,7 @@ export type TriggerDraftSource = Pick<
 export type IntervalUnit = "minutes" | "hours";
 
 /** The form's fields; number fields keep the text typed until a save converts it. */
-export interface TriggerContent {
+interface TriggerContent {
   readonly name: string;
   readonly projectId: string;
   readonly flowId: string;

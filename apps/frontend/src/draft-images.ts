@@ -93,7 +93,7 @@ export const indexedDbImages: DraftImageStore = {
   },
 };
 
-export type ImageCandidate =
+type ImageCandidate =
   | { ok: true; data: Blob; sha256: string; name: string; mimeType: RunImageMimeType }
   | { ok: false; name: string; reason: string };
 

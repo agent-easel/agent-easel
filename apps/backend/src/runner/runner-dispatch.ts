@@ -12,10 +12,12 @@ import type { FactoryOperations } from "@agent-easel/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type { SendPayload, SendReference, T3Threads } from "../t3/threads.ts";
+import { isT3AuthorizationRequired } from "../t3/connection.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 import type { Delivery, Handoff, RunStore, ScheduledWait } from "./run-store/run-store.ts";
 import { intactPayload } from "../fingerprint.ts";
 import {
+  runConnected,
   runTarget,
   type BlockRow,
   type Checked,
@@ -78,7 +80,11 @@ export function openRunnerDispatch(
   ops: EffectOperations<FactoryOperations>,
   t3: T3Threads,
   checkAgent: RunnerOptions["checkAgent"],
-  observe: (run: RunRow, block: BlockRow, contextId: string | null) => Effect.Effect<void, unknown>,
+  observe: (
+    run: RunRow,
+    block: BlockRow,
+    snapshot: T3ContractSnapshot,
+  ) => Effect.Effect<void, unknown>,
   images: RunImages,
   scheduleWait: (wait: ScheduledWait) => Effect.Effect<void, unknown>,
 ) {
@@ -137,7 +143,7 @@ export function openRunnerDispatch(
       const strategy = launchStrategy(current.workspace, handoff.block_id);
       if (!strategy) return undefined;
       const previous = arrival.previousVisit;
-      if (previous && !(yield* previousVisitReleased(store, t3, current, previous)))
+      if (previous && !(yield* previousVisitReleased(store, t3, current, previous, handoff)))
         return undefined;
       return yield* store.handoffToActivation(current, handoff, previous, strategy);
     });
@@ -166,30 +172,29 @@ export function openRunnerDispatch(
       yield* store.acknowledgeSend(runRow, delivery, reference);
     });
   }
-  /** `snapshot` is the drive pass's: its context gates the work and its support answers decide it. */
   function dispatchIntent(runRow: RunRow, saved: Handoff | Delivery, snapshot: T3ContractSnapshot) {
     return Effect.gen(function* () {
       const { contextId, support } = snapshot;
       const launchRecovery = saved.kind === "launch" && saved.state !== "pending";
       if (!runRow.gate_open && !launchRecovery) return;
-      if (contextId !== saved.context_id) {
+      if (!contextId || !runConnected(runRow, snapshot)) {
         yield* store.noteUnresolved(
           saved,
-          "Authorization context changed or is unavailable; operation remains unresolved.",
+          "The Run's T3 Code environment is unavailable; operation remains unresolved.",
         );
         return;
       }
       if (saved.kind === "launch") {
-        yield* dispatchBlockLaunch(store, t3, images, runRow, saved, support);
+        yield* dispatchBlockLaunch(store, t3, images, runRow, saved, contextId, support);
         const block = yield* store.readBlock(runRow.id, saved.block_id);
         if (block?.thread_id && (yield* store.readRun(runRow.id))?.gate_open)
-          yield* observe(runRow, block, contextId);
+          yield* observe(runRow, block, snapshot);
         return;
       }
       const intent = saved.kind === "handoff" ? yield* prepareHandoff(runRow, saved) : saved;
       if (!intent) return;
       if (intent.kind === "launch") {
-        yield* dispatchBlockLaunch(store, t3, images, runRow, intent, support);
+        yield* dispatchBlockLaunch(store, t3, images, runRow, intent, contextId, support);
         return;
       }
       const checked = yield* verifyDispatch(runRow, intent, snapshot);
@@ -198,7 +203,7 @@ export function openRunnerDispatch(
         return;
       }
       const { payload, retryScope } = checked.value;
-      if (!(yield* reserveSend(runRow, intent, retryScope))) return;
+      if (!(yield* reserveSend(runRow, intent, contextId, retryScope))) return;
       return yield* recoverOperation(
         Effect.gen(function* () {
           const reference = yield* Effect.tryPromise({
@@ -208,24 +213,35 @@ export function openRunnerDispatch(
           yield* acknowledgeSend(runRow, intent, reference, payload);
           const block = yield* store.readBlock(runRow.id, intent.block_id);
           if (block && (yield* store.readRun(runRow.id))?.gate_open)
-            yield* observe(runRow, block, contextId);
+            yield* observe(runRow, block, snapshot);
         }),
-        (_error) =>
-          Effect.gen(function* () {
-            yield* store.noteUnresolved(intent, SEND_UNCERTAIN);
-          }),
+        (error) =>
+          intent.state === "pending" && isT3AuthorizationRequired(error)
+            ? Effect.asVoid(store.deferUnauthorizedDelivery(intent))
+            : store.noteUnresolved(intent, SEND_UNCERTAIN),
       );
     }).pipe(retriedNextPass);
   }
-  function reserveSend(runRow: RunRow, intent: Delivery, retryScope: string | null) {
+  function reserveSend(
+    runRow: RunRow,
+    intent: Delivery,
+    contextId: string,
+    retryScope: string | null,
+  ) {
     return Effect.gen(function* () {
       const release = yield* releaseAtReservation(store, t3, runRow, intent);
       if (release.state === "held") return false;
       if (release.state !== "ungated")
-        return yield* store.reserveDelivery(runRow, intent, retryScope, release.run.generation);
+        return yield* store.reserveDelivery(
+          runRow,
+          intent,
+          contextId,
+          retryScope,
+          release.run.generation,
+        );
       const generation = yield* recoveryDispatchGeneration(store, t3, runRow, intent);
       if (generation === null) return false;
-      return yield* store.reserveDelivery(runRow, intent, retryScope, generation);
+      return yield* store.reserveDelivery(runRow, intent, contextId, retryScope, generation);
     });
   }
   /** Stored payload, adapter support, replay scope, checkout and target must all hold before reservation. */

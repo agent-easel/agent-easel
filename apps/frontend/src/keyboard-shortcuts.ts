@@ -454,7 +454,7 @@ export function shortcutAriaKeys(binding: ShortcutBinding | null) {
 }
 
 /** One line of a shortcut group as the cheat sheet and the canvas shortcuts popover list it. */
-export type ShortcutEntry = {
+type ShortcutEntry = {
   readonly id: string;
   readonly label: string;
   readonly keys: readonly (string | undefined)[];

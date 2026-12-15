@@ -1,4 +1,6 @@
 import { expect, it } from "@effect/vitest";
+import { structured } from "../src/t3/connection.ts";
+import { readDelegatedSettlement } from "../src/t3/delegated-settlement.ts";
 import { settledWait, threadWire } from "./support/worker-thread-wire.ts";
 
 it("a settled delegated wait counts as finished when its result run names an earlier run", async (c) => {
@@ -23,7 +25,7 @@ it("a settled delegated wait counts as finished when its result run names an ear
       args: {
         threadId: "worker",
         runId: "latest-run",
-        timeoutMs: 0,
+        timeoutMs: 1,
         untilDelegatedWorkSettled: true,
       },
     },
@@ -59,6 +61,17 @@ it("a rolled-back delegated wait is terminal rather than unavailable completion 
     state: "settled",
     status: "rolled_back",
   });
+});
+
+it("a refused delegated wait keeps the problem available to the handoff", async () => {
+  // Arrange
+  const refused = async () => structured({ isError: true, content: null });
+
+  // Act
+  const evidence = await readDelegatedSettlement(refused, "worker", "latest-run");
+
+  // Assert
+  expect(evidence).toMatchObject({ state: "unknown", problem: "T3 Code tool returned isError" });
 });
 
 it("a delegated wait answered for another run is not completion evidence", async (c) => {

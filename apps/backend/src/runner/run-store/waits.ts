@@ -82,14 +82,6 @@ const addMilliseconds = (time: string, milliseconds: number) =>
 export function openRunWaits(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
 
-  /** Records a pending Handoff to a Wait as one arrival holding its message and origin. Counting
-   * starts when the Handoff was released: its Final result's release, or the Human answer or Wait
-   * forwarding that created it already released. The deadline is fixed here. `generation`, when
-   * given, is the snapshot at which the caller read the Final result released. Guards: owner,
-   * open gate, the Handoff's authorization context is live and that generation holds; the Handoff
-   * is still pending, so a repeated delivery attempt records no second arrival. A Handoff whose
-   * stored message cannot be verified fails the transition. Sets the Wait waiting, appends "Wait
-   * started" and advances the generation. Answers the arrival to schedule. */
   function handoffToWaitArrival(runRow: RunRow, handoff: Handoff, generation: number | undefined) {
     return database.mutate(
       runRow.id,

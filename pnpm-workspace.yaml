@@ -2,7 +2,6 @@ packages:
   - apps/*
   - apps/mobile/Modules/*
   - packages/*
-# Keep plugins on the Vite implementation bundled with Vite+.
 allowBuilds:
   fs-ext: true
   # The desktop bundler's platform binary check.
@@ -10,7 +9,11 @@ allowBuilds:
   # Windows installer tooling pulled in by electron-builder; macOS builds never run it.
   electron-winstaller: false
 overrides:
-  vite@*: npm:@voidzero-dev/vite-plus-core@8.3.8000
+  # Keep plugins on the Vite implementation bundled with Vite+.
+  vite@*: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  # The rolldown that vite-plus-core bundles, for plugins with a rolldown peer: their plugin types
+  # must match Vite's own. Change it together with the vite-plus-core version above.
+  rolldown: 1.4.0
   # GHSA-g3hv-75wg-m249: upgrade affected desktop build-tool dependencies only.
   app-builder-lib>minimatch: 11.0.4
   "@electron/universal>minimatch": 11.0.4

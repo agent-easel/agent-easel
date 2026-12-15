@@ -4,9 +4,11 @@ import { prepared, preparedServer } from "./support/prepared-runner.ts";
 import { launchedBlockId, nextThreadInterrupt } from "./support/run-worker.ts";
 import {
   archived,
+  expireAuthorizationAtStop,
   handoffFlow,
   humanReviewFlow,
   resultReleasedToHumanReview,
+  resultReleasedToSameWorker,
   resultReported,
   workerAtWork,
   workerFinal,
@@ -47,6 +49,54 @@ it("archiving a working Run requests interruption of its worker thread without w
   expect(result.value.blocks[0]?.state).toBe("stopped");
   await interrupt;
   expect(f.t3.threads.threadStops.map((stop) => stop.threadId)).toStrictEqual(["thread-1"]);
+});
+
+it("an Archive interrupt rejected for expired authorization is not sent again after reauthorization", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  const rejected = expireAuthorizationAtStop(t3);
+  assert((await f.archiveRun(worker.runId)).ok);
+  await rejected;
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  expect(t3.threads.threadStops).toStrictEqual([]);
+  const run = await f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("archived");
+});
+
+it("a send rejected for expired authorization after Archive is cancelled without its payload", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, { revisit: true });
+  const worker = await workerAtWork(world, input);
+  t3.threads.beforeSend = async () => {
+    delete t3.threads.beforeSend;
+    assert((await f.archiveRun(worker.runId)).ok);
+    t3.connection.authorized = false;
+    t3.connection.requireConnection("The grant expired.");
+  };
+  await resultReported(world, worker);
+  await resultReleasedToSameWorker(world, worker);
+  assert((await f.reconcileRuns()).ok);
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  const run = await f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("archived");
+  expect(run.value.intents.filter((intent) => intent.kind === "send")).toMatchObject([
+    { state: "cancelled", payloadRetained: false },
+  ]);
+  expect(t3.threads.sends.size).toBe(0);
 });
 
 it("archiving cancels a pending Human occurrence and settles its attention", async (c) => {

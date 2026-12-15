@@ -179,7 +179,7 @@ export function pendingHandoff(
     const held = yield* guardsHold(sql, ownerToken, runId, {
       owner: true,
       gateOpen: true,
-      liveContext: handoff.context_id,
+      liveEnvironment: true,
       ...(generation === undefined ? {} : { generation }),
     });
     const [pending] =
@@ -188,10 +188,6 @@ export function pendingHandoff(
   });
 }
 
-/** The pending Handoff a Human occurrence or Wait arrival is recorded from, with its stored
- * message, once the guards hold: owner, open gate, the Handoff's authorization context is live and
- * `generation` (a source release the caller read), when given, holds. Undefined when a guard fails
- * or the Handoff is no longer pending; a message that cannot be verified fails. */
 export function arrivingHandoff(
   sql: SqlClient.SqlClient,
   ownerToken: string,

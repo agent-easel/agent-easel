@@ -38,7 +38,7 @@ export function problemHeadline(problem: Pick<TriggerProblem, "code">) {
 }
 
 /** The settings a review describes, whether saved or proposed. */
-export interface ReviewedSettings {
+interface ReviewedSettings {
   readonly projectId: string;
   readonly flowId: string;
   readonly schedule: TriggerSchedule;

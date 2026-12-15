@@ -412,7 +412,7 @@ it("after restart a held ending reaches Finish once its worker's completed turn 
   expect(run.value.events.find((event) => event.kind === "run-settled")?.causeId).toBe("finish");
 });
 
-it("restarting under a replaced T3 Code authorization leaves an in-progress Finish settlement unresolved without another Stop", async (c) => {
+it("restarting after reauthorizing T3 Code completes an in-progress Finish without repeating Stop", async (c) => {
   // Arrange
   const f = await prepared(c, racingEndingsFlow);
   const [first, second] = await twoWorkersStarted(f.world, f.input);
@@ -420,6 +420,7 @@ it("restarting under a replaced T3 Code authorization leaves an in-progress Fini
   const reached = await endingReached(f.world, first.runId);
   expect(reached.settlement?.state).toBe("stopping");
   await f.f.close();
+  allTurnsEnd(f.world, second);
   f.t3.connection.approve("replacement-grant");
   const stops = [...f.t3.threads.threadStops];
 
@@ -430,23 +431,12 @@ it("restarting under a replaced T3 Code authorization leaves an in-progress Fini
   const run = await reopened.getRun(first.runId);
   assert(run.ok);
   expect(run.value).toMatchObject({
-    lifecycle: "active",
+    lifecycle: "settled",
     gateOpen: false,
     result: reached.result,
-    settlement: {
-      state: "unresolved",
-      workers: expect.arrayContaining([
-        expect.objectContaining({
-          threadId: second.threadId,
-          problem: "The T3 Code connection is unavailable or its authorization changed.",
-          stopOutcome: "acknowledged",
-        }),
-      ]),
-    },
+    settlement: null,
   });
-  expect(
-    run.value.attention.filter((matter) => matter.settledAt === null).map((m) => m.kind),
-  ).toStrictEqual(["settlement-unresolved"]);
+  expect(run.value.attention.filter((matter) => matter.settledAt === null)).toStrictEqual([]);
   expect(run.value.events.filter((event) => event.kind === "settlement-requested")).toHaveLength(1);
   expect(f.t3.threads.threadStops).toStrictEqual(stops);
 });

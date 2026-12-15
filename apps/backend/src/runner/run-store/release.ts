@@ -4,6 +4,7 @@ import type { RunRow } from "../runner-types.ts";
 import { now } from "../../time.ts";
 import { guardsHold } from "./guards.ts";
 import type { RunnerDatabase } from "./database.ts";
+import type { Delivery, Handoff } from "./records.ts";
 import { writeBlockState } from "./blocks.ts";
 import { resultBinding } from "./handoffs.ts";
 import { appendTimelineEvent } from "./steps.ts";
@@ -37,10 +38,9 @@ function directSourceReleased(sql: SqlClient.SqlClient, runId: string, source: H
   return Effect.map(recorded, (rows) => rows.length > 0);
 }
 
-/** A Final result version is released once its release record exists under the Run's context. */
-function resultReleased(sql: SqlClient.SqlClient, contextId: string, reportId: string) {
+function resultReleased(sql: SqlClient.SqlClient, reportId: string) {
   return Effect.map(
-    sql`SELECT report_id FROM result_releases WHERE report_id=${reportId} AND context_id=${contextId}`,
+    sql`SELECT report_id FROM result_releases WHERE report_id=${reportId}`,
     (rows) => rows.length > 0,
   );
 }
@@ -99,36 +99,29 @@ function forwardContinuationResponse(
  */
 export function openRunRelease(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
+  const releaseGuards = (sql: SqlClient.SqlClient, run: RunRow) =>
+    guardsHold(sql, ownerToken, run.id, {
+      owner: true,
+      notArchived: true,
+      liveEnvironment: true,
+      gateOpen: true,
+      generation: run.generation,
+    });
 
-  /** What releasing Final result version `reportId` waits for, under `run`'s authorization context. */
-  const releaseWait = (run: RunRow, reportId: string) =>
+  const releaseWait = (reportId: string) =>
     database.transaction((sql) =>
       Effect.gen(function* (): Effect.fn.Return<ReleaseWait, unknown> {
         const source = yield* releaseSource(sql, reportId);
         if (!source?.thread_id) return { released: false, sourceThreadId: null };
-        if (yield* resultReleased(sql, run.context_id, reportId)) return { released: true };
+        if (yield* resultReleased(sql, reportId)) return { released: true };
         return { released: false, sourceThreadId: source.current ? source.thread_id : null };
       }),
     );
 
-  /** Releases Final result version `reportId` once; the caller read its source worker thread
-   * finished at `run`, the snapshot the release is stamped with. Guards: owner, not Archived, live
-   * authorization context, open gate and `run`'s generation (a report accepted since may have
-   * replaced the version); the version is still its activation's newest Final result and no
-   * execution failure is pending on the Block. It records the release, marks the version
-   * completion-eligible and appends "Handoff released" for each of its Handoffs, and does not
-   * advance the generation. Answers whether this call released it. */
   function releaseFinalResult(run: RunRow, reportId: string) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
-        const held = yield* guardsHold(sql, ownerToken, run.id, {
-          owner: true,
-          notArchived: true,
-          liveContext: run.context_id,
-          gateOpen: true,
-          generation: run.generation,
-        });
-        if (!held) return false;
+        if (!(yield* releaseGuards(sql, run))) return false;
         if (!(yield* releaseSource(sql, reportId))?.current) return false;
         const failed =
           yield* sql`SELECT a.id FROM run_attention a JOIN runtime_reports r ON r.run_id=a.run_id AND r.block_id=a.block_id WHERE r.id=${reportId} AND a.kind='execution-failed' AND a.settled_at IS NULL`;
@@ -138,6 +131,8 @@ export function openRunRelease(database: RunnerDatabase) {
           yield* sql`INSERT INTO result_releases(report_id,activation_id,generation,context_id,released_at) SELECT id,activation_id,${run.generation},${run.context_id},${time} FROM runtime_reports WHERE id=${reportId} ON CONFLICT DO NOTHING RETURNING report_id`;
         if (!rows.length) return false;
         yield* sql`UPDATE runtime_reports SET completion_eligible_at=COALESCE(completion_eligible_at,${time}) WHERE id=${reportId}`;
+        yield* sql`UPDATE operation_intents SET problem=NULL WHERE report_id=${reportId}
+          AND kind='handoff' AND state='pending' AND problem IS NOT NULL`;
         yield* forwardContinuationResponse(sql, run.id, reportId, time);
         const handoffs = yield* sql<{
           id: string;
@@ -159,6 +154,19 @@ export function openRunRelease(database: RunnerDatabase) {
   return {
     releaseWait,
     releaseFinalResult,
+    setWaitProblem: (run: RunRow, intent: Handoff | Delivery, problem: string | null) =>
+      database.mutate(
+        run.id,
+        (sql) =>
+          Effect.gen(function* () {
+            if (!(yield* releaseGuards(sql, run))) return false;
+            const changed = yield* sql`UPDATE operation_intents SET problem=${problem}
+              WHERE id=${intent.id} AND run_id=${run.id} AND kind=${intent.kind}
+              AND state='pending' AND problem IS ${intent.problem} RETURNING id`;
+            return changed.length > 0;
+          }),
+        (changed) => changed,
+      ),
     /** Whether the Human answer, Wait forwarding, Condition selection or pass-through behind a
      * Handoff or its delivery is recorded, read at Handoff preparation and again at reservation. */
     directSourceReleased: (runId: string, source: HandoffSource) =>

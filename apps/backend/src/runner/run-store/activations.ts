@@ -141,12 +141,6 @@ export function openRunActivations(database: RunnerDatabase) {
       }),
     );
 
-  /** Turns a released Handoff to an Agent Block into a new Block activation, delivered by a launch
-   * on a first visit or by a send to the worker thread of `previousVisit` on a revisit. `current`
-   * is the snapshot the caller read the release and the recipient at. Guards: owner, not Archived,
-   * live authorization context, open gate and `current`'s generation; the Handoff is still
-   * pending. A Handoff whose stored message cannot be verified fails the transition. Advances the
-   * generation and answers the delivery. */
   function handoffToActivation(
     current: RunRow,
     handoff: Handoff,
@@ -206,7 +200,7 @@ export function openRunActivations(database: RunnerDatabase) {
               )
             : launched,
         );
-        yield* sql`UPDATE operation_intents SET kind=${kind},payload_json=${body},fingerprint=${fingerprint(body)} WHERE id=${handoff.id} AND kind='handoff' AND state='pending'`;
+        yield* sql`UPDATE operation_intents SET kind=${kind},payload_json=${body},fingerprint=${fingerprint(body)},problem=NULL WHERE id=${handoff.id} AND kind='handoff' AND state='pending'`;
         yield* clearSpentArrivalMessages(sql, current.id);
         yield* advanceGeneration(sql, current.id);
         const [delivery] =
@@ -216,12 +210,6 @@ export function openRunActivations(database: RunnerDatabase) {
     );
   }
 
-  /** Turns a Handoff to a Human step into a Human occurrence that appears with its attention.
-   * `generation`, when given, is the snapshot at which the caller read its Final result released.
-   * Guards: owner, open gate, the Handoff's authorization context is live and that generation
-   * holds; the Handoff is still pending. A Handoff whose stored context cannot be verified fails
-   * the transition. Sets the Human step waiting, appends "Human waiting" and advances the
-   * generation. */
   function handoffToHumanOccurrence(
     runRow: RunRow,
     handoff: Handoff,

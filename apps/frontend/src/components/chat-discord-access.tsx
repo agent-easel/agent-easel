@@ -33,7 +33,7 @@ interface ChannelDraft {
   readonly projectIds: readonly string[];
 }
 
-export interface AccessDraft {
+interface AccessDraft {
   /** Comma-separated user IDs as typed; one ID per line is accepted too. */
   readonly users: string;
   readonly bots: string;

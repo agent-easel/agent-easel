@@ -17,6 +17,13 @@ export type T3Endpoint = Pick<T3Target, "endpoint">;
 export type T3EnvironmentTarget = Pick<T3Target, "endpoint" | "environmentId">;
 export type T3ProjectTarget = Pick<T3Target, "endpoint" | "environmentId" | "workspaceRoot">;
 
+export function sameT3Environment(
+  current: T3EnvironmentTarget | null,
+  target: T3EnvironmentTarget,
+) {
+  return current?.endpoint === target.endpoint && current.environmentId === target.environmentId;
+}
+
 /**
  * Why one T3 call failed. `unavailable`: T3 could not be reached or answered with a server error,
  * a timeout or no reply, so an action's outcome is uncertain. `authorization-required`: T3 rejected
@@ -39,6 +46,8 @@ export class T3Failure extends Error {
 }
 export const isT3Refusal = (error: unknown) =>
   error instanceof T3Failure && error.kind === "refused";
+export const isT3AuthorizationRequired = (error: unknown) =>
+  error instanceof T3Failure && error.kind === "authorization-required";
 
 /**
  * `approval-pending`: an approval attempt waits for consent in the backend host's browser;

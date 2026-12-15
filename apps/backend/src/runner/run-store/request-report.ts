@@ -33,14 +33,6 @@ export type RequestReportSettlement = {
 export function openRunRequestReport(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
 
-  /** Accepts a Request report: a send delivery to the Block's idle worker thread, linked to the
-   * requested run and to its pending missing-report Problem. A link already recorded for that run
-   * answers accepted. Guards: owner, not Archived, `current`'s authorization context is live and
-   * the gate is open; then the Block's run is still the completed one on that thread, its
-   * activation is still its latest and has no result, and no Handoff or delivery is unresolved on
-   * the Block. These facts, not the Run generation, guard the request: a periodic observation that
-   * found the worker unchanged advances the generation during the caller's T3 check. Appends
-   * "report recovery requested" and advances the generation. */
   function acceptRequestReport(current: RunRow, request: RequestReport) {
     const { blockId, threadId, executionId } = request;
     return database.mutate(current.id, (sql) =>
@@ -48,8 +40,11 @@ export function openRunRequestReport(database: RunnerDatabase) {
         const existing =
           yield* sql`SELECT intent_id FROM report_recoveries WHERE run_id=${current.id} AND block_id=${blockId} AND source_execution_id=${executionId}`;
         if (existing.length) return { ok: true as const, value: undefined };
-        if (!(yield* database.runHeldUnderContext(sql, current, true)))
-          return failure("conflict", "The Run is stopped, closed, or its authorization changed.");
+        if (!(yield* database.runHeldInEnvironment(sql, current, true)))
+          return failure(
+            "conflict",
+            "The Run is stopped, closed, or its T3 Code environment is unavailable.",
+          );
         const eligible =
           yield* sql`SELECT r.id FROM runs r JOIN run_blocks b ON b.run_id=r.id JOIN run_executions e ON e.run_id=r.id AND e.block_id=b.block_id AND e.execution_id=b.execution_id
         WHERE r.id=${current.id} AND b.block_id=${blockId} AND b.execution_id=${executionId} AND e.engine_status='completed' AND e.thread_id=${threadId}
@@ -103,10 +98,6 @@ export function openRunRequestReport(database: RunnerDatabase) {
     );
   }
 
-  /** Settles Request report links whose recovery chain ended in a report, with their missing-report
-   * Problems and the Blocks' rejection diagnostics. `generation` is the Run detail snapshot the
-   * chains were followed in. Guards: owner, not Archived, `current`'s authorization context is
-   * live, the gate is open and that generation holds. Advances the generation. */
   const settleRequestReportLinks = (
     current: RunRow,
     generation: number,
@@ -117,7 +108,7 @@ export function openRunRequestReport(database: RunnerDatabase) {
         const held = yield* guardsHold(sql, ownerToken, current.id, {
           owner: true,
           notArchived: true,
-          liveContext: current.context_id,
+          liveEnvironment: true,
           gateOpen: true,
           generation,
         });

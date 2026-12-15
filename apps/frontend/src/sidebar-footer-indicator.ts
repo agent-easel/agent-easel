@@ -7,7 +7,7 @@ import type { reportingSummary } from "./reporting-state.tsx";
 import type { FactoryConnectionNotice } from "./client-gate.tsx";
 import { clockTimeWithSeconds } from "./time-format.ts";
 
-export interface SidebarFooterState {
+interface SidebarFooterState {
   readonly factory: FactoryConnectionNotice | null;
   readonly presentation: ConnectionPresentation;
   readonly reporting: ReturnType<typeof reportingSummary>;

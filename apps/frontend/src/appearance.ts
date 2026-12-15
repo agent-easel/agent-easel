@@ -30,7 +30,7 @@ function recolor(change: () => void) {
   change();
   syncThemeColor();
   // Reading layout commits the new colors before transitions are allowed again.
-  void root.offsetHeight;
+  root.getBoundingClientRect();
   delete root.dataset.appearanceChanging;
 }
 

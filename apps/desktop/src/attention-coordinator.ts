@@ -60,7 +60,7 @@ export type ShowOutcome = { readonly kind: "accepted" } | { readonly kind: "fail
  * One committed navigation state from the coordinator's own subscription while it is ready.
  * `fresh` marks the first state after a new snapshot, which runs catch-up.
  */
-export interface AttentionDelivery {
+interface AttentionDelivery {
   readonly fresh: boolean;
   readonly rows: readonly RunNavigationEntry[];
 }

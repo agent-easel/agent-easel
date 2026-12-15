@@ -268,8 +268,7 @@ function writeSaved(server: string, saved: SavedDrafts) {
   }
 }
 
-function withoutSubmission({ submission, ...editable }: SavedRunDraft): SavedRunDraft {
-  void submission;
+function withoutSubmission({ submission: _submission, ...editable }: SavedRunDraft): SavedRunDraft {
   return editable;
 }
 

@@ -17,6 +17,6 @@
   "dependencies": {
     "@agent-easel/contracts": "workspace:*",
     "@agent-easel/domain-validation": "workspace:*",
-    "elkjs": "0.12.1"
+    "elkjs": "0.12.2"
   }
 }

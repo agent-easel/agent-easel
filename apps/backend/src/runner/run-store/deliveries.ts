@@ -15,6 +15,7 @@ import { baselineWorkerTitle } from "./worker-titles.ts";
 
 /** A send's worker turn holds its Block until an observation sees the turn's run. */
 const UNOBSERVED_WORKER_HOLD = "Worker thread not observed yet.";
+export const DELIVERY_AUTHORIZATION_REQUIRED = "Waiting for T3 Code authorization.";
 
 /** What T3 answered for an acknowledged send; stored as given. */
 type SendAcknowledgement = {
@@ -118,29 +119,65 @@ export function openRunDeliveries(database: RunnerDatabase) {
     );
   }
 
-  /** Reserves `delivery` before its one T3 request. Guards: its state is unchanged since the
-   * caller's read, the generation (when given, a source release the caller read) holds, the gate
-   * is open, the project is available at the Run's checkout, the delivery's authorization context
-   * is live, this backend owns the database, a pending Request report send is still eligible, and
-   * no other delivery of the Run is reserved. Advances the generation when it reserves. */
+  function deferUnauthorizedDelivery(delivery: Delivery) {
+    return mutate(
+      delivery.run_id,
+      (sql) =>
+        Effect.gen(function* () {
+          const time = yield* now;
+          const [cutoff] = yield* sql<{
+            problem: string;
+          }>`SELECT CASE WHEN r.archived_at IS NOT NULL
+              THEN 'cancelled-on-Archive' ELSE 'cancelled-on-Subflow-Finish' END AS problem
+            FROM runs r WHERE r.id=${delivery.run_id} AND (r.archived_at IS NOT NULL OR EXISTS(
+              SELECT 1 FROM run_blocks b JOIN subflow_invocations i ON i.id=b.invocation_id
+              WHERE b.run_id=r.id AND b.block_id=${delivery.block_id} AND i.state<>'active'))`;
+          const changed = cutoff
+            ? yield* sql`UPDATE operation_intents
+              SET state='cancelled',payload_json=NULL,reserved_by=NULL,reserved_at=NULL,problem=${cutoff.problem},reconciled_at=${time}
+              WHERE id=${delivery.id} AND state='reserved' AND reserved_by=${owner.token} RETURNING id`
+            : yield* sql`UPDATE operation_intents
+              SET state='pending',reserved_by=NULL,reserved_at=NULL,problem=${DELIVERY_AUTHORIZATION_REQUIRED},reconciled_at=${time}
+              WHERE id=${delivery.id} AND state='reserved' AND reserved_by=${owner.token} RETURNING id`;
+          if (!changed.length) return false;
+          if (cutoff)
+            yield* appendTimelineEvent(sql, {
+              kind: "operation-cancelled",
+              runId: delivery.run_id,
+              blockId: delivery.block_id,
+              intentId: delivery.id,
+              observedAt: time,
+            });
+          yield* advanceGeneration(sql, delivery.run_id);
+          return true;
+        }),
+      Boolean,
+    );
+  }
+
   function reserveDelivery(
     runRow: RunRow,
     delivery: Delivery,
+    contextId: string,
     retryScope: string | null,
     releaseGeneration?: number,
   ) {
     return mutate(runRow.id, (sql) =>
       Effect.gen(function* () {
+        const held = yield* guardsHold(sql, owner.token, runRow.id, {
+          owner: true,
+          gateOpen: true,
+          liveEnvironment: true,
+          liveContext: contextId,
+        });
+        if (!held) return false;
         const changed =
           yield* sql`UPDATE operation_intents SET state='reserved',reserved_by=${owner.token},reserved_at=${yield* now},retry_scope=${delivery.state === "pending" ? retryScope : delivery.retry_scope},problem=NULL,recovery_attempt=${delivery.state === "pending" ? 0 : delivery.recovery_attempt},recovery_not_before=${delivery.state === "pending" ? null : delivery.recovery_not_before}
         WHERE id=${delivery.id} AND state=${delivery.state}
         AND (${releaseGeneration ?? null} IS NULL OR EXISTS(SELECT 1 FROM runs WHERE id=${runRow.id} AND generation=${releaseGeneration ?? null}))
-        AND EXISTS(SELECT 1 FROM runs WHERE id=${runRow.id} AND gate_open=1)
         AND NOT EXISTS(SELECT 1 FROM run_blocks b JOIN subflow_invocations i ON i.id=b.invocation_id
           WHERE b.run_id=${runRow.id} AND b.block_id=${delivery.block_id} AND i.state<>'active')
         AND EXISTS(SELECT 1 FROM projects WHERE id=${runRow.project_id} AND workspace_root=${runRow.workspace_root} AND availability='available')
-        AND EXISTS(SELECT 1 FROM t3_connection WHERE context_id=${delivery.context_id})
-        AND EXISTS(SELECT 1 FROM runner_owner WHERE token=${owner.token})
         AND (${delivery.cause.startsWith("recovery:") && delivery.state === "pending" ? 1 : 0}=0 OR EXISTS(
           SELECT 1 FROM report_recoveries rr JOIN run_executions e ON e.run_id=rr.run_id AND e.block_id=rr.block_id AND e.execution_id=rr.source_execution_id
           JOIN run_blocks b ON b.run_id=rr.run_id AND b.block_id=rr.block_id
@@ -203,11 +240,6 @@ export function openRunDeliveries(database: RunnerDatabase) {
     );
   }
 
-  /** Binds the worker a reserved or uncertain launch started, from T3's reply or a matching
-   * launch search. An incomplete reference fails the transition. Guards: owner, not Archived and
-   * live authorization context; the launch still holds its payload. Records the worker binding and
-   * its work period, sets the Block working, acknowledges the launch, advances the generation and
-   * appends "launch acknowledged". */
   function bindLaunchedWorker(runRow: RunRow, delivery: Delivery, reference: LaunchedWorker) {
     return mutate(runRow.id, (sql) =>
       Effect.gen(function* () {
@@ -216,7 +248,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
         const held = yield* guardsHold(sql, owner.token, runRow.id, {
           owner: true,
           notArchived: true,
-          liveContext: runRow.context_id,
+          liveEnvironment: true,
         });
         if (!held) return;
         const [reserved] = yield* sql<{
@@ -274,9 +306,6 @@ export function openRunDeliveries(database: RunnerDatabase) {
     );
   }
 
-  /** A launch that cannot happen cancels it and is a Block error. Without the Run worktree, no
-   * other Flow-input worker launches. Guards: owner, not Archived and live authorization context;
-   * the launch is not yet acknowledged or cancelled. Advances the generation when it cancels. */
   function failLaunch(
     runRow: RunRow,
     delivery: Delivery,
@@ -287,7 +316,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
         const held = yield* guardsHold(sql, owner.token, runRow.id, {
           owner: true,
           notArchived: true,
-          liveContext: runRow.context_id,
+          liveEnvironment: true,
         });
         if (!held) return;
         const time = yield* now;
@@ -381,6 +410,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
     runsToReconcile,
     dispatchable,
     noteUnresolved,
+    deferUnauthorizedDelivery,
     launchTitleHeld: (runId: string, title: string) =>
       database.transaction((sql) =>
         Effect.map(

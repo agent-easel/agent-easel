@@ -104,9 +104,6 @@ export function openRunSettlement(database: RunnerDatabase) {
     );
   }
 
-  /** Automatic settlement of `run`, the snapshot whose worker threads the caller read finished.
-   * Guards: owner, not Archived, live authorization context, open gate and the snapshot's
-   * generation; the Run must still be Active and owe nothing. It does not advance the generation. */
   function settleAutomatically(run: RunRow) {
     const id = run.id;
     return database.mutate(id, (sql) =>
@@ -114,7 +111,7 @@ export function openRunSettlement(database: RunnerDatabase) {
         const held = yield* guardsHold(sql, ownerToken, id, {
           owner: true,
           notArchived: true,
-          liveContext: run.context_id,
+          liveEnvironment: true,
           gateOpen: true,
           generation: run.generation,
         });
@@ -145,17 +142,13 @@ export function openRunSettlement(database: RunnerDatabase) {
   const threadSettlementCandidates = (runId: string) =>
     database.transaction((sql) => finishedBlockCandidates(sql, runId));
 
-  /** Claims the T3 run that produced a Block's result before native settlement is requested.
-   * Guards: owner, not Archived, live authorization context and the generation of `run`, the
-   * snapshot the caller read the worker thread at; the candidate must still be unclaimed. It does
-   * not advance the generation. */
   function claimBlockThreadSettlement(run: RunRow, candidate: ThreadSettlementCandidate) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
         const held = yield* guardsHold(sql, ownerToken, run.id, {
           owner: true,
           notArchived: true,
-          liveContext: run.context_id,
+          liveEnvironment: true,
           generation: run.generation,
         });
         if (!held) return false;
@@ -178,16 +171,13 @@ export function openRunSettlement(database: RunnerDatabase) {
         }>`SELECT b.thread_id,b.execution_id FROM run_blocks b JOIN run_executions x ON x.run_id=b.run_id AND x.thread_id=b.thread_id AND x.execution_id=b.execution_id WHERE b.run_id=${runId} ORDER BY b.rowid`,
     );
 
-  /** Claims a T3 run of a Settled Run's worker thread before native settlement is requested.
-   * Guards: owner, not Archived and live authorization context; the Run must be Settled. No
-   * generation is compared or advanced. */
   function claimSettledRunThreadSettlement(run: RunRow, threadId: string, executionId: string) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
         const held = yield* guardsHold(sql, ownerToken, run.id, {
           owner: true,
           notArchived: true,
-          liveContext: run.context_id,
+          liveEnvironment: true,
         });
         if (!held) return false;
         const rows =
@@ -197,6 +187,14 @@ export function openRunSettlement(database: RunnerDatabase) {
     );
   }
 
+  const releaseThreadSettlement = (runId: string, threadId: string, executionId: string) =>
+    database.mutate(
+      runId,
+      (sql) =>
+        sql`DELETE FROM t3_thread_settlements WHERE run_id=${runId} AND thread_id=${threadId} AND execution_id=${executionId}`,
+      () => false,
+    );
+
   return {
     reportedBlockThreads,
     settleAutomatically,
@@ -204,5 +202,6 @@ export function openRunSettlement(database: RunnerDatabase) {
     claimBlockThreadSettlement,
     settledRunThreads,
     claimSettledRunThreadSettlement,
+    releaseThreadSettlement,
   };
 }

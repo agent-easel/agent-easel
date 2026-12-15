@@ -53,7 +53,7 @@ export type RunListProject = Pick<
   "id" | "title" | "workspaceRoot" | "projectIcon" | "faviconUrl"
 >;
 
-export interface RunListCatalog {
+interface RunListCatalog {
   readonly projects: readonly RunListProject[];
   readonly flows: readonly { readonly id: string; readonly name: string }[];
 }

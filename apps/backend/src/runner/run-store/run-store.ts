@@ -32,11 +32,13 @@ import { openRunWaits } from "./waits.ts";
 import { openWorkerTitles, resumeWorkerTitleClaims } from "./worker-titles.ts";
 
 export type { Delivery, Handoff } from "./records.ts";
+export { DELIVERY_AUTHORIZATION_REQUIRED } from "./deliveries.ts";
 export { passedThrough } from "./release.ts";
 export { queryPageLimit } from "./condition-evidence.ts";
 export type { AcceptanceCommit, StartPlan, StartWorkspace } from "./start.ts";
 export type { RequestReportSettlement } from "./request-report.ts";
 export type { BoundWorker, SettlementWorkerRecord } from "./manual-settlement.ts";
+export { stopDeferredForAuthorization } from "./manual-settlement.ts";
 export type { ScheduledWait, WaitForwarding } from "./waits.ts";
 export * as titleGenerations from "./title-generations.ts";
 export type {

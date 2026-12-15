@@ -142,11 +142,15 @@ export const makeConnection = (
     });
     /** A snapshot offers support answers only together with a ready authorization context. */
     const snapshot = (): T3ContractSnapshot => {
-      const contextId = status.state === "ready" ? (status.authorizationContext?.id ?? null) : null;
+      const context = status.state === "ready" ? status.authorizationContext : null;
       return {
-        contextId,
+        contextId: context?.id ?? null,
+        environment: context && {
+          endpoint: context.endpoint,
+          environmentId: context.environmentId,
+        },
         answered: status.state !== "unavailable",
-        support: contextId ? support : NO_T3_SUPPORT,
+        support: context ? support : NO_T3_SUPPORT,
       };
     };
     // Once a mutation starts, shutdown drains it before closing the adapter and SQL.

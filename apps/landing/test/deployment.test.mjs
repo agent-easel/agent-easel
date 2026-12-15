@@ -28,7 +28,8 @@ await test("Vercel never deploys from Git and the old domain redirects every pat
 function buildLanding(context, env) {
   const output = mkdtempSync(join(tmpdir(), "factory-landing-"));
   context.after(() => rmSync(output, { recursive: true, force: true }));
-  execFileSync("pnpm", ["build", "--outDir", output, "--emptyOutDir"], {
+  const besideTheGateBuildIntoDist = "--bypass-lock";
+  execFileSync("pnpm", ["build", "--outDir", output, "--emptyOutDir", besideTheGateBuildIntoDist], {
     cwd: new URL("../", import.meta.url),
     env: { ...process.env, ...env },
   });

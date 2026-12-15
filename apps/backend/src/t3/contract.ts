@@ -1,6 +1,6 @@
 import type { ConnectionState, FlowWorkspace, T3Contract } from "@agent-easel/contracts";
 import type { DiagnosticAttemptHandle } from "../diagnostic-log.ts";
-import type { T3ConnectionReason, T3Endpoint } from "./connection.ts";
+import type { T3ConnectionReason, T3Endpoint, T3EnvironmentTarget } from "./connection.ts";
 
 export interface T3ContractReader {
   inspect(target: T3Endpoint, attempt?: DiagnosticAttemptHandle): Promise<T3Inspection>;
@@ -44,6 +44,7 @@ export interface RenameSupport {
  * it, so a missing context is no evidence that authorization changed. */
 export interface T3ContractSnapshot {
   readonly contextId: string | null;
+  readonly environment: T3EnvironmentTarget | null;
   readonly answered: boolean;
   readonly support: T3Support;
 }

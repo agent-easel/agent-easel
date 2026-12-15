@@ -11,10 +11,6 @@ import { advanceGeneration } from "./steps.ts";
 type ShownWorktree = { readonly worktreePath: string; readonly branch: string };
 
 export function openRunWorkspace(database: RunnerDatabase) {
-  /** Binds `run`'s preparing worktree (`workspace`) and, in the same transaction, records one launch per
-   * other Flow-input target on it. Guards: owner, not Archived, `run`'s authorization context is
-   * live; the workspace is still preparing. Advances the generation when bound. Answers whether this
-   * call bound it. */
   function bindRunWorkspace(
     run: RunRow,
     workspace: Extract<RunWorkspace, { readonly mode: "worktree" }>,
@@ -22,7 +18,7 @@ export function openRunWorkspace(database: RunnerDatabase) {
   ) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* database.runHeldUnderContext(sql, run))) return false;
+        if (!(yield* database.runHeldInEnvironment(sql, run))) return false;
         const time = yield* now;
         const bound =
           yield* sql`UPDATE run_workspaces SET state='bound',worktree_path=${worktreePath},branch=${branch},bound_at=${time} WHERE run_id=${run.id} AND state='preparing' RETURNING run_id`;

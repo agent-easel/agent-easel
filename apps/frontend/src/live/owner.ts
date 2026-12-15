@@ -14,13 +14,13 @@ export type { LiveWatch, SubscriptionEvents } from "@agent-easel/contracts/live-
  * `synchronizing`: the socket is open and some active scope is not current yet.
  * `live`: every active scope applied a current envelope.
  */
-export type LiveState = "connecting" | "synchronizing" | "live" | "offline";
+type LiveState = "connecting" | "synchronizing" | "live" | "offline";
 
 /** What mutation gating needs: product commands run only while delivery is `current`. */
 export type LiveDelivery = "current" | "synchronizing" | "offline";
 
 /** Which data a scope shows. Navigation and Runs share one subscription per window. */
-export type LivePart =
+type LivePart =
   | { readonly kind: "connection" }
   | { readonly kind: "navigation" }
   | { readonly kind: "run"; readonly runId: string }
@@ -54,7 +54,7 @@ export interface LiveScopeView<V> {
   readonly error: OperationError | null;
 }
 
-export interface LiveEnvironment {
+interface LiveEnvironment {
   open: OpenLiveSession;
   setTimer(run: () => void, ms: number): () => void;
   random(): number;

@@ -1,6 +1,6 @@
 {
   "name": "agent-easel",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -48,18 +48,18 @@
   },
   "devDependencies": {
     "@e2e-dev/mobile": "0.12.8",
-    "@e2e-dev/web": "0.16.1",
-    "@types/node": "24.19.2",
+    "@e2e-dev/web": "0.17.2",
+    "@types/node": "24.19.5",
     "@types/pngjs": "6.0.5",
-    "concurrently": "10.0.7",
-    "e2e": "0.24.0",
+    "concurrently": "10.1.0",
+    "e2e": "0.26.1",
     "eslint-plugin-react-hooks": "7.1.1",
-    "fallow": "3.45.0",
+    "fallow": "3.58.0",
     "jsqr": "1.4.0",
     "pixelmatch": "8.0.0",
     "pngjs": "7.0.0",
     "typescript": "7.0.2",
-    "vite-plus": "1.7.0"
+    "vite-plus": "1.10.0"
   },
   "engines": {
     "node": "24.21.0",

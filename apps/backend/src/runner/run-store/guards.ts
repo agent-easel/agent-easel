@@ -6,7 +6,7 @@ export type GuardFacts = {
   /** This backend still owns the database. */
   readonly owner?: true;
   readonly notArchived?: true;
-  /** The authorization context the Run was accepted under, which must still be the live one. */
+  readonly liveEnvironment?: true;
   readonly liveContext?: string;
   readonly gateOpen?: true;
   /** The generation the caller's read was made at; the Run must not have moved since. */
@@ -19,6 +19,7 @@ type Held = {
   generation: number;
   token: string | null;
   live_context: string | null;
+  same_environment: number | null;
 };
 
 /** Whether the Run exists and every declared guard fact holds. */
@@ -31,6 +32,7 @@ export function guardsHold(
   const checks: Record<keyof GuardFacts, (held: Held) => boolean> = {
     owner: (held) => held.token === ownerToken,
     notArchived: (held) => !held.archived_at,
+    liveEnvironment: (held) => held.same_environment === 1,
     liveContext: (held) => held.live_context === facts.liveContext,
     gateOpen: (held) => Boolean(held.gate_open),
     generation: (held) => held.generation === facts.generation,
@@ -39,26 +41,26 @@ export function guardsHold(
     (fact) => facts[fact] !== undefined,
   );
   return Effect.map(
-    sql<Held>`SELECT r.archived_at,r.gate_open,r.generation,o.token,c.context_id AS live_context FROM runs r
-      LEFT JOIN runner_owner o ON o.singleton=1 LEFT JOIN t3_connection c ON c.singleton=1 WHERE r.id=${runId}`,
+    sql<Held>`SELECT r.archived_at,r.gate_open,r.generation,o.token,c.context_id AS live_context,
+        (accepted.endpoint=live.endpoint AND accepted.environment_id=live.environment_id) AS same_environment
+      FROM runs r JOIN t3_authorization_contexts accepted ON accepted.id=r.context_id
+      LEFT JOIN runner_owner o ON o.singleton=1 LEFT JOIN t3_connection c ON c.singleton=1
+      LEFT JOIN t3_authorization_contexts live ON live.id=c.context_id WHERE r.id=${runId}`,
     ([held]) => !!held && declared.every((fact) => checks[fact](held)),
   );
 }
 
-/** A transition that turns a released Handoff into work: owner, not Archived, live authorization
- * context, open gate and the generation the caller read the release at all hold, and the Handoff
- * is still pending. */
 export function pendingHandoffHolds(
   sql: SqlClient.SqlClient,
   ownerToken: string,
-  current: { readonly id: string; readonly context_id: string; readonly generation: number },
+  current: { readonly id: string; readonly generation: number },
   handoffId: string,
 ) {
   return Effect.gen(function* () {
     const held = yield* guardsHold(sql, ownerToken, current.id, {
       owner: true,
       notArchived: true,
-      liveContext: current.context_id,
+      liveEnvironment: true,
       gateOpen: true,
       generation: current.generation,
     });

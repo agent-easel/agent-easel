@@ -7,6 +7,7 @@ import {
   blockWorkerLaunched,
   allTurnsEnd,
   connection,
+  expireAuthorizationAtStop,
   continuationStep,
   conditionBlock,
   conditionRule,
@@ -887,6 +888,57 @@ it("an unresolved child Stop stays held until an authorized Retry verifies the w
     state: "returned",
     ending: { delivery: "released" },
     stops: [{ attempt: 2, outcome: "acknowledged" }],
+  });
+});
+
+it("a child Stop rejected for expired authorization waits through unreadable siblings and is sent with its key after reauthorization", async (c) => {
+  // Arrange
+  const { f, t3, world, input, agent } = await prepared(c);
+  const panel = reviewPanelGraph(agent.id);
+  const child = await savedFlow(f, {
+    name: "Review",
+    graph: {
+      ...panel,
+      flowInput: flowInput("security", "style", "docs"),
+      blocks: [...panel.blocks, agentBlock("docs", "Docs reviewer", agent.id, { x: 200, y: 400 })],
+      connections: [...panel.connections, toEnding("docs", "done", "needs-changes")],
+    },
+  });
+  const parent = await savedFlow(f, {
+    name: "Release",
+    graph: { ...placingGraph(child.id), connections: [toEnding("inner-0", "approved", "done")] },
+  });
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const {
+    workers: [security, style, docs],
+  } = await launchedWorkers(world, started.id);
+  t3.threads.stopsEndThreads();
+  const rejected = expireAuthorizationAtStop(t3, () => style!.threadId);
+  await resultReported(world, security!, { message: "Reviewed" });
+  const rejectedKey = await rejected;
+  assertOk(await f.reconcileRuns());
+  const waiting = assertOk(await f.getRun(started.id));
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  const finished = await observeFor(
+    "return after reauthorization",
+    world,
+    started.id,
+    (run) => run.result?.endingId === "done",
+  );
+
+  // Assert
+  expect(waiting.attention.filter((matter) => matter.kind === "subflow-stop-unresolved")).toEqual(
+    [],
+  );
+  expect(t3.threads.threadStops).toEqual([
+    { threadId: style!.threadId, clientRequestId: rejectedKey },
+    { threadId: docs!.threadId, clientRequestId: expect.any(String) },
+  ]);
+  expect(finished.subflows?.[0]?.defaultInvocation).toMatchObject({
+    state: "returned",
+    ending: { delivery: "released" },
   });
 });
 

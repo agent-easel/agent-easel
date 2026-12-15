@@ -153,9 +153,14 @@ export function openWorkerTitles(database: RunnerDatabase) {
       Effect.gen(function* () {
         return yield* sql<{
           id: string;
-          context_id: string;
-        }>`SELECT b.id,r.context_id FROM run_thread_bindings b
-          JOIN runs r ON r.id=b.run_id WHERE b.title_sync_state='pending' AND r.archived_at IS NULL
+          endpoint: string;
+          environmentId: string;
+        }>`SELECT b.id,accepted.endpoint,accepted.environment_id AS environmentId FROM run_thread_bindings b
+          JOIN runs r ON r.id=b.run_id
+          JOIN t3_authorization_contexts accepted ON accepted.id=r.context_id
+          JOIN t3_connection live ON live.singleton=1
+          WHERE (b.title_sync_state='pending' OR (b.title_sync_state='paused' AND b.title_blocked_context!=live.context_id))
+          AND r.archived_at IS NULL
           AND (b.title_not_before IS NULL OR b.title_not_before<=${yield* now}) AND b.run_id=${runId} ORDER BY b.rowid`;
       }),
     );
@@ -166,7 +171,9 @@ export function openWorkerTitles(database: RunnerDatabase) {
         return yield* sql<{
           id: string;
         }>`SELECT DISTINCT b.run_id AS id FROM run_thread_bindings b
-          JOIN runs r ON r.id=b.run_id WHERE b.title_sync_state='pending' AND r.archived_at IS NULL
+          JOIN runs r ON r.id=b.run_id JOIN t3_connection live ON live.singleton=1
+          WHERE (b.title_sync_state='pending' OR (b.title_sync_state='paused' AND b.title_blocked_context!=live.context_id))
+          AND r.archived_at IS NULL
           AND (b.title_not_before IS NULL OR b.title_not_before<=${yield* now}) ORDER BY b.run_id`;
       }),
     );
@@ -180,20 +187,24 @@ export function openWorkerTitles(database: RunnerDatabase) {
             !(yield* guardsHold(sql, database.owner.token, runId, {
               owner: true,
               notArchived: true,
+              liveEnvironment: true,
               liveContext: contextId,
             }))
           )
             return null;
           const claimed =
-            yield* sql`UPDATE run_thread_bindings SET title_sync_state='inflight',title_inflight_revision=title_target_revision,title_inflight_request_id=NULL,title_attempt=title_attempt+1 WHERE id=${bindingId} AND role='worker' AND title_sync_state='pending' AND (title_not_before IS NULL OR title_not_before<=${yield* now}) AND title_target IS NOT NULL AND title_request_id IS NOT NULL AND run_id=${runId} RETURNING id`;
+            yield* sql`UPDATE run_thread_bindings SET title_sync_state='inflight',title_inflight_revision=title_target_revision,title_inflight_request_id=NULL,title_attempt=title_attempt+1
+              WHERE id=${bindingId} AND role='worker'
+              AND (title_sync_state='pending' OR (title_sync_state='paused' AND title_blocked_context!=${contextId}))
+              AND (title_not_before IS NULL OR title_not_before<=${yield* now}) AND title_target IS NOT NULL AND title_request_id IS NOT NULL AND run_id=${runId} RETURNING id`;
           if (!claimed.length) return null;
           const [claim] = yield* sql<WorkerTitleSyncClaim>`
             SELECT b.id AS bindingId,b.run_id AS runId,b.thread_id AS threadId,
               b.title_inflight_revision AS revision,b.title_target AS title,b.title_request_id AS requestId,
-              b.title_attempt AS attempt,b.title_last_dispatched_key AS lastDispatchedKey,r.context_id AS contextId,c.authorization_identity AS authorizationIdentity,
+               b.title_attempt AS attempt,b.title_last_dispatched_key AS lastDispatchedKey,c.id AS contextId,c.authorization_identity AS authorizationIdentity,
               c.endpoint,c.environment_id AS environmentId
-            FROM run_thread_bindings b JOIN runs r ON r.id=b.run_id
-            JOIN t3_authorization_contexts c ON c.id=r.context_id WHERE b.id=${bindingId}`;
+             FROM run_thread_bindings b JOIN t3_authorization_contexts c ON c.id=${contextId}
+             WHERE b.id=${bindingId}`;
           if (!claim) throw Error("Missing claimed worker binding.");
           return claim;
         }),
@@ -204,9 +215,9 @@ export function openWorkerTitles(database: RunnerDatabase) {
     return Effect.map(
       sql<ClaimState>`
       SELECT b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM run_thread_bindings b
-      JOIN runs r ON r.id=b.run_id JOIN runner_owner o ON o.singleton=1 JOIN t3_connection c ON c.singleton=1
+       JOIN runs r ON r.id=b.run_id JOIN runner_owner o ON o.singleton=1
       WHERE b.id=${claim.bindingId} AND b.title_sync_state='inflight' AND b.title_inflight_revision=${claim.revision}
-      AND r.archived_at IS NULL AND c.context_id=${claim.contextId} AND o.token=${database.owner.token}`,
+       AND r.archived_at IS NULL AND o.token=${database.owner.token}`,
       ([row]) => row,
     );
   }
@@ -290,8 +301,11 @@ export function openWorkerTitles(database: RunnerDatabase) {
           const row = yield* currentClaim(sql, claim);
           if (row?.title_target_revision !== claim.revision || row.title_attempt !== claim.attempt)
             return false;
-          yield* sql`UPDATE run_thread_bindings SET title_inflight_request_id=${claim.requestId} WHERE id=${claim.bindingId}`;
-          return true;
+          const dispatched =
+            yield* sql`UPDATE run_thread_bindings SET title_inflight_request_id=${claim.requestId}
+             WHERE id=${claim.bindingId} AND EXISTS(SELECT 1 FROM t3_connection WHERE singleton=1 AND context_id=${claim.contextId})
+             RETURNING id`;
+          return dispatched.length > 0;
         }),
       ),
   };

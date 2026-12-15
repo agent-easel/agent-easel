@@ -19,6 +19,7 @@ import {
   humanReviewFlow,
   missingReport,
   nextSend,
+  queuedContinuationFlow,
   replyTurnRunning,
   replyTurnObserved,
   workingReported,
@@ -28,6 +29,7 @@ import {
   resultHeld,
   resultReleasedToHumanReview,
   resultReleasedToSameWorker,
+  resultReleasedToSecondWorker,
   resultReported,
   sentTurnBegins,
   turnBegins,
@@ -248,6 +250,35 @@ it("an accepted result stays held while T3 Code has not settled the worker's del
   expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
   expect(run.value.blocks[0]?.state).toBe("working");
   expect(f.t3.threads.launches.size).toBe(1);
+});
+
+it("releasing one result clears wait errors on all its handoffs before dispatch", async (c) => {
+  // Arrange
+  const f = await prepared(c, queuedContinuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  f.t3.threads.delegatedSettlements.clear();
+  await f.f.reconcileRuns();
+  const held = await f.f.getRun(worker.runId);
+  assert(held.ok);
+  expect(held.value.intents.filter((i) => i.kind === "handoff")).toMatchObject([
+    { problem: expect.any(String) },
+    { problem: expect.any(String) },
+  ]);
+
+  const problems: (string | null)[] = [];
+  f.t3.threads.beforeSend = async () => {
+    const run = await f.f.getRun(worker.runId);
+    assert(run.ok);
+    problems.push(...run.value.intents.filter((i) => i.kind === "handoff").map((i) => i.problem));
+  };
+
+  // Act
+  f.t3.threads.answerDelegatedWait(worker.threadId, worker.executionId, "settled", "completed");
+  await f.f.reconcileRuns();
+
+  // Assert
+  expect(problems).toStrictEqual([null]);
 });
 
 it("a queued turn T3 Code cancels before it starts after the worker reported keeps the result releasing", async (c) => {
@@ -891,6 +922,115 @@ it("a revisit reuses the direct worker with distinct activation ownership", asyn
   ).toBe(run.value.activations[1]?.id);
   expect(f.t3.threads.launches.size).toBe(1);
 });
+
+it("a Run accepts a worker result during an authorization outage and resumes its handoff after reauthorization", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, { revisit: true });
+  const worker = await workerAtWork(world, input);
+  t3.connection.authorized = false;
+  const connection = await f.recheckConnection();
+  assert(connection.ok && connection.value.state === "authorization-required");
+  const approval = await f.authorizeConnection();
+  assert(approval.ok && approval.value.authorizationPending);
+
+  await resultReported(world, worker, { message: "Ready for review." });
+  assert((await f.reconcileRuns()).ok);
+  const held = await f.getRun(worker.runId);
+  assert(held.ok);
+  expect(held.value.reports).toMatchObject([{ status: "finished", completionEligibleAt: null }]);
+  expect(t3.threads.sends.size).toBe(0);
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  await resultReleasedToSameWorker(world, worker);
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  const resumed = await f.getRun(worker.runId);
+  assert(resumed.ok);
+  expect(resumed.value.reports).toMatchObject([
+    { status: "finished", completionEligibleAt: expect.any(String) },
+  ]);
+  expect(resumed.value.intents.filter((intent) => intent.kind === "send")).toMatchObject([
+    { state: "acknowledged" },
+  ]);
+  expect([...t3.threads.sends.values()].map(({ payload }) => payload.threadId)).toStrictEqual([
+    worker.threadId,
+  ]);
+  expect(t3.threads.launchCalls).toBe(1);
+});
+
+it("a held handoff survives restart during an authorization outage and reaches the next worker after sign-in", async (c) => {
+  // Arrange
+  const { h, f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  await resultHeld(world, worker, { message: "Ready for review." });
+  t3.connection.authorized = false;
+  allTurnsEnd(world, worker);
+  assert((await f.reconcileRuns()).ok);
+  await f.close();
+
+  const restored = await h.open({ t3, connectionRetryMs: 60_000 });
+  c.onTestFinished(() => restored.close());
+  const held = await restored.getRun(worker.runId);
+  assert(held.ok);
+  expect(held.value.reports).toMatchObject([{ status: "finished", completionEligibleAt: null }]);
+  expect(t3.threads.launchCalls).toBe(1);
+
+  // Act
+  const approval = await restored.authorizeConnection();
+  assert(approval.ok && approval.value.authorizationPending);
+  t3.connection.approve("replacement-grant");
+  const next = await resultReleasedToSecondWorker({ ...world, factory: restored }, worker);
+  const settlement = await restored.settleRun(worker.runId, {});
+
+  // Assert
+  assert(settlement.ok);
+  expect(settlement.value.outcome).toBe("confirmation-required");
+  expect(next.runId).toBe(worker.runId);
+  expect(settlement.value.run.reports).toMatchObject([
+    { status: "finished", completionEligibleAt: expect.any(String) },
+  ]);
+  expect(settlement.value.run.blocks.map(({ threadId }) => threadId)).toStrictEqual([
+    worker.threadId,
+    next.threadId,
+  ]);
+  expect(t3.threads.launchCalls).toBe(2);
+});
+
+it("a revisit rejected for expired authorization is sent with the same request key after reauthorization", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, { revisit: true });
+  const worker = await workerAtWork(world, input);
+  let rejectedKey: string | undefined;
+  t3.threads.beforeSend = async ({ clientRequestId }) => {
+    delete t3.threads.beforeSend;
+    rejectedKey = clientRequestId;
+    t3.connection.authorized = false;
+    t3.connection.requireConnection("The grant expired.");
+  };
+  await resultReported(world, worker);
+  await resultReleasedToSameWorker(world, worker);
+  assert((await f.reconcileRuns()).ok);
+  const held = await f.getRun(worker.runId);
+  assert(held.ok);
+  expect(held.value.intents.filter((intent) => intent.kind === "send")).toMatchObject([
+    { state: "pending" },
+  ]);
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+  // Assert
+  const resumed = await f.getRun(worker.runId);
+  assert(resumed.ok);
+  expect(resumed.value.intents.filter((intent) => intent.kind === "send")).toMatchObject([
+    { state: "acknowledged" },
+  ]);
+  expect([...t3.threads.sends.keys()]).toStrictEqual([rejectedKey]);
+});
+
 it("a prepared revisit is not sent while its worker thread has started another run", async (c) => {
   // Arrange
   const setup = await prepared(c, { revisit: true });
@@ -911,6 +1051,39 @@ it("a prepared revisit is not sent while its worker thread has started another r
   expect(run.value.intents.find((intent) => intent.kind === "send")?.state).toBe("pending");
   expect(f.t3.threads.sends.size).toBe(0);
 });
+it("a pending revisit shows a recipient wait error and recovers when the thread settles", async (c) => {
+  // Arrange
+  const f = await prepared(c, { revisit: true });
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  f.t3.contract.support.send = false;
+  await resultReleasedToSameWorker(f.world, worker);
+  f.t3.contract.support.send = true;
+
+  // Act
+  f.t3.threads.delegatedSettlements.clear();
+  await f.f.reconcileRuns();
+
+  // Assert
+  const held = await f.f.getRun(worker.runId);
+  assert(held.ok);
+  expect(held.value.intents.find((i) => i.kind === "send")).toMatchObject({
+    state: "pending",
+    problem: "Controlled delegated settlement has not been supplied.",
+  });
+  expect(f.t3.threads.sends.size).toBe(0);
+
+  f.t3.threads.answerDelegatedWait(worker.threadId, worker.executionId, "settled", "completed");
+  await f.f.reconcileRuns();
+  const sent = await f.f.getRun(worker.runId);
+  assert(sent.ok);
+  expect(sent.value.intents.find((i) => i.kind === "send")).toMatchObject({
+    state: "acknowledged",
+    problem: null,
+  });
+  expect(f.t3.threads.sends.size).toBe(1);
+});
+
 it("startup retries persisted revisits independently when one target cannot be read", async (c) => {
   // Arrange
   const { h, t3, first, second } = await pendingRevisits(c);

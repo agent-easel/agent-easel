@@ -2,12 +2,18 @@ import type { Result, RunSettlementOutcome, RunSettlementWorker } from "@agent-e
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type { T3Threads } from "../t3/threads.ts";
+import { isT3AuthorizationRequired } from "../t3/connection.ts";
 import { NO_T3_SUPPORT, type T3ContractSnapshot } from "../t3/contract.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
 import { threadHref } from "../thread-link.ts";
-import type { BoundWorker, RunStore, SettlementWorkerRecord } from "./run-store/run-store.ts";
-import { runTarget, type RunnerLifecycle, type RunRow } from "./runner-types.ts";
+import {
+  stopDeferredForAuthorization,
+  type BoundWorker,
+  type RunStore,
+  type SettlementWorkerRecord,
+} from "./run-store/run-store.ts";
+import { runConnected, runTarget, type RunnerLifecycle, type RunRow } from "./runner-types.ts";
 import { recoverOperation, requestThreadStop } from "./runner-effects.ts";
 import { fingerprint } from "../fingerprint.ts";
 import { awaitingBackgroundWork, readWorkerThread, type WorkerThread } from "./worker-thread.ts";
@@ -30,6 +36,7 @@ export type SettlementRead =
        * Run's scope, which Factory never stops, or when only queued work keeps it unfinished. */
       readonly stoppable: boolean;
       readonly problem: string;
+      readonly authorizationRequired?: true;
     };
 
 const UNREADABLE: SettlementRead = {
@@ -38,15 +45,23 @@ const UNREADABLE: SettlementRead = {
   stoppable: false,
   problem: "T3 Code could not show this worker thread in the Run's project and workspace.",
 };
-const CONTEXT_UNAVAILABLE: SettlementRead = {
+const AUTHORIZATION_REQUIRED: SettlementRead = {
   finished: false,
   latest: null,
   stoppable: false,
-  problem: "The T3 Code connection is unavailable or its authorization changed.",
+  problem: "T3 Code needs authorization again before AgentEasel can read this worker thread.",
+  authorizationRequired: true,
+};
+const ENVIRONMENT_UNAVAILABLE: SettlementRead = {
+  finished: false,
+  latest: null,
+  stoppable: false,
+  problem: "The Run's T3 Code environment is unavailable.",
 };
 /** The snapshot of a pass with no worker thread to read, which asks T3 nothing. */
 const UNREAD_SNAPSHOT: T3ContractSnapshot = {
   contextId: null,
+  environment: null,
   answered: false,
   support: NO_T3_SUPPORT,
 };
@@ -74,6 +89,12 @@ function progress(read: SettlementRead, stop: SettlementWorkerRecord | undefined
       : { state: "unresolved" as const, problem: `T3 Code acknowledged Stop, but ${read.problem}` };
   }
   if (stop?.stop_outcome) return { state: "unresolved" as const, problem: stop.stop_problem };
+  if (stop && stopDeferredForAuthorization(stop))
+    return {
+      state: "unresolved" as const,
+      problem:
+        "T3 Code needs authorization again before AgentEasel can request Stop. AgentEasel requests it after reauthorization.",
+    };
   if (stop?.stop_key)
     return {
       state: "unresolved" as const,
@@ -109,15 +130,13 @@ export function openRunnerSettle(
       const run = yield* store.readRun(id);
       if (!run || run.archived_at || run.settled_at || !run.gate_open) return;
       const threads = yield* store.reportedBlockThreads(run.id);
-      if (!threads || !(yield* threadsFinished(run, threads))) return;
+      if (!threads) return;
       const snapshot = yield* freshSnapshot();
-      if (snapshot.contextId !== run.context_id) return;
+      if (!runConnected(run, snapshot) || !(yield* threadsFinished(run, threads))) return;
       if (yield* store.settleAutomatically(run))
         yield* settleWorkerThreads(run, Effect.succeed(snapshot));
     });
   }
-
-  const ownerOf = (run: RunRow) => ({ target: runTarget(run), contextId: run.context_id });
 
   /** Settles worker threads whose Blocks already have a confirmed finished result while the Run continues. */
   function settleFinishedBlockThreads(id: string) {
@@ -126,7 +145,7 @@ export function openRunnerSettle(
       if (!run || run.archived_at) return;
       const candidates = yield* store.threadSettlementCandidates(run.id);
       if (!candidates.length) return;
-      const settle = ownedThreads.settler(ownerOf(run), yield* freshSnapshot());
+      const settle = ownedThreads.settler(runTarget(run), yield* freshSnapshot());
       if (!settle) return;
       for (const candidate of candidates) {
         const ready = yield* recoverOperation(
@@ -140,6 +159,11 @@ export function openRunnerSettle(
         yield* settle({
           threadId: candidate.thread_id,
           claim: store.claimBlockThreadSettlement(run, candidate),
+          release: store.releaseThreadSettlement(
+            run.id,
+            candidate.thread_id,
+            candidate.execution_id,
+          ),
         });
       }
     });
@@ -152,12 +176,13 @@ export function openRunnerSettle(
     return Effect.gen(function* () {
       const threads = yield* store.settledRunThreads(run.id);
       if (!threads.length) return;
-      const settle = ownedThreads.settler(ownerOf(run), yield* snapshot);
+      const settle = ownedThreads.settler(runTarget(run), yield* snapshot);
       if (!settle) return;
       for (const thread of threads)
         yield* settle({
           threadId: thread.thread_id,
           claim: store.claimSettledRunThreadSettlement(run, thread.thread_id, thread.execution_id),
+          release: store.releaseThreadSettlement(run.id, thread.thread_id, thread.execution_id),
         });
     });
   }
@@ -182,22 +207,26 @@ export function openRunnerSettle(
    * which Stop would not end: it is not stopped. */
   function readForSettlement(run: RunRow, threadId: string) {
     return recoverOperation(
-      Effect.tryPromise(async (): Promise<SettlementRead> => {
-        const worker = await readWorkerThread(t3, run, threadId);
-        const queued = worker.thread.recentRuns.some((entry) => entry.status === "queued");
-        if (worker.finished && !queued)
-          return { finished: true, latest: worker.latest, recentRuns: worker.thread.recentRuns };
-        const judged = judgedRun(worker);
-        const stoppable =
-          judged === worker.latest
-            ? !worker.finished
-            : !!judged &&
-              (awaitingBackgroundWork(worker.thread) ||
-                (await t3.readDelegatedSettlement(runTarget(run), threadId, judged.runId)).state !==
-                  "settled");
-        return { finished: false, latest: judged, stoppable, problem: blocker(worker) };
+      Effect.tryPromise({
+        try: async (): Promise<SettlementRead> => {
+          const worker = await readWorkerThread(t3, run, threadId);
+          const queued = worker.thread.recentRuns.some((entry) => entry.status === "queued");
+          if (worker.finished && !queued)
+            return { finished: true, latest: worker.latest, recentRuns: worker.thread.recentRuns };
+          const judged = judgedRun(worker);
+          const stoppable =
+            judged === worker.latest
+              ? !worker.finished
+              : !!judged &&
+                (awaitingBackgroundWork(worker.thread) ||
+                  (await t3.readDelegatedSettlement(runTarget(run), threadId, judged.runId))
+                    .state !== "settled");
+          return { finished: false, latest: judged, stoppable, problem: blocker(worker) };
+        },
+        catch: (error) => error,
       }),
-      () => Effect.succeed(UNREADABLE),
+      (error) =>
+        Effect.succeed(isT3AuthorizationRequired(error) ? AUTHORIZATION_REQUIRED : UNREADABLE),
     );
   }
 
@@ -206,24 +235,19 @@ export function openRunnerSettle(
     return workers.length ? freshSnapshot() : Effect.succeed(UNREAD_SNAPSHOT);
   }
 
-  /** Fresh reads of every bound worker, under the Run's live authorization context. */
   function readWorkers(run: RunRow, workers: readonly BoundWorker[], snapshot: T3ContractSnapshot) {
     return Effect.gen(function* () {
-      const live = snapshot.contextId === run.context_id;
+      const live = runConnected(run, snapshot);
       const reads = new Map<string, SettlementRead>();
       for (const worker of workers)
         reads.set(
           worker.thread_id,
-          live ? yield* readForSettlement(run, worker.thread_id) : CONTEXT_UNAVAILABLE,
+          live ? yield* readForSettlement(run, worker.thread_id) : ENVIRONMENT_UNAVAILABLE,
         );
       return reads;
     });
   }
 
-  /** One T3 thread Stop per unfinished worker of the attempt, each recorded before it is sent,
-   * only when the pass's snapshot supports Stop and under the Run's live authorization context,
-   * rechecked for every Stop. A recheck T3 cannot answer records nothing, so a later pass can
-   * still stop that worker. Stop is thread-scoped, covers delegated work and has no run fence. */
   function requestStops(
     run: RunRow,
     attempt: number,
@@ -245,27 +269,35 @@ export function openRunnerSettle(
           continue;
         }
         const recheck = yield* freshSnapshot();
-        if (!recheck.answered) continue;
-        if (recheck.contextId !== run.context_id) {
+        if (!recheck.contextId) continue;
+        if (!runConnected(run, recheck)) {
           yield* store.recordStopOutcome(
             run,
             attempt,
             worker,
             "failed",
-            "The T3 Code connection is unavailable or its authorization changed, so AgentEasel did not request Stop.",
+            "The Run's T3 Code environment changed before AgentEasel could request Stop.",
           );
           continue;
         }
+        if (recheck.contextId !== snapshot.contextId) continue;
         const key = fingerprint(`${run.id}:settle:${attempt}:${worker.thread_id}`);
         const executionId = reads.get(worker.thread_id)?.latest?.runId ?? null;
-        if (!(yield* store.claimWorkerStop(run, attempt, worker, { key, executionId }))) continue;
-        const sent = yield* requestThreadStop(t3, runTarget(run), worker.thread_id, key);
+        if (
+          !(yield* store.claimWorkerStop(run, attempt, worker, {
+            key,
+            executionId,
+            contextId: recheck.contextId,
+          }))
+        )
+          continue;
+        const outcome = yield* requestThreadStop(t3, runTarget(run), worker.thread_id, key);
         yield* store.recordStopOutcome(
           run,
           attempt,
           worker,
-          sent ? "acknowledged" : "failed",
-          sent ? null : "T3 Code did not accept the Stop request.",
+          outcome,
+          outcome === "failed" ? "T3 Code did not accept the Stop request." : null,
         );
       }
     });
@@ -347,16 +379,17 @@ export function openRunnerSettle(
           const stops =
             stoppable.length && (yield* store.claimStopPass(run, operation.attempt))
               ? stoppable
-              : operation.owned
-                ? stoppable.filter(
-                    (worker) =>
-                      !operation.workers.some(
-                        (record) =>
-                          record.thread_id === worker.thread_id &&
-                          (record.stop_key !== null || record.stop_outcome !== null),
-                      ),
-                  )
-                : [];
+              : stoppable.filter((worker) => {
+                  const record = operation.workers.find(
+                    (entry) => entry.thread_id === worker.thread_id,
+                  );
+                  const unclaimed =
+                    !record || (record.stop_key === null && record.stop_outcome === null);
+                  return (
+                    (operation.owned && unclaimed) ||
+                    (!!record && stopDeferredForAuthorization(record))
+                  );
+                });
           if (stops.length) yield* stopAndReread(run, operation.attempt, stops, reads, snapshot);
           const launchesResolved = !(yield* store.unresolvedLaunches(id)).length;
           if (
@@ -397,9 +430,6 @@ export function openRunnerSettle(
     });
   }
 
-  /** Settle without authorization to stop: it completes only when fresh reads, in the Run's
-   * drive lane, confirm every bound worker finished; otherwise nothing changes. A Run whose
-   * known authorization context was replaced is refused. */
   function settleIfFinished(id: string) {
     return lifecycle.serial(id, () =>
       Effect.gen(function* (): Effect.fn.Return<Result<RunSettlementOutcome>, unknown> {
@@ -409,7 +439,7 @@ export function openRunnerSettle(
         const workers = yield* store.boundWorkers(id);
         const reads = yield* readWorkers(run, workers, yield* passSnapshot(workers));
         // After the reads, which recheck the connection: confirming could never settle this Run.
-        const replaced = yield* store.replacedAuthorization(id);
+        const replaced = yield* store.differentEnvironment(id);
         if (replaced) return replaced;
         const launches = yield* store.unresolvedLaunches(id);
         if (!launches.length && workers.every((worker) => reads.get(worker.thread_id)!.finished)) {

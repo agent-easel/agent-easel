@@ -1,7 +1,7 @@
 import type { RunDefinitions, RunImage } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import type { LaunchAttachment, LaunchPayload, T3Threads } from "../t3/threads.ts";
-import { isT3Refusal, type T3Target } from "../t3/connection.ts";
+import { isT3AuthorizationRequired, isT3Refusal, type T3Target } from "../t3/connection.ts";
 import { attachmentSupport, type T3Support } from "../t3/contract.ts";
 import { recoverOperation } from "./runner-effects.ts";
 import { verifiedLaunchedThread } from "./launched-thread.ts";
@@ -67,6 +67,7 @@ export function dispatchBlockLaunch(
   images: RunImages,
   runRow: RunRow,
   launch: Delivery,
+  contextId: string,
   support: T3Support,
 ) {
   return Effect.gen(function* () {
@@ -76,7 +77,10 @@ export function dispatchBlockLaunch(
       return;
     }
     if (launch.state === "pending") {
-      yield* sendPendingLaunch({ store, t3, images, runRow, launch, support }, checked.value);
+      yield* sendPendingLaunch(
+        { store, t3, images, runRow, launch, contextId, support },
+        checked.value,
+      );
       return;
     }
     yield* searchLaunchedWorker(store, t3, runRow, launch, checked.value);
@@ -103,7 +107,8 @@ function sendPendingLaunch(context: LaunchContext, stored: StoredLaunchPayload) 
     if (launchImages.length && (yield* store.launchTitleHeld(runRow.id, payload.title))) return;
     const attachments = yield* uploadLaunchImages(context, launchImages);
     if (!attachments) return;
-    if (!(yield* store.reserveDelivery(runRow, launch, support.retryScope))) return;
+    if (!(yield* store.reserveDelivery(runRow, launch, context.contextId, support.retryScope)))
+      return;
     // Keep the stored ref/branch; the captured Flow owns whether T3 fetches origin.
     // Deriving that option here preserves pending launch records and their fingerprints.
     const workspace = runRow.definitions.flow.workspace;
@@ -130,7 +135,9 @@ function sendPendingLaunch(context: LaunchContext, stored: StoredLaunchPayload) 
       (error) =>
         isT3Refusal(error)
           ? store.failLaunch(runRow, launch, LAUNCH_REJECTED)
-          : store.noteLaunchUncertain(launch, LAUNCH_RECOVERY),
+          : isT3AuthorizationRequired(error)
+            ? Effect.asVoid(store.deferUnauthorizedDelivery(launch))
+            : store.noteLaunchUncertain(launch, LAUNCH_RECOVERY),
     );
   });
 }
@@ -195,6 +202,7 @@ type LaunchContext = {
   images: RunImages;
   runRow: RunRow;
   launch: Delivery;
+  contextId: string;
   /** The drive pass's support answers. */
   support: T3Support;
 };

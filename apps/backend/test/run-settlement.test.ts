@@ -35,6 +35,7 @@ import {
   workerFinal,
   workerWorking,
   workingReport,
+  expireAuthorizationAtStop,
 } from "./support/scenarios.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import { promptSent, responseForwarded } from "./support/continuation.ts";
@@ -1255,33 +1256,23 @@ it("a worker found after its launch reply was lost during Settle is stopped befo
   expect(t3.threads.launches.size).toBe(1);
 });
 
-it("a Stop is not requested once T3 Code authorization changes after the reads, and the worker stays unresolved", async (c) => {
+it("a Stop waits for fresh worker reads when the T3 Code grant changes during settlement", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
   const f = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
+  f.t3.threads.stopsEndThreads();
   changeAuthorizationAfterNextRead(f.t3);
   assert((await f.f.settleRun(f.runId, { stopWorkers: true })).ok);
 
   // Act
   await f.f.reconcileRuns();
+  await f.f.reconcileRuns();
 
   // Assert
   const run = await f.f.getRun(f.runId);
   assert(run.ok);
-  expect(run.value).toMatchObject({
-    lifecycle: "active",
-    settlement: {
-      state: "unresolved",
-      workers: [
-        {
-          blockId: "worker",
-          state: "unresolved",
-          problem: expect.stringContaining("so AgentEasel did not request Stop"),
-        },
-      ],
-    },
-  });
-  expect(f.t3.threads.threadStops).toStrictEqual([]);
+  expect(run.value).toMatchObject({ lifecycle: "settled", settlement: null });
+  expect(f.t3.threads.threadStops.map((stop) => stop.threadId)).toStrictEqual([f.threadId]);
 });
 
 it("a Stop whose authorization recheck T3 Code cannot answer is requested once by a later pass, which settles the Run", async (c) => {
@@ -1302,6 +1293,80 @@ it("a Stop whose authorization recheck T3 Code cannot answer is requested once b
   assert(run.ok);
   expect(run.value.lifecycle).toBe("settled");
   expect(f.t3.threads.threadStops.map((stop) => stop.threadId)).toStrictEqual(["thread-1"]);
+});
+
+it("a Stop rejected for expired authorization resumes the same settlement after reauthorization", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  t3.threads.stopsEndThreads();
+  const stop = t3.threads.stopThread.bind(t3.threads);
+  let rejectedKey: string | undefined;
+  t3.threads.stopThread = async (_target, payload) => {
+    t3.threads.stopThread = stop;
+    rejectedKey = payload.clientRequestId;
+    t3.connection.authorized = false;
+    t3.connection.requireConnection("The grant expired.");
+  };
+  assert((await f.settleRun(worker.runId, { stopWorkers: true })).ok);
+  assert((await f.reconcileRuns()).ok);
+  expect(t3.threads.threadStops).toStrictEqual([]);
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  assert((await f.reconcileRuns()).ok);
+
+  // Assert
+  const settled = await f.getRun(worker.runId);
+  assert(settled.ok);
+  expect(settled.value).toMatchObject({ lifecycle: "settled", settlement: null });
+  expect(
+    settled.value.events.filter((event) => event.kind === "settlement-requested"),
+  ).toHaveLength(1);
+  expect(t3.threads.threadStops).toStrictEqual([
+    { threadId: worker.threadId, clientRequestId: rejectedKey },
+  ]);
+});
+
+it("a Stop rejected for expired authorization is sent with its key by a restarted backend after reauthorization", async (c) => {
+  // Arrange
+  const { h, f, t3, world, input } = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(world, input);
+  t3.threads.stopsEndThreads();
+  const rejected = expireAuthorizationAtStop(t3);
+  assert((await f.settleRun(worker.runId, { stopWorkers: true })).ok);
+  const rejectedKey = await rejected;
+  assert((await f.reconcileRuns()).ok);
+  const waiting = await f.getRun(worker.runId);
+  assert(waiting.ok);
+  await f.close();
+
+  // Act
+  t3.connection.approve("replacement-grant");
+  const restored = await h.open({ t3, connectionRetryMs: 60_000 });
+  c.onTestFinished(() => restored.close());
+
+  // Assert
+  expect(waiting.value.settlement).toMatchObject({
+    attempt: 1,
+    workers: [
+      {
+        state: "unresolved",
+        stopRequestedAt: null,
+        stopOutcome: null,
+        problem: expect.stringContaining("needs authorization again"),
+      },
+    ],
+  });
+  const settled = await restored.getRun(worker.runId);
+  assert(settled.ok);
+  expect(settled.value).toMatchObject({ lifecycle: "settled", settlement: null });
+  expect(
+    settled.value.events.filter((event) => event.kind === "settlement-requested"),
+  ).toHaveLength(1);
+  expect(t3.threads.threadStops).toStrictEqual([
+    { threadId: worker.threadId, clientRequestId: rejectedKey },
+  ]);
 });
 
 it("a queued run on an otherwise finished worker blocks Settle but is not stopped", async (c) => {
@@ -1385,7 +1450,7 @@ it("after a restart, a worker blocked only by queued work keeps its queued reaso
   expect(setup.t3.threads.threadStops).toStrictEqual([]);
 });
 
-it("Settle under a replaced T3 Code authorization is refused and leaves the Run unchanged", async (c) => {
+it("Settle in a different T3 Code environment is refused and leaves the Run unchanged", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
   const worker = await workerAtWork(setup.world, setup.input);
@@ -1399,14 +1464,14 @@ it("Settle under a replaced T3 Code authorization is refused and leaves the Run 
   assert(!result.ok);
   expect(result.error).toMatchObject({
     code: "conflict",
-    message: expect.stringContaining("earlier T3 Code authorization"),
+    message: expect.stringContaining("different T3 Code environment"),
   });
   const run = await setup.f.getRun(worker.runId);
   assert(run.ok);
   expect(run.value).toMatchObject({ lifecycle: "active", gateOpen: true, settlement: null });
 });
 
-it("confirmed Settle under a replaced T3 Code authorization is refused while T3 Code is unavailable", async (c) => {
+it("confirmed Settle in a different T3 Code environment is refused while T3 Code is unavailable", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
   const worker = await workerAtWork(setup.world, setup.input);
@@ -1421,7 +1486,7 @@ it("confirmed Settle under a replaced T3 Code authorization is refused while T3 
   assert(!result.ok);
   expect(result.error).toMatchObject({
     code: "conflict",
-    message: expect.stringContaining("earlier T3 Code authorization"),
+    message: expect.stringContaining("different T3 Code environment"),
   });
   const run = await setup.f.getRun(worker.runId);
   assert(run.ok);
@@ -1429,7 +1494,7 @@ it("confirmed Settle under a replaced T3 Code authorization is refused while T3 
   expect(setup.t3.threads.threadStops).toStrictEqual([]);
 });
 
-it("Settle of a Run without workers still settles under a replaced T3 Code authorization", async (c) => {
+it("Settle of a Run without workers still settles with a different T3 Code environment connected", async (c) => {
   // Arrange
   const setup = await prepared(c);
   setup.t3.threads.rejectLaunch = true;

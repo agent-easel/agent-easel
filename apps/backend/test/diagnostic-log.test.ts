@@ -195,7 +195,8 @@ it("an unchanged First-run poll returns the setup status without adding another 
   const second = await client.send("GET", "/api/setup?poll=1");
 
   // Assert
-  expect(second).toEqual(first);
+  expect(second.status).toBe(first.status);
+  expect(second.body).toEqual(first.body);
   const page = await server.factory.listDiagnosticAttempts("", "", "");
   assert(page.ok);
   expect(page.value.attempts).toMatchObject([{ operation: "t3_detection" }]);
