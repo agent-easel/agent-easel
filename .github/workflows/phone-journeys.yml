@@ -7,6 +7,24 @@ on:
         description: Exact commit to test
         required: true
         type: string
+      ios:
+        description: Run the iOS phone journeys
+        required: false
+        type: boolean
+        default: true
+      android:
+        description: Run the Android phone journeys
+        required: false
+        type: boolean
+        default: true
+    outputs:
+      # "true" only when that platform's journeys ran and passed. A skipped platform has no value.
+      ios-passed:
+        description: Whether the iOS phone journeys passed
+        value: ${{ jobs.ios.outputs.passed }}
+      android-passed:
+        description: Whether the Android phone journeys passed
+        value: ${{ jobs.android.outputs.passed }}
 
 permissions:
   contents: read
@@ -15,8 +33,11 @@ permissions:
 # against it on its own simulator or emulator. The NitroUI CLI runs on Bun.
 jobs:
   ios:
+    if: inputs.ios
     runs-on: xcode-27
     timeout-minutes: 90
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     env:
       AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: 5400000
     steps:
@@ -82,6 +103,8 @@ jobs:
           pnpm exec e2e run --target ios tests/mobile-*.e2e.ts --retries 0
           --action-timeout 60000 --assertion-timeout 20000
           --trace retain-on-failure --output .e2e/ci/ios
+      - id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
       - name: Keep failure evidence
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -92,8 +115,11 @@ jobs:
           retention-days: 7
 
   android:
+    if: inputs.android
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     env:
       # The app's ndkVersion (apps/mobile/android/app/build.gradle.kts) and the CMake it builds with.
       NDK_VERSION: 29.0.14206865
@@ -134,6 +160,8 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: pnpm exec e2e run --target android tests/mobile-*.e2e.ts --retries 0 --trace retain-on-failure --output .e2e/ci/android
+      - id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
       - name: Keep failure evidence
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

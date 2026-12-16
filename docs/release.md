@@ -32,3 +32,27 @@ as a prerelease that is never marked latest. The landing deployment then refresh
 Beta builds deliberately skip the release PR and maintainer qualification: they reach beta installations without a human gate. Choose the beta channel only for installations
 that accept that risk. Stable installations never see prereleases because the feed's `latest-mac.yml` names only the newest Release. The feed's `beta-mac.yml` names the newer of the latest beta build and Release. The updater never installs an older version: an installation that leaves the beta channel keeps its
 beta until a newer Release is published.
+
+## Mobile release candidates
+
+The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release** workflow (`.github/workflows/mobile-release.yml`) runs only on a manual dispatch from `main`; desktop Releases and nightly Beta builds never start it. Its inputs are:
+
+- `mobile-version`: the mobile display version, `MAJOR.MINOR.PATCH`, shared by both platforms.
+- `platforms`: `both` (default), `ios` or `android`.
+- `supported-desktop-versions`: the comma-separated desktop versions this phone build supports, each `X.Y.Z` or `X.Y.Z-beta.N`. The repository keeps no compatibility list, so the maintainer states it on every dispatch.
+
+The candidate is the commit that received the dispatch (`github.sha`); there is no ref or SHA input. A dispatch from any other ref, or with an invalid version, platform selection or desktop list, fails before any check runs. Every job then checks out that SHA: Quality runs `pnpm check` as Beta does, and the selected platforms run the phone journeys (`phone-journeys.yml`, whose `ios` and `android` inputs default to both for pull requests). Each platform job reports `passed=true` from its last step, so a platform that was selected but skipped cannot pass.
+
+Validation is credential-free: every job has only `contents: read`, and the workflow uses no secrets, environment, signing or store access. The **Record candidate** job publishes a step summary and a versioned JSON record, as the `record` job output and the `mobile-release-candidate-<attempt>` artifact:
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `schemaVersion` | `agent-easel/mobile-release-candidate`, `1` |
+| `workflowRun` | repository, workflow ref, run ID, attempt, run number and URL |
+| `ref`, `sha` | `refs/heads/main` and the frozen commit |
+| `mobileVersion`, `platforms`, `supportedDesktopVersions` | the validated dispatch |
+| `checks` | Quality result, phone journeys result and each selected platform's result (`success`, `failure`, `cancelled`, `skipped` or `missing`) |
+| `authorized` | `true` only when Quality and every selected platform succeeded |
+| `builds.<platform>` | `allocation: null` and `receipts: []`, filled by later stages |
+
+A record that is not authorized still uploads, then the job fails. A later approval-gated stage depends on `candidate`, requires `needs.candidate.result == 'success'` and `needs.candidate.outputs.authorized == 'true'`, and checks the record's schema, version and SHA before using it.
