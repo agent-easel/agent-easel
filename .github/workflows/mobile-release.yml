@@ -3,7 +3,7 @@ run-name: Mobile release candidate ${{ inputs.mobile-version }} (${{ inputs.plat
 
 # Validates a phone app release candidate at the main commit that received the dispatch and
 # records it. Validation uses no store, signing or write access. With `allocate`, an
-# approval-gated job then reserves per-platform build numbers in a mobile-only data ref.
+# approval-gated job then reserves per-platform build numbers on the mobile-only `mobile-release-state` branch.
 on:
   workflow_dispatch:
     inputs:

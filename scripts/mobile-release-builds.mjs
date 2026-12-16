@@ -13,7 +13,7 @@ import {
   writeOutputs,
 } from "./mobile-release-candidate.mjs";
 
-export const STATE_REF = "refs/agent-easel/mobile-release";
+export const STATE_REF = "refs/heads/mobile-release-state";
 const STATE_FILE = "mobile-release.json";
 const STATE_SCHEMA = "agent-easel/mobile-release-state";
 const UPDATE_ATTEMPTS = 25;

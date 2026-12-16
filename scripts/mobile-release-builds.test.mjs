@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -1059,4 +1067,41 @@ await test("only the environment-gated allocation job holds write access, and it
   assert.equal(jobs.allocate.steps[0].with.ref, "${{ needs.source.outputs.sha }}");
   assert.equal(jobs.allocate.steps[0].with["persist-credentials"], false);
   assert.doesNotMatch(text, /secrets\./);
+});
+
+function branchPattern(pattern) {
+  const source = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "\u0000")
+    .replace(/\*/g, "[^/]*")
+    .replaceAll("\u0000", ".*");
+  return new RegExp(`^${source}$`);
+}
+
+await test("the state lives on an ordinary branch that no workflow runs on and no release reads", () => {
+  // Arrange
+  const workflowsDir = dirname(workflowPath);
+  const workflows = readdirSync(workflowsDir)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .map((name) => ({ name, on: parse(readFileSync(join(workflowsDir, name), "utf8")).on }));
+  const branch = STATE_REF.replace(/^refs\/heads\//, "");
+
+  // Act
+  const branchTriggers = workflows.flatMap(({ name, on }) =>
+    ["push", "create", "delete"]
+      .filter((event) => on !== null && typeof on === "object" && Object.hasOwn(on, event))
+      .map((event) => ({ name, event, branches: on[event]?.branches })),
+  );
+  const matching = branchTriggers.filter(
+    ({ event, branches }) =>
+      event !== "push" ||
+      !Array.isArray(branches) ||
+      branches.some((pattern) => branchPattern(pattern).test(branch)),
+  );
+
+  // Assert
+  assert.match(STATE_REF, /^refs\/heads\/[a-z0-9-]+$/);
+  assert.notEqual(branch, "main");
+  assert.doesNotMatch(branch, /^v/);
+  assert.deepEqual(matching, []);
 });
