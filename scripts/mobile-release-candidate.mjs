@@ -1,4 +1,6 @@
 import { appendFileSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { pathToFileURL } from "node:url";
 
 const PLATFORM_SELECTIONS = { both: ["ios", "android"], ios: ["ios"], android: ["android"] };
 const SHA = /^[0-9a-f]{40}$/;
@@ -10,8 +12,11 @@ const DESKTOP_VERSION = new RegExp(
 const MAX_DESKTOP_VERSIONS = 32;
 const JOB_RESULTS = new Set(["success", "failure", "cancelled", "skipped"]);
 const POSITIVE_INTEGER = /^[1-9][0-9]{0,15}$/;
+const BUILD_NUMBER = /^(?:0|[1-9][0-9]{0,9})$/;
+export const MAX_BUILD_NUMBER = 2_100_000_000;
+export const CANDIDATE_SCHEMA = "agent-easel/mobile-release-candidate";
 
-class DispatchError extends Error {
+export class DispatchError extends Error {
   constructor(problems) {
     super(problems.join("\n"));
     this.problems = problems;
@@ -32,7 +37,22 @@ function parseDesktopVersions(value) {
   return versions;
 }
 
-function parseDispatch(env) {
+function parseStoreBuildNumbers(value) {
+  const invalid =
+    "simulated-store-build-numbers must be empty or list platform=build pairs, for example ios=41,android=1203.";
+  if (value.trim() === "") return {};
+  const numbers = {};
+  for (const pair of value.split(",")) {
+    const match = /^\s*(ios|android)=([0-9]+)\s*$/.exec(pair);
+    if (!match || Object.hasOwn(numbers, match[1]) || !BUILD_NUMBER.test(match[2])) return invalid;
+    const number = Number(match[2]);
+    if (number > MAX_BUILD_NUMBER) return invalid;
+    numbers[match[1]] = number;
+  }
+  return numbers;
+}
+
+export function parseDispatch(env) {
   const problems = [];
   if (env.GITHUB_EVENT_NAME !== "workflow_dispatch") {
     problems.push("Mobile Release accepts only manual workflow_dispatch runs.");
@@ -53,6 +73,8 @@ function parseDispatch(env) {
   if (!platforms) problems.push("platforms must be both, ios or android.");
   const supportedDesktopVersions = parseDesktopVersions(env.SUPPORTED_DESKTOP_VERSIONS ?? "");
   if (typeof supportedDesktopVersions === "string") problems.push(supportedDesktopVersions);
+  const storeBuildNumbers = parseStoreBuildNumbers(env.STORE_BUILD_NUMBERS ?? "");
+  if (typeof storeBuildNumbers === "string") problems.push(storeBuildNumbers);
   if (problems.length > 0) throw new DispatchError(problems);
   return {
     ref: env.GITHUB_REF,
@@ -60,10 +82,11 @@ function parseDispatch(env) {
     mobileVersion,
     platforms,
     supportedDesktopVersions,
+    storeBuildNumbers,
   };
 }
 
-function parseWorkflowRun(env) {
+export function parseWorkflowRun(env) {
   const problems = [];
   const number = (name) => {
     if (POSITIVE_INTEGER.test(env[name] ?? "")) return Number(env[name]);
@@ -110,7 +133,7 @@ function buildCandidate(dispatch, workflowRun, env) {
     dispatch.platforms.length > 0 &&
     Object.values(platforms).every((result) => result === "success");
   return {
-    schema: "agent-easel/mobile-release-candidate",
+    schema: CANDIDATE_SCHEMA,
     schemaVersion: 1,
     workflowRun,
     ref: dispatch.ref,
@@ -124,6 +147,72 @@ function buildCandidate(dispatch, workflowRun, env) {
       dispatch.platforms.map((platform) => [platform, { allocation: null, receipts: [] }]),
     ),
   };
+}
+
+function isAuthorizedCandidate(record) {
+  const { checks, platforms } = record;
+  return (
+    record.authorized === true &&
+    checks?.quality === "success" &&
+    checks.journeys?.result === "success" &&
+    isDeepStrictEqual(Object.keys(checks.journeys.platforms ?? {}), platforms) &&
+    platforms.every((platform) => checks.journeys.platforms[platform] === "success")
+  );
+}
+
+function readCandidateJson(text) {
+  let record;
+  try {
+    record = JSON.parse(text ?? "");
+  } catch {
+    throw new DispatchError(["The candidate record is not JSON."]);
+  }
+  if (record?.schema !== CANDIDATE_SCHEMA || record.schemaVersion !== 1) {
+    throw new DispatchError([`The candidate record is not ${CANDIDATE_SCHEMA} schemaVersion 1.`]);
+  }
+  return record;
+}
+
+function isSameRun(run, workflowRun) {
+  return ["repository", "workflowRef", "runId", "runNumber"].every(
+    (field) => run?.[field] === workflowRun[field],
+  );
+}
+
+function isSameDispatch(record, dispatch) {
+  return (
+    record.ref === dispatch.ref &&
+    record.sha === dispatch.sha &&
+    record.mobileVersion === dispatch.mobileVersion &&
+    isDeepStrictEqual(record.platforms, dispatch.platforms) &&
+    isDeepStrictEqual(record.supportedDesktopVersions, dispatch.supportedDesktopVersions)
+  );
+}
+
+function hasNoBuildData(record) {
+  return (
+    isDeepStrictEqual(Object.keys(record.builds ?? {}), record.platforms) &&
+    record.platforms.every((platform) =>
+      isDeepStrictEqual(record.builds[platform], { allocation: null, receipts: [] }),
+    )
+  );
+}
+
+export function parseCandidateRecord(text, dispatch, workflowRun) {
+  const record = readCandidateJson(text);
+  const problems = [];
+  if (!isSameRun(record.workflowRun, workflowRun)) {
+    problems.push("The candidate record comes from a different workflow run.");
+  }
+  if (!isSameDispatch(record, dispatch)) {
+    problems.push("The candidate record does not match this dispatch.");
+  } else if (!isAuthorizedCandidate(record)) {
+    problems.push("The candidate record is not authorized by successful required checks.");
+  } else if (!hasNoBuildData(record)) {
+    problems.push("The candidate record already carries build data.");
+  }
+  if (problems.length > 0) throw new DispatchError(problems);
+  return record;
 }
 
 function candidateSummary(candidate) {
@@ -151,7 +240,7 @@ function candidateSummary(candidate) {
   ].join("\n");
 }
 
-function writeOutputs(outputs) {
+export function writeOutputs(outputs) {
   appendFileSync(
     process.env.GITHUB_OUTPUT,
     Object.entries(outputs)
@@ -190,14 +279,19 @@ function main([command, recordPath]) {
   appendFileSync(env.GITHUB_STEP_SUMMARY, candidateSummary(candidate));
 }
 
-try {
-  main(process.argv.slice(2));
-} catch (error) {
-  if (!(error instanceof DispatchError)) throw error;
-  for (const problem of error.problems) console.log(`::error::${problem}`);
-  appendFileSync(
-    process.env.GITHUB_STEP_SUMMARY,
-    `## Mobile Release rejected\n\n${error.problems.map((problem) => `- ${problem}`).join("\n")}\n`,
-  );
-  process.exitCode = 1;
+export async function runAsEntry(moduleUrl, command) {
+  if (!process.argv[1] || moduleUrl !== pathToFileURL(process.argv[1]).href) return;
+  try {
+    await command(process.argv.slice(2));
+  } catch (error) {
+    if (!(error instanceof DispatchError)) throw error;
+    for (const problem of error.problems) console.log(`::error::${problem}`);
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `## Mobile Release rejected\n\n${error.problems.map((problem) => `- ${problem}`).join("\n")}\n`,
+    );
+    process.exitCode = 1;
+  }
 }
+
+await runAsEntry(import.meta.url, main);

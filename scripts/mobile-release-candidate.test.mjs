@@ -206,6 +206,24 @@ const invalidInputs = [
     variable: "SUPPORTED_DESKTOP_VERSIONS",
     value,
   })),
+  ...[
+    "ios",
+    "ios=",
+    "ios=-1",
+    "ios=1.5",
+    "ios=041",
+    "web=3",
+    "IOS=3",
+    "ios=1,ios=2",
+    "ios=1;android=2",
+    "ios=2100000001",
+    "ios=1,",
+    "ios=1\nandroid=2",
+  ].map((value) => ({
+    input: "simulated-store-build-numbers",
+    variable: "STORE_BUILD_NUMBERS",
+    value,
+  })),
 ];
 
 for (const { input, variable, value } of invalidInputs) {
@@ -217,6 +235,16 @@ for (const { input, variable, value } of invalidInputs) {
     assert.equal(result.status, 1, result.stdout);
     assert.deepEqual(result.outputs, {});
     assert.match(result.stdout, new RegExp(`::error::${input}`));
+  });
+}
+
+for (const value of ["", "  ", "ios=41", "android=0", " ios=41 , android=2100000000 "]) {
+  await test(`simulated-store-build-numbers ${JSON.stringify(value)} is accepted`, () => {
+    // Act
+    const result = dispatch({ STORE_BUILD_NUMBERS: value });
+
+    // Assert
+    assert.equal(result.status, 0, result.stdout);
   });
 }
 
@@ -365,8 +393,10 @@ await test("Mobile Release runs only on manual dispatch with validated inputs", 
   // Assert
   assert.deepEqual(Object.keys(mobile.on), ["workflow_dispatch"]);
   assert.deepEqual(Object.keys(mobile.on.workflow_dispatch.inputs).sort(), [
+    "allocate",
     "mobile-version",
     "platforms",
+    "simulated-store-build-numbers",
     "supported-desktop-versions",
   ]);
   assert.deepEqual(mobile.on.workflow_dispatch.inputs.platforms.options, [
@@ -394,10 +424,12 @@ function stepsOf(jobs) {
 await test("Mobile Release validation is credential-free and reads inputs only through env", () => {
   // Arrange
   const mobile = workflow("mobile-release.yml");
+  const { allocate, ...validation } = mobile.jobs;
   const steps = stepsOf(mobile.jobs);
 
   // Act
-  const permissions = Object.values(mobile.jobs).map((job) => job.permissions);
+  const permissions = Object.values(validation).map((job) => job.permissions);
+  const gated = Object.values(validation).filter((job) => job.environment !== undefined);
   const interpolatedRuns = steps.filter(({ step }) => /\$\{\{/.test(step.run ?? ""));
   const unpinned = steps.filter(
     ({ step }) => step.uses && !step.uses.startsWith("./") && !/@[0-9a-f]{40}$/.test(step.uses),
@@ -416,7 +448,9 @@ await test("Mobile Release validation is credential-free and reads inputs only t
   assert.deepEqual(interpolatedRuns, []);
   assert.deepEqual(unpinned, []);
   assert.deepEqual(credentialedCheckouts, []);
-  assert.doesNotMatch(workflowText("mobile-release.yml"), /secrets\.|environment:/);
+  assert.deepEqual(gated, []);
+  assert.notEqual(allocate, undefined);
+  assert.doesNotMatch(workflowText("mobile-release.yml"), /secrets\./);
 });
 
 await test("Mobile Release checks the frozen SHA and records actual job results", () => {

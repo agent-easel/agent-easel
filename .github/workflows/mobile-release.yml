@@ -2,7 +2,8 @@ name: Mobile Release
 run-name: Mobile release candidate ${{ inputs.mobile-version }} (${{ inputs.platforms }})
 
 # Validates a phone app release candidate at the main commit that received the dispatch and
-# records it for a later approval-gated stage. Validation uses no store, signing or write access.
+# records it. Validation uses no store, signing or write access. With `allocate`, an
+# approval-gated job then reserves per-platform build numbers in a mobile-only data ref.
 on:
   workflow_dispatch:
     inputs:
@@ -20,6 +21,16 @@ on:
         description: Comma-separated desktop versions this phone build supports (X.Y.Z or X.Y.Z-beta.N)
         required: true
         type: string
+      allocate:
+        description: After approval in the mobile-release environment, reserve build numbers for this candidate
+        required: false
+        type: boolean
+        default: false
+      simulated-store-build-numbers:
+        description: Simulated highest build number each store already holds, e.g. ios=41,android=1203 (no store access)
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -55,6 +66,7 @@ jobs:
           MOBILE_VERSION: ${{ inputs.mobile-version }}
           PLATFORMS: ${{ inputs.platforms }}
           SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
+          STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
         run: node scripts/mobile-release-candidate.mjs dispatch
 
   quality:
@@ -121,6 +133,7 @@ jobs:
           MOBILE_VERSION: ${{ inputs.mobile-version }}
           PLATFORMS: ${{ inputs.platforms }}
           SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
+          STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           JOURNEYS_RESULT: ${{ needs.journeys.result }}
@@ -139,3 +152,47 @@ jobs:
         run: |
           echo "::error::Quality and every selected phone journey must succeed before this candidate can be distributed."
           exit 1
+
+  # The only job with write access. The environment gate pauses it for a reviewer, and the script
+  # also requires this run's approval and the environment's reviewer and main-only rules, so an
+  # absent or unprotected environment fails closed. See docs/release.md for the repository setup.
+  allocate:
+    name: Allocate build numbers
+    needs: [source, candidate]
+    if: ${{ inputs.allocate && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mobile-release
+    concurrency:
+      group: mobile-release-state
+      queue: max
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      record: ${{ steps.allocate.outputs.record }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Reserve build numbers
+        id: allocate
+        env:
+          MOBILE_VERSION: ${{ inputs.mobile-version }}
+          PLATFORMS: ${{ inputs.platforms }}
+          SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
+          STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
+          CANDIDATE_RECORD: ${{ needs.candidate.outputs.record }}
+          MOBILE_RELEASE_ENVIRONMENT: mobile-release
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/mobile-release-builds.mjs allocate "$RUNNER_TEMP/mobile-release-allocation.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-release-allocation-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mobile-release-allocation.json
+          if-no-files-found: error
+          retention-days: 90
