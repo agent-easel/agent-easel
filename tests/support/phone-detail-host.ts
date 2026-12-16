@@ -33,6 +33,7 @@ import {
   SWITCH_FLOW_NAME,
   SWITCH_PROJECT_NAME,
 } from "./phone-detail-shared.ts";
+import { PHONE_PHOTO } from "./phone-gallery.ts";
 import {
   announcePhoneFixture,
   startPhoneControl,
@@ -124,9 +125,8 @@ await oneWorkerFlow(SWITCH_FLOW_NAME, switchedProject.id);
 requireSuccess(await factory.selectProject({ id: projectId }));
 
 const mockImage = solidPng(210, 120, 40);
-const phonePhoto = solidPng(40, 180, 90);
 const photoPath = join(fixture.home, "phone-photo.png");
-await writeFile(photoPath, phonePhoto);
+await writeFile(photoPath, PHONE_PHOTO);
 const imageManifest = {
   imageId: "image-1",
   sha256: sha256Hex(mockImage),
@@ -236,7 +236,7 @@ announcePhoneFixture(
   "The phone detail host's remote access listener did not start.",
   {
     photoPath,
-    photoDigest: sha256Hex(phonePhoto),
+    photoDigest: sha256Hex(PHONE_PHOTO),
     projectId,
     switchedProjectId: switchedProject.id,
   },

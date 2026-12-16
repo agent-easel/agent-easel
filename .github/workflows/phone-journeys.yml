@@ -76,14 +76,18 @@ jobs:
               console.log(phone.udid);')
           xcrun simctl bootstatus "$udid" -b
           echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
-      - name: Warm up the iOS photo library
+      # On the hosted simulator each `simctl addmedia` takes minutes, even for a tiny image (2 to 7
+      # minutes observed), so a second import inside the New Run journey consumed its time limit.
+      # The job imports the journey's photo once here, and the journey skips its own import when
+      # E2E_IOS_GALLERY_PHOTO names this simulator and this photo's SHA-256.
+      - name: Put the New Run photo in the iOS gallery
         timeout-minutes: 10
         run: |
-          dir=$(mktemp -d)
-          trap 'rm -rf "$dir"' EXIT
-          photo="$dir/warmup.png"
-          node -e 'require("fs").writeFileSync(process.argv[1], Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64"))' "$photo"
+          photo="$RUNNER_TEMP/phone-photo.png"
+          node --conditions=factory-source tests/support/phone-gallery.ts "$photo"
           xcrun simctl addmedia "$E2E_IOS_DEVICE" "$photo"
+          digest=$(shasum -a 256 "$photo" | cut -d ' ' -f 1)
+          echo "E2E_IOS_GALLERY_PHOTO=$E2E_IOS_DEVICE:$digest" >> "$GITHUB_ENV"
       - name: Prepare the iOS automation runner
         run: |
           prepare_runner() {

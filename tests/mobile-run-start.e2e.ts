@@ -6,10 +6,10 @@ import {
   detailSegment,
   phoneOnly,
   promptField,
-  putPhotoInPhoneGallery,
   revealPhoneText,
   openPhoneList,
 } from "./support/mobile.ts";
+import { putPhotoInPhoneGallery } from "./support/phone-gallery.ts";
 import { detailTest as test } from "./support/phone-detail.ts";
 import { SWITCH_FLOW_NAME, SWITCH_PROJECT_NAME } from "./support/phone-detail-shared.ts";
 

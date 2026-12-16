@@ -1,11 +1,7 @@
-import { execFile } from "node:child_process";
-import { basename } from "node:path";
-import { promisify } from "node:util";
 import type { App, Screen } from "e2e";
 import { expect } from "e2e";
 import { test as device, type Device } from "@e2e-dev/mobile";
 
-const execFileAsync = promisify(execFile);
 const XCRUN_TIMEOUT = /xcrun timed out after \d+ms/;
 const XCRUN_RETRY_PAUSE_MS = 1_000;
 const XCRUN_MAX_RETRIES = 2;
@@ -107,9 +103,6 @@ export const backFromDetail = async (screen: Screen) => {
   await expect(detailProgressSegment(screen)).toBeVisible({ timeout: 30_000 });
 };
 
-const adb = (deviceId: string, args: readonly string[]) =>
-  execFileAsync("adb", ["-s", deviceId, ...args]);
-
 const PROMPT_PLACEHOLDER = "Describe what the Run should do…";
 
 export const promptField = (screen: Screen) =>
@@ -117,28 +110,6 @@ export const promptField = (screen: Screen) =>
     .getByRole("textbox", { name: PROMPT_PLACEHOLDER })
     .or(screen.getByPlaceholder(PROMPT_PLACEHOLDER))
     .first();
-
-export const putPhotoInPhoneGallery = async (
-  platform: string,
-  deviceId: string,
-  photoPath: string,
-) => {
-  if (platform === "ios") {
-    await execFileAsync("xcrun", ["simctl", "addmedia", deviceId, photoPath]);
-    return;
-  }
-  const onDevice = `/sdcard/DCIM/${basename(photoPath)}`;
-  await adb(deviceId, ["push", photoPath, onDevice]);
-  await adb(deviceId, [
-    "shell",
-    "am",
-    "broadcast",
-    "-a",
-    "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-    "-d",
-    `file://${onDevice}`,
-  ]);
-};
 
 export const openPhoneList = async (screen: Screen) => {
   const tab = screen.getByRole("tab", { name: "Inbox" }).or(screen.getByText("Inbox")).first();
