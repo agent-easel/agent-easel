@@ -15,7 +15,7 @@ const iosSteps = () =>
   parse(readFileSync(join(root, ".github/workflows/phone-journeys.yml"), "utf8")).jobs.ios.steps;
 
 function recordingXcrunOnPath(t) {
-  const dir = mkdtempSync(join(tmpdir(), "phone-gallery-"));
+  const dir = mkdtempSync(join(tmpdir(), "phone gallery-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const calls = join(dir, "xcrun-calls");
   writeFileSync(calls, "");
@@ -83,8 +83,11 @@ await test("the iOS journey reuses the photo the job put in its simulator's gall
   await putPhotoInPhoneGallery("ios", SIMULATOR, photo);
 
   // Assert
-  assert.equal(xcrun.calls().length, 1, "only the job's step ran simctl addmedia");
-  assert.match(xcrun.calls()[0], new RegExp(`^simctl addmedia ${SIMULATOR} \\S+\\.png$`));
+  assert.deepEqual(
+    xcrun.calls(),
+    [`simctl addmedia ${SIMULATOR} ${photo}`],
+    "only the job's step imported the expected photo",
+  );
 });
 
 await test("the gallery step runs between the simulator boot and the iOS journeys", () => {
