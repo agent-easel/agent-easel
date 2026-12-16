@@ -32,3 +32,75 @@ as a prerelease that is never marked latest. The landing deployment then refresh
 Beta builds deliberately skip the release PR and maintainer qualification: they reach beta installations without a human gate. Choose the beta channel only for installations
 that accept that risk. Stable installations never see prereleases because the feed's `latest-mac.yml` names only the newest Release. The feed's `beta-mac.yml` names the newer of the latest beta build and Release. The updater never installs an older version: an installation that leaves the beta channel keeps its
 beta until a newer Release is published.
+
+## Mobile release candidates
+
+The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release** workflow (`.github/workflows/mobile-release.yml`) runs only on a manual dispatch from `main`; desktop Releases and nightly Beta builds never start it. Its inputs are:
+
+- `mobile-version`: the mobile display version, `MAJOR.MINOR.PATCH`, shared by both platforms.
+- `platforms`: `both` (default), `ios` or `android`.
+- `supported-desktop-versions`: the comma-separated desktop versions this phone build supports, each `X.Y.Z` or `X.Y.Z-beta.N`. The repository keeps no compatibility list, so the maintainer states it on every dispatch.
+- `allocate`: `false` (default) for a dry run that only validates and records the candidate. `true` also reserves build numbers after approval (see below).
+- `simulated-store-build-numbers`: optional `ios=N,android=N`, the highest build number each store already holds. It stands in for store history until store integration exists; nothing reads a store.
+
+The candidate is the commit that received the dispatch (`github.sha`); there is no ref or SHA input. A dispatch from any other ref, or with an invalid version, platform selection or desktop list, fails before any check runs. Every job then checks out that SHA: Quality runs `pnpm check` as Beta does, and the selected platforms run the phone journeys (`phone-journeys.yml`, whose `ios` and `android` inputs default to both for pull requests). Each platform job reports `passed=true` from its last step, so a platform that was selected but skipped cannot pass.
+
+Validation is credential-free: every validation job has only `contents: read`, and the workflow uses no secrets, signing or store access. Only the opt-in allocation job below has an environment or write access. The **Record candidate** job publishes a step summary and a versioned JSON record, as the `record` job output and the `mobile-release-candidate-<attempt>` artifact:
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `schemaVersion` | `agent-easel/mobile-release-candidate`, `1` |
+| `workflowRun` | repository, workflow ref, run ID, attempt, run number and URL |
+| `ref`, `sha` | `refs/heads/main` and the frozen commit |
+| `mobileVersion`, `platforms`, `supportedDesktopVersions` | the validated dispatch |
+| `checks` | Quality result, phone journeys result and each selected platform's result (`success`, `failure`, `cancelled`, `skipped` or `missing`) |
+| `authorized` | `true` only when Quality and every selected platform succeeded |
+| `builds.<platform>` | `allocation: null` and `receipts: []`, filled by later stages |
+
+A record that is not authorized still uploads, then the job fails. A later approval-gated stage depends on `candidate`, requires `needs.candidate.result == 'success'` and `needs.candidate.outputs.authorized == 'true'`, and checks the record's schema, version and SHA before using it.
+
+## Mobile build numbers
+
+A dispatch with `allocate: true` adds the **Allocate build numbers** job. It runs only when the candidate job succeeded with `authorized == 'true'`, and it is the workflow's only job with write access (`contents: write` to update the state branch, `actions: read` to read the approval evidence) or an environment. A dry run (`allocate: false`) skips it, so dry runs need no environment, approval or credentials. The job holds no store credentials, and it signs, stamps and uploads nothing.
+
+### Repository setup
+
+A maintainer with admin access configures this once, under **Settings → Environments**:
+
+1. Create the `mobile-release` environment and add no environment secrets.
+2. Under **Required reviewers**, add at least one maintainer or team. Selecting **Prevent self-review** is recommended, so a different maintainer approves each dispatch.
+3. Clear **Allow administrators to bypass configured protection rules**.
+4. Under **Deployment branches and tags**, choose **Selected branches and tags** and add exactly one rule: ref type **Branch**, name pattern `main`.
+
+GitHub creates a missing environment with no protection when a job names it, so the gate alone does not prove approval. Before any write, the job reads the environment through the REST API and fails closed unless it exists, has a required-reviewers rule with at least one reviewer, and allows deployments only from the single branch rule `main`. It then reads this run's review history (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals`) and requires an `approved` review for that same environment ID. A missing environment, unreadable settings, an extra branch or tag rule, a pending, rejected or absent review, or a review of another environment or another run stops the job before it touches the state. An administrator bypass leaves no approval, so it fails too. GitHub keeps one review history per run rather than per attempt, so on a re-run this check also accepts an earlier attempt's approval. The environment's required-reviewer rule still gates the re-run job itself.
+
+### State
+
+Build numbers live on a dedicated branch, `mobile-release-state`, whose history is unrelated to `main` and holds one file, `mobile-release.json`. Desktop Release and Beta discovery reads Releases and `v*` tags and never sees it, and no workflow runs on it: the only `push` triggers name `main`, and pushes made with `GITHUB_TOKEN` start no workflow runs anyway. Do not open pull requests from it, delete it, or cover it with a branch ruleset that blocks `github-actions[bot]`. Every change is a new commit whose parent is the state it read, pushed with `git push --force-with-lease=refs/heads/mobile-release-state:<the commit it read>`; the first push requires the branch to be absent. A writer whose read went stale is rejected, re-reads and tries again, so concurrent runs cannot duplicate or lower a number. The branch's commit log is the audit history. To inspect it: `git fetch origin mobile-release-state && git show FETCH_HEAD:mobile-release.json`.
+
+The state keeps, per platform, the highest number ever reserved (`buildNumbers`) and the highest simulated store build any dispatch has reported (`observedStoreBuildNumbers`), and under `candidates.<run ID>` the candidate record from that run, in the `agent-easel/mobile-release-candidate` schemaVersion 1 shape, with `builds.<platform>` filled in:
+
+- `allocation`: the current `buildNumber`, the `runAttempt` that reserved it, the `previousBuildNumber` and observed `storeBuildNumber` it was computed from, and the `approvedBy` reviewers. A new number is one more than the larger of the platform's highest reserved number and its observed store mark.
+- `receipts`: an append-only history. Uploader jobs add `uploaded` (artifact SHA-256, symbol references, optional store ID), then `accepted` (store ID) or `rejected`. Allocation adds `superseded` entries that keep the replaced allocation and the reason.
+
+The job also publishes the updated record as its `record` output, the `mobile-release-allocation-<attempt>` artifact and a step summary.
+
+Each allocation first raises a platform's observed store mark to the dispatch's `simulated-store-build-numbers` value when that is higher; the mark never falls. A state written before the mark existed recovers it from the store builds recorded in its current and superseded allocations.
+
+### Retries and receipts
+
+A re-run repeats its dispatch's inputs, including the simulated store numbers, but compares against the observed store mark, so it also sees store builds that later dispatches reported. Re-running a run reconciles each selected platform on its own:
+
+| Platform state | Re-run result |
+| --- | --- |
+| No allocation | Reserve a number. |
+| Allocated, no artifact, observed store mark below the number | Keep the number (`reused`); nothing is written. |
+| Allocated, no artifact, observed store mark at or above the number | Supersede it (`store-ahead`) and reserve a new number. |
+| Uploaded, not accepted | Supersede it (`rebuilt`) and reserve a new number, since the store has consumed it. |
+| Rejected | Supersede it (`rejected`) and reserve a new number. |
+| Accepted | Leave the platform unchanged. |
+
+A re-run whose candidate differs from the stored one (commit, version, platforms or desktop versions) is refused. A different dispatch is a new run with its own numbers.
+
+Later uploader jobs record receipts with `node scripts/mobile-release-builds.mjs receipt`, from a job in the same run that is gated by the same environment and has the same permissions. They pass `RECEIPT_PLATFORM`, `RECEIPT_KIND` (`uploaded`, `accepted` or `rejected`), `RECEIPT_BUILD_NUMBER`, and as the kind requires `RECEIPT_ARTIFACT_SHA256`, `RECEIPT_SYMBOLS` (comma-separated) and `RECEIPT_STORE_ID`. The command checks approval the same way, then accepts a receipt only for the platform's current build number. An identical repeat is a no-op. It refuses a second, different artifact under one number (a rebuilt artifact needs a new number), acceptance or rejection without an upload, acceptance or rejection that names a store ID other than the upload's, and any change to an accepted or rejected build. A refused rejection leaves the upload open for its acceptance under the upload's store ID.
+

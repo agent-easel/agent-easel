@@ -1,0 +1,201 @@
+name: Mobile Release
+run-name: Mobile release candidate ${{ inputs.mobile-version }} (${{ inputs.platforms }})
+
+# Validates a phone app release candidate at the main commit that received the dispatch and
+# records it. Validation uses no store, signing or write access. With `allocate`, an
+# approval-gated job then reserves per-platform build numbers on the mobile-only `mobile-release-state` branch.
+on:
+  workflow_dispatch:
+    inputs:
+      mobile-version:
+        description: Mobile display version, MAJOR.MINOR.PATCH
+        required: true
+        type: string
+      platforms:
+        description: Platforms to validate
+        required: true
+        type: choice
+        options: [both, ios, android]
+        default: both
+      supported-desktop-versions:
+        description: Comma-separated desktop versions this phone build supports (X.Y.Z or X.Y.Z-beta.N)
+        required: true
+        type: string
+      allocate:
+        description: After approval in the mobile-release environment, reserve build numbers for this candidate
+        required: false
+        type: boolean
+        default: false
+      simulated-store-build-numbers:
+        description: Simulated highest build number each store already holds, e.g. ios=41,android=1203 (no store access)
+        required: false
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  source:
+    name: Resolve candidate source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.dispatch.outputs.sha }}
+      ios: ${{ steps.dispatch.outputs.ios }}
+      android: ${{ steps.dispatch.outputs.android }}
+    steps:
+      # Fail visibly, before checking anything out, when the run did not come from main.
+      - name: Require a manual dispatch at main
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Mobile Release accepts only manual dispatches at refs/heads/main."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Validate dispatch inputs
+        id: dispatch
+        env:
+          MOBILE_VERSION: ${{ inputs.mobile-version }}
+          PLATFORMS: ${{ inputs.platforms }}
+          SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
+          STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
+        run: node scripts/mobile-release-candidate.mjs dispatch
+
+  quality:
+    name: Validate candidate code
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      # The mobile typecheck in `pnpm check` runs NitroUI's Bun executable, and hosted runners
+      # ship without Bun.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: pnpm install --frozen-lockfile
+      # The candidate is a main commit, so its first parent is the released history.
+      - env:
+          FACTORY_COMMENT_BASE: HEAD~1
+          FACTORY_MIGRATION_BASE: HEAD~1
+        run: pnpm check
+
+  journeys:
+    name: Phone journeys
+    needs: source
+    permissions:
+      contents: read
+    uses: ./.github/workflows/phone-journeys.yml
+    with:
+      sha: ${{ needs.source.outputs.sha }}
+      ios: ${{ needs.source.outputs.ios == 'true' }}
+      android: ${{ needs.source.outputs.android == 'true' }}
+
+  # Contract for the approval-gated stage: require `needs.candidate.result == 'success'` and
+  # `needs.candidate.outputs.authorized == 'true'`, then read `needs.candidate.outputs.record`
+  # (schema agent-easel/mobile-release-candidate, schemaVersion 1). See docs/release.md.
+  candidate:
+    name: Record candidate
+    needs: [source, quality, journeys]
+    if: ${{ !cancelled() && needs.source.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      authorized: ${{ steps.record.outputs.authorized }}
+      record: ${{ steps.record.outputs.record }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Write candidate record
+        id: record
+        env:
+          MOBILE_VERSION: ${{ inputs.mobile-version }}
+          PLATFORMS: ${{ inputs.platforms }}
+          SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
+          STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          JOURNEYS_RESULT: ${{ needs.journeys.result }}
+          IOS_PASSED: ${{ needs.journeys.outputs.ios-passed }}
+          ANDROID_PASSED: ${{ needs.journeys.outputs.android-passed }}
+        run: node scripts/mobile-release-candidate.mjs record "$RUNNER_TEMP/mobile-release-candidate.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.record.outcome == 'success'
+        with:
+          name: mobile-release-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mobile-release-candidate.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Require explicit success of every required check
+        if: steps.record.outputs.authorized != 'true'
+        run: |
+          echo "::error::Quality and every selected phone journey must succeed before this candidate can be distributed."
+          exit 1
+
+  # The only job with write access. The environment gate pauses it for a reviewer, and the script
+  # also requires this run's approval and the environment's reviewer and main-only rules, so an
+  # absent or unprotected environment fails closed. See docs/release.md for the repository setup.
+  allocate:
+    name: Allocate build numbers
+    needs: [source, candidate]
+    if: ${{ inputs.allocate && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mobile-release
+    concurrency:
+      group: mobile-release-state
+      queue: max
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      record: ${{ steps.allocate.outputs.record }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Reserve build numbers
+        id: allocate
+        env:
+          MOBILE_VERSION: ${{ inputs.mobile-version }}
+          PLATFORMS: ${{ inputs.platforms }}
+          SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
+          STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
+          CANDIDATE_RECORD: ${{ needs.candidate.outputs.record }}
+          MOBILE_RELEASE_ENVIRONMENT: mobile-release
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/mobile-release-builds.mjs allocate "$RUNNER_TEMP/mobile-release-allocation.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-release-allocation-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mobile-release-allocation.json
+          if-no-files-found: error
+          retention-days: 90

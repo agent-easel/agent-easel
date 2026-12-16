@@ -59,7 +59,8 @@
     "pixelmatch": "8.0.0",
     "pngjs": "7.0.0",
     "typescript": "7.0.2",
-    "vite-plus": "1.10.0"
+    "vite-plus": "1.10.0",
+    "yaml": "2.9.1"
   },
   "engines": {
     "node": "24.21.0",
