@@ -292,6 +292,29 @@ await test("a writer whose read went stale re-reads instead of overwriting the n
   assert.equal(history(remote).length, 2);
 });
 
+await test("a Git command that exits before reading its input reports Git's own error", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  const bin = scratchDir();
+  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nif [ "$3" = hash-object ]; then echo "fatal: object store unavailable" >&2; exit 128; fi\nexec "${realGit}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const store = gitStateStore({ remote, env: { PATH: `${bin}:${process.env.PATH}` } });
+  const oversized = { padding: "x".repeat(4 * 1024 * 1024) };
+
+  // Act
+  const write = store.write(null, oversized, "Write a state larger than the pipe buffer");
+
+  // Assert
+  await assert.rejects(write, /git hash-object failed: fatal: object store unavailable/);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  store.close();
+  assert.equal(hasState(remote), false);
+});
+
 await test("receipts are appended for the current allocation, and a repeat is a no-op", async () => {
   // Arrange
   const remote = disposableRemote();
@@ -361,6 +384,12 @@ const rejectedReceipts = [
     problem: /store ID/,
   },
   {
+    label: "rejection under a different store ID than the upload",
+    setup: [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1"), storeId: "asc-1" }],
+    receipt: { kind: "rejected", buildNumber: 1, storeId: "asc-2" },
+    problem: /store ID/,
+  },
+  {
     label: "a change to an accepted platform",
     setup: [
       { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") },
@@ -382,6 +411,78 @@ const rejectedReceipts = [
     problem: /no allocated mobile builds/,
   },
 ];
+
+for (const { label, upload, verdict } of [
+  {
+    label: "a rejection without a store ID is recorded against the uploaded store ID",
+    upload: { storeId: "asc-1" },
+    verdict: { kind: "rejected", buildNumber: 1 },
+  },
+  {
+    label: "a rejection names the store ID of an upload that had none",
+    upload: {},
+    verdict: { kind: "rejected", buildNumber: 1, storeId: "asc-9" },
+  },
+  {
+    label: "an acceptance names the store ID of an upload that had none",
+    upload: {},
+    verdict: { kind: "accepted", buildNumber: 1, storeId: "asc-9" },
+  },
+]) {
+  await test(`${label}`, async () => {
+    // Arrange
+    const remote = disposableRemote();
+    await allocate(remote, { candidate: candidate({ platforms: ["ios"] }) });
+    await receipt(remote, {
+      kind: "uploaded",
+      buildNumber: 1,
+      artifactSha256: checksum("1"),
+      ...upload,
+    });
+
+    // Act
+    const result = await receipt(remote, verdict);
+
+    // Assert
+    assert.equal(result.changed, true);
+    assert.deepEqual(result.record.builds.ios.receipts.at(-1), {
+      runAttempt: 1,
+      storeId: null,
+      ...verdict,
+    });
+  });
+}
+
+await test("a contradictory rejection leaves the upload open for its actual acceptance", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote, { candidate: candidate({ platforms: ["ios"] }) });
+  await receipt(remote, {
+    kind: "uploaded",
+    buildNumber: 1,
+    artifactSha256: checksum("1"),
+    storeId: "asc-1",
+  });
+  await assert.rejects(receipt(remote, { kind: "rejected", buildNumber: 1, storeId: "asc-2" }));
+
+  // Act
+  const accepted = await receipt(remote, { kind: "accepted", buildNumber: 1, storeId: "asc-1" });
+  const retry = await allocate(remote, {
+    candidate: candidate({ platforms: ["ios"], runAttempt: 2 }),
+    runAttempt: 2,
+  });
+
+  // Assert
+  assert.deepEqual(
+    accepted.record.builds.ios.receipts.map(({ kind, storeId }) => ({ kind, storeId })),
+    [
+      { kind: "uploaded", storeId: "asc-1" },
+      { kind: "accepted", storeId: "asc-1" },
+    ],
+  );
+  assert.deepEqual(retry.outcomes.ios, { outcome: "accepted", buildNumber: 1 });
+  assert.deepEqual(stateOf(remote).buildNumbers, { ios: 1, android: 0 });
+});
 
 for (const { label, setup, receipt: rejected, problem } of rejectedReceipts) {
   await test(`a receipt for ${label} is refused and changes nothing`, async () => {
@@ -511,6 +612,76 @@ await test("a missing artifact keeps its number when the store has not reached i
   // Assert
   assert.deepEqual(retry.outcomes.android, { outcome: "reused", buildNumber: 10 });
   assert.equal(retry.changed, false);
+});
+
+await test("a retry with its original store input supersedes a number a later dispatch saw the store reach", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await allocate(remote, { candidate: candidate({ runId: 9002 }), storeBuildNumbers: { ios: 5 } });
+  await allocate(remote, { candidate: candidate({ runId: 9003 }), storeBuildNumbers: { ios: 2 } });
+
+  // Act
+  const retry = await allocate(remote, { candidate: candidate({ runAttempt: 2 }), runAttempt: 2 });
+
+  // Assert
+  assert.deepEqual(retry.outcomes, {
+    ios: { outcome: "reallocated", buildNumber: 8, reason: "store-ahead", supersedes: 1 },
+    android: { outcome: "reused", buildNumber: 1 },
+  });
+  assert.equal(retry.record.builds.ios.allocation.storeBuildNumber, 5);
+  assert.equal(retry.record.builds.ios.allocation.previousBuildNumber, 7);
+  assert.deepEqual(stateOf(remote).observedStoreBuildNumbers, { ios: 5, android: 0 });
+  assert.deepEqual(stateOf(remote).buildNumbers, { ios: 8, android: 3 });
+});
+
+await test("a store mark seen by a later dispatch leaves an accepted platform unchanged on retry", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await recordAll(remote, [
+    { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") },
+    { kind: "accepted", buildNumber: 1, storeId: "asc-1" },
+  ]);
+  const accepted = stateOf(remote).candidates["9001"].builds.ios;
+  await allocate(remote, {
+    candidate: candidate({ runId: 9002 }),
+    storeBuildNumbers: { ios: 20, android: 3 },
+  });
+
+  // Act
+  const retry = await allocate(remote, { candidate: candidate({ runAttempt: 2 }), runAttempt: 2 });
+
+  // Assert
+  assert.deepEqual(retry.outcomes, {
+    ios: { outcome: "accepted", buildNumber: 1 },
+    android: { outcome: "reallocated", buildNumber: 5, reason: "store-ahead", supersedes: 1 },
+  });
+  assert.deepEqual(stateOf(remote).candidates["9001"].builds.ios, accepted);
+  assert.deepEqual(stateOf(remote).observedStoreBuildNumbers, { ios: 20, android: 3 });
+});
+
+await test("a state written before store marks were kept recovers them from its allocations", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await allocate(remote, { candidate: candidate({ runId: 9002 }), storeBuildNumbers: { ios: 5 } });
+  const { observedStoreBuildNumbers: _marks, ...legacy } = stateOf(remote);
+  await withStore(remote, async (store) =>
+    store.write((await store.read()).tip, legacy, "Write a legacy state"),
+  );
+
+  // Act
+  const retry = await allocate(remote, { candidate: candidate({ runAttempt: 2 }), runAttempt: 2 });
+
+  // Assert
+  assert.deepEqual(retry.outcomes.ios, {
+    outcome: "reallocated",
+    buildNumber: 7,
+    reason: "store-ahead",
+    supersedes: 1,
+  });
+  assert.deepEqual(stateOf(remote).observedStoreBuildNumbers, { ios: 5, android: 0 });
 });
 
 for (const { label, change } of [

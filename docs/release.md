@@ -78,27 +78,29 @@ GitHub creates a missing environment with no protection when a job names it, so 
 
 Build numbers live on a dedicated branch, `mobile-release-state`, whose history is unrelated to `main` and holds one file, `mobile-release.json`. Desktop Release and Beta discovery reads Releases and `v*` tags and never sees it, and no workflow runs on it: the only `push` triggers name `main`, and pushes made with `GITHUB_TOKEN` start no workflow runs anyway. Do not open pull requests from it, delete it, or cover it with a branch ruleset that blocks `github-actions[bot]`. Every change is a new commit whose parent is the state it read, pushed with `git push --force-with-lease=refs/heads/mobile-release-state:<the commit it read>`; the first push requires the branch to be absent. A writer whose read went stale is rejected, re-reads and tries again, so concurrent runs cannot duplicate or lower a number. The branch's commit log is the audit history. To inspect it: `git fetch origin mobile-release-state && git show FETCH_HEAD:mobile-release.json`.
 
-The state keeps, per platform, the highest number ever reserved (`buildNumbers`), and under `candidates.<run ID>` the candidate record from that run, in the `agent-easel/mobile-release-candidate` schemaVersion 1 shape, with `builds.<platform>` filled in:
+The state keeps, per platform, the highest number ever reserved (`buildNumbers`) and the highest simulated store build any dispatch has reported (`observedStoreBuildNumbers`), and under `candidates.<run ID>` the candidate record from that run, in the `agent-easel/mobile-release-candidate` schemaVersion 1 shape, with `builds.<platform>` filled in:
 
-- `allocation`: the current `buildNumber`, the `runAttempt` that reserved it, the `previousBuildNumber` and simulated `storeBuildNumber` it was computed from, and the `approvedBy` reviewers. A new number is one more than the larger of the platform's highest reserved number and the store's highest build.
+- `allocation`: the current `buildNumber`, the `runAttempt` that reserved it, the `previousBuildNumber` and observed `storeBuildNumber` it was computed from, and the `approvedBy` reviewers. A new number is one more than the larger of the platform's highest reserved number and its observed store mark.
 - `receipts`: an append-only history. Uploader jobs add `uploaded` (artifact SHA-256, symbol references, optional store ID), then `accepted` (store ID) or `rejected`. Allocation adds `superseded` entries that keep the replaced allocation and the reason.
 
 The job also publishes the updated record as its `record` output, the `mobile-release-allocation-<attempt>` artifact and a step summary.
 
+Each allocation first raises a platform's observed store mark to the dispatch's `simulated-store-build-numbers` value when that is higher; the mark never falls. A state written before the mark existed recovers it from the store builds recorded in its current and superseded allocations.
+
 ### Retries and receipts
 
-Re-running a run reconciles each selected platform on its own:
+A re-run repeats its dispatch's inputs, including the simulated store numbers, but compares against the observed store mark, so it also sees store builds that later dispatches reported. Re-running a run reconciles each selected platform on its own:
 
 | Platform state | Re-run result |
 | --- | --- |
 | No allocation | Reserve a number. |
-| Allocated, no artifact, store below the number | Keep the number (`reused`); nothing is written. |
-| Allocated, no artifact, store at or above the number | Supersede it (`store-ahead`) and reserve a new number. |
+| Allocated, no artifact, observed store mark below the number | Keep the number (`reused`); nothing is written. |
+| Allocated, no artifact, observed store mark at or above the number | Supersede it (`store-ahead`) and reserve a new number. |
 | Uploaded, not accepted | Supersede it (`rebuilt`) and reserve a new number, since the store has consumed it. |
 | Rejected | Supersede it (`rejected`) and reserve a new number. |
 | Accepted | Leave the platform unchanged. |
 
 A re-run whose candidate differs from the stored one (commit, version, platforms or desktop versions) is refused. A different dispatch is a new run with its own numbers.
 
-Later uploader jobs record receipts with `node scripts/mobile-release-builds.mjs receipt`, from a job in the same run that is gated by the same environment and has the same permissions. They pass `RECEIPT_PLATFORM`, `RECEIPT_KIND` (`uploaded`, `accepted` or `rejected`), `RECEIPT_BUILD_NUMBER`, and as the kind requires `RECEIPT_ARTIFACT_SHA256`, `RECEIPT_SYMBOLS` (comma-separated) and `RECEIPT_STORE_ID`. The command checks approval the same way, then accepts a receipt only for the platform's current build number. An identical repeat is a no-op. It refuses a second, different artifact under one number (a rebuilt artifact needs a new number), acceptance or rejection without an upload, acceptance under a different store ID, and any change to an accepted or rejected build.
+Later uploader jobs record receipts with `node scripts/mobile-release-builds.mjs receipt`, from a job in the same run that is gated by the same environment and has the same permissions. They pass `RECEIPT_PLATFORM`, `RECEIPT_KIND` (`uploaded`, `accepted` or `rejected`), `RECEIPT_BUILD_NUMBER`, and as the kind requires `RECEIPT_ARTIFACT_SHA256`, `RECEIPT_SYMBOLS` (comma-separated) and `RECEIPT_STORE_ID`. The command checks approval the same way, then accepts a receipt only for the platform's current build number. An identical repeat is a no-op. It refuses a second, different artifact under one number (a rebuilt artifact needs a new number), acceptance or rejection without an upload, acceptance or rejection that names a store ID other than the upload's, and any change to an accepted or rejected build. A refused rejection leaves the upload open for its acceptance under the upload's store ID.
 

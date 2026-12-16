@@ -30,13 +30,34 @@ const COMMITTER = {
   GIT_COMMITTER_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com",
 };
 
+const PLATFORMS = ["ios", "android"];
+
 function emptyState() {
   return {
     schema: STATE_SCHEMA,
     schemaVersion: 1,
     buildNumbers: { ios: 0, android: 0 },
+    observedStoreBuildNumbers: { ios: 0, android: 0 },
     candidates: {},
   };
+}
+
+function storeMarksFromAllocations(candidates) {
+  const marks = { ios: 0, android: 0 };
+  for (const record of Object.values(candidates)) {
+    for (const [platform, build] of Object.entries(record.builds ?? {})) {
+      const allocations = [
+        build.allocation,
+        ...build.receipts
+          .filter((entry) => entry.kind === "superseded")
+          .map((entry) => entry.allocation),
+      ];
+      for (const allocation of allocations) {
+        marks[platform] = Math.max(marks[platform] ?? 0, allocation?.storeBuildNumber ?? 0);
+      }
+    }
+  }
+  return marks;
 }
 
 function parseState(text) {
@@ -44,25 +65,43 @@ function parseState(text) {
   if (state?.schema !== STATE_SCHEMA || state.schemaVersion !== 1) {
     throw new DispatchError([`${STATE_REF} holds an unsupported mobile release state.`]);
   }
+  state.observedStoreBuildNumbers ??= storeMarksFromAllocations(state.candidates);
+  const marks = state.observedStoreBuildNumbers;
+  if (!PLATFORMS.every((platform) => Number.isInteger(marks[platform]) && marks[platform] >= 0)) {
+    throw new DispatchError([`${STATE_REF} holds invalid observed store build numbers.`]);
+  }
   return state;
 }
 
 class GitError extends Error {}
 
-function runGit(gitDir, env, args, input = "") {
+function runGit(gitDir, env, args, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", ["--git-dir", gitDir, ...args], { env });
+    const child = spawn("git", ["--git-dir", gitDir, ...args], {
+      env,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
+    let unwrittenInput;
     child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
     child.on("error", reject);
-    child.on("close", (status) =>
-      status === 0
-        ? resolve(stdout.trim())
-        : reject(new GitError(`git ${args[0]} failed: ${stderr.trim().replace(/\s+/g, " ")}`)),
-    );
-    child.stdin.end(input);
+    child.on("close", (status) => {
+      const failure = stderr.trim().replace(/\s+/g, " ");
+      if (status !== 0) reject(new GitError(`git ${args[0]} failed: ${failure}`));
+      else if (unwrittenInput) {
+        reject(
+          new GitError(
+            `git ${args[0]} failed: its input was not written (${unwrittenInput.code}).`,
+          ),
+        );
+      } else resolve(stdout.trim());
+    });
+    if (input !== undefined) {
+      child.stdin.on("error", (error) => (unwrittenInput = error));
+      child.stdin.end(input);
+    }
   });
 }
 
@@ -155,15 +194,28 @@ function candidateIdentity(record) {
 
 const SUPERSEDE_REASONS = { uploaded: "rebuilt", rejected: "rejected", allocated: "store-ahead" };
 
-function reconcilePlatform(state, build, platform, { runAttempt, storeBuildNumber, approvedBy }) {
+function raiseObservedStoreMarks(state, storeBuildNumbers) {
+  const raised = [];
+  for (const platform of PLATFORMS) {
+    const observed = storeBuildNumbers[platform] ?? 0;
+    if (observed > state.observedStoreBuildNumbers[platform]) {
+      state.observedStoreBuildNumbers[platform] = observed;
+      raised.push(`${platform} store ${observed}`);
+    }
+  }
+  return raised;
+}
+
+function reconcilePlatform(state, build, platform, { runAttempt, approvedBy }) {
   const status = platformStatus(build);
   const current = build.allocation?.buildNumber;
+  const storeMark = state.observedStoreBuildNumbers[platform];
   if (status === "accepted") return { outcome: "accepted", buildNumber: current };
-  if (status === "allocated" && (storeBuildNumber === null || storeBuildNumber < current)) {
+  if (status === "allocated" && storeMark < current) {
     return { outcome: "reused", buildNumber: current };
   }
   const previousBuildNumber = state.buildNumbers[platform];
-  const buildNumber = Math.max(previousBuildNumber, storeBuildNumber ?? 0) + 1;
+  const buildNumber = Math.max(previousBuildNumber, storeMark) + 1;
   if (buildNumber > MAX_BUILD_NUMBER) {
     throw new DispatchError([`${platform} has no build number left below ${MAX_BUILD_NUMBER}.`]);
   }
@@ -181,7 +233,7 @@ function reconcilePlatform(state, build, platform, { runAttempt, storeBuildNumbe
     buildNumber,
     runAttempt,
     previousBuildNumber,
-    storeBuildNumber,
+    storeBuildNumber: storeMark === 0 ? null : storeMark,
     approvedBy,
   };
   state.buildNumbers[platform] = buildNumber;
@@ -199,23 +251,21 @@ export function allocateBuilds({ store, candidate, runAttempt, storeBuildNumbers
     }
     const record = stored ?? structuredClone(candidate);
     state.candidates[runId] = record;
+    const observed = raiseObservedStoreMarks(state, storeBuildNumbers);
     const outcomes = Object.fromEntries(
       record.platforms.map((platform) => [
         platform,
-        reconcilePlatform(state, record.builds[platform], platform, {
-          runAttempt,
-          storeBuildNumber: storeBuildNumbers[platform] ?? null,
-          approvedBy,
-        }),
+        reconcilePlatform(state, record.builds[platform], platform, { runAttempt, approvedBy }),
       ]),
     );
     const assigned = Object.entries(outcomes)
       .filter(([, { outcome }]) => outcome === "allocated" || outcome === "reallocated")
       .map(([platform, { buildNumber }]) => `${platform} ${buildNumber}`);
+    const changes = [...assigned, ...observed];
     return {
-      changed: assigned.length > 0,
+      changed: changes.length > 0,
       state,
-      message: `Allocate mobile builds for run ${runId} attempt ${runAttempt}: ${assigned.join(", ")}`,
+      message: `Allocate mobile builds for run ${runId} attempt ${runAttempt}: ${changes.join(", ")}`,
       record,
       outcomes,
     };
@@ -255,7 +305,12 @@ function checkReceipt(build, entry, label) {
   if (kind !== "uploaded" && !uploaded) {
     throw new DispatchError([`${label} has no uploaded artifact to be ${kind}.`]);
   }
-  if (kind === "accepted" && uploaded.storeId && uploaded.storeId !== entry.storeId) {
+  if (
+    kind !== "uploaded" &&
+    uploaded.storeId &&
+    entry.storeId &&
+    uploaded.storeId !== entry.storeId
+  ) {
     throw new DispatchError([`${label} was uploaded under a different store ID.`]);
   }
 }

@@ -453,6 +453,24 @@ await test("Mobile Release validation is credential-free and reads inputs only t
   assert.doesNotMatch(workflowText("mobile-release.yml"), /secrets\./);
 });
 
+await test("candidate Quality installs Bun the way Quality does before installing and checking", () => {
+  // Arrange
+  const candidateSteps = workflow("mobile-release.yml").jobs.quality.steps;
+  const qualitySteps = workflow("quality.yml").jobs.static.steps;
+
+  // Act
+  const bunSetup = (steps) =>
+    steps.findIndex((step) => step.uses?.startsWith("oven-sh/setup-bun@"));
+  const runIndex = (steps, command) => steps.findIndex((step) => step.run === command);
+  const bun = bunSetup(candidateSteps);
+
+  // Assert
+  assert.equal(candidateSteps[bun]?.uses, qualitySteps[bunSetup(qualitySteps)].uses);
+  assert.match(candidateSteps[bun].uses, /@[0-9a-f]{40}$/);
+  assert.ok(bun < runIndex(candidateSteps, "pnpm install --frozen-lockfile"));
+  assert.ok(bun < runIndex(candidateSteps, "pnpm check"));
+});
+
 await test("Mobile Release checks the frozen SHA and records actual job results", () => {
   // Arrange
   const { jobs } = workflow("mobile-release.yml");
