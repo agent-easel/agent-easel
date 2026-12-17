@@ -1,0 +1,47 @@
+name: Apple Store Access Preflight
+
+# Independent, read-only access evidence; never signs, builds or uploads.
+# REQUIRED: approval and an environment-side main-only branch rule.
+# A workflow guard alone cannot protect secrets from a modified branch workflow.
+# See docs/apple-store-access.md before provisioning the environment.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  source:
+    name: Require trusted manual source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require a manual dispatch at main
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Apple preflight accepts only manual dispatches at refs/heads/main."
+            exit 1
+          fi
+
+  preflight:
+    name: Read existing Apple app record
+    needs: source
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: apple-store-access
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Check read-only app access
+        env:
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+        run: node scripts/apple-store-preflight.mjs
