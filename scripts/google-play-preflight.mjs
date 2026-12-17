@@ -98,20 +98,55 @@ function validToken(data) {
   );
 }
 
-function validList(data) {
-  return (
+function objectOf(fields, required = []) {
+  return (data) =>
     data !== null &&
     typeof data === "object" &&
     !Array.isArray(data) &&
-    !("error" in data) &&
-    (data.deviceTierConfigs === undefined ||
-      (Array.isArray(data.deviceTierConfigs) &&
-        data.deviceTierConfigs.every(
-          (config) => config !== null && typeof config === "object" && !Array.isArray(config),
-        ))) &&
-    (data.nextPageToken === undefined || typeof data.nextPageToken === "string")
-  );
+    required.every((key) => Object.hasOwn(data, key)) &&
+    Object.entries(data).every(([key, value]) => Object.hasOwn(fields, key) && fields[key](value));
 }
+
+const string = (value) => typeof value === "string";
+const listOf = (validate) => (value) => Array.isArray(value) && value.every(validate);
+const int64 = (value) =>
+  string(value) &&
+  /^-?(0|[1-9]\d{0,18})$/.test(value) &&
+  BigInt(value) >= -(2n ** 63n) &&
+  BigInt(value) < 2n ** 63n;
+const deviceId = objectOf({ buildBrand: string, buildDevice: string });
+const systemFeature = objectOf({ name: string });
+const deviceSelector = objectOf({
+  deviceRam: objectOf({ minBytes: int64, maxBytes: int64 }),
+  includedDeviceIds: listOf(deviceId),
+  excludedDeviceIds: listOf(deviceId),
+  requiredSystemFeatures: listOf(systemFeature),
+  forbiddenSystemFeatures: listOf(systemFeature),
+  systemOnChips: listOf(
+    objectOf({ manufacturer: string, model: string }, ["manufacturer", "model"]),
+  ),
+});
+const validList = objectOf({
+  deviceTierConfigs: listOf(
+    objectOf(
+      {
+        deviceTierConfigId: int64,
+        deviceGroups: listOf(objectOf({ name: string, deviceSelectors: listOf(deviceSelector) })),
+        deviceTierSet: objectOf({
+          deviceTiers: listOf(
+            objectOf({
+              deviceGroupNames: listOf(string),
+              level: (value) => Number.isInteger(value) && value >= -(2 ** 31) && value < 2 ** 31,
+            }),
+          ),
+        }),
+        userCountrySets: listOf(objectOf({ name: string, countryCodes: listOf(string) })),
+      },
+      ["deviceTierConfigId"],
+    ),
+  ),
+  nextPageToken: string,
+});
 
 function readAccount(env) {
   const account = JSON.parse(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
@@ -183,6 +218,7 @@ export async function runGooglePlayPreflight(
   if (
     account.client_email !== env.GOOGLE_PLAY_EXPECTED_SERVICE_ACCOUNT ||
     account.project_id !== env.GOOGLE_PLAY_EXPECTED_PROJECT_ID ||
+    account.client_email.split("@")[1] !== `${account.project_id}.iam.gserviceaccount.com` ||
     env.GOOGLE_PLAY_PACKAGE_NAME !== "app.agenteasel.mobile"
   ) {
     return failure(

@@ -193,6 +193,26 @@ for (const [description, { overrides, code }] of Object.entries({
     overrides: { GOOGLE_PLAY_EXPECTED_PROJECT_ID: "another-project" },
     code: "identity-mismatch",
   },
+  "email project differs from both matching project IDs": {
+    overrides: {
+      GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: JSON.stringify({
+        ...account,
+        project_id: "another-project",
+      }),
+      GOOGLE_PLAY_EXPECTED_PROJECT_ID: "another-project",
+    },
+    code: "identity-mismatch",
+  },
+  "both matching emails differ from the JSON project": {
+    overrides: {
+      GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: JSON.stringify({
+        ...account,
+        client_email: "other@another-project.iam.gserviceaccount.com",
+      }),
+      GOOGLE_PLAY_EXPECTED_SERVICE_ACCOUNT: "other@another-project.iam.gserviceaccount.com",
+    },
+    code: "identity-mismatch",
+  },
   "different package": {
     overrides: { GOOGLE_PLAY_PACKAGE_NAME: "app.someoneelse.mobile" },
     code: "identity-mismatch",
@@ -213,8 +233,84 @@ for (const [description, { overrides, code }] of Object.entries({
     assert.deepEqual(transport.requests, []);
     assert.doesNotMatch(
       JSON.stringify(result),
-      /private-secret|PRIVATE KEY|preflight@|someoneelse/,
+      /private-secret|PRIVATE KEY|preflight@|someoneelse|offline-project|another-project|other@/,
     );
+  });
+}
+
+for (const [description, payload] of Object.entries({
+  "unrelated envelope": { message: "provider-secret" },
+  "unrelated envelope beside list": { deviceTierConfigs: [], message: "provider-secret" },
+  "array envelope": [],
+  "empty member": { deviceTierConfigs: [{}] },
+  "unrelated member": { deviceTierConfigs: [{ message: "provider-secret" }] },
+  "numeric ID": { deviceTierConfigs: [{ deviceTierConfigId: 123 }] },
+  "non-integer ID": { deviceTierConfigs: [{ deviceTierConfigId: "provider-secret" }] },
+  "out-of-range ID": { deviceTierConfigs: [{ deviceTierConfigId: "9223372036854775808" }] },
+  "null ID": { deviceTierConfigs: [{ deviceTierConfigId: null }] },
+  "null page token": { nextPageToken: null },
+  "numeric page token": { nextPageToken: 123 },
+  "null list field": { deviceTierConfigs: null },
+})) {
+  await test(`${description} returns only a redacted invalid-response diagnostic`, async () => {
+    // Arrange
+    const transport = provider(stageResponses("package-read", Response.json(payload)));
+
+    // Act
+    const result = await runGooglePlayPreflight(configuredEnv, transport);
+
+    // Assert
+    assert.equal(result.ok, false);
+    assert.equal(result.stage, "package-read");
+    assert.equal(result.code, "provider-response-invalid");
+    assert.equal(transport.requests.length, 2);
+    assert.doesNotMatch(JSON.stringify(result), /provider-secret|9223372036854775808|123/);
+  });
+}
+
+for (const fields of [
+  { deviceGroups: {} },
+  { deviceGroups: [null] },
+  { deviceGroups: [{ name: 1 }] },
+  { deviceGroups: [{ deviceSelectors: {} }] },
+  { deviceGroups: [{ deviceSelectors: [{ deviceRam: { minBytes: 1 } }] }] },
+  { deviceGroups: [{ deviceSelectors: [{ deviceRam: { maxBytes: "invalid" } }] }] },
+  { deviceGroups: [{ deviceSelectors: [{ includedDeviceIds: [{ buildBrand: 1 }] }] }] },
+  { deviceGroups: [{ deviceSelectors: [{ excludedDeviceIds: [{ buildDevice: null }] }] }] },
+  { deviceGroups: [{ deviceSelectors: [{ requiredSystemFeatures: [{ name: 1 }] }] }] },
+  { deviceGroups: [{ deviceSelectors: [{ forbiddenSystemFeatures: [null] }] }] },
+  { deviceGroups: [{ deviceSelectors: [{ systemOnChips: [{ manufacturer: "Google" }] }] }] },
+  {
+    deviceGroups: [
+      { deviceSelectors: [{ systemOnChips: [{ manufacturer: 1, model: "Tensor" }] }] },
+    ],
+  },
+  { deviceTierSet: [] },
+  { deviceTierSet: { deviceTiers: [{ level: 1.5 }] } },
+  { deviceTierSet: { deviceTiers: [{ level: "1" }] } },
+  { deviceTierSet: { deviceTiers: [{ deviceGroupNames: [1] }] } },
+  { userCountrySets: {} },
+  { userCountrySets: [{ name: 1 }] },
+  { userCountrySets: [{ countryCodes: [null] }] },
+]) {
+  await test(`malformed config fields are rejected: ${JSON.stringify(fields)}`, async () => {
+    // Arrange
+    const transport = provider(
+      stageResponses(
+        "package-read",
+        Response.json({ deviceTierConfigs: [{ deviceTierConfigId: "123", ...fields }] }),
+      ),
+    );
+
+    // Act
+    const result = await runGooglePlayPreflight(configuredEnv, transport);
+
+    // Assert
+    assert.equal(result.code, "provider-response-invalid");
+    assert.equal(result.ok, false);
+    assert.equal(result.stage, "package-read");
+    assert.equal(transport.requests.length, 2);
+    assert.doesNotMatch(JSON.stringify(result), /deviceTierConfigId|123|Tensor/);
   });
 }
 
@@ -335,8 +431,40 @@ for (const stage of ["authentication", "package-read"]) {
 }
 
 for (const payload of [
+  {},
+  { nextPageToken: "private-next-page" },
+  { deviceTierConfigs: [], nextPageToken: "" },
   { deviceTierConfigs: [] },
   { deviceTierConfigs: [{ deviceTierConfigId: "123" }], nextPageToken: "private-next-page" },
+  {
+    deviceTierConfigs: [
+      {
+        deviceTierConfigId: "9223372036854775807",
+        deviceGroups: [
+          {
+            name: "test-group",
+            deviceSelectors: [
+              {
+                deviceRam: { minBytes: "0", maxBytes: "8589934592" },
+                includedDeviceIds: [{ buildBrand: "brand", buildDevice: "device" }],
+                excludedDeviceIds: [],
+                requiredSystemFeatures: [{ name: "feature" }],
+                forbiddenSystemFeatures: [],
+                systemOnChips: [{ manufacturer: "Google", model: "Tensor" }],
+              },
+            ],
+          },
+        ],
+        deviceTierSet: { deviceTiers: [{ deviceGroupNames: ["test-group"], level: 1 }] },
+        userCountrySets: [{ name: "test-countries", countryCodes: ["IT", "GE"] }],
+      },
+    ],
+  },
+  {
+    deviceTierConfigs: [
+      { deviceTierConfigId: "0", deviceGroups: [], deviceTierSet: {}, userCountrySets: [] },
+    ],
+  },
 ]) {
   await test("a valid device-tier list page succeeds without reading more pages or logging contents", async () => {
     // Arrange
