@@ -41,6 +41,14 @@ export function runActivity(run: RunNavigationEntry): RunActivity {
   return "idle";
 }
 
+export function isQuietRun(run: Pick<RunNavigationEntry, "presentation" | "lifecycle">) {
+  return run.presentation.snoozed || run.lifecycle === "settled";
+}
+
+export function pulsesWorking(run: RunNavigationEntry) {
+  return !isQuietRun(run) && runActivity(run) === "working";
+}
+
 /**
  * Whether the screen shows what Factory observes now. An Active Run is Not live while its live
  * delivery is unavailable or any block that ran has a stale observation; `lastObservedAt` is the

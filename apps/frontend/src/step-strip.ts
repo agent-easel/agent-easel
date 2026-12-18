@@ -1,33 +1,27 @@
-import type { RunStep, RunStepSummary } from "@agent-easel/contracts";
-
-export type StepMarker = "finished" | "notReached" | "working" | "endOpen" | "endReached";
+import { stepLabel, type StepLabel, type StepLabelRun } from "./step-label.ts";
+import { attentionOwnerId, endMarker, stepMarker, type StepMarker } from "./step-marker.ts";
 
 interface StepStrip {
-  readonly markers: readonly { readonly key: string; readonly marker: StepMarker }[];
-  readonly label: string | null;
+  readonly markers: readonly {
+    readonly key: string;
+    readonly marker: StepMarker;
+    readonly owned: boolean;
+  }[];
+  readonly label: StepLabel | null;
 }
 
-const TRACER_MARKER: Record<RunStep["state"], StepMarker> = {
-  finished: "finished",
-  stopped: "finished",
-  notReached: "notReached",
-  working: "working",
-  waiting: "working",
-  needsInput: "working",
-  problem: "working",
-};
-
-export function stepStrip(steps: RunStepSummary): StepStrip {
-  const markers = steps.items.flatMap((item) =>
-    item.state === "joinWaiting" ? [] : [{ key: item.blockId, marker: TRACER_MARKER[item.state] }],
-  );
+export function stepStrip(run: StepLabelRun): StepStrip {
+  const { items, end } = run.steps;
+  const ownerId = attentionOwnerId(run.steps);
+  const markers = items.map((item) => ({
+    key: item.blockId,
+    marker: stepMarker(item),
+    owned: item.blockId === ownerId,
+  }));
   return {
-    markers: steps.end
-      ? [
-          ...markers,
-          { key: "end", marker: steps.end.state === "reached" ? "endReached" : "endOpen" },
-        ]
+    markers: end
+      ? [...markers, { key: "end", marker: endMarker(end.state), owned: false }]
       : markers,
-    label: steps.items.find((item) => item.state === "working")?.name ?? null,
+    label: stepLabel(run),
   };
 }

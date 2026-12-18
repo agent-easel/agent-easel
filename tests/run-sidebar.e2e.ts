@@ -14,6 +14,7 @@ import {
   matchingSidebarTitles,
   prepareSidebarPreview,
   badgeRunTitles,
+  prepareSidebarRun,
   openDesktopWindow,
   routeWindow,
 } from "./support/sidebar.ts";
@@ -99,6 +100,116 @@ test("a Demo Run row shows its step strip under the title and clicking the strip
   await app.screenshot("sidebar-step-strip");
   await browser.emulateMedia({ colorScheme: "dark" });
   await app.screenshot("sidebar-step-strip-dark");
+});
+
+const markerStyle = (id: string, property: "opacity" | "animationName", which: string) =>
+  `getComputedStyle(document.querySelector('#run-row-${id} ${which}')).${property}`;
+
+const endedTitle = "Demo · Ended · Approved without the required release notes link";
+
+async function expectDimmedStillMarkers(browser: Browser, id: string) {
+  const marker = "[data-step-marker]:not([data-step-attention])";
+  await expect(browser.locator(`#run-row-${id} ${marker}`).first()).toBeVisible();
+  expect(await browser.evaluate(markerStyle(id, "opacity", marker))).toBe("0.55");
+  expect(await browser.evaluate(markerStyle(id, "animationName", marker))).toBe("none");
+}
+
+test("a Settled row's strip label replaces the ending badge", async ({ app, screen, browser }) => {
+  // Arrange
+  const { id } = await findRun(app.baseUrl, endedTitle);
+  await browser.setViewport({ width: 1440, height: 1100 });
+  await app.open("/runs/new");
+
+  // Act
+  await screen.getByRole("button", /^Settled \d+$/).tap();
+
+  // Assert
+  const row = browser.locator(`#run-row-${id}`);
+  await expect(browser.locator(`#run-row-${id} [data-step-label]`)).toHaveText("Approved");
+  await expect(browser.locator(`#run-row-${id} [data-step-label]`)).toHaveAttribute(
+    "data-step-label",
+    "success",
+  );
+  await expect(browser.locator(`#run-row-${id} [data-run-row-meta]`)).not.toContainText("Approved");
+  await expect(row).toContainText("ended Approved");
+  await app.screenshot("sidebar-settled-strip-label");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-settled-strip-label-dark");
+});
+
+test("Snoozed and Settled rows dim their dots and never pulse", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await prepareSidebarRun(app.baseUrl, snoozedTitle, "snooze");
+  const snoozed = await findRun(app.baseUrl, snoozedTitle);
+  const settled = await findRun(app.baseUrl, endedTitle);
+  await browser.setViewport({ width: 1440, height: 1100 });
+  await browser.emulateMedia({ reducedMotion: "no-preference" });
+  await app.open("/runs/new");
+
+  // Act
+  await screen.getByRole("button", /^Snoozed 1$/).tap();
+  await screen.getByRole("button", /^Settled \d+$/).tap();
+
+  // Assert
+  await expectDimmedStillMarkers(browser, snoozed.id);
+  await expectDimmedStillMarkers(browser, settled.id);
+  await app.screenshot("sidebar-muted-rows");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-muted-rows-dark");
+});
+
+test("the working Run's marker pulses until motion is reduced", async ({ app, browser }) => {
+  // Arrange
+  const working = await findRun(app.baseUrl, workingTitle);
+  const current = '[data-step-marker="working"]';
+  await browser.setViewport({ width: 1440, height: 900 });
+  await browser.emulateMedia({ reducedMotion: "no-preference" });
+  await app.open("/runs/new");
+  await expect(browser.locator(`#run-row-${working.id} ${current}`)).toBeVisible();
+
+  // Act
+  const pulsing = await browser.evaluate(markerStyle(working.id, "animationName", current));
+  await browser.emulateMedia({ reducedMotion: "reduce" });
+
+  // Assert
+  expect(pulsing).toBe("pulse");
+  expect(await browser.evaluate(markerStyle(working.id, "animationName", current))).toBe("none");
+});
+
+test("the attention owner's dot takes its colour and its row keeps its Needs input and Problem badges", async ({
+  app,
+  browser,
+}) => {
+  // Arrange
+  const review = await findRun(app.baseUrl, "Demo · Waiting for your review");
+  const problem = await findRun(app.baseUrl, "Demo · Problem · Search checks failed");
+  await browser.setViewport({ width: 1440, height: 1100 });
+  await app.open("/runs/new");
+
+  // Assert
+  await expect(
+    browser.locator(`#run-row-${review.id} [data-step-marker="needsInput"][data-step-attention]`),
+  ).toBeVisible();
+  await expect(browser.locator(`#run-row-${review.id} [data-step-label]`)).toHaveAttribute(
+    "data-step-label",
+    "attention",
+  );
+  await expect(browser.locator(`#run-row-${review.id}`)).toContainText("Needs input");
+  await expect(
+    browser.locator(`#run-row-${problem.id} [data-step-marker="problem"][data-step-attention]`),
+  ).toBeVisible();
+  await expect(browser.locator(`#run-row-${problem.id} [data-step-label]`)).toHaveAttribute(
+    "data-step-label",
+    "error",
+  );
+  await expect(browser.locator(`#run-row-${problem.id}`)).toContainText("Problem");
+  await app.screenshot("sidebar-attention-strip");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-attention-strip-dark");
 });
 
 test("the Run preview opens to the right of its row", async ({ app, screen, browser }) => {
@@ -865,7 +976,11 @@ async function crowdedSettledRow(app: App, screen: Screen, browser: Browser, fix
   await app.open("/runs/new");
   await screen.getByRole("button", /^Settled \d+$/).tap();
   await expect(browser.locator(`#run-row-${id}`)).toContainText(crowdedProject);
-  return { id, ending: browser.locator(`#run-row-${id} [data-slot="status-badge"]`) };
+  return {
+    id,
+    ending: browser.locator(`#run-row-${id} [data-step-label]`),
+    badge: browser.locator(`#run-row-${id} [data-run-row-meta] [data-slot="status-badge"]`),
+  };
 }
 
 function crowdedMetaFit(browser: Browser, id: string) {
@@ -884,49 +999,43 @@ function crowdedMetaFit(browser: Browser, id: string) {
   );
 }
 
-test("at the 224 px sidebar a crowded Settled row keeps its whole EASEL number on one line, shortening the Project and the ending to its flag", async ({
+async function expectCrowdedSettledRowAt(
+  {
+    app,
+    screen,
+    browser,
+    fixture,
+  }: { app: App; screen: Screen; browser: Browser; fixture: Fixture },
+  width: number,
+) {
+  const { id, ending, badge } = await crowdedSettledRow(app, screen, browser, fixture);
+
+  await browser.evaluate(
+    `document.documentElement.style.setProperty('--factory-sidebar-width', '${width}px')`,
+  );
+
+  await expect(ending).toHaveText("Approved");
+  await expect(badge).toHaveCount(0);
+  const fit = await crowdedMetaFit(browser, id);
+  expect(fit).toMatchObject({ line: 0, number: 0 });
+  expect(fit.height).toBeLessThanOrEqual(18);
+  await app.screenshot(`run-number-crowded-${width}`);
+}
+
+test("at the 224 px sidebar a crowded Settled row keeps its whole EASEL number on one line beside its strip label", async ({
   app,
   screen,
   browser,
   fixture,
 }) => {
-  // Arrange
-  const { id, ending } = await crowdedSettledRow(app, screen, browser, fixture);
-
-  // Act
-  await browser.evaluate(
-    "document.documentElement.style.setProperty('--factory-sidebar-width', '224px')",
-  );
-
-  // Assert
-  await expect(ending).toBeVisible();
-  await expect(ending.getByText("Approved")).toBeHidden();
-  const fit = await crowdedMetaFit(browser, id);
-  expect(fit).toMatchObject({ line: 0, number: 0 });
-  expect(fit.height).toBeLessThanOrEqual(18);
-  expect(fit.project).toBeGreaterThan(0);
-  await app.screenshot("run-number-crowded-224");
+  await expectCrowdedSettledRowAt({ app, screen, browser, fixture }, 224);
 });
 
-test("at the 300 px sidebar a crowded Settled row keeps its whole EASEL number and its ending label within 88 px", async ({
+test("at the 300 px sidebar a crowded Settled row keeps its whole EASEL number and shows its ending as the strip label", async ({
   app,
   screen,
   browser,
   fixture,
 }) => {
-  // Arrange
-  const { id, ending } = await crowdedSettledRow(app, screen, browser, fixture);
-
-  // Act
-  await browser.evaluate(
-    "document.documentElement.style.setProperty('--factory-sidebar-width', '300px')",
-  );
-
-  // Assert
-  await expect(ending.getByText("Approved")).toBeVisible();
-  expect((await ending.boundingBox())!.width).toBeLessThanOrEqual(88);
-  const fit = await crowdedMetaFit(browser, id);
-  expect(fit).toMatchObject({ line: 0, number: 0 });
-  expect(fit.height).toBeLessThanOrEqual(18);
-  await app.screenshot("run-number-crowded-300");
+  await expectCrowdedSettledRowAt({ app, screen, browser, fixture }, 300);
 });

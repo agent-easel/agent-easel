@@ -68,7 +68,7 @@ test("an Agent's MCP report updates the open Run and the sidebar without polling
   expect(await browserRequests(app)).toEqual([]);
 });
 
-test("an ending reached while the sidebar is open shows in the preview while stopping, as a badge once Settled, and with Output missing after a reload", async ({
+test("an ending reached while the sidebar is open shows in the preview while stopping, as the strip label once Settled, and with Output missing after a reload", async ({
   app,
   screen,
   browser,
@@ -106,12 +106,12 @@ test("an ending reached while the sidebar is open shows in the preview while sto
   const settled = screen
     .getByRole("navigation", "Settled Runs")
     .getByRole("link", /Ending waits for your approval/);
-  const badge = browser.locator(`#run-row-${run} [data-slot="status-badge"]`);
+  const badge = browser.locator(`#run-row-${run} [data-step-label]`);
   await expect(settled).toBeVisible();
   await expect(badge).toBeVisible();
   await expect(badge).toHaveText("Approved");
   await expect(settled).not.toContainText("Output missing");
-  await app.screenshot("ending-badge-settled");
+  await app.screenshot("ending-label-settled");
   await app.open(`/runs/${run}`);
   await expect(badge).toBeVisible();
   await expect(badge).toHaveText("Approved");
@@ -134,8 +134,8 @@ async function withdrawnSettledRow(app: App, screen: Screen, browser: Browser, f
   await screen.getByRole("button", /^Settled \d+$/).tap();
   await expect(browser.locator(`#run-row-${id}`)).toContainText("not in T3 Code");
   const badges = browser.locator(`#run-row-${id} [data-slot="status-badge"]`);
-  await expect(badges).toHaveCount(2);
-  return { id, ending: badges.nth(0), notInT3: badges.nth(1) };
+  await expect(badges).toHaveCount(1);
+  return { id, ending: browser.locator(`#run-row-${id} [data-step-label]`), notInT3: badges };
 }
 
 async function expectNotInT3Fits(browser: Browser, id: string, badge: Locator) {
@@ -147,7 +147,7 @@ async function expectNotInT3Fits(browser: Browser, id: string, badge: Locator) {
     `(() => {
       const meta = document.querySelector(${JSON.stringify(`#run-row-${id} [data-run-row-meta]`)});
       const number = [...meta.children].find((child) => child.textContent === ${JSON.stringify(withdrawnRunNumber)});
-      const label = meta.querySelectorAll('[data-slot="status-badge"]')[1].lastElementChild;
+      const label = meta.querySelector('[data-slot="status-badge"]').lastElementChild;
       return {
         line: meta.scrollWidth - meta.clientWidth,
         number: number.scrollWidth - number.clientWidth,
@@ -169,7 +169,7 @@ test("a Settled Run that recorded Output missing shows its ending on the row, an
   await app.open("/runs/new");
   await screen.getByRole("button", /^Settled \d+$/).tap();
   const row = browser.locator(`#run-row-${id}`);
-  const badge = browser.locator(`#run-row-${id} [data-slot="status-badge"]`);
+  const badge = browser.locator(`#run-row-${id} [data-step-label]`);
   const preview = browser.locator('[data-slot="tooltip-content"]');
 
   // Act
@@ -186,11 +186,11 @@ test("a Settled Run that recorded Output missing shows its ending on the row, an
   await browser.evaluate(
     "document.documentElement.style.setProperty('--factory-sidebar-width', '224px')",
   );
-  expect((await badge.boundingBox())!.width).toBeLessThanOrEqual(64);
-  await app.screenshot("ending-badge-narrow-sidebar");
+  await expect(badge).toBeVisible();
+  await app.screenshot("ending-label-narrow-sidebar");
 });
 
-test("at the 224 px sidebar a Settled Run not in T3 Code keeps its meta line on one line, with the ending as its flag and Not in T3 Code in full", async ({
+test("at the 224 px sidebar a Settled Run not in T3 Code keeps its meta line on one line with Not in T3 Code in full, and its ending as the strip label", async ({
   app,
   screen,
   browser,
@@ -206,12 +206,11 @@ test("at the 224 px sidebar a Settled Run not in T3 Code keeps its meta line on 
 
   // Assert
   await expectNotInT3Fits(browser, id, notInT3);
-  await expect(ending).toBeVisible();
-  await expect(ending.getByText("Approved")).toBeHidden();
+  await expect(ending).toHaveText("Approved");
   await app.screenshot("ending-not-in-t3-narrow-sidebar");
 });
 
-test("at the default 300 px sidebar a Settled Run not in T3 Code keeps its ending label within 88 px and shows Not in T3 Code in full", async ({
+test("at the default 300 px sidebar a Settled Run not in T3 Code shows Not in T3 Code in full and its ending as the strip label", async ({
   app,
   screen,
   browser,
@@ -227,8 +226,7 @@ test("at the default 300 px sidebar a Settled Run not in T3 Code keeps its endin
 
   // Assert
   await expectNotInT3Fits(browser, id, notInT3);
-  await expect(ending.getByText("Approved")).toBeVisible();
-  expect((await ending.boundingBox())!.width).toBeLessThanOrEqual(88);
+  await expect(ending).toHaveText("Approved");
   await app.screenshot("ending-not-in-t3-default-sidebar");
 });
 
