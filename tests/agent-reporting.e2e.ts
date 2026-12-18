@@ -209,7 +209,7 @@ test("a missing optional agenteasel-runs skill is shown per skill and never bloc
   const skills = screen.getByRole("region", "Skills", { exact: true });
   await expect(skills).toContainText("Required · AgentEasel needs it to run Blocks");
   await expect(skills).toContainText("Codex (missing)");
-  await expect(skills.getByRole("status")).toHaveCount(4);
+  await expect(skills.getByRole("status")).toHaveCount(5);
   await expect(screen.getByRole("group", "Codex", { exact: true }).getByRole("status")).toHaveText(
     "Installed",
   );
