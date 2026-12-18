@@ -102,6 +102,98 @@ test("a Demo Run row shows its step strip under the title and clicking the strip
   await app.screenshot("sidebar-step-strip-dark");
 });
 
+function stripContainerWidth(browser: Browser, width: number) {
+  return browser.evaluate(
+    `document.documentElement.style.setProperty('--factory-sidebar-width', '${width}px')`,
+  );
+}
+
+async function expectStripOnOneLine(browser: Browser, id: string) {
+  const fit = await browser.evaluate<{ overflow: number; height: number; aligned: boolean }>(
+    `(() => {
+      const strip = document.querySelector('#run-row-${id} [data-step-strip]');
+      const markers = [...strip.querySelectorAll('[data-step-marker], [data-step-overflow]')];
+      const centers = markers.map(node => { const box = node.getBoundingClientRect(); return box.y + box.height / 2; });
+      return {
+        overflow: strip.scrollWidth - strip.clientWidth,
+        height: strip.getBoundingClientRect().height,
+        aligned: centers.every(y => Math.abs(y - centers[0]) < 1),
+      };
+    })()`,
+  );
+  expect(fit).toEqual({ overflow: 0, height: 12, aligned: true });
+}
+
+test("the strip yields its label first and folds into +N on one line at narrow container widths", async ({
+  app,
+  screen,
+  browser,
+  fixture,
+}) => {
+  // Arrange
+  const { id } = await fixture.stripOverflow.create();
+  await browser.setViewport({ width: 600, height: 900 });
+  await app.open("/runs/new");
+  await screen.getByRole("textbox", "Search Runs").fill("Strip overflow 857");
+  const root = `#run-row-${id}`;
+  const chip = browser.locator(`${root} [data-step-overflow]`);
+  const label = browser.locator(`${root} [data-step-label]`);
+
+  // Act
+  await stripContainerWidth(browser, 300);
+
+  // Assert
+  await expect(chip).toHaveCount(0);
+  await expect(browser.locator(`${root} [data-step-marker]`)).toHaveCount(25);
+  await expect
+    .poll(() =>
+      browser.evaluate(
+        `(() => { const label = document.querySelector('${root} [data-step-label]'); return label.scrollWidth > label.clientWidth; })()`,
+      ),
+    )
+    .toBe(true);
+  await expectStripOnOneLine(browser, id);
+  await app.screenshot("sidebar-strip-overflow-300");
+
+  await stripContainerWidth(browser, 280);
+  await expect(chip).toHaveText("+23");
+  await expectStripOnOneLine(browser, id);
+  await app.screenshot("sidebar-strip-overflow-280");
+
+  await stripContainerWidth(browser, 224);
+  await expect(chip).toHaveText("+23");
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute("data-step-overflow", "passive");
+  await expect(browser.locator(`${root} [data-step-marker="working"]`)).toHaveCount(1);
+  await expect(browser.locator(`${root} [data-step-marker="endOpen"]`)).toHaveCount(1);
+  await expect(label).toContainText("A deliberately long current step label");
+  expect(
+    await browser.evaluate(`(() => {
+      const chip = document.querySelector('${root} [data-step-overflow]');
+      const style = getComputedStyle(chip);
+      return {
+        size: style.fontSize,
+        weight: style.fontWeight,
+        padding: style.paddingLeft,
+        radius: style.borderRadius,
+        overflow: chip.scrollWidth - chip.clientWidth,
+      };
+    })()`),
+  ).toEqual({ size: "8.5px", weight: "500", padding: "3px", radius: "4px", overflow: 0 });
+  await expect(browser.locator(`${root} [data-step-strip] :is(a, button, [tabindex])`)).toHaveCount(
+    0,
+  );
+  await expectStripOnOneLine(browser, id);
+  await app.screenshot("sidebar-strip-overflow-224");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-strip-overflow-224-dark");
+
+  await stripContainerWidth(browser, 300);
+  await expect(chip).toHaveCount(0);
+  await expect(browser.locator(`${root} [data-step-marker]`)).toHaveCount(25);
+  await expectStripOnOneLine(browser, id);
+});
+
 const markerStyle = (id: string, property: "opacity" | "animationName", which: string) =>
   `getComputedStyle(document.querySelector('#run-row-${id} ${which}')).${property}`;
 

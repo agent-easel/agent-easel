@@ -11,3 +11,14 @@ it("a design-system font size keeps the color it is combined with", () => {
   // Assert
   expect(classes).toBe("text-link text-label");
 });
+
+it("the step chip keeps its 8.5 px font token alongside its urgency color", () => {
+  // Arrange
+  const size = "text-step-chip";
+
+  // Act
+  const classes = cn(size, "text-attention");
+
+  // Assert
+  expect(classes).toBe("text-step-chip text-attention");
+});

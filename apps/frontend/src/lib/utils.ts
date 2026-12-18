@@ -6,7 +6,7 @@ import { extendTailwindMerge } from "tailwind-merge";
  * them tailwind-merge reads `text-label` as a color and drops the real color or keeps two sizes.
  */
 const twMerge = extendTailwindMerge({
-  extend: { theme: { text: ["overline", "label", "title", "heading"] } },
+  extend: { theme: { text: ["step-chip", "overline", "label", "title", "heading"] } },
 });
 
 /** Merges conditional class names and resolves conflicting Tailwind utilities. */
