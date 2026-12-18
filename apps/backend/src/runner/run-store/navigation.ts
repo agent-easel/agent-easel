@@ -143,16 +143,6 @@ export function openRunNavigation(database: RunnerDatabase) {
           LEFT JOIN run_workspaces w ON w.run_id=r.id
           LEFT JOIN run_results x ON x.run_id=r.id WHERE r.archived_at IS NULL ORDER BY r.created_at DESC,r.creation_key`;
           const settlements = yield* readRunSettlementStates(sql, rows);
-          const steps = yield* readSteps(
-            sql,
-            rows.map((row) => ({
-              id: row.id,
-              flowRevisionId: row.flow_revision_id,
-              flowHasEndings: !!row.flow_has_endings,
-              resultRecorded: row.ending_name !== null,
-              openAndUnsettling: runLifecycle(row) === "active" && !settlements.get(row.id),
-            })),
-          );
           const origins = yield* readRunOrigins(sql);
           const titleGenerations = yield* readTitleGenerations(
             sql,
@@ -163,16 +153,15 @@ export function openRunNavigation(database: RunnerDatabase) {
             (yield* currentProgress(sql)).map((row) => [`${row.runId}/${row.blockId}`, row]),
           );
           const byRun = new Map<string, RunNavigationEntry["blocks"][number][]>();
-          const reviewInT3 = new Set(
-            blocks
-              .filter((block) =>
-                reviewsInT3(
-                  block,
-                  working.get(`${block.run_id}/${block.block_id}`)?.overdue ?? false,
-                ),
-              )
-              .map((block) => block.run_id),
-          );
+          const reviews = new Map<string, Set<string>>();
+          for (const block of blocks)
+            if (
+              reviewsInT3(block, working.get(`${block.run_id}/${block.block_id}`)?.overdue ?? false)
+            )
+              reviews.set(
+                block.run_id,
+                (reviews.get(block.run_id) ?? new Set()).add(block.block_id),
+              );
           const repositories = new Map<string, RunNavigationEntry["repositories"][number][]>();
           for (const { runId, ...worker } of yield* readWorkerRepositories(sql)) {
             const entries = repositories.get(runId) ?? [];
@@ -222,13 +211,40 @@ export function openRunNavigation(database: RunnerDatabase) {
             });
             mattersByRun.set(matter.run_id, matters);
           }
+          const runs = rows.map((row) => {
+            const matters = mattersByRun.get(row.id) ?? [];
+            const lifecycle = runLifecycle(row);
+            const settlement = settlements.get(row.id) ?? null;
+            const attention = runAttentionFlags(
+              {
+                lifecycle,
+                settling: settlement !== null,
+                workspaceFailed: row.workspace_state === "failed",
+                reviewInT3: reviews.has(row.id),
+              },
+              matters,
+            );
+            return { row, matters, lifecycle, settlement, attention };
+          });
+          const steps = yield* readSteps(
+            sql,
+            runs.map(({ row, matters, lifecycle, settlement, attention }) => ({
+              id: row.id,
+              flowRevisionId: row.flow_revision_id,
+              flowHasEndings: !!row.flow_has_endings,
+              resultRecorded: row.ending_name !== null,
+              lifecycle,
+              settling: settlement !== null,
+              settledReason: row.settled_reason,
+              attention,
+              matters,
+              reviews: reviews.get(row.id) ?? new Set(),
+            })),
+          );
           return {
             ok: true as const,
-            value: rows.map((row) => {
-              const matters = mattersByRun.get(row.id) ?? [];
-              const lifecycle = runLifecycle(row);
+            value: runs.map(({ row, matters, lifecycle, settlement, attention }) => {
               const active = lifecycle === "active";
-              const settlement = settlements.get(row.id) ?? null;
               return {
                 id: row.id,
                 number: row.number,
@@ -269,18 +285,7 @@ export function openRunNavigation(database: RunnerDatabase) {
                   woke: active && !!row.woke,
                 },
                 pendingWork: !!row.pending_work,
-                attention: {
-                  ...runAttentionFlags(
-                    {
-                      lifecycle,
-                      settling: settlement !== null,
-                      workspaceFailed: row.workspace_state === "failed",
-                      reviewInT3: reviewInT3.has(row.id),
-                    },
-                    matters,
-                  ),
-                  matters,
-                },
+                attention: { ...attention, matters },
                 steps: steps.get(row.id)!,
               };
             }),

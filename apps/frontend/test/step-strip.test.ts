@@ -1,9 +1,9 @@
 import { expect, it } from "vite-plus/test";
-import type { RunStepSummary } from "@agent-easel/contracts";
+import type { RunStep, RunStepSummary } from "@agent-easel/contracts";
 import { stepStrip } from "../src/step-strip.ts";
 
 const summary = (
-  states: readonly RunStepSummary["items"][number]["state"][],
+  states: readonly RunStep["state"][],
   end: RunStepSummary["end"] = null,
 ): RunStepSummary => ({
   items: states.map((state, index) => ({

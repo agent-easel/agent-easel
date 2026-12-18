@@ -17,6 +17,7 @@ import {
   type ScenarioWorld,
 } from "./scenarios.ts";
 import {
+  doneFlow,
   ending,
   placingGraph,
   reviewPanelGraph,
@@ -129,24 +130,8 @@ export async function reviewPanelWithFailedStop(c: TestContext) {
 export async function elevenPlacementsWithNested(c: TestContext) {
   const fixture = await prepared(c);
   const { f, input, agent, world } = fixture;
-  const leaf = await savedFlow(f, {
-    name: "Leaf",
-    graph: {
-      flowInput: flowInput("work"),
-      blocks: [agentBlock("work", "Leaf work", agent.id)],
-      connections: [toEnding("work", "done", "done")],
-      finish: { position: { x: 400, y: 0 }, endings: [ending("done", "Done")] },
-    },
-  });
-  const middle = await savedFlow(f, {
-    name: "Middle",
-    graph: {
-      flowInput: flowInput("nested"),
-      blocks: [subflowBlock("nested", "Nested leaf", leaf.id)],
-      connections: [toEnding("nested", "done", "done")],
-      finish: { position: { x: 400, y: 0 }, endings: [ending("done", "Done")] },
-    },
-  });
+  const leaf = await doneFlow(f, "Leaf", agentBlock("work", "Leaf work", agent.id));
+  const middle = await doneFlow(f, "Middle", subflowBlock("nested", "Nested leaf", leaf.id));
   const root = await savedFlow(f, {
     name: "Many placements",
     graph: placingGraph(middle.id, ...Array.from({ length: 10 }, () => leaf.id)),
