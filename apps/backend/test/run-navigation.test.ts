@@ -6,6 +6,7 @@ import { unnumberedRun } from "./support/navigation.ts";
 import { promptSent, responseForwarded } from "./support/continuation.ts";
 import { assertOk } from "./support/domain-setup.ts";
 import {
+  denseStepSummary,
   handedOnThrough,
   ideaToMergeFlow,
   joinInsideSubflowFlow,
@@ -780,6 +781,21 @@ it("the step strips of a large history stay within the navigation payload budget
   expect(Math.max(...steps.map(bytes))).toBeLessThanOrEqual(STEPS_BYTES_PER_ROW_BUDGET);
 });
 
+it("a dense state-matrix strip of the representative Flow stays within the navigation payload budget", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, representativeStepFlow);
+  await historyStarted(world, input, 1);
+  const listed = await f.listRunNavigation();
+  assert(listed.ok);
+
+  // Act
+  const dense = denseStepSummary(listed.value[0]!.steps);
+
+  // Assert
+  expect(dense.items).toHaveLength(REPRESENTATIVE_STEP_NAMES.length + 1);
+  expect(bytes(dense)).toBeLessThanOrEqual(STEPS_BYTES_PER_ROW_BUDGET);
+});
+
 it("a pending Human review is needs input and owns the Run's attention", async (c) => {
   // Arrange
   const { world, input, f } = await prepared(c, humanReviewFlow);
@@ -801,7 +817,7 @@ it("a pending Human review is needs input and owns the Run's attention", async (
       { blockId: "parallel-block", name: "Parallel work", state: "notReached" },
     ],
     end: null,
-    attentionOwner: "review",
+    attentionOwner: 1,
   });
 });
 
@@ -822,7 +838,7 @@ it("a failed worker's step is a Problem and owns the Run's attention", async (c)
       { blockId: "parallel-block", name: "Parallel work", state: "notReached" },
     ],
     end: null,
-    attentionOwner: "worker",
+    attentionOwner: 0,
   });
 });
 
@@ -845,7 +861,7 @@ it("a step with an older pending Human occurrence stays needs input after a newe
     state: "needsInput",
     visits: 2,
   });
-  expect(navigation.value[0]?.steps.attentionOwner).toBe("review");
+  expect(navigation.value[0]?.steps.attentionOwner).toBe(2);
 });
 
 it("a Wait with an older pending arrival stays waiting after a newer one is continued", async (c) => {
@@ -1030,7 +1046,7 @@ it("a Subflow aggregates its invocations: a failed inner worker makes it a Probl
     inner: { path: ["Security reviewer"] },
     queued: 1,
   });
-  expect(navigation.value[0]?.steps.attentionOwner).toBe("inner-0");
+  expect(navigation.value[0]?.steps.attentionOwner).toBe(2);
 });
 
 it("a nested Subflow's inner path names each placement down to the working Block", async (c) => {

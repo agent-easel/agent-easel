@@ -286,8 +286,10 @@ function attentionOwner(
 ) {
   const owns = (blockId: string, state: OpenState) =>
     (opens.get(blockId) ?? []).some(({ open }) => open.owned && open.state === state);
-  const owner = (state: "problem" | "needsInput") =>
-    items.find((item) => item.state === state && owns(item.blockId, state))?.blockId;
+  const owner = (state: "problem" | "needsInput") => {
+    const index = items.findIndex((item) => item.state === state && owns(item.blockId, state));
+    return index < 0 ? undefined : index;
+  };
   return (
     (run.attention.problem ? owner("problem") : undefined) ??
     (run.attention.needsInput ? owner("needsInput") : undefined)
@@ -313,7 +315,7 @@ function summarize(run: StepRun, plan: StepPlan, rows: RunRows): RunStepSummary 
   return {
     items,
     end: run.flowHasEndings ? { state: endState(run) } : null,
-    ...(owner ? { attentionOwner: owner } : {}),
+    ...(owner === undefined ? {} : { attentionOwner: owner }),
   };
 }
 
