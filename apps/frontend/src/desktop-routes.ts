@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { desktopBridge } from "./desktop-bridge.ts";
 import { runListView } from "./run-list-view.ts";
+import { useDefinitionLink } from "./use-definition-link.ts";
 
 /**
  * Applies notification and Dock click routes from the desktop shell. Mounted in the app shell, so
@@ -12,10 +13,15 @@ import { runListView } from "./run-list-view.ts";
 export function useDesktopRoutes() {
   const navigate = useNavigate();
   const router = useRouter();
+  const { open, warning, dismiss } = useDefinitionLink();
   useEffect(() => {
     const desktop = desktopBridge();
     if (!desktop) return;
     return desktop.onRoute((route) => {
+      if (route.kind === "link") {
+        open(route.url);
+        return;
+      }
       if (route.kind === "needs-you") {
         runListView.showNeedsYou();
         // The Run list shows behind no Settings or Studio.
@@ -35,7 +41,8 @@ export function useDesktopRoutes() {
         },
       });
     });
-  }, [navigate, router]);
+  }, [navigate, router, open]);
+  return { warning, dismiss };
 }
 
 declare module "@tanstack/react-router" {

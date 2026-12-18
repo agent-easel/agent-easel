@@ -27,6 +27,7 @@ export default {
   directories: { app: "stage", output: "release", buildResources: "resources" },
   files: ["build/**/*", "!build/**/*.map", "package.json"],
   asar: true,
+  protocols: [{ name: "AgentEasel navigation", schemes: ["agenteasel"], role: "Viewer" }],
   asarUnpack: ["build/native/fs-ext/build/Release/*.node", "build/native/notifications.node"],
   // stage.mjs already built the native modules for this Electron ABI.
   npmRebuild: false,

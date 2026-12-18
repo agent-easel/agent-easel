@@ -16,3 +16,17 @@ Codex and Grok install `[mcp_servers.factory-runtime]` with `url` (TOML). Claude
 structures are refused; unrelated content is preserved. Installation refuses detected conflicting edits; arbitrary external editors are outside its transaction.
 Installation proves configuration, not effective native trust or visibility under higher-priority project policy. A missing Cursor directory is created on install.
 An open harness session keeps the tool list it read at start; new tools reach the next session.
+
+## Definition navigation links
+
+Definition MCP reads, lists (including compact lists), creates, saves, owner changes and duplicates add `link: {url, label, target}` without changing the existing fields. A Flow Duplicate carries it on `flow`; export carries the source definition's link; import carries it on each resolved created Agent or Flow and on the root Flow result. Removed or unresolved definitions have no link. Metadata failure never changes the reported outcome of a successful write.
+
+Present `link.label` as a Markdown link to `link.url`. The label includes the saved name, definition kind and Global or Project owner. Project titles are a label enhancement; when unavailable, the Project id remains readable. Keep the label visible for clients that cannot open the link.
+
+`DefinitionLinkTarget` in `packages/contracts/src/links.ts` is the canonical identity: `kind` (`flow` or `agent`), `id`, `serverId` and expected `projectId` (`null` for Global). The candidate desktop transport uses `agenteasel://open/v1/<kind>/<encoded-id>?serverId=<id>&projectId=<id-or-empty>`. Names and revisions are not routing keys: old links open the current saved definition after a rename. A changed owner is a mismatch, not permission to guess a replacement.
+
+The desktop queues external activations before startup and while connection/access gates own the window. Only the already-selected authorized server resolves a target. Links contain no server address or credentials, never change servers and never invoke domain commands. Unknown fields, malformed identities and unsupported targets fail closed. Missing definitions or identity/owner/server mismatches leave the current screen in place with the persistent, dismissible DL03 warning. Successful navigation uses the existing Studio editor and draft guards; cancelling consumes that activation. Offline navigation retains only the latest intent and resumes after reconnection; navigating elsewhere cancels an outstanding resolution.
+
+`apps/backend/src/definition-links.ts` owns additive MCP metadata; `apps/desktop/src/main.ts` and `preload.ts` deliver external URLs through `DesktopRoute`; `apps/frontend/src/use-definition-link.ts` resolves authorized identities. Later Run and Block targets should extend this same contract and delivery path, preserving their containing definition or frozen Run/invocation context.
+
+Transport qualification must include actual rendered T3 Code clicks into a packaged desktop app while closed and running. Fixture journeys and a disposable test-only scheme prove their respective boundaries, not that final rendered transport. This transport remains unqualified until the rendered checks are recorded for the production scheme.

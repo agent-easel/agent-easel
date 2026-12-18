@@ -2,6 +2,7 @@ import { invocationBlockPath, useRunSubflows } from "../run-subflows.ts";
 import { inspectedInvocationSummary } from "../components/run-subflow.tsx";
 import { T3LinksAvailable } from "../components/open-in-t3.tsx";
 import { CanvasLayout } from "../components/screen-layout.tsx";
+import { LinkWarning } from "../components/link-warning.tsx";
 import { RunConversationAction, RunConversationNotice } from "../components/run-conversation.tsx";
 import { RunInspector } from "../components/run-inspector.tsx";
 import { RunOriginMeta } from "../components/run-origin.tsx";
@@ -179,6 +180,7 @@ export function RunScreen({ id }: { id: string }) {
   useOpenRunActions(navigationRun, run ?? undefined);
   return (
     <CanvasLayout>
+      {!run && <LinkWarning context="this Run" />}
       {run ? (
         <RunDetailView
           key={id}
@@ -386,6 +388,7 @@ function RunDetailView({
         freshness={freshness}
         inspectorOpen={inspectorOpen}
       />
+      <LinkWarning context={run.title} />
       {error && <ProblemCard density="compact" tone="error" title={error} />}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">

@@ -27,6 +27,7 @@ import {
 } from "electron";
 import {
   clientAccessOperations,
+  desktopLinkScheme,
   operationPath,
   productPositioning,
   productStatement,
@@ -100,6 +101,7 @@ let windowBounds = new WindowBoundsTracker(null);
 /** The window's page once it listens for routes; a route chosen before that waits in `pendingRoute`. */
 let routeReceiver: WebContents | null = null;
 let pendingRoute: DesktopRoute | null = null;
+let launchLink: string | null = null;
 /** The page a closed window showed; reopening the window returns to it. */
 let lastView = `${appOrigin}/`;
 /** The notification whose click launched this process, read before any window exists. */
@@ -203,7 +205,7 @@ function attentionSelection(): AttentionSelection | null {
 /** Replaces the subscription after a server, role, credential or backend change. */
 function followAttention() {
   // A route chosen for the previous selection never opens in the next one.
-  pendingRoute = null;
+  if (pendingRoute?.kind !== "link") pendingRoute = null;
   attentionHost = store.get().role === "server" ? attentionHostBase() : null;
   attentionSubscription.follow(attentionSelection());
 }
@@ -279,6 +281,18 @@ function openRoute(route: DesktopRoute | null) {
   if (!route) return;
   if (routeReceiver) routeReceiver.send(channels.route, route);
   else pendingRoute = route;
+}
+
+function activateLink(url: string) {
+  if (!url.toLowerCase().startsWith(`${desktopLinkScheme}:`)) return;
+  const bounded = url.length <= 8192 ? url : "";
+  if (!started) {
+    launchLink = bounded;
+    pendingOpen = true;
+    return;
+  }
+  openWindow();
+  openRoute({ kind: "link", url: bounded });
 }
 
 /** A notification click focuses or opens the window, then routes to the Run's current state. */
@@ -711,7 +725,16 @@ function registerUi() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    activateLink(url);
+  });
+  app.on("second-instance", (_event, argv) => {
+    const url = argv.find((argument) => argument.toLowerCase().startsWith(`${desktopLinkScheme}:`));
+    if (url) {
+      activateLink(url);
+      return;
+    }
     if (started) openWindow();
     else pendingOpen = true;
   });
@@ -843,6 +866,10 @@ async function start() {
   applyMenuBarIcon();
   refreshTray();
   started = true;
+  const externalLink =
+    launchLink ??
+    process.argv.find((argument) => argument.toLowerCase().startsWith(`${desktopLinkScheme}:`));
+  launchLink = null;
   const settings = store.get();
   // Launch at login starts in the background with the remembered role.
   const background =
@@ -851,6 +878,9 @@ async function start() {
     settings.role !== null &&
     app.getLoginItemSettings().wasOpenedAtLogin;
   if (!background) openWindow();
-  if (pendingActivate) void attention.dock(false).then(openRoute);
+  if (externalLink !== undefined && externalLink !== null) {
+    openWindow();
+    openRoute({ kind: "link", url: externalLink.length <= 8192 ? externalLink : "" });
+  } else if (pendingActivate) void attention.dock(false).then(openRoute);
   if (store.problem) void dialog.showMessageBox({ type: "warning", message: store.problem });
 }
