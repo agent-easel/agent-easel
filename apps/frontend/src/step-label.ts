@@ -12,7 +12,7 @@ export interface StepLabel {
 
 const plain = (text: string): StepLabel => ({ text, tone: "default" });
 
-function stepText(step: RunStep) {
+export function stepText(step: RunStep) {
   const name = step.inner?.path.at(-1) ?? step.name;
   const visits = (step.inner ? step.inner.visits : step.visits) ?? 1;
   return visits > 1 ? `${name} ${visits}` : name;
@@ -27,17 +27,33 @@ function settledLabel({ lifecycle, steps, result }: StepLabelRun): StepLabel | n
     : null;
 }
 
-function currentLabel({ steps }: StepLabelRun): StepLabel | null {
+interface CurrentStep {
+  readonly state: "working" | "waiting";
+  readonly text: string;
+  readonly arrivals?: string;
+}
+
+export function currentStep({ steps }: Pick<StepLabelRun, "steps">): CurrentStep | null {
   const stepsOnly = steps.items.filter((item): item is RunStep => item.state !== "joinWaiting");
   for (const state of ["working", "waiting"] as const) {
     const current = stepsOnly.filter((step) => step.state === state);
     const [first, ...others] = current;
     if (first)
-      return plain(others.length ? `${stepText(first)} +${others.length}` : stepText(first));
+      return {
+        state,
+        text: others.length ? `${stepText(first)} +${others.length}` : stepText(first),
+      };
   }
   const join = steps.items.find((item) => item.state === "joinWaiting");
   return join?.state === "joinWaiting"
-    ? plain(`${join.name} · ${join.arrived} of ${join.expected} arrived`)
+    ? { state: "waiting", text: join.name, arrivals: `${join.arrived} of ${join.expected} arrived` }
+    : null;
+}
+
+function currentLabel(run: StepLabelRun): StepLabel | null {
+  const current = currentStep(run);
+  return current
+    ? plain(current.arrivals ? `${current.text} · ${current.arrivals}` : current.text)
     : null;
 }
 

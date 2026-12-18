@@ -59,6 +59,8 @@ import { ActivityAge, SidebarRow, SidebarRowsProvider } from "./sidebar-row.tsx"
 import { ProjectIcon } from "./project-icon.tsx";
 import { RunNumber } from "./run-number.tsx";
 import { GeneratingTitle } from "./run-title-generation.tsx";
+import { stepSummary } from "../step-preview.ts";
+import { StepPreviewList } from "./step-preview.tsx";
 import { StepStrip } from "./step-strip.tsx";
 import { RunOriginPreview } from "./run-origin.tsx";
 import {
@@ -779,9 +781,10 @@ function RunRowDetails({ run }: { run: RunNavigationEntry }) {
 }
 
 function RunRowAnnouncement({ run, ending }: { run: RunNavigationEntry; ending: RunEnding }) {
+  const summary = stepSummary(run);
   return (
     <span className="sr-only">
-      , {execution(run).label}
+      {summary && `, ${summary}`}, {execution(run).label}
       {ending && `, ended ${ending.endingName}`}
       {run.lifecycle === "settled" &&
         run.project.availability !== "available" &&
@@ -829,6 +832,7 @@ function RunPreview({ run }: { run: RunNavigationEntry }) {
         <RunRowIndicators run={run} />
       </div>
       <RunPreviewResult run={run} />
+      <StepPreviewList run={run} />
       {run.blocks
         .filter((block) => block.workingMessage)
         .map((block, index) => (

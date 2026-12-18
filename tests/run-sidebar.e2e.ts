@@ -235,6 +235,37 @@ test("the Run preview opens to the right of its row", async ({ app, screen, brow
   await expect(preview).toContainText("Demo · Focused change");
 });
 
+test("hovering a Demo Run row shows its Steps list and the row's name carries the step summary", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  const { steps: summary } = await findRun(app.baseUrl, workingTitle);
+  const current = summary.items.find((item) => item.state === "working");
+  assert(current, "Expected the working Demo Run to have a current step");
+  const { row } = await prepareSidebarPreview({ app, screen, browser }, workingTitle);
+
+  // Act
+  await row.hover();
+
+  // Assert
+  const list = '[data-slot="tooltip-content"] [data-step-preview]';
+  const steps = browser.locator(list);
+  const first = browser.locator(`${list} li:first-child`);
+  await expect(steps).toBeVisible();
+  await expect(steps).toContainText(/steps/i);
+  await expect(first).toContainText(current.name);
+  await expect(first).toContainText("Working");
+  await expect(browser.locator(`${list} [data-step-marker]`).first()).toBeVisible();
+  await expect(browser.locator(`${list} :is(a, button, [tabindex])`)).toHaveCount(0);
+  await expect(steps).not.toContainText(/step \d+ of \d+|\b\d+\/\d+\b/i);
+  await expect(row).toHaveAccessibleName(new RegExp(`Working: ${current.name}`));
+  await app.screenshot("sidebar-row-preview-steps");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-row-preview-steps-dark");
+});
+
 test("opening Run actions dismisses the preview and menu hover keeps it closed", async ({
   app,
   screen,
