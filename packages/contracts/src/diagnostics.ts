@@ -170,6 +170,7 @@ export const OPTIONAL_SKILL_NAMES = [
   "setup-factory",
   "factory-configure",
   "agenteasel-runs",
+  "agenteasel-run-review",
 ] as const;
 
 export type OptionalSkillName = (typeof OPTIONAL_SKILL_NAMES)[number];
