@@ -1,6 +1,6 @@
 import type { RunDefinitions, RunImage } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
-import type { LaunchAttachment, LaunchPayload, T3Threads } from "../t3/threads.ts";
+import type { LaunchAttachment, LaunchPayload, LaunchReference, T3Threads } from "../t3/threads.ts";
 import { isT3AuthorizationRequired, isT3Refusal, type T3Target } from "../t3/connection.ts";
 import { attachmentSupport, type T3Support } from "../t3/contract.ts";
 import { recoverOperation } from "./runner-effects.ts";
@@ -76,14 +76,12 @@ export function dispatchBlockLaunch(
       yield* store.noteUnresolved(launch, checked.problem);
       return;
     }
+    const context = { store, t3, images, runRow, launch, contextId, support };
     if (launch.state === "pending") {
-      yield* sendPendingLaunch(
-        { store, t3, images, runRow, launch, contextId, support },
-        checked.value,
-      );
+      yield* sendPendingLaunch(context, checked.value);
       return;
     }
-    yield* searchLaunchedWorker(store, t3, runRow, launch, checked.value);
+    yield* searchLaunchedWorker(context, checked.value);
   });
 }
 
@@ -130,7 +128,7 @@ function sendPendingLaunch(context: LaunchContext, stored: StoredLaunchPayload) 
           try: () => t3.launchThread(target, request),
           catch: (error) => error,
         });
-        yield* store.bindLaunchedWorker(runRow, launch, reference);
+        yield* bindWorker(context, reference);
       }),
       (error) =>
         isT3Refusal(error)
@@ -167,13 +165,8 @@ function verifiedStoredLaunch(run: RunRow, launch: Delivery) {
 }
 
 /** A launch matches by its one execution. */
-function searchLaunchedWorker(
-  store: RunStore,
-  t3: T3Threads,
-  runRow: RunRow,
-  launch: Delivery,
-  payload: LaunchPayload,
-) {
+function searchLaunchedWorker(context: LaunchContext, payload: LaunchPayload) {
+  const { store, t3, runRow, launch } = context;
   return Effect.gen(function* () {
     const current = yield* now;
     if (launch.recovery_not_before && launch.recovery_not_before > current) return;
@@ -186,7 +179,34 @@ function searchLaunchedWorker(
     const bound = yield* store.boundWorkerThreads(runRow.environment_id);
     const launched = yield* verifiedLaunchedThread(t3, runRow, payload, bound);
     if (!launched) return yield* miss;
-    yield* store.bindLaunchedWorker(runRow, launch, launched);
+    yield* bindWorker(context, launched);
+  });
+}
+
+function workerGroupName(number: number, title: string) {
+  const prefix = `EASEL-${number}`;
+  const label = title.replace(/\s+/gu, " ").trim();
+  if (!label) return prefix;
+  return `${prefix} · ${label}`
+    .slice(0, 80)
+    .replace(/[\uD800-\uDBFF]$/u, "")
+    .trimEnd();
+}
+
+function bindWorker(context: LaunchContext, reference: LaunchReference) {
+  const { store, t3, runRow, launch, support } = context;
+  return Effect.gen(function* () {
+    const title = yield* store.bindLaunchedWorker(runRow, launch, reference);
+    if (title === undefined || !support.threadGroups) return;
+    // Sidebar organization must never hold dispatch or affect launch recovery.
+    void Promise.resolve()
+      .then(() =>
+        t3.setGroup(runTarget(runRow), reference.threadId, {
+          id: runRow.id,
+          name: workerGroupName(runRow.number, title),
+        }),
+      )
+      .catch(() => undefined);
   });
 }
 

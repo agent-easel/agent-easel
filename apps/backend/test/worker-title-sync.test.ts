@@ -76,6 +76,7 @@ it("a manual title chosen before Start launches the worker and does not rename i
 it("an applied generated title renames the worker and leaves the title thread on its technical label", async (c) => {
   // Arrange
   const fixture = await prepared(c);
+  fixture.t3.contract.support.threadGroups = true;
   await enableRunTitles(fixture.f);
   const started = await fixture.f.startRun(fixture.input);
   assert(started.ok);
@@ -96,6 +97,7 @@ it("an applied generated title renames the worker and leaves the title thread on
 
   // Assert
   expect(applied.code).toBe("TITLE_APPLIED");
+  expect([...fixture.t3.threads.groups.keys()]).toEqual([worker.reference.threadId]);
   expect(await update).toMatchObject({
     threadId: worker.reference.threadId,
     title: "EASEL-1 Entry worker · Search ranking",
