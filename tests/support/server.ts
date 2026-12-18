@@ -14,6 +14,7 @@ import { reportingFixture } from "./fixture/reporting.ts";
 import { runImagesAndTitlesFixture } from "./fixture/run-images-and-titles.ts";
 import { scenariosFixture } from "./fixture/scenarios.ts";
 import { FIXTURE_PREFIX, type FixtureModule } from "./fixture/seam.ts";
+import { stripOverflowFixture } from "./fixture/strip-overflow.ts";
 
 const discord = await startJourneyDiscord();
 const github = startJourneyGitHub();
@@ -45,6 +46,7 @@ const modules = {
   diagnostics: diagnosticsFixture(host),
   runImagesAndTitles: runImagesAndTitlesFixture(host, scenarios),
   scenarios,
+  stripOverflow: stripOverflowFixture(host),
 } satisfies Record<string, FixtureModule>;
 
 export type FixtureModules = typeof modules;
