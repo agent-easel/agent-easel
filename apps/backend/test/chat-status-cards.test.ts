@@ -31,6 +31,7 @@ import { PARTICIPANT_ID, unproven } from "./support/controlled-discord.ts";
 import { nativeRequestShown } from "./support/report-notices.ts";
 import {
   continuationFlow,
+  convergingStatusCardFlow,
   exactLimitCardFlow,
   nearLimitCardFlow,
   humanReviewFlow,
@@ -130,6 +131,22 @@ it("a new card shows every captured Block in breadth-first graph order and menti
     content: expect.stringMatching(new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*EASEL-1 · `)),
     allowed_mentions: { parse: [], users: [PARTICIPANT_ID] },
   });
+});
+
+it("a card lists a Block reached directly before the path that also converges on it, in breadth-first order", async (c) => {
+  // Arrange
+  const world = await startingWorld(c, convergingStatusCardFlow);
+
+  // Act
+  const { card } = await chatStartedRun(world);
+
+  // Assert
+  const shown = await messageShows(world.discord, card, /⚙️ \*\*Entry worker\*\* — working/);
+  expect(shown.content.split("\n").slice(1)).toEqual([
+    expect.stringMatching(/^⚙️ \*\*Entry worker\*\* — working(?: · not observed yet)?$/),
+    "○ Merge — not started",
+    "○ Follow-up — not started",
+  ]);
 });
 
 it("Archiving preserves the captured Blocks and their final states after the Flow is edited", async (c) => {

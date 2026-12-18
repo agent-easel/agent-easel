@@ -1525,6 +1525,21 @@ export const statusCardFlow: ReadyFlowShape = (world) =>
     ],
   }));
 
+export const convergingStatusCardFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Converging status card Flow", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [
+      agentBlock("merge", "Merge", agentId),
+      followUp(agentId),
+      entryWorker(agentId, [blockExit("revise", "Revise", "Needs another pass")]),
+    ],
+    connections: [
+      connection("worker", "done", "merge"),
+      connection("worker", "revise", "follow-up"),
+      connection("follow-up", "done", "merge"),
+    ],
+  }));
+
 export const largeStatusCardFlow: ReadyFlowShape = (world) =>
   workerShape(world, "Large status card Flow", (agentId) => {
     const waits = Array.from({ length: 24 }, (_, index) =>

@@ -2,7 +2,7 @@ import type { ELK, ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api.js";
 import type { FlowBlock, FlowGraph } from "@agent-easel/contracts";
 import { CANVAS_COORD_MAX, isCanvasPosition } from "@agent-easel/domain-validation";
 import { exitRows, incomingIndex, wireRouteKey, type IncomingIndex } from "./graph.ts";
-import { reachableBlocks } from "./order.ts";
+import { layoutBlockOrder } from "./order.ts";
 
 export type LayoutBlock = FlowBlock & {
   readonly exits: readonly { readonly id: string; readonly name: string }[];
@@ -131,19 +131,6 @@ function blockPorts<B extends LayoutBlock>(
   ];
 }
 
-function orderedBlocks<B extends LayoutBlock>(graph: LayoutGraph<B>): B[] {
-  const reachable = reachableBlocks(graph);
-  const placed = new Set(reachable.map((block) => block.id));
-  const rest = graph.blocks.filter((block) => !placed.has(block.id));
-  return [
-    ...reachable,
-    ...reachableBlocks({
-      ...graph,
-      flowInput: { ...graph.flowInput, targetBlockIds: rest.map((block) => block.id) },
-    }).filter((block) => !placed.has(block.id)),
-  ];
-}
-
 function flowInputNode<B extends LayoutBlock>(dims: FlowLayoutDimensions<B>): ElkNode {
   const { width, height, outputY } = dims.flowInput;
   const node: ElkNode = {
@@ -248,7 +235,7 @@ export function buildElkGraph<B extends LayoutBlock>(
     layoutOptions: ROOT_LAYOUT,
     children: [
       flowInputNode(dims),
-      ...orderedBlocks(graph).map((block) => blockNode(block, incoming, dims)),
+      ...layoutBlockOrder(graph).map((block) => blockNode(block, incoming, dims)),
       ...(graph.finish ? [finishNode(graph.finish, dims)] : []),
     ],
     edges: buildEdges(graph, incoming, dims),

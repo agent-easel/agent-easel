@@ -110,7 +110,7 @@ it("walks through Condition and Join and includes them", () => {
   expect(order).toStrictEqual(["route", "code", "security", "join", "merge"]);
 });
 
-it("places a Block after every reachable Block that feeds it, whatever the connection order", () => {
+it("lists a converging Block where it is first reached, before the longer path that also feeds it", () => {
   // Arrange
   const flow = graph(
     ["route"],
@@ -126,7 +126,7 @@ it("places a Block after every reachable Block that feeds it, whatever the conne
   const order = ids(flow);
 
   // Assert
-  expect(order).toStrictEqual(["route", "review", "join"]);
+  expect(order).toStrictEqual(["route", "join", "review"]);
 });
 
 it("visits each Block of a loop or cycle once, in the order it is first reached", () => {
@@ -169,12 +169,12 @@ it("excludes Blocks the Flow input cannot reach, even when they wire into reacha
   expect(order).toStrictEqual(["start", "end"]);
 });
 
-it("ignores wires to endings and to Blocks missing from the graph", () => {
+it("skips wires and Flow input targets that name no Block", () => {
   // Arrange
   const flow = graph(
     ["start", "ghost"],
     [
-      ["start", "", "done"],
+      ["start", "finish", "done"],
       ["start", "missing"],
     ],
     [["start"]],
@@ -185,4 +185,15 @@ it("ignores wires to endings and to Blocks missing from the graph", () => {
 
   // Assert
   expect(order).toStrictEqual(["start"]);
+});
+
+it("follows a wire to an ending into a Block whose id is the Finish id, as Run reports always have", () => {
+  // Arrange
+  const flow = graph(["start"], [["start", "finish", "done"]], [["start"], ["finish"]]);
+
+  // Act
+  const order = ids(flow);
+
+  // Assert
+  expect(order).toStrictEqual(["start", "finish"]);
 });

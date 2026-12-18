@@ -4,10 +4,17 @@ type OrderGraph<B extends Pick<FlowBlock, "id">> = Pick<FlowGraph, "connections"
   readonly blocks: readonly B[];
 };
 
-function successorIds(graph: OrderGraph<Pick<FlowBlock, "id">>, known: ReadonlySet<string>) {
+type Frontier = "breadth-first" | "depth-first";
+
+interface Step {
+  readonly id: string;
+  readonly finished: boolean;
+}
+
+function successorIds(graph: OrderGraph<Pick<FlowBlock, "id">>, frontier: Frontier) {
   const successors = new Map<string, string[]>();
   for (const { sourceBlockId, targetBlockId, targetEndingId } of graph.connections) {
-    if (targetEndingId !== undefined || !known.has(targetBlockId)) continue;
+    if (frontier === "depth-first" && targetEndingId !== undefined) continue;
     const targets = successors.get(sourceBlockId);
     if (targets) targets.push(targetBlockId);
     else successors.set(sourceBlockId, [targetBlockId]);
@@ -15,79 +22,55 @@ function successorIds(graph: OrderGraph<Pick<FlowBlock, "id">>, known: ReadonlyS
   return successors;
 }
 
-function breadthFirstRanks(roots: readonly string[], successors: ReadonlyMap<string, string[]>) {
-  const rank = new Map<string, number>();
-  const queue = [...roots];
-  for (const id of queue) {
-    if (rank.has(id)) continue;
-    rank.set(id, rank.size);
-    queue.push(...(successors.get(id) ?? []));
-  }
-  return rank;
+function nextStep(steps: Step[], frontier: Frontier, taken: { count: number }) {
+  return frontier === "depth-first" ? steps.pop() : steps[taken.count++];
 }
 
-function nonLoopInDegrees(roots: readonly string[], successors: ReadonlyMap<string, string[]>) {
-  const inDegree = new Map<string, number>();
-  const entered = new Set<string>();
-  const open = new Set<string>();
-  for (const root of roots) {
-    if (entered.has(root)) continue;
-    entered.add(root);
-    open.add(root);
-    const stack = [{ id: root, next: 0 }];
-    while (stack.length) {
-      const frame = stack.at(-1)!;
-      const target = successors.get(frame.id)?.[frame.next++];
-      if (target === undefined) {
-        open.delete(frame.id);
-        stack.pop();
-        continue;
-      }
-      if (open.has(target)) continue;
-      inDegree.set(target, (inDegree.get(target) ?? 0) + 1);
-      if (entered.has(target)) continue;
-      entered.add(target);
-      open.add(target);
-      stack.push({ id: target, next: 0 });
-    }
+function enter(steps: Step[], frontier: Frontier, id: string, targets: readonly string[]) {
+  if (frontier === "breadth-first") {
+    for (const target of targets) steps.push({ id: target, finished: false });
+    return;
   }
-  return inDegree;
+  steps.push({ id, finished: true });
+  for (const target of targets.toReversed()) steps.push({ id: target, finished: false });
 }
 
-function takeFirstRanked(ready: string[], rank: ReadonlyMap<string, number>) {
-  let first = 0;
-  for (let index = 1; index < ready.length; index++)
-    if (rank.get(ready[index]!)! < rank.get(ready[first]!)!) first = index;
-  return ready.splice(first, 1)[0]!;
-}
-
-function breadthFirstAfterFeeders(
-  rank: ReadonlyMap<string, number>,
-  successors: ReadonlyMap<string, string[]>,
-  inDegree: Map<string, number>,
-) {
-  const ready = [...rank.keys()].filter((id) => !inDegree.get(id));
-  const ordered: string[] = [];
-  while (ready.length) {
-    const id = takeFirstRanked(ready, rank);
-    ordered.push(id);
-    for (const target of successors.get(id) ?? []) {
-      const remaining = inDegree.get(target) ?? 0;
-      if (remaining === 0) continue;
-      inDegree.set(target, remaining - 1);
-      if (remaining === 1) ready.push(target);
-    }
+function walk<B extends Pick<FlowBlock, "id">>(
+  graph: OrderGraph<B>,
+  roots: readonly string[],
+  frontier: Frontier,
+  visited: Set<string>,
+): B[] {
+  const byId = new Map(graph.blocks.map((block) => [block.id, block]));
+  const successors = successorIds(graph, frontier);
+  const initial = roots.map((id) => ({ id, finished: false }));
+  const steps = frontier === "depth-first" ? initial.toReversed() : initial;
+  const taken = { count: 0 };
+  const ordered: B[] = [];
+  for (let step = nextStep(steps, frontier, taken); step; step = nextStep(steps, frontier, taken)) {
+    const block = byId.get(step.id);
+    if (!block || (!step.finished && visited.has(step.id))) continue;
+    if (step.finished || frontier === "breadth-first") ordered.push(block);
+    if (step.finished) continue;
+    visited.add(step.id);
+    enter(steps, frontier, step.id, successors.get(step.id) ?? []);
   }
-  return ordered;
+  return frontier === "depth-first" ? ordered.toReversed() : ordered;
 }
 
 export function reachableBlocks<B extends Pick<FlowBlock, "id">>(graph: OrderGraph<B>): B[] {
-  const byId = new Map(graph.blocks.map((block) => [block.id, block]));
-  const successors = successorIds(graph, new Set(byId.keys()));
-  const roots = graph.flowInput.targetBlockIds.filter((id) => byId.has(id));
-  return breadthFirstAfterFeeders(
-    breadthFirstRanks(roots, successors),
-    successors,
-    nonLoopInDegrees(roots, successors),
-  ).map((id) => byId.get(id)!);
+  return walk(graph, graph.flowInput.targetBlockIds, "breadth-first", new Set());
+}
+
+export function layoutBlockOrder<B extends Pick<FlowBlock, "id">>(graph: OrderGraph<B>): B[] {
+  const visited = new Set<string>();
+  return [
+    ...walk(graph, graph.flowInput.targetBlockIds, "depth-first", visited),
+    ...walk(
+      graph,
+      graph.blocks.map((block) => block.id),
+      "depth-first",
+      visited,
+    ),
+  ];
 }
