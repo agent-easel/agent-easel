@@ -7,7 +7,7 @@ import { sameT3Environment } from "../t3/connection.ts";
 
 function workerGroupName(number: number, title: string) {
   const prefix = `EASEL-${number}`;
-  const label = title.replace(/\s+/gu, " ").trim();
+  const label = title.replace(/[\s\p{Cc}]+/gu, " ").trim();
   if (!label) return prefix;
   return `${prefix} · ${label}`
     .slice(0, 80)

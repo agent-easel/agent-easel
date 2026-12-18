@@ -60,10 +60,31 @@ it("keeps the number and a single line of title within the native group limit", 
   t3.contract.support.threadGroups = true;
 
   // Act
-  const worker = await workerAtWork(world, { ...input, title: "Test\n" + "a".repeat(100) });
+  const worker = await workerAtWork(world, {
+    ...input,
+    title: "Test\u0085\n\u001f\u007f\u009f\u2028\u2029\ufeff" + "a".repeat(100),
+  });
 
   // Assert
   expect(t3.threads.groups.get(worker.threadId)?.name).toBe("EASEL-1 · Test " + "a".repeat(65));
+});
+
+it("keeps group names readable across control-only and mixed Run renames", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  const name = () => t3.threads.groups.get(worker.threadId)?.name;
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "First\u0085Second\u0007Third" }));
+  await expect.poll(name).toBe("EASEL-1 · First Second Third");
+  assertOk(await f.renameRun(worker.runId, { title: "\u0085\u001b\u007f" }));
+  await expect.poll(name).toBe("EASEL-1");
+  assertOk(await f.renameRun(worker.runId, { title: "Restored" }));
+
+  // Assert
+  await expect.poll(name).toBe("EASEL-1 · Restored");
 });
 
 it("leaves a removed Worker alone across duplicate Start, revisit and restart", async (c) => {
