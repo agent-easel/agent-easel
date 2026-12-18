@@ -1,3 +1,4 @@
+import { openWorkerGroups } from "./worker-groups.ts";
 import * as Latch from "effect/Latch";
 import type { LiveChanges } from "../live-changes.ts";
 import { recoverOperation } from "./runner-effects.ts";
@@ -79,12 +80,35 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
     idle.closeUnsafe();
     wake.openUnsafe();
   };
-  yield* changes.onRunChanged(queue);
+  const groups = openWorkerGroups(store, t3, snapshots);
+  const syncingGroups = new Set<string>();
+  const groupChanges = new Set<string>();
+  yield* changes.onRunChanged((id, titleChanged) => {
+    if (titleChanged) groupChanges.add(id);
+    queue(id);
+  });
+  const dispatchGroups = Effect.gen(function* () {
+    for (const id of groupChanges) {
+      if (syncingGroups.has(id)) continue;
+      groupChanges.delete(id);
+      syncingGroups.add(id);
+      yield* groups.sync(id).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            syncingGroups.delete(id);
+            if (groupChanges.has(id)) wake.openUnsafe();
+          }),
+        ),
+        Effect.forkChild,
+      );
+    }
+  });
   const worker = yield* Effect.forkScoped(
     Effect.forever(
       Effect.gen(function* () {
         yield* wake.await;
         wake.closeUnsafe();
+        yield* dispatchGroups;
         for (const id of new Set([...dirty, ...pending.keys()])) {
           if (!slots(id)) continue;
 
@@ -144,5 +168,5 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
       }),
     ),
   );
-  return { worker, queue, idle };
+  return { worker, queue, idle, assignGroup: groups.assign };
 });
