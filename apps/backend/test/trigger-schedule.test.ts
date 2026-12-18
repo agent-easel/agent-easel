@@ -1,6 +1,10 @@
 import { assert, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
+import type { TriggerDefinition } from "@agent-easel/contracts";
+import { makeTriggerSchedule } from "../src/triggers/trigger-schedule.ts";
 import {
   checkingWorld,
   scheduledWorld,
@@ -189,3 +193,194 @@ it("a new interval moves the next check to one new interval after the save", asy
   assert(saved.ok);
   expect(saved.value.trigger.nextCheckAt).toBe(after(saved.value.trigger.updatedAt, INTERVAL));
 });
+
+const scheduledTrigger = (nextCheckAt: string | null): TriggerDefinition => ({
+  id: "trigger-1",
+  kind: "github_issues",
+  name: "Ready issues",
+  enabled: true,
+  projectId: "project-1",
+  flowId: "flow-1",
+  schedule: { enabled: true, intervalMinutes: 5 },
+  maxActiveRuns: 2,
+  revision: 1,
+  nextCheckAt,
+  latestCheck: null,
+  error: null,
+  github: {
+    repository: {
+      host: "github.com",
+      nodeId: "R_1",
+      nameWithOwner: "owner/repo",
+    },
+    query: "label:factory:ready author:@me",
+    readyLabel: "factory:ready",
+  },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
+
+const yieldingClock = (base: Clock.Clock): Clock.Clock => ({
+  currentTimeMillisUnsafe: () => base.currentTimeMillisUnsafe(),
+  currentTimeMillis: Effect.yieldNow.pipe(Effect.andThen(base.currentTimeMillis)),
+  monotonicTimeNanosUnsafe: () => base.monotonicTimeNanosUnsafe(),
+  monotonicTimeNanos: base.monotonicTimeNanos,
+  currentTimeNanosUnsafe: () => base.currentTimeNanosUnsafe(),
+  currentTimeNanos: base.currentTimeNanos,
+  sleep: (duration) => base.sleep(duration),
+});
+
+it.effect(
+  "concurrent follow() calls leave at most one cancellable sleeping fiber per Trigger",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Arrange
+        let readCalls = 0;
+        const schedule = yield* makeTriggerSchedule({
+          readTrigger: () =>
+            Effect.sync(() => {
+              readCalls += 1;
+              return undefined;
+            }),
+          checkOnSchedule: () => Effect.succeed(undefined),
+        });
+        yield* schedule.start([]);
+        const clock = yieldingClock(yield* Clock.Clock);
+        const now = yield* Clock.currentTimeMillis;
+        const trigger = scheduledTrigger(new Date(now + INTERVAL).toISOString());
+
+        // Act
+        yield* Effect.all(
+          [schedule.follow(trigger.id, trigger), schedule.follow(trigger.id, trigger)],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.provideService(Clock.Clock, clock));
+        yield* schedule.follow(trigger.id, undefined);
+        yield* TestClock.adjust(INTERVAL);
+        const readsAfterDisarm = readCalls;
+
+        const nextNow = yield* Clock.currentTimeMillis;
+        const nextTrigger = scheduledTrigger(new Date(nextNow + INTERVAL).toISOString());
+        yield* Effect.all(
+          [
+            schedule.follow(nextTrigger.id, nextTrigger),
+            schedule.follow(nextTrigger.id, nextTrigger),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.provideService(Clock.Clock, clock));
+        yield* TestClock.adjust(INTERVAL);
+
+        // Assert
+        expect(readsAfterDisarm).toBe(0);
+        expect(readCalls).toBe(1);
+      }),
+    ),
+);
+
+it.effect(
+  "concurrent wake() fibers never run checkOnSchedule() concurrently for the same Trigger",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Arrange
+        const firstReadEntered = yield* Deferred.make<void>();
+        const releaseReads = yield* Deferred.make<void>();
+        const firstCheckEntered = yield* Deferred.make<void>();
+        const releaseChecks = yield* Deferred.make<void>();
+
+        let activeChecks = 0;
+        let maxConcurrentChecks = 0;
+        let totalChecks = 0;
+
+        const now = yield* Clock.currentTimeMillis;
+        const dueTrigger = scheduledTrigger(new Date(now).toISOString());
+        const nextTrigger = scheduledTrigger(new Date(now + INTERVAL).toISOString());
+        let current = dueTrigger;
+
+        const schedule = yield* makeTriggerSchedule({
+          readTrigger: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(firstReadEntered, undefined);
+              yield* Deferred.await(releaseReads);
+              return current;
+            }),
+          checkOnSchedule: () =>
+            Effect.gen(function* () {
+              totalChecks += 1;
+              activeChecks += 1;
+              maxConcurrentChecks = Math.max(maxConcurrentChecks, activeChecks);
+              yield* Deferred.succeed(firstCheckEntered, undefined);
+              yield* Deferred.await(releaseChecks);
+              current = nextTrigger;
+              activeChecks -= 1;
+              return nextTrigger;
+            }),
+        });
+        yield* schedule.start([]);
+
+        // Act
+        yield* schedule.follow(dueTrigger.id, dueTrigger);
+        yield* TestClock.adjust(0);
+        yield* Deferred.await(firstReadEntered);
+
+        yield* schedule.follow(dueTrigger.id, dueTrigger);
+        yield* TestClock.adjust(0);
+
+        yield* Deferred.succeed(releaseReads, undefined);
+        yield* Deferred.await(firstCheckEntered);
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(releaseChecks, undefined);
+        yield* TestClock.adjust(0);
+
+        // Assert
+        expect(maxConcurrentChecks).toBe(1);
+        expect(totalChecks).toBe(1);
+      }),
+    ),
+);
+
+it.effect(
+  "a follow() arriving while wake() reads a disabled Trigger still arms the new deadline",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Arrange
+        const readEntered = yield* Deferred.make<void>();
+        const releaseRead = yield* Deferred.make<void>();
+        const now = yield* Clock.currentTimeMillis;
+        const dueTrigger = scheduledTrigger(new Date(now).toISOString());
+        const reenabledTrigger = scheduledTrigger(new Date(now + INTERVAL).toISOString());
+        const reads = [
+          Deferred.succeed(readEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseRead)),
+            Effect.as({ ...dueTrigger, enabled: false, nextCheckAt: null }),
+          ),
+          Effect.succeed(reenabledTrigger),
+        ];
+        let checks = 0;
+
+        const schedule = yield* makeTriggerSchedule({
+          readTrigger: () => reads.shift() ?? Effect.succeed(reenabledTrigger),
+          checkOnSchedule: () =>
+            Effect.sync(() => {
+              checks += 1;
+              return undefined;
+            }),
+        });
+        yield* schedule.start([]);
+
+        // Act
+        yield* schedule.follow(dueTrigger.id, dueTrigger);
+        yield* TestClock.adjust(0);
+        yield* Deferred.await(readEntered);
+
+        yield* schedule.follow(reenabledTrigger.id, reenabledTrigger);
+        yield* Deferred.succeed(releaseRead, undefined);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(INTERVAL);
+
+        // Assert
+        expect(checks).toBe(1);
+      }),
+    ),
+);
