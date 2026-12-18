@@ -11,11 +11,15 @@ const markerClass: Record<StepMarker, string> = {
   endReached: "grid size-2 place-items-center border border-success",
 };
 
-export function StepStrip({ steps }: { steps: RunStepSummary }) {
+export function StepStrip({ steps, className }: { steps: RunStepSummary; className?: string }) {
   const { markers, label } = stepStrip(steps);
   if (markers.length === 0) return null;
   return (
-    <span aria-hidden data-step-strip className="-my-px flex h-3 min-w-0 items-center gap-1.5">
+    <span
+      aria-hidden
+      data-step-strip
+      className={cn("-my-px flex h-3 min-w-0 items-center gap-1.5", className)}
+    >
       <span className="flex shrink-0 items-center gap-0.5">
         {markers.map(({ key, marker }, index) => (
           <Fragment key={key}>

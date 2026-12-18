@@ -150,6 +150,7 @@ export function openRunNavigation(database: RunnerDatabase) {
               flowRevisionId: row.flow_revision_id,
               flowHasEndings: !!row.flow_has_endings,
               resultRecorded: row.ending_name !== null,
+              openAndUnsettling: runLifecycle(row) === "active" && !settlements.get(row.id),
             })),
           );
           const origins = yield* readRunOrigins(sql);

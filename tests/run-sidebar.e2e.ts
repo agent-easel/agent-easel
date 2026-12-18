@@ -94,6 +94,8 @@ test("a Demo Run row shows its step strip under the title and clicking the strip
   const stripBox = await strip.boundingBox();
   expect(stripBox!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
   expect(stripBox!.height).toBeLessThanOrEqual(12);
+  const meta = await browser.locator(`#run-row-${run.id} [data-run-row-meta]`).boundingBox();
+  expect(meta!.y).toBeGreaterThanOrEqual(stripBox!.y + stripBox!.height);
   await app.screenshot("sidebar-step-strip");
   await browser.emulateMedia({ colorScheme: "dark" });
   await app.screenshot("sidebar-step-strip-dark");
@@ -869,7 +871,7 @@ async function crowdedSettledRow(app: App, screen: Screen, browser: Browser, fix
 function crowdedMetaFit(browser: Browser, id: string) {
   return browser.evaluate<{ line: number; number: number; project: number; height: number }>(
     `(() => {
-      const meta = document.getElementById(${JSON.stringify(`run-row-${id}`)}).firstElementChild;
+      const meta = document.querySelector(${JSON.stringify(`#run-row-${id} [data-run-row-meta]`)});
       const child = (text) => [...meta.children].find((node) => node.textContent === text);
       const overflow = (node) => node.scrollWidth - node.clientWidth;
       return {

@@ -8,8 +8,10 @@ import {
   conditionFlow,
   endingFlow,
   endingReached,
+  fanOutFlow,
   handoffFlow,
   historyStarted,
+  imageDispatchHeld,
   observeFor,
   parallelJoinFlow,
   representativeStepFlow,
@@ -584,6 +586,46 @@ it("a just-started Run's step strip has its first step working, the rest not rea
     ],
     end: null,
   });
+});
+
+it("before its first worker launches a new Run's step strip has only its first step working", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, fanOutFlow);
+  const { release } = await imageDispatchHeld(world, input);
+  c.onTestFinished(release);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(
+    navigation.value[0]?.steps.items.map(({ blockId, state }) => [blockId, state]),
+  ).toStrictEqual([
+    ["worker", "working"],
+    ["second", "notReached"],
+    ["follow-up", "notReached"],
+  ]);
+});
+
+it("a Run settled before any worker launched leaves every step not reached", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, fanOutFlow);
+  const { runId, release } = await imageDispatchHeld(world, input);
+  c.onTestFinished(release);
+  assert((await f.settleRun(runId, {})).ok);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.lifecycle).toBe("settled");
+  expect(navigation.value[0]?.steps.items.map(({ state }) => state)).toStrictEqual([
+    "notReached",
+    "notReached",
+    "notReached",
+  ]);
 });
 
 it("the step strip follows the reachable connection order through a Join and leaves the Join and Condition out", async (c) => {

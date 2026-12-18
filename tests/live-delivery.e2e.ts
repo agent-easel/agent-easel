@@ -145,7 +145,7 @@ async function expectNotInT3Fits(browser: Browser, id: string, badge: Locator) {
   ).toBeVisible();
   const overflow = await browser.evaluate<{ line: number; number: number; label: number }>(
     `(() => {
-      const meta = document.getElementById(${JSON.stringify(`run-row-${id}`)}).firstElementChild;
+      const meta = document.querySelector(${JSON.stringify(`#run-row-${id} [data-run-row-meta]`)});
       const number = [...meta.children].find((child) => child.textContent === ${JSON.stringify(withdrawnRunNumber)});
       const label = meta.querySelectorAll('[data-slot="status-badge"]')[1].lastElementChild;
       return {

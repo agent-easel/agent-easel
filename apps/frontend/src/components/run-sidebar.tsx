@@ -668,8 +668,12 @@ function RunRow({
   const ending = run.lifecycle === "settled" ? run.result : null;
   const muted = !selected && (searchMuted || run.lifecycle === "settled");
   const unavailable = run.project.availability !== "available";
-  const actionsBelowMeta =
+  const actionsOverTitle =
     run.lifecycle === "settled" ? (unavailable ? "wide" : "compact") : undefined;
+  const clearOfActions = cn(
+    actionsOverTitle === "compact" && "[@media(any-pointer:coarse)]:@max-[309px]/sidebar:pr-7",
+    actionsOverTitle === "wide" && "[@media(any-pointer:coarse)]:@max-[389px]/sidebar:pr-7",
+  );
   return (
     <SidebarRow
       id={run.id}
@@ -677,7 +681,7 @@ function RunRow({
       kind="run"
       selected={selected}
       disabled={busy}
-      actionsBelowMeta={actionsBelowMeta}
+      actionsOverTitle={actionsOverTitle}
       preview={<RunPreview run={run} />}
       {...(run.result?.outputMissing ? { description: "Output missing" } : {})}
       actions={
@@ -688,15 +692,7 @@ function RunRow({
         />
       }
     >
-      <RunRowMeta run={run} ending={ending} />
-      <span
-        className={cn(
-          "flex min-w-0 items-center gap-2",
-          actionsBelowMeta === "compact" &&
-            "[@media(any-pointer:coarse)]:@max-[309px]/sidebar:pr-7",
-          actionsBelowMeta === "wide" && "[@media(any-pointer:coarse)]:@max-[389px]/sidebar:pr-7",
-        )}
-      >
+      <span className={cn("flex min-w-0 items-center gap-2", clearOfActions)}>
         <span
           className={cn(
             "block min-w-0 truncate text-sm leading-tight font-medium",
@@ -707,7 +703,8 @@ function RunRow({
         </span>
         <GeneratingTitle generation={run.titleGeneration} />
       </span>
-      <StepStrip steps={run.steps} />
+      <StepStrip steps={run.steps} className={clearOfActions} />
+      <RunRowMeta run={run} ending={ending} />
       <RunRowDetails run={run} />
       <RunRowAnnouncement run={run} ending={ending} />
     </SidebarRow>
@@ -727,6 +724,7 @@ function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEndin
   const notInT3 = run.lifecycle === "settled" && run.project.availability !== "available";
   return (
     <span
+      data-run-row-meta
       className={cn(
         "flex min-w-0 items-center gap-2 text-2xs text-muted-foreground",
         (ending || notInT3) && "@max-[259px]/sidebar:gap-1",

@@ -134,7 +134,7 @@ export function SidebarRow({
   children,
   label,
   description,
-  actionsBelowMeta,
+  actionsOverTitle,
 }: {
   id: string;
   title: string;
@@ -148,7 +148,7 @@ export function SidebarRow({
   /** Overrides the draft row's accessible name. A draft awaiting Start has no status name. */
   label?: string;
   description?: string;
-  actionsBelowMeta?: "compact" | "wide" | undefined;
+  actionsOverTitle?: "compact" | "wide" | undefined;
 }) {
   const interaction = useRowInteractions(disabled, selected);
   const destination =
@@ -161,7 +161,7 @@ export function SidebarRow({
         <div
           {...interaction.trigger}
           data-sidebar-row={id}
-          data-actions-below-meta={actionsBelowMeta}
+          data-actions-over-title={actionsOverTitle}
           className={cn(
             // Keep absolutely positioned screen-reader labels inside the list's scroll area.
             "group/row relative flex min-w-0 items-start rounded-md hover:bg-accent has-[a:focus-visible]:bg-accent",
@@ -205,7 +205,7 @@ export function SidebarRow({
                 variant="ghost"
                 size="icon-xs"
                 disabled={disabled}
-                className="top-5 right-0 mt-1 mr-1 hidden shrink-0 text-muted-foreground group-data-[actions-below-meta=compact]/row:@max-[309px]/sidebar:absolute group-data-[actions-below-meta=wide]/row:@max-[389px]/sidebar:absolute [@media(any-pointer:coarse)]:inline-flex"
+                className="top-0 right-0 mt-1 mr-1 hidden shrink-0 text-muted-foreground group-data-[actions-over-title=compact]/row:@max-[309px]/sidebar:absolute group-data-[actions-over-title=wide]/row:@max-[389px]/sidebar:absolute [@media(any-pointer:coarse)]:inline-flex"
                 onClick={(event) => {
                   event.preventDefault();
                   interaction.openAtRow();
