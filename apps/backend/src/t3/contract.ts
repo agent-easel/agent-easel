@@ -32,6 +32,7 @@ export interface T3Support {
   readonly stop: ReportSupport;
   readonly rename: RenameSupport;
   /** Whether public thread reads can retrieve reporting activity, before any harness check. */
+  readonly threadGroups: boolean;
   readonly reportReads: boolean;
 }
 export interface RenameSupport {
@@ -291,12 +292,15 @@ function lengthAllows(property: BoundedString | undefined, shortest: number, lon
   );
 }
 
-function actionPermitsRename(action: BoundedString | undefined) {
+function actionPermits(action: BoundedString | undefined, value: string) {
   if (action?.type !== "string" || STRING_CONSTRAINTS.some((key) => key in action)) return false;
-  if (action.const !== undefined && action.const !== "rename") return false;
-  if (action.enum !== undefined && !(Array.isArray(action.enum) && action.enum.includes("rename")))
+  if (action.const !== undefined && action.const !== value) return false;
+  if (action.enum !== undefined && !(Array.isArray(action.enum) && action.enum.includes(value)))
     return false;
-  return (action.enum !== undefined || action.const !== undefined) && lengthAllows(action, 6, 6);
+  return (
+    (action.enum !== undefined || action.const !== undefined) &&
+    lengthAllows(action, value.length, value.length)
+  );
 }
 
 const unsupportedRename = (explanation: string): RenameSupport => ({
@@ -304,6 +308,38 @@ const unsupportedRename = (explanation: string): RenameSupport => ({
   includeEnvironmentId: false,
   explanation,
 });
+
+function acceptsFields(schema: SchemaProperty | undefined, fields: string[]) {
+  return (
+    schema?.type === "object" &&
+    ![
+      ...INDIRECT_SCHEMA,
+      "enum",
+      "const",
+      "propertyNames",
+      "patternProperties",
+      "minProperties",
+      "maxProperties",
+    ].some((key) => key in schema) &&
+    (schema.required === undefined ||
+      (Array.isArray(schema.required) && schema.required.every((key) => fields.includes(key))))
+  );
+}
+
+function supportsThreadGroups(write: ToolSchema, read: ToolSchema) {
+  const props = propertiesOf(write);
+  const group = props.group;
+  return (
+    acceptsFields(read, ["threadId"]) &&
+    plainString(propertiesOf(read).threadId, 1, Infinity) &&
+    acceptsFields(write, ["threadId", "action", "group"]) &&
+    plainString(props.threadId, 1, Infinity) &&
+    actionPermits(props.action, "group") &&
+    acceptsFields(group, ["id", "name"]) &&
+    plainString(group?.properties?.id as BoundedString | undefined, 36, 36) &&
+    plainString(group?.properties?.name as BoundedString | undefined, 1, 80)
+  );
+}
 
 function renameSupport(ready: boolean, schema: ToolSchema): RenameSupport {
   if (!ready || !flatToolSchema(schema))
@@ -314,7 +350,7 @@ function renameSupport(ready: boolean, schema: ToolSchema): RenameSupport {
   const required = Array.isArray(schema?.required) ? schema.required : [];
   const supported =
     plainString(props.threadId, 1, Infinity) &&
-    actionPermitsRename(props.action) &&
+    actionPermits(props.action, "rename") &&
     plainString(props.title, 5, 200) &&
     plainString(props.clientRequestId, 64, 64) &&
     (props.environmentId === undefined || environmentId) &&
@@ -353,6 +389,8 @@ export function contractSupport(ready: boolean, tools: T3Contract["tools"]): T3S
     settle: settleSupport(objectReady("t3_thread_organize"), schema("t3_thread_organize")),
     stop: stopSupport(objectReady("t3_thread_interrupt"), schema("t3_thread_interrupt")),
     rename: renameSupport(objectReady("t3_thread_update"), schema("t3_thread_update")),
+    threadGroups:
+      ready && supportsThreadGroups(schema("t3_thread_group"), schema("t3_thread_read")),
     reportReads: ready && supportsReportReads(schema("t3_thread_read")),
   };
 }
