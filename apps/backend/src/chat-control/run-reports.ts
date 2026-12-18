@@ -8,6 +8,7 @@ import {
   type RunAttention,
   type RunDetail,
 } from "@agent-easel/contracts";
+import { reachableBlocks } from "@agent-easel/flow-layout";
 import { runOverview } from "../runner/run-overview.ts";
 import { channelGrants, type Destination } from "./deliveries.ts";
 import { runSearch, type RunIdentity } from "./run-search.ts";
@@ -63,25 +64,17 @@ function groupBy<T, Key>(items: readonly T[], keyOf: (item: T) => Key) {
 }
 
 function orderedBlocks(graph: FlowGraph) {
-  const remaining = new Map(graph.blocks.map((block) => [block.id, block]));
-  const connections = groupBy(graph.connections, (connection) => connection.sourceBlockId);
-  const queue = [...graph.flowInput.targetBlockIds];
-  const ordered: FlowGraph["blocks"][number][] = [];
-  for (let index = 0; index < queue.length; index++) {
-    const id = queue[index]!;
-    const block = remaining.get(id);
-    if (!block) continue;
-    remaining.delete(id);
-    ordered.push(block);
-    for (const connection of connections.get(id) ?? []) queue.push(connection.targetBlockId);
-  }
-  return ordered.concat(
-    [...remaining.values()].sort((a, b) => {
-      const position = a.position.x - b.position.x || a.position.y - b.position.y;
-      if (position !== 0) return position;
-      if (a.id === b.id) return 0;
-      return a.id < b.id ? -1 : 1;
-    }),
+  const reachable = reachableBlocks(graph);
+  const placed = new Set(reachable.map((block) => block.id));
+  return reachable.concat(
+    graph.blocks
+      .filter((block) => !placed.has(block.id))
+      .sort((a, b) => {
+        const position = a.position.x - b.position.x || a.position.y - b.position.y;
+        if (position !== 0) return position;
+        if (a.id === b.id) return 0;
+        return a.id < b.id ? -1 : 1;
+      }),
   );
 }
 

@@ -2,6 +2,7 @@ import type { ELK, ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api.js";
 import type { FlowBlock, FlowGraph } from "@agent-easel/contracts";
 import { CANVAS_COORD_MAX, isCanvasPosition } from "@agent-easel/domain-validation";
 import { exitRows, incomingIndex, wireRouteKey, type IncomingIndex } from "./graph.ts";
+import { reachableBlocks } from "./order.ts";
 
 export type LayoutBlock = FlowBlock & {
   readonly exits: readonly { readonly id: string; readonly name: string }[];
@@ -131,39 +132,16 @@ function blockPorts<B extends LayoutBlock>(
 }
 
 function orderedBlocks<B extends LayoutBlock>(graph: LayoutGraph<B>): B[] {
-  const byId = new Map(graph.blocks.map((block) => [block.id, block]));
-  const successors = new Map<string, string[]>();
-  for (const connection of graph.connections) {
-    if (connection.targetEndingId !== undefined) continue;
-    const targets = successors.get(connection.sourceBlockId) ?? [];
-    targets.push(connection.targetBlockId);
-    successors.set(connection.sourceBlockId, targets);
-  }
-  const visited = new Set<string>();
-  const ordered: B[] = [];
-  function traverse(roots: readonly string[]) {
-    const finished: B[] = [];
-    const stack = roots.map((id) => ({ id, finish: false })).reverse();
-    while (stack.length) {
-      const entry = stack.pop()!;
-      const block = byId.get(entry.id);
-      if (!block) continue;
-      if (entry.finish) {
-        finished.push(block);
-        continue;
-      }
-      if (visited.has(entry.id)) continue;
-      visited.add(entry.id);
-      stack.push({ id: entry.id, finish: true });
-      for (const id of [...(successors.get(entry.id) ?? [])].reverse()) {
-        stack.push({ id, finish: false });
-      }
-    }
-    ordered.push(...finished.reverse());
-  }
-  traverse(graph.flowInput.targetBlockIds);
-  traverse(graph.blocks.map((block) => block.id));
-  return ordered;
+  const reachable = reachableBlocks(graph);
+  const placed = new Set(reachable.map((block) => block.id));
+  const rest = graph.blocks.filter((block) => !placed.has(block.id));
+  return [
+    ...reachable,
+    ...reachableBlocks({
+      ...graph,
+      flowInput: { ...graph.flowInput, targetBlockIds: rest.map((block) => block.id) },
+    }).filter((block) => !placed.has(block.id)),
+  ];
 }
 
 function flowInputNode<B extends LayoutBlock>(dims: FlowLayoutDimensions<B>): ElkNode {
@@ -338,3 +316,4 @@ export {
   wireRouteKey,
   type WireSource,
 } from "./graph.ts";
+export { reachableBlocks } from "./order.ts";
