@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Scheduler from "effect/Scheduler";
 import * as Scope from "effect/Scope";
@@ -66,6 +67,60 @@ const makeWakeRecorder = () =>
         yield* Deferred.succeed(firstWake, undefined);
       });
     return { wakes, firstWake, wake };
+  });
+
+const makePostClockGapHarness = (
+  baseClock: Clock.Clock,
+  baseScheduler: Scheduler.Scheduler,
+  yieldAfterOps: number,
+) =>
+  Effect.gen(function* () {
+    let opsAfterClock = 0;
+    let clockReturned = false;
+    let armed = true;
+    const gapReached = yield* Deferred.make<void>();
+    const releaseGap = yield* Deferred.make<void>();
+    const clock = wrapClock(baseClock, {
+      currentTimeMillis: Effect.gen(function* () {
+        const value = yield* baseClock.currentTimeMillis;
+        clockReturned = true;
+        return value;
+      }),
+    });
+    const scheduler: Scheduler.Scheduler = {
+      executionMode: baseScheduler.executionMode,
+      shouldYield: (fiber) => {
+        if (clockReturned && armed) {
+          opsAfterClock += 1;
+          if (opsAfterClock >= yieldAfterOps) return true;
+        }
+        return baseScheduler.shouldYield(fiber);
+      },
+      makeDispatcher: () => {
+        const dispatcher = baseScheduler.makeDispatcher();
+        return {
+          scheduleTask: (task, priority) => {
+            if (opsAfterClock >= yieldAfterOps && armed) {
+              armed = false;
+              void Effect.runPromise(Deferred.succeed(gapReached, undefined));
+              void Effect.runPromise(
+                Deferred.await(releaseGap).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      dispatcher.scheduleTask(task, priority);
+                    }),
+                  ),
+                ),
+              );
+              return;
+            }
+            dispatcher.scheduleTask(task, priority);
+          },
+          flush: () => dispatcher.flush(),
+        };
+      },
+    };
+    return { clock, scheduler, gapReached, releaseGap };
   });
 
 it.effect("concurrent schedule calls for the same wait id fork at most one wake-up fiber", () =>
@@ -286,4 +341,139 @@ it.effect(
         expect(recorder.wakes).toStrictEqual(["run-fresh"]);
       }),
     ),
+);
+
+it.effect("a clock defect during schedule releases the reservation so a retry wakes", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // Arrange
+      const scope = yield* Scope.Scope;
+      const recorder = yield* makeWakeRecorder();
+      const timers = makeWaitTimers(scope, recorder.wake);
+      const baseClock = yield* Clock.Clock;
+      const now = yield* baseClock.currentTimeMillis;
+      const wait = {
+        id: "wait-defect",
+        runId: "run-1",
+        deadlineAt: new Date(now + 1_000).toISOString(),
+      };
+      const defectClock = wrapClock(baseClock, {
+        currentTimeMillis: Effect.die(new Error("clock defect")),
+      });
+
+      // Act
+      const firstExit = yield* Effect.exit(
+        timers.schedule(wait).pipe(Effect.provideService(Clock.Clock, defectClock)),
+      );
+      yield* timers.schedule(wait);
+      yield* TestClock.adjust(1_000);
+
+      // Assert
+      expect(Exit.isFailure(firstExit)).toBe(true);
+      expect(recorder.wakes).toStrictEqual(["run-1"]);
+    }),
+  ),
+);
+
+it.effect(
+  "an interruption arriving during the post-clock yield never leaves a stale fiber-less reservation",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Arrange
+        const scope = yield* Scope.Scope;
+        const recorder = yield* makeWakeRecorder();
+        const timers = makeWaitTimers(scope, recorder.wake);
+        const baseClock = yield* Clock.Clock;
+        const baseScheduler = yield* Scheduler.Scheduler;
+        const now = yield* baseClock.currentTimeMillis;
+        const wait = {
+          id: "wait-interrupt-gap",
+          runId: "run-1",
+          deadlineAt: new Date(now + 1_000).toISOString(),
+        };
+        const gap = yield* makePostClockGapHarness(baseClock, baseScheduler, 4);
+
+        // Act
+        const first = yield* Effect.forkChild(
+          timers
+            .schedule(wait)
+            .pipe(
+              Effect.provideService(Clock.Clock, gap.clock),
+              Effect.provideService(Scheduler.Scheduler, gap.scheduler),
+            ),
+        );
+        yield* Deferred.await(gap.gapReached);
+        const interrupting = yield* Effect.forkChild(Fiber.interrupt(first));
+        yield* Deferred.succeed(gap.releaseGap, undefined);
+        yield* Fiber.join(interrupting);
+        yield* Fiber.await(first);
+        yield* timers.schedule(wait);
+        yield* TestClock.adjust(1_000);
+
+        // Assert
+        expect(recorder.wakes).toStrictEqual(["run-1"]);
+      }),
+    ),
+);
+
+it.effect(
+  "interrupting schedule during Clock.currentTimeMillis releases the reservation so a retry wakes",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Arrange
+        const scope = yield* Scope.Scope;
+        const recorder = yield* makeWakeRecorder();
+        const timers = makeWaitTimers(scope, recorder.wake);
+        const baseClock = yield* Clock.Clock;
+        const now = yield* baseClock.currentTimeMillis;
+        const wait = {
+          id: "wait-interrupt-clock",
+          runId: "run-1",
+          deadlineAt: new Date(now + 1_000).toISOString(),
+        };
+        const paused = yield* makePausedClock(baseClock);
+
+        // Act
+        const first = yield* Effect.forkChild(
+          timers.schedule(wait).pipe(Effect.provideService(Clock.Clock, paused.clock)),
+        );
+        yield* Deferred.await(paused.entered);
+        yield* Fiber.interrupt(first);
+        const firstExit = yield* Fiber.await(first);
+        yield* timers.schedule(wait);
+        yield* TestClock.adjust(1_000);
+
+        // Assert
+        expect(Exit.hasInterrupts(firstExit)).toBe(true);
+        expect(recorder.wakes).toStrictEqual(["run-1"]);
+      }),
+    ),
+);
+
+it.effect("cancel interrupts a scheduled timer fiber before its deadline", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // Arrange
+      const scope = yield* Scope.Scope;
+      const recorder = yield* makeWakeRecorder();
+      const timers = makeWaitTimers(scope, recorder.wake);
+      const baseClock = yield* Clock.Clock;
+      const now = yield* baseClock.currentTimeMillis;
+      const wait = {
+        id: "wait-cancel-live",
+        runId: "run-1",
+        deadlineAt: new Date(now + 1_000).toISOString(),
+      };
+
+      // Act
+      yield* timers.schedule(wait);
+      yield* timers.cancel(wait.id);
+      yield* TestClock.adjust(1_000);
+
+      // Assert
+      expect(recorder.wakes).toStrictEqual([]);
+    }),
+  ),
 );

@@ -31,35 +31,34 @@ export function makeWaitTimers(
   /** Wakes the arrival's Run at its deadline, at once when it already passed; an arrival already
    * scheduled keeps its wake-up. */
   const schedule = (wait: ScheduledWait) =>
-    Effect.gen(function* () {
-      if (closed || timers.has(wait.id)) return;
-      const entry: TimerEntry = { fiber: undefined, done: false, cancelled: false };
-      timers.set(wait.id, entry);
+    Effect.uninterruptibleMask((restore) =>
+      Effect.suspend(() => {
+        if (closed || timers.has(wait.id)) return Effect.void;
+        const entry: TimerEntry = { fiber: undefined, done: false, cancelled: false };
+        timers.set(wait.id, entry);
 
-      const releaseEntry = () => {
-        entry.cancelled = true;
-        deleteEntry(wait.id, entry);
-      };
+        const releaseEntry = () => {
+          entry.cancelled = true;
+          deleteEntry(wait.id, entry);
+        };
 
-      const delay = yield* Clock.currentTimeMillis.pipe(
-        Effect.map((now) => Math.max(0, Date.parse(wait.deadlineAt) - now)),
-        Effect.onInterrupt(() => Effect.sync(releaseEntry)),
-      );
-      if (closed || entry.cancelled) {
-        deleteEntry(wait.id, entry);
-        return;
-      }
-
-      yield* Effect.uninterruptible(
-        Effect.gen(function* () {
+        return Effect.gen(function* () {
+          const now = yield* restore(Clock.currentTimeMillis);
+          if (closed || entry.cancelled) {
+            deleteEntry(wait.id, entry);
+            return;
+          }
+          const delay = Math.max(0, Date.parse(wait.deadlineAt) - now);
           const fiber = yield* Effect.forkIn(
-            Effect.sleep(delay).pipe(
-              Effect.andThen(
-                Effect.suspend(() => {
-                  entry.done = true;
-                  deleteEntry(wait.id, entry);
-                  return closed || entry.cancelled ? Effect.void : wake(wait.runId);
-                }),
+            Effect.interruptible(
+              Effect.sleep(delay).pipe(
+                Effect.andThen(
+                  Effect.suspend(() => {
+                    entry.done = true;
+                    deleteEntry(wait.id, entry);
+                    return closed || entry.cancelled ? Effect.void : wake(wait.runId);
+                  }),
+                ),
               ),
             ),
             scope,
@@ -71,9 +70,9 @@ export function makeWaitTimers(
           }
           if (entry.done) return;
           entry.fiber = fiber;
-        }).pipe(Effect.onError(() => Effect.sync(releaseEntry))),
-      );
-    });
+        }).pipe(Effect.onError(() => Effect.sync(releaseEntry)));
+      }),
+    );
 
   /** Disables the wake-up of an arrival forwarded before its deadline. */
   const cancel = (arrivalId: string) =>
