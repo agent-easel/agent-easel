@@ -159,6 +159,7 @@ export function runEntry(): RunNavigationEntry {
     blocks: [],
     presentation: { snoozed: false, woke: false },
     attention: { needsInput: false, problem: false, matters: [] },
+    steps: { items: [{ blockId: "block", name: "Block", state: "working" }], end: null },
   };
 }
 

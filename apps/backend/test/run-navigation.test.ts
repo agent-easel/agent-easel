@@ -5,13 +5,23 @@ import { prepared, preparedService } from "./support/prepared-runner.ts";
 import { unnumberedRun } from "./support/navigation.ts";
 import {
   allTurnsEnd,
+  conditionFlow,
   endingFlow,
   endingReached,
+  handoffFlow,
+  historyStarted,
   observeFor,
+  parallelJoinFlow,
+  representativeStepFlow,
+  REPRESENTATIVE_STEP_NAMES,
   repositoryFactsObserved,
   resultReleasedToHumanReview,
+  resultReleasedToSecondWorker,
   resultReported,
   reviewedEndingFlow,
+  settled,
+  twoExitFlow,
+  twoWorkersStarted,
   twoRunsOfOneFlow,
   workerAtWork,
   workerLaunched,
@@ -555,4 +565,147 @@ it("navigation has no bound branch for a checkout Run", async (c) => {
 
   // Assert
   expect(navigation).toMatchObject({ ok: true, value: [{ boundBranch: null }] });
+});
+
+it("a just-started Run's step strip has its first step working, the rest not reached and no ending without endings", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, conditionFlow);
+  await workerAtWork(world, input);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [
+      { blockId: "worker", name: "Entry worker", state: "working" },
+      { blockId: "follow-up", name: "Follow-up", state: "notReached" },
+    ],
+    end: null,
+  });
+});
+
+it("the step strip follows the reachable connection order through a Join and leaves the Join and Condition out", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, parallelJoinFlow);
+  await twoWorkersStarted(world, input);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items).toStrictEqual([
+    { blockId: "worker", name: "Entry worker", state: "working" },
+    { blockId: "second", name: "Second entry", state: "working" },
+    { blockId: "review", name: "Review", state: "notReached" },
+    { blockId: "follow-up", name: "Follow-up", state: "notReached" },
+  ]);
+});
+
+it("a step whose result was handed on is finished and the step it went to is working", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, handoffFlow);
+  const worker = await resultReported(world, await workerAtWork(world, input));
+  await resultReleasedToSecondWorker(world, worker);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(
+    navigation.value[0]?.steps.items.map(({ blockId, state }) => [blockId, state]),
+  ).toStrictEqual([
+    ["worker", "finished"],
+    ["parallel-block", "working"],
+  ]);
+});
+
+it("the ending dot is open while the Run works and reached once the Run result is recorded", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, endingFlow("optional"));
+  const worker = await workerAtWork(world, input);
+  const working = await f.listRunNavigation();
+  await resultReported(world, worker, { message: "https://example.test/pull/42" });
+  await endingReached(world, worker.runId);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(working.ok && navigation.ok);
+  expect(working.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "worker", name: "Entry worker", state: "working" }],
+    end: { state: "open" },
+  });
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "worker", name: "Entry worker", state: "finished" }],
+    end: { state: "reached" },
+  });
+});
+
+it("a step the Run never used stays not reached after the Run settles", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, twoExitFlow);
+  const worker = await resultReported(world, await workerAtWork(world, input));
+  const next = await resultReleasedToSecondWorker(world, worker);
+  await settled(world, await resultReported(world, next));
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.lifecycle).toBe("settled");
+  expect(
+    navigation.value[0]?.steps.items.map(({ blockId, state }) => [blockId, state]),
+  ).toStrictEqual([
+    ["worker", "finished"],
+    ["parallel-block", "finished"],
+    ["follow-up", "notReached"],
+  ]);
+});
+
+it("listing twice and listing after a restart give the same step strips", async (c) => {
+  // Arrange
+  const { h, t3, world, input, f } = await prepared(c, handoffFlow);
+  const worker = await resultReported(world, await workerAtWork(world, input));
+  await resultReleasedToSecondWorker(world, worker);
+  const listed = await f.listRunNavigation();
+  assert(listed.ok);
+  const navigation = listed.value;
+
+  // Act
+  const again = await f.listRunNavigation();
+  await f.close();
+  const restarted = await h.open({ t3, connectionRetryMs: 60_000 });
+  c.onTestFinished(() => restarted.close());
+  const reopened = await restarted.listRunNavigation();
+
+  // Assert
+  expect(again).toStrictEqual({ ok: true, value: navigation });
+  assert(reopened.ok);
+  expect(reopened.value.map((row) => row.steps)).toStrictEqual(navigation.map((row) => row.steps));
+});
+
+const HISTORY_RUNS = 100;
+const STEPS_BYTES_PER_ROW_BUDGET = 2_048;
+const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+it("the step strips of a large history stay within the navigation payload budget", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, representativeStepFlow);
+  await historyStarted(world, input, HISTORY_RUNS);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value).toHaveLength(HISTORY_RUNS);
+  const steps = navigation.value.map((row) => row.steps);
+  expect(steps[0]?.items.map((step) => step.name)).toStrictEqual([...REPRESENTATIVE_STEP_NAMES]);
+  expect(Math.max(...steps.map(bytes))).toBeLessThanOrEqual(STEPS_BYTES_PER_ROW_BUDGET);
 });

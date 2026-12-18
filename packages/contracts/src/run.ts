@@ -470,6 +470,20 @@ export interface RunNavigationEntry {
   /** Pending attention only. Reading this summary does not settle any matter. */
   readonly attention: RunAttentionSummary;
   readonly presentation: RunPresentation;
+  readonly steps: RunStepSummary;
+}
+
+export type RunStepState = "finished" | "notReached" | "working";
+
+export interface RunStep {
+  readonly blockId: string;
+  readonly name: string;
+  readonly state: RunStepState;
+}
+
+export interface RunStepSummary {
+  readonly items: readonly RunStep[];
+  readonly end: { readonly state: "open" | "reached" } | null;
 }
 /** Answers sent from Factory to retired conversation-waiting questions, kept as history. */
 export interface RunCoordinationActions {

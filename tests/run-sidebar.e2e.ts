@@ -64,6 +64,41 @@ test("wheeling over the sidebar footer keeps the Run page pinned to the viewport
   expect(bounds!.y + bounds!.height).toBe(600);
 });
 
+test("a Demo Run row shows its step strip under the title and clicking the strip opens the Run", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  const run = await findRun(app.baseUrl, workingTitle);
+  const current = run.steps.items.find((step) => step.state === "working");
+  assert(current, "Expected the working Demo Run to have a current step");
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/runs/new");
+  const row = browser.locator(`#run-row-${run.id}`);
+  const strip = browser.locator(`#run-row-${run.id} [data-step-strip]`);
+  await expect(strip).toBeVisible();
+
+  // Act
+  await strip.tap();
+
+  // Assert
+  await expect(screen.getByRole("heading", workingTitle, { exact: true })).toBeVisible();
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await expect(strip).toHaveAttribute("aria-hidden", "true");
+  await expect(strip).toHaveText(current.name);
+  await expect(browser.locator(`#run-row-${run.id} [data-step-marker]`)).toHaveCount(
+    run.steps.items.length + Number(run.steps.end !== null),
+  );
+  const title = await row.getByText(workingTitle, { exact: true }).boundingBox();
+  const stripBox = await strip.boundingBox();
+  expect(stripBox!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+  expect(stripBox!.height).toBeLessThanOrEqual(12);
+  await app.screenshot("sidebar-step-strip");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-step-strip-dark");
+});
+
 test("the Run preview opens to the right of its row", async ({ app, screen, browser }) => {
   // Arrange
   const { row, preview } = await prepareSidebarPreview({ app, screen, browser }, workingTitle);

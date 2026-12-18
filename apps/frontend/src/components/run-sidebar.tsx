@@ -59,6 +59,7 @@ import { ActivityAge, SidebarRow, SidebarRowsProvider } from "./sidebar-row.tsx"
 import { ProjectIcon } from "./project-icon.tsx";
 import { RunNumber } from "./run-number.tsx";
 import { GeneratingTitle } from "./run-title-generation.tsx";
+import { StepStrip } from "./step-strip.tsx";
 import { RunOriginPreview } from "./run-origin.tsx";
 import {
   BranchName,
@@ -706,6 +707,7 @@ function RunRow({
         </span>
         <GeneratingTitle generation={run.titleGeneration} />
       </span>
+      <StepStrip steps={run.steps} />
       <RunRowDetails run={run} />
       <RunRowAnnouncement run={run} ending={ending} />
     </SidebarRow>
