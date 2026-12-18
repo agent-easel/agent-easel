@@ -162,7 +162,6 @@ export class LiveT3Threads implements T3Threads {
     });
   }
   async setGroup(target: T3Endpoint, threadId: string, { id, name }: ThreadGroup) {
-    // T3 Code preserves the current icon on same-group writes when icon is omitted.
     await this.connection.authorized(target, async (session) => {
       const { sequence } = structured(
         await session.call(

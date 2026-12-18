@@ -81,32 +81,34 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
     wake.openUnsafe();
   };
   const groups = openWorkerGroups(store, t3, snapshots);
-  // Serialize passes per Run. A change during a pass schedules one more read of the latest title.
   const syncingGroups = new Set<string>();
   const groupChanges = new Set<string>();
   yield* changes.onRunChanged((id, titleChanged) => {
     if (titleChanged) groupChanges.add(id);
     queue(id);
   });
+  const dispatchGroups = Effect.gen(function* () {
+    for (const id of groupChanges) {
+      if (syncingGroups.has(id)) continue;
+      groupChanges.delete(id);
+      syncingGroups.add(id);
+      yield* groups.sync(id).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            syncingGroups.delete(id);
+            if (groupChanges.has(id)) wake.openUnsafe();
+          }),
+        ),
+        Effect.forkChild,
+      );
+    }
+  });
   const worker = yield* Effect.forkScoped(
     Effect.forever(
       Effect.gen(function* () {
         yield* wake.await;
         wake.closeUnsafe();
-        for (const id of groupChanges) {
-          if (syncingGroups.has(id)) continue;
-          groupChanges.delete(id);
-          syncingGroups.add(id);
-          yield* groups.sync(id).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                syncingGroups.delete(id);
-                if (groupChanges.has(id)) wake.openUnsafe();
-              }),
-            ),
-            Effect.forkChild,
-          );
-        }
+        yield* dispatchGroups;
         for (const id of new Set([...dirty, ...pending.keys()])) {
           if (!slots(id)) continue;
 

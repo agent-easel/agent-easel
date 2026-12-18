@@ -190,7 +190,6 @@ function bindWorker(context: LaunchContext, reference: LaunchReference) {
   return Effect.gen(function* () {
     const title = yield* store.bindLaunchedWorker(runRow, launch, reference);
     if (title === undefined || !support.threadGroups) return;
-    // Sidebar organization is independent of launch recovery.
     assignGroup(runRow, reference.threadId, title);
   });
 }

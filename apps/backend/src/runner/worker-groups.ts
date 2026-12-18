@@ -18,7 +18,6 @@ function workerGroupName(number: number, title: string) {
 export type AssignWorkerGroup = (run: RunRow, threadId: string, title: string) => void;
 
 export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: ContractSnapshots) {
-  // A rename must observe the initial assignment even when its MCP receipt is delayed.
   const assigning = new Map<string, Promise<void>>();
   const assign: AssignWorkerGroup = (run, threadId, title) => {
     const pending = Promise.resolve()
