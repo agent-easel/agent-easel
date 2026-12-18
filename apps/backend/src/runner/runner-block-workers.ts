@@ -7,6 +7,7 @@ import { recoverOperation } from "./runner-effects.ts";
 import { verifiedLaunchedThread } from "./launched-thread.ts";
 import type { Delivery, RunStore } from "./run-store/run-store.ts";
 import { intactPayload } from "../fingerprint.ts";
+import type { AssignWorkerGroup } from "./worker-groups.ts";
 import { runTarget, type RunRow } from "./runner-types.ts";
 import { unverified, verified } from "./runner-utils.ts";
 import { launchStrategy, sameStrategy, WORKTREE_REJECTED } from "./run-workspace.ts";
@@ -69,6 +70,7 @@ export function dispatchBlockLaunch(
   launch: Delivery,
   contextId: string,
   support: T3Support,
+  assignGroup: AssignWorkerGroup,
 ) {
   return Effect.gen(function* () {
     const checked = verifiedStoredLaunch(runRow, launch);
@@ -76,7 +78,7 @@ export function dispatchBlockLaunch(
       yield* store.noteUnresolved(launch, checked.problem);
       return;
     }
-    const context = { store, t3, images, runRow, launch, contextId, support };
+    const context = { store, t3, images, runRow, launch, contextId, support, assignGroup };
     if (launch.state === "pending") {
       yield* sendPendingLaunch(context, checked.value);
       return;
@@ -183,30 +185,13 @@ function searchLaunchedWorker(context: LaunchContext, payload: LaunchPayload) {
   });
 }
 
-function workerGroupName(number: number, title: string) {
-  const prefix = `EASEL-${number}`;
-  const label = title.replace(/\s+/gu, " ").trim();
-  if (!label) return prefix;
-  return `${prefix} · ${label}`
-    .slice(0, 80)
-    .replace(/[\uD800-\uDBFF]$/u, "")
-    .trimEnd();
-}
-
 function bindWorker(context: LaunchContext, reference: LaunchReference) {
-  const { store, t3, runRow, launch, support } = context;
+  const { store, assignGroup, runRow, launch, support } = context;
   return Effect.gen(function* () {
     const title = yield* store.bindLaunchedWorker(runRow, launch, reference);
     if (title === undefined || !support.threadGroups) return;
-    // Sidebar organization must never hold dispatch or affect launch recovery.
-    void Promise.resolve()
-      .then(() =>
-        t3.setGroup(runTarget(runRow), reference.threadId, {
-          id: runRow.id,
-          name: workerGroupName(runRow.number, title),
-        }),
-      )
-      .catch(() => undefined);
+    // Sidebar organization is independent of launch recovery.
+    assignGroup(runRow, reference.threadId, title);
   });
 }
 
@@ -225,6 +210,7 @@ type LaunchContext = {
   contextId: string;
   /** The drive pass's support answers. */
   support: T3Support;
+  assignGroup: AssignWorkerGroup;
 };
 
 /**

@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { expect, it, type TestContext } from "@effect/vitest";
 import { assertOk } from "./support/domain-setup.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import {
@@ -160,4 +160,137 @@ it.for([
   expect(second.threadId).not.toBe(first.threadId);
   expect([...t3.threads.groups.values()]).toEqual(Array(count).fill(group));
   expect(t3.threads.launchCalls).toBe(2);
+});
+
+async function delayedGroupWrite(c: TestContext, heldTitle: string) {
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = false;
+  const write = t3.threads.setGroup.bind(t3.threads);
+  t3.threads.setGroup = async (target, id, group) => {
+    if (group.name === "EASEL-1 · " + heldTitle) {
+      started = true;
+      await held;
+    }
+    await write(target, id, group);
+  };
+  const worker = await workerAtWork(world, input);
+  if (heldTitle === "Intermediate") assertOk(await f.renameRun(worker.runId, { title: heldTitle }));
+  await expect.poll(() => started).toBe(true);
+
+  return { f, t3, worker, release };
+}
+
+it.for(["Improve search", "Intermediate"])(
+  "keeps the newest group name when %s is delayed",
+  async (heldTitle, c) => {
+    // Arrange
+    const { f, t3, worker, release } = await delayedGroupWrite(c, heldTitle);
+
+    // Act
+    assertOk(await f.renameRun(worker.runId, { title: "Second" }));
+    assertOk(await f.renameRun(worker.runId, { title: "Latest" }));
+    await f.awaitWorkerTitles();
+    release();
+
+    // Assert
+    await expect.poll(() => t3.threads.groups.get(worker.threadId)?.name).toBe("EASEL-1 · Latest");
+    expect(t3.threads.launchCalls).toBe(1);
+  },
+);
+
+it("leaves membership untouched when support disappears during a rename", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  const initial = t3.threads.groups.get(worker.threadId);
+  let checked = false;
+  t3.threads.readGroup = async () => {
+    t3.contract.support.threadGroups = false;
+    assertOk(await f.recheckConnection());
+    checked = true;
+    return initial ?? null;
+  };
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Changed" }));
+  await expect.poll(() => checked).toBe(true);
+  await resultReported(world, worker);
+  allTurnsEnd(world, worker);
+  await settled(world, worker);
+
+  // Assert
+  expect(t3.threads.groups.get(worker.threadId)).toEqual(initial);
+  expect(t3.threads.launchCalls).toBe(1);
+});
+
+async function changedMembership(c: TestContext, state: string) {
+  const { f, t3, world, input } = await prepared(c, handoffFlow);
+  t3.contract.support.threadGroups = true;
+  const first = await workerAtWork(world, input);
+  const second = await resultReleasedToSecondWorker(world, await resultReported(world, first));
+  const groups = t3.threads.groups;
+  if (state === "moved") groups.set(first.threadId, { id: "personal", name: "Mine" });
+  if (state === "ungrouped") groups.delete(first.threadId);
+  const original = groups.get(first.threadId);
+  const writes: string[] = [];
+  const write = t3.threads.setGroup.bind(t3.threads);
+  t3.threads.setGroup = async (target, id, group) => {
+    writes.push(id);
+    if (state === "refused" && id === first.threadId) throw Error("Access denied");
+    await write(target, id, group);
+  };
+  t3.contract.support.rename = false;
+
+  return { f, t3, groups, first, second, original, writes };
+}
+
+it.for(["moved", "ungrouped", "refused"])(
+  "renames remaining members after one Worker is %s",
+  async (state, c) => {
+    // Arrange
+    const { f, t3, groups, first, second, original, writes } = await changedMembership(c, state);
+
+    // Act
+    assertOk(await f.renameRun(first.runId, { title: "Updated" }));
+
+    // Assert
+    await expect.poll(() => groups.get(second.threadId)?.name).toBe("EASEL-1 · Updated");
+    expect(groups.get(first.threadId)).toEqual(original);
+    expect(writes.includes(first.threadId)).toBe(state === "refused");
+    expect(t3.threads.launchCalls).toBe(2);
+  },
+);
+
+it("keeps the existing group unchanged when Labs is disabled before rename and settlement", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  const original = t3.threads.groups.get(worker.threadId);
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  const reads: string[] = [];
+  t3.threads.readGroup = async (_, id) => {
+    reads.push(id);
+    return original ?? null;
+  };
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await f.awaitWorkerTitles();
+  await resultReported(world, worker);
+  allTurnsEnd(world, worker);
+  await settled(world, worker);
+
+  // Assert
+  expect(reads).toEqual([]);
+  expect(t3.threads.groups.get(worker.threadId)).toEqual(original);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe("EASEL-1 Entry worker · Flat list");
+  expect(t3.threads.launchCalls).toBe(1);
 });

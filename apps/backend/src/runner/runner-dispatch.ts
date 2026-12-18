@@ -1,3 +1,4 @@
+import type { AssignWorkerGroup } from "./worker-groups.ts";
 import { dispatchBlockLaunch } from "./runner-block-workers.ts";
 import {
   previousVisitReleased,
@@ -86,6 +87,7 @@ export function openRunnerDispatch(
     snapshot: T3ContractSnapshot,
   ) => Effect.Effect<void, unknown>,
   images: RunImages,
+  assignGroup: AssignWorkerGroup,
   scheduleWait: (wait: ScheduledWait) => Effect.Effect<void, unknown>,
 ) {
   function prepareHandoff(
@@ -185,7 +187,16 @@ export function openRunnerDispatch(
         return;
       }
       if (saved.kind === "launch") {
-        yield* dispatchBlockLaunch(store, t3, images, runRow, saved, contextId, support);
+        yield* dispatchBlockLaunch(
+          store,
+          t3,
+          images,
+          runRow,
+          saved,
+          contextId,
+          support,
+          assignGroup,
+        );
         const block = yield* store.readBlock(runRow.id, saved.block_id);
         if (block?.thread_id && (yield* store.readRun(runRow.id))?.gate_open)
           yield* observe(runRow, block, snapshot);
@@ -194,7 +205,16 @@ export function openRunnerDispatch(
       const intent = saved.kind === "handoff" ? yield* prepareHandoff(runRow, saved) : saved;
       if (!intent) return;
       if (intent.kind === "launch") {
-        yield* dispatchBlockLaunch(store, t3, images, runRow, intent, contextId, support);
+        yield* dispatchBlockLaunch(
+          store,
+          t3,
+          images,
+          runRow,
+          intent,
+          contextId,
+          support,
+          assignGroup,
+        );
         return;
       }
       const checked = yield* verifyDispatch(runRow, intent, snapshot);
