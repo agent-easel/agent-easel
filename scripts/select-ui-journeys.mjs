@@ -35,6 +35,7 @@ function isPhoneOwned(path) {
     path.startsWith("tests/support/phone-") ||
     path === "tests/support/stop-on-signal.ts" ||
     path.startsWith("patches/nitro-ui-") ||
+    /^scripts\/phone-[^/]+\.test\.mjs$/.test(path) ||
     path === "scripts/phone-build-cache.mjs" ||
     path === "scripts/phone-journeys.mjs" ||
     path === "scripts/phone-ios-runner.sh" ||

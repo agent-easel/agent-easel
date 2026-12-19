@@ -237,7 +237,11 @@ await test("phone app changes skip the desktop journeys", () => {
 for (const path of [
   ".github/workflows/phone-e2e.yml",
   ".github/workflows/phone-journeys.yml",
+  "scripts/phone-build-cache.test.mjs",
+  "scripts/phone-journeys-gallery.test.mjs",
+  "scripts/phone-journeys-runner.test.mjs",
   "scripts/phone-journeys.mjs",
+  "scripts/phone-journeys.test.mjs",
   "patches/nitro-ui-navigation@0.3.0.patch",
   "tests/support/phone-detail-host.ts",
   "tests/support/phone-fixture.ts",
@@ -252,6 +256,20 @@ for (const path of [
 
     // Assert
     assert.equal(run, false);
+  });
+}
+
+for (const path of [
+  "apps/frontend/src/main.tsx",
+  "scripts/select-ui-journeys.mjs",
+  "scripts/unknown.mjs",
+]) {
+  await test(`a phone script test alongside ${path} still runs Chromium`, () => {
+    // Act
+    const run = shouldRunUiJourneys(["scripts/phone-journeys.test.mjs", path]);
+
+    // Assert
+    assert.equal(run, true);
   });
 }
 
