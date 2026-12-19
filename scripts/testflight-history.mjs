@@ -70,7 +70,7 @@ function storeVerdict(match, label) {
   if (match.state === "FAILED" || match.state === "INVALID" || match.expired) {
     return { kind: "rejected" };
   }
-  if (!match.inGroup) {
+  if (!match.inGroup || match.internalState !== "IN_BETA_TESTING") {
     return blocked(
       `${label} is processed but not available in ${INTERNAL_GROUP} yet; re-run this job later.`,
     );

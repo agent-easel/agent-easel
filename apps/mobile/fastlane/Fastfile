@@ -48,10 +48,7 @@ platform :ios do
       includes: "preReleaseVersion,buildBetaDetail",
       limit: 200
     ).all_pages.flat_map(&:to_models)
-    members = Spaceship::ConnectAPI.get_builds(
-      filter: { app: app.id, betaGroups: group.id },
-      limit: 200
-    ).all_pages.flat_map(&:to_models).map(&:id).to_set
+    members = group.fetch_builds.map(&:id).to_set
     automatic = group.has_access_to_all_builds == true
     history = {
       schema: "agent-easel/testflight-history",
@@ -67,7 +64,8 @@ platform :ios do
           buildNumber: build.version.match?(/\A[1-9][0-9]{0,9}\z/) ? build.version.to_i : build.version,
           state: build.processing_state,
           expired: build.expired == true,
-          inGroup: members.include?(build.id) || (automatic && internal_state == "IN_BETA_TESTING")
+          internalState: internal_state,
+          inGroup: members.include?(build.id)
         }
       end
     }
@@ -94,7 +92,7 @@ platform :ios do
       destination: "generic/platform=iOS",
       clean: true,
       export_method: "app-store",
-      export_options: { signingStyle: "manual", teamID: team, provisioningProfiles: { bundle => profile } },
+      export_options: { signingStyle: "manual", manageAppVersionAndBuildNumber: false, teamID: team, provisioningProfiles: { bundle => profile } },
       skip_profile_detection: true,
       include_symbols: true,
       output_directory: output,

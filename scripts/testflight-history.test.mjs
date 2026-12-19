@@ -31,6 +31,7 @@ function storeBuild(buildNumber, fields = {}) {
     state: "VALID",
     expired: false,
     inGroup: true,
+    internalState: "IN_BETA_TESTING",
     ...fields,
   };
 }
@@ -180,6 +181,12 @@ for (const { label, platform, builds, pattern } of [
     label: "the processed build is not yet in the internal group",
     platform: uploaded,
     builds: [storeBuild(42, { inGroup: false })],
+    pattern: /not available in AgentEasel Internal/,
+  },
+  {
+    label: "group membership cannot settle a build awaiting export compliance",
+    platform: uploaded,
+    builds: [storeBuild(42, { internalState: "MISSING_EXPORT_COMPLIANCE" })],
     pattern: /not available in AgentEasel Internal/,
   },
   {

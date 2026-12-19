@@ -197,16 +197,18 @@ function isSameRelease(stored, record) {
   return stored.sha === record.sha && stored.mobileVersion === record.mobileVersion;
 }
 
-function deliveredElsewhere(state, runId, record, platform) {
+function requireUniqueIosDelivery(state, record) {
+  const runId = String(record.workflowRun.runId);
   for (const [otherRunId, other] of Object.entries(state.candidates)) {
-    const build = other.builds?.[platform];
+    const build = other.builds?.ios;
     if (otherRunId === runId || !build || !isSameRelease(other, record)) continue;
     const status = platformStatus(build);
     if (status === "accepted" || status === "uploaded") {
-      return `${platform} build ${build.allocation.buildNumber} of run ${otherRunId} already delivered commit ${record.sha} as ${record.mobileVersion} (${status}).`;
+      throw new DispatchError([
+        `ios build ${build.allocation.buildNumber} of run ${otherRunId} already delivered commit ${record.sha} as ${record.mobileVersion} (${status}).`,
+      ]);
     }
   }
-  return undefined;
 }
 
 const SUPERSEDE_REASONS = { uploaded: "rebuilt", rejected: "rejected", allocated: "store-ahead" };
@@ -223,7 +225,7 @@ function raiseObservedStoreMarks(state, storeBuildNumbers) {
   return raised;
 }
 
-function reconcilePlatform(state, build, platform, { runId, record, runAttempt, approvedBy }) {
+function reconcilePlatform(state, build, platform, { record, runAttempt, approvedBy }) {
   const status = platformStatus(build);
   const current = build.allocation?.buildNumber;
   const storeMark = state.observedStoreBuildNumbers[platform];
@@ -231,8 +233,7 @@ function reconcilePlatform(state, build, platform, { runId, record, runAttempt, 
   if (status === "allocated" && storeMark < current) {
     return { outcome: "reused", buildNumber: current };
   }
-  const duplicate = deliveredElsewhere(state, runId, record, platform);
-  if (duplicate) throw new DispatchError([duplicate]);
+  if (platform === "ios") requireUniqueIosDelivery(state, record);
   const previousBuildNumber = state.buildNumbers[platform];
   const buildNumber = Math.max(previousBuildNumber, storeMark) + 1;
   if (buildNumber > MAX_BUILD_NUMBER) {
@@ -275,7 +276,6 @@ export function allocateBuilds({ store, candidate, runAttempt, storeBuildNumbers
       record.platforms.map((platform) => [
         platform,
         reconcilePlatform(state, record.builds[platform], platform, {
-          runId,
           record,
           runAttempt,
           approvedBy,
@@ -359,6 +359,7 @@ export function recordReceipt({ store, runId, runAttempt, platform, receipt }) {
     );
     if (repeated) return { changed: false, state, record };
     checkReceipt(build, entry, label);
+    if (platform === "ios" && entry.kind === "uploaded") requireUniqueIosDelivery(state, record);
     build.receipts.push(entry);
     return {
       changed: true,
@@ -389,6 +390,7 @@ export function reconcileDelivery({ store, runId, runAttempt, history }) {
     const build = record?.builds?.ios;
     if (!build?.allocation) return { changed: false, state, decision: { action: "unallocated" } };
     const decision = deliveryDecision(iosDelivery(record, build), history);
+    if (decision.action === "upload") requireUniqueIosDelivery(state, record);
     if (decision.action !== "record") return { changed: false, state, decision };
     const entry = receiptEntry(
       { kind: decision.kind, buildNumber: decision.buildNumber, storeId: decision.storeId },

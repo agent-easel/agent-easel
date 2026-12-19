@@ -107,6 +107,7 @@ function storeHistory(builds = []) {
       state: "VALID",
       expired: false,
       inGroup: true,
+      internalState: "IN_BETA_TESTING",
       ...build,
     })),
   };
@@ -1233,6 +1234,50 @@ await test("a new dispatch of a delivered commit and version reserves no duplica
   assert.deepEqual(stateOf(remote), before);
 });
 
+await test("Android keeps allocating for a second dispatch after delivery", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await receipt(remote, {
+    platform: "android",
+    kind: "uploaded",
+    buildNumber: 1,
+    artifactSha256: checksum("1"),
+  });
+
+  // Act
+  const { record } = await allocate(remote, {
+    candidate: candidate({ runId: 9002, platforms: ["android"] }),
+  });
+
+  // Assert
+  assert.deepEqual(buildNumbers(record), { android: 2 });
+});
+
+await test("two preallocated runs cannot both start TestFlight delivery", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await allocate(remote, { candidate: candidate({ runId: 9002 }) });
+
+  // Act
+  await receipt(remote, {
+    runId: 9002,
+    kind: "uploaded",
+    buildNumber: 2,
+    artifactSha256: checksum("2"),
+  });
+
+  // Assert
+  const duplicate = (error) =>
+    error.problems.some((problem) => problem.includes("already delivered"));
+  await assert.rejects(reconcile(remote, []), duplicate);
+  await assert.rejects(
+    receipt(remote, { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }),
+    duplicate,
+  );
+});
+
 function reconcile(remote, builds, runAttempt = 2) {
   return withStore(remote, (store) =>
     reconcileDelivery({
@@ -1488,6 +1533,8 @@ await test("TestFlight delivery is opt-in and uploads only an unused number afte
     Array(order.length - 1).fill("steps.plan.outputs.action == 'upload'"),
   );
   assert.match(upload.run, /fastlane ios upload_internal/);
+  assert.match(steps[order[3]].run, /set -euo pipefail/);
+  assert.match(steps[order[3]].run, /test -d AgentEasel\.xcarchive\/dSYMs\/NitroUI\.app\.dSYM/);
   assert.equal(steps[order[4]].with["retention-days"], 90);
   assert.match(steps[order[4]].with.path, /\.enc$/);
 });

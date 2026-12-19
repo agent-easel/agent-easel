@@ -331,14 +331,17 @@ jobs:
         env:
           RELEASE_ARCHIVE_PASSPHRASE: ${{ secrets.RELEASE_ARCHIVE_PASSPHRASE }}
         run: |
-          set -eu
+          set -euo pipefail
           : "${RELEASE_ARCHIVE_PASSPHRASE:?Missing RELEASE_ARCHIVE_PASSPHRASE}"
           cd "$RUNNER_TEMP/testflight-build"
+          test -d AgentEasel.xcarchive/dSYMs/NitroUI.app.dSYM
           tar -czf - AgentEasel.xcarchive |
             openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:RELEASE_ARCHIVE_PASSPHRASE -out AgentEasel.xcarchive.tar.gz.enc
           symbols="archive-sha256:$(shasum -a 256 AgentEasel.xcarchive.tar.gz.enc | cut -d' ' -f1)"
           for dsym in AgentEasel.xcarchive/dSYMs/*.dSYM; do
-            for uuid in $(dwarfdump --uuid "$dsym" | awk '{print $2}'); do symbols="$symbols,dsym:$uuid"; done
+            uuids=$(dwarfdump --uuid "$dsym" | awk '/^UUID:/ {print $2}')
+            test -n "$uuids"
+            for uuid in $uuids; do symbols="$symbols,dsym:$uuid"; done
           done
           echo "ipa-sha256=$(shasum -a 256 AgentEasel.ipa | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "symbols=$symbols" >> "$GITHUB_OUTPUT"

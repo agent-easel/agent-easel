@@ -142,11 +142,11 @@ A re-run repeats its dispatch's inputs, including the simulated store numbers, b
 | No allocation | Reserve a number. |
 | Allocated, no artifact, observed store mark below the number | Keep the number (`reused`); nothing is written. |
 | Allocated, no artifact, observed store mark at or above the number | Supersede it (`store-ahead`) and reserve a new number. |
-| Uploaded, not accepted | Supersede it (`rebuilt`) and reserve a new number, since the store has consumed it. |
+| Uploaded, not accepted | For iOS, reconcile first and stop if unsettled. For Android, supersede it (`rebuilt`) and reserve a new number. |
 | Rejected | Supersede it (`rejected`) and reserve a new number. |
 | Accepted | Leave the platform unchanged. |
 
-A re-run whose candidate differs from the stored one (commit, version, platforms or desktop versions) is refused. A different dispatch is a new run with its own numbers, except that a platform whose build another run already uploaded or accepted for the same commit and version gets no new number: the allocation fails instead of putting a duplicate build in front of testers.
+A re-run whose candidate differs from the stored one (commit, version, platforms or desktop versions) is refused. A different dispatch is a new run with its own numbers. For iOS, an upload or acceptance in another run for the same commit and version blocks a new number. Delivery checks again before building and when recording the upload, since two runs can allocate before either uploads.
 
 Later uploader jobs record receipts with `node scripts/mobile-release-builds.mjs receipt`, from a job in the same run that is gated by the same environment and has the same permissions. They pass `RECEIPT_PLATFORM`, `RECEIPT_KIND` (`uploaded`, `accepted` or `rejected`), `RECEIPT_BUILD_NUMBER`, and as the kind requires `RECEIPT_ARTIFACT_SHA256`, `RECEIPT_SYMBOLS` (comma-separated) and `RECEIPT_STORE_ID`. The command checks approval the same way, then accepts a receipt only for the platform's current build number. An identical repeat is a no-op. It refuses a second, different artifact under one number (a rebuilt artifact needs a new number), acceptance or rejection without an upload, acceptance or rejection that names a store ID other than the upload's, and any change to an accepted or rejected build. A refused rejection leaves the upload open for its acceptance under the upload's store ID.
 
@@ -174,7 +174,7 @@ Reconciliation, in allocation and in delivery, settles only on store evidence an
 | Uploaded, store lacks the number | Fail: the upload may still become visible. Re-run later. |
 | Uploaded, still processing | Fail: re-run later. |
 | Uploaded, processed but not yet in AgentEasel Internal (including missing export compliance) | Fail: re-run later. |
-| Uploaded, processed and in AgentEasel Internal | Record `accepted`; nothing is uploaded again. |
+| Uploaded, processed, listed in AgentEasel Internal and reporting `IN_BETA_TESTING` internally | Record `accepted`; nothing is uploaded again. |
 | Uploaded, failed, invalid or expired | Record `rejected`; a re-run allocates a new number. |
 | Store number under another version, or held twice | Fail: reconcile by hand. |
 
