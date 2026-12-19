@@ -71,6 +71,8 @@ export async function oauthT3(
     capabilities?: (args: Record<string, unknown>) => unknown;
     /** `t3_attachment_prepare_upload` and its signed upload route on this origin. */
     attachments?: boolean;
+    groupSchema?: () => Record<string, unknown> | undefined;
+    group?: ToolHandler;
     updateSchema?: Record<string, unknown>;
     update?: (args: Record<string, unknown>) => unknown;
     /** Protected-resource metadata always answers with a server error; the SDK treats it as
@@ -217,7 +219,12 @@ export async function oauthT3(
       expires_in: 3600,
     });
   }
+  const groupTools = () => {
+    const inputSchema = options.groupSchema?.();
+    return inputSchema ? [{ name: "t3_thread_group", inputSchema }] : [];
+  };
   const contractTools = () => [
+    ...groupTools(),
     {
       name: "t3_environment_read",
       inputSchema: { type: invalidSchema ? "string" : "object", properties: {} },
@@ -292,6 +299,7 @@ export async function oauthT3(
     ["t3_thread_send", structuredTool(options.send)],
     ["t3_thread_interrupt", structuredTool(options.interrupt)],
     ["t3_thread_organize", options.organize],
+    ["t3_thread_group", options.group],
     ["t3_thread_update", options.update],
     ["t3_queue", structuredTool(options.queue)],
     ["t3_thread_list", structuredTool(options.threads)],

@@ -33,6 +33,7 @@ export class ControlledT3Contract implements T3ContractReader {
     sendProofFails: false,
     settle: true,
     stop: true,
+    threadGroups: false,
     reportReads: true,
     rename: true,
     renameEnvironmentId: false,
@@ -147,6 +148,7 @@ export class ControlledT3Contract implements T3ContractReader {
           ? "Controlled thread rename support"
           : "T3 Code thread update schema does not advertise thread rename.",
       },
+      threadGroups: support.threadGroups,
       reportReads: support.reportReads,
     };
   }

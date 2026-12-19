@@ -2,8 +2,15 @@ import type { RunPullRequest } from "@agent-easel/contracts";
 import type { DispatchFence, T3Endpoint, T3Target } from "./connection.ts";
 import type { DelegatedSettlement } from "./delegated-settlement.ts";
 
+export interface ThreadGroup {
+  readonly id: string;
+  readonly name: string;
+}
+
 /** Every call that rejects does so only with a `T3Failure`. */
 export interface T3Threads {
+  readGroup(target: T3Endpoint, threadId: string): Promise<ThreadGroup | null>;
+  setGroup(target: T3Endpoint, threadId: string, group: ThreadGroup): Promise<void>;
   /** `t3_thread_wait` for one run with its delegated and background work. Queues, native
    * requests and business completion stay separate. */
   readDelegatedSettlement(

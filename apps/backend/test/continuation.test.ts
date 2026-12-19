@@ -11,6 +11,7 @@ import {
   continuationFlow,
   continuationLoopFlow,
   continuationStep,
+  finishedReport,
   flowInput,
   humanContinuationFlow,
   instructedContinuationFlow,
@@ -28,6 +29,21 @@ import {
 
 const blockState = (run: { blocks: readonly { blockId: string; state: string }[] }, id: string) =>
   run.blocks.find((block) => block.blockId === id)?.state;
+
+function failNextThreadRead(
+  threads: { readExecution: (...args: [never, string]) => Promise<unknown> },
+  threadId: string,
+) {
+  const read = threads.readExecution.bind(threads);
+  let missedOnce = false;
+  threads.readExecution = (target, id) => {
+    if (!missedOnce && id === threadId) {
+      missedOnce = true;
+      return Promise.reject(Error("Temporary observation failure"));
+    }
+    return read(target, id);
+  };
+}
 
 it("a Continuation without a prompt is a readiness issue", async (c) => {
   // Arrange
@@ -494,5 +510,219 @@ it("a Continuation prompt T3 Code cancels before it starts, first seen beside a 
     blockId: "spec",
     engineStatus: "cancelled",
     problem: "execution-failed",
+  });
+});
+
+it("a Continuation's follow-up provider turn keeps the source worker finished and advances the Continuation's execution", async (c) => {
+  // Arrange
+  const f = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  await promptSent(f.world, worker);
+  const promptTurn = sentTurnBegins(f.world, worker);
+  allTurnsEnd(f.world, promptTurn);
+  const followUp = turnBegins(f.world, worker, "provider-follow-up");
+
+  // Act
+  assert((await f.f.reconcileRuns()).ok);
+  const duringFollowUp = await f.f.getRun(worker.runId);
+
+  // Assert
+  assert(duringFollowUp.ok);
+  expect(blockState(duringFollowUp.value, "worker")).toBe("finished");
+  expect(duringFollowUp.value.blocks.find((block) => block.blockId === "worker")?.executionId).toBe(
+    worker.executionId,
+  );
+  expect(blockState(duringFollowUp.value, "spec")).toBe("sent");
+  expect(duringFollowUp.value.blocks.find((block) => block.blockId === "spec")).toMatchObject({
+    executionId: followUp.executionId,
+    engineStatus: "running",
+  });
+  expect(
+    duringFollowUp.value.executions.find((e) => e.executionId === followUp.executionId),
+  ).toMatchObject({
+    blockId: "spec",
+    engineStatus: "running",
+  });
+});
+
+it("an unrecorded turn after a Continuation forwards falls back to the source worker Block", async (c) => {
+  // Arrange
+  const f = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  const prompt = await promptSent(f.world, worker);
+  const promptTurn = sentTurnBegins(f.world, worker);
+  allTurnsEnd(f.world, promptTurn);
+  const followUp = turnBegins(f.world, worker, "provider-follow-up");
+  assert(
+    (
+      await f.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Spec written." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(f.world, followUp);
+  await observeFor(
+    "observe the forwarded response",
+    f.world,
+    worker.runId,
+    (detail) => blockState(detail, "spec") === "pass-through",
+  );
+  turnBegins(f.world, worker, "owner-follow-up");
+
+  // Act
+  assert((await f.f.reconcileRuns()).ok);
+
+  // Assert
+  const afterForward = await f.f.getRun(worker.runId);
+  assert(afterForward.ok);
+  expect(blockState(afterForward.value, "spec")).toBe("pass-through");
+  expect(
+    afterForward.value.executions.find((e) => e.executionId === "owner-follow-up"),
+  ).toMatchObject({
+    blockId: "worker",
+    engineStatus: "running",
+  });
+});
+
+it("a follow-up provider turn during a sent Continuation that ends without a report is a missing report on the Continuation", async (c) => {
+  // Arrange
+  const f = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  await promptSent(f.world, worker);
+  allTurnsEnd(f.world, sentTurnBegins(f.world, worker));
+  const followUp = turnBegins(f.world, worker, "provider-follow-up");
+  allTurnsEnd(f.world, followUp);
+
+  // Act
+  const run = await observeFor("observe the missing report", f.world, worker.runId, (detail) =>
+    detail.attention.some((matter) => matter.kind === "missing-report" && !matter.settledAt),
+  );
+
+  // Assert
+  expect(
+    run.attention
+      .filter((matter) => !matter.settledAt)
+      .map((matter) => [matter.blockId, matter.kind]),
+  ).toStrictEqual([["spec", "missing-report"]]);
+  expect(blockState(run, "spec")).toBe("error");
+  expect(blockState(run, "worker")).toBe("finished");
+});
+
+it("a follow-up provider turn during a sent Continuation that fails raises execution-failed on the Continuation", async (c) => {
+  // Arrange
+  const f = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  await promptSent(f.world, worker);
+  allTurnsEnd(f.world, sentTurnBegins(f.world, worker));
+  const followUp = turnBegins(f.world, worker, "provider-follow-up");
+  allTurnsEnd(f.world, followUp, "failed");
+
+  // Act
+  assert((await f.f.reconcileRuns()).ok);
+
+  // Assert
+  const run = await f.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(
+    run.value.attention
+      .filter((matter) => !matter.settledAt)
+      .map((matter) => [matter.blockId, matter.kind]),
+  ).toStrictEqual([["spec", "execution-failed"]]);
+  expect(blockState(run.value, "spec")).toBe("error");
+  expect(blockState(run.value, "worker")).toBe("finished");
+});
+
+it("a queued turn cancelled before it starts after a Continuation reports finished does not block forwarding", async (c) => {
+  // Arrange
+  const f = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  const prompt = await promptSent(f.world, worker);
+  const promptTurn = sentTurnBegins(f.world, worker);
+  assert(
+    (
+      await f.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Spec written." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(f.world, promptTurn);
+  f.t3.threads.queuedRunCancelled(worker.threadId, "execution-queued", { startedAt: null });
+
+  // Act
+  assert((await f.f.reconcileRuns()).ok);
+
+  // Assert
+  const run = await f.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(blockState(run.value, "spec")).toBe("pass-through");
+  expect(run.value.attention.filter((a) => a.kind === "execution-failed" && !a.settledAt)).toEqual(
+    [],
+  );
+  expect(run.value.executions.find((e) => e.executionId === "execution-queued")).toMatchObject({
+    blockId: "spec",
+    engineStatus: "cancelled",
+    problem: null,
+  });
+});
+
+it("a queued turn cancelled before it starts after a Continuation reports finished keeps no Problem beside a later running turn", async (c) => {
+  // Arrange
+  const f = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  const prompt = await promptSent(f.world, worker);
+  const promptTurn = sentTurnBegins(f.world, worker);
+  assert(
+    (
+      await f.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Spec written." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(f.world, promptTurn);
+  f.t3.threads.queuedRunCancelled(worker.threadId, "execution-queued", { startedAt: null });
+  turnBegins(f.world, worker, "execution-next");
+
+  // Act
+  assert((await f.f.reconcileRuns()).ok);
+
+  // Assert
+  const run = await f.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.attention.filter((a) => a.kind === "execution-failed" && !a.settledAt)).toEqual(
+    [],
+  );
+  expect(run.value.executions.find((e) => e.executionId === "execution-queued")).toMatchObject({
+    blockId: "spec",
+    engineStatus: "cancelled",
+    problem: null,
+  });
+});
+
+it("a source worker's engineStatus refreshes to completed when a Continuation starts before the worker's completion was observed", async (c) => {
+  // Arrange
+  const f = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  assert((await report(f.world, worker, finishedReport())) === "ACCEPTED");
+  allTurnsEnd(f.world, worker);
+  failNextThreadRead(f.t3.threads, worker.threadId);
+  await promptSent(f.world, worker);
+  sentTurnBegins(f.world, worker);
+
+  // Act
+  assert((await f.f.reconcileRuns()).ok);
+
+  // Assert
+  const run = await f.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.blocks.find((block) => block.blockId === "worker")).toMatchObject({
+    state: "finished",
+    executionId: worker.executionId,
+    engineStatus: "completed",
   });
 });
