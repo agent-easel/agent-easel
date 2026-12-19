@@ -1,3 +1,5 @@
+import { SUBFLOW_EXPANDED_BLOCKS_LIMIT } from "./flow.ts";
+
 export interface DefinitionLinkTarget {
   readonly kind: "flow" | "agent" | "run";
   readonly id: string;
@@ -9,6 +11,40 @@ export interface DefinitionLink {
   readonly url: string;
   readonly label: string;
   readonly target: DefinitionLinkTarget;
+}
+
+export interface FlowBlockLinkTarget {
+  readonly kind: "flow-block";
+  readonly id: string;
+  readonly serverId: string;
+  readonly projectId: string | null;
+  readonly blockId: string;
+  readonly blockFlowId: string;
+  readonly placementPath: readonly string[];
+  readonly blockName: string;
+}
+
+export function flowBlockLink(
+  target: FlowBlockLinkTarget,
+  flowName: string,
+  placementNames: readonly string[],
+  projectTitle?: string,
+) {
+  const owner =
+    target.projectId === null ? "Global" : `Project ${projectTitle ?? target.projectId}`;
+  const query = new URLSearchParams({
+    serverId: target.serverId,
+    projectId: target.projectId ?? "",
+    blockId: target.blockId,
+    blockFlowId: target.blockFlowId,
+    placementPath: JSON.stringify(target.placementPath),
+    blockName: target.blockName,
+  });
+  return {
+    target,
+    label: `${target.blockName} · Block · ${[flowName, ...placementNames].join(" / ")} · Flow · ${owner}`,
+    url: `${desktopLinkUrl}#v1/flow-block/${encodeURIComponent(target.id)}?${query.toString()}`,
+  };
 }
 
 export const desktopLinkUrl = "https://agenteasel.app/open";
@@ -64,11 +100,60 @@ function definitionTarget(url: URL): DefinitionLinkTarget | null {
   return { kind, id, serverId, projectId: projectId === "" ? null : projectId };
 }
 
-export function parseDefinitionLink(value: string): DefinitionLinkTarget | null {
+function flowBlockTarget(url: URL): FlowBlockLinkTarget | null {
+  decodeURIComponent(url.search.slice(1).replaceAll("+", " "));
+  const parts = url.pathname.split("/");
+  if (parts.length !== 4 || parts[1] !== "v1" || parts[2] !== "flow-block") return null;
+  const id = decodeURIComponent(parts[3]!);
+  const keys = [...url.searchParams.keys()];
+  const required = [
+    "serverId",
+    "projectId",
+    "blockId",
+    "blockFlowId",
+    "placementPath",
+    "blockName",
+  ];
+  if (keys.length !== required.length || !required.every((key) => keys.includes(key))) return null;
+  const serverId = url.searchParams.get("serverId");
+  const projectId = url.searchParams.get("projectId");
+  const blockId = url.searchParams.get("blockId");
+  const blockFlowId = url.searchParams.get("blockFlowId");
+  const blockName = url.searchParams.get("blockName");
+  const placementPath: unknown = JSON.parse(url.searchParams.get("placementPath")!);
+  if (
+    !validIdentity(id) ||
+    id === "new" ||
+    !validIdentity(serverId) ||
+    (projectId !== "" && !validIdentity(projectId)) ||
+    !validIdentity(blockId) ||
+    !validIdentity(blockFlowId) ||
+    !validIdentity(blockName) ||
+    !Array.isArray(placementPath) ||
+    placementPath.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
+    !placementPath.every((part) => typeof part === "string" && validIdentity(part))
+  )
+    return null;
+  return {
+    kind: "flow-block",
+    id,
+    serverId,
+    projectId: projectId === "" ? null : projectId,
+    blockId,
+    blockFlowId,
+    blockName,
+    placementPath,
+  };
+}
+
+export function parseDefinitionLink(
+  value: string,
+): DefinitionLinkTarget | FlowBlockLinkTarget | null {
   try {
     const url = navigationUrl(value);
     if (!url || !url.hash.startsWith("#v1/") || url.hash.slice(1).includes("#")) return null;
-    return definitionTarget(new URL(`/${url.hash.slice(1)}`, "https://navigation.invalid"));
+    const fragment = new URL(`/${url.hash.slice(1)}`, "https://navigation.invalid");
+    return definitionTarget(fragment) ?? flowBlockTarget(fragment);
   } catch {
     return null;
   }

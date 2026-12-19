@@ -1,5 +1,10 @@
 import { expect, it } from "vite-plus/test";
-import { definitionLink, parseDefinitionLink } from "@agent-easel/contracts";
+import {
+  definitionLink,
+  flowBlockLink,
+  parseDefinitionLink,
+  SUBFLOW_EXPANDED_BLOCKS_LIMIT,
+} from "@agent-easel/contracts";
 import { definitionActivityRoute } from "../src/definition-links.ts";
 
 it("a Run link preserves its exact execution and Project using the shared private transport", () => {
@@ -21,6 +26,57 @@ it("a Run link preserves its exact execution and Project using the shared privat
   expect(
     parseDefinitionLink("https://agenteasel.app/open#v1/run/r?serverId=s&projectId="),
   ).toBeNull();
+});
+
+it("Block links preserve reserved identities and exact nested placement through native delivery", () => {
+  // Arrange
+  const target = {
+    kind: "flow-block",
+    id: "parent/☃",
+    serverId: "server",
+    projectId: null,
+    blockId: "review/1",
+    blockFlowId: "leaf",
+    placementPath: ["second/placement", "nested"],
+    blockName: "Security review",
+  } as const;
+  const link = flowBlockLink(target, "Parent", ["Second", "Nested"]);
+  // Act
+  const delivered = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", {
+    webpageURL: link.url,
+  });
+  // Assert
+  expect(delivered).toEqual({ kind: "link", url: link.url });
+  expect(parseDefinitionLink(link.url)).toEqual(target);
+  expect(link.url.split("#")[0]).toBe("https://agenteasel.app/open");
+  expect(parseDefinitionLink(link.url.replace("blockId=review%2F1", "blockId=%FF"))).toBeNull();
+  expect(parseDefinitionLink(`${link.url}&blockId=other`)).toBeNull();
+  const deep = { ...target, placementPath: Array.from({ length: 33 }, () => "placement") };
+  expect(parseDefinitionLink(flowBlockLink(deep, "Parent", []).url)).toEqual(deep);
+});
+
+it.each([
+  ["placementPath", '["ok",4]'],
+  ["placementPath", "{}"],
+  [
+    "placementPath",
+    JSON.stringify(Array.from({ length: SUBFLOW_EXPANDED_BLOCKS_LIMIT + 1 }, () => "x")),
+  ],
+  ["blockId", ""],
+  ["blockName", "\u0000"],
+  ["token", "secret"],
+])("rejects malformed Block context %s=%s", (key, value) => {
+  // Arrange
+  const fragment = new URL(
+    "https://fragment.invalid/v1/flow-block/root?serverId=server&projectId=&blockId=block&blockFlowId=root&placementPath=%5B%5D&blockName=Review",
+  );
+  fragment.searchParams.set(key, value);
+  // Act
+  const target = parseDefinitionLink(
+    `https://agenteasel.app/open#${fragment.pathname.slice(1)}${fragment.search}`,
+  );
+  // Assert
+  expect(target).toBeNull();
 });
 
 it("the external navigation contract preserves identity and scope, not the readable name", () => {
