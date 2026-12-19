@@ -116,6 +116,10 @@ platform :ios do
       UI.user_error!("Unexpected IPA bundle identifier")
     end
     testflight_access
+    ledger = File.join(ENV.fetch("GITHUB_WORKSPACE"), "scripts", "mobile-release-builds.mjs")
+    unless system("node", ledger, "claim")
+      UI.user_error!("Could not claim this TestFlight upload")
+    end
     upload_to_testflight(
       ipa: ipa,
       app_identifier: "app.agenteasel.mobile",

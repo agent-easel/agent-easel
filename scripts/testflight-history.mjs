@@ -106,7 +106,7 @@ export function deliveryDecision(
   }
   if (!match) {
     throw blocked(
-      `${label} was uploaded but is not visible in App Store Connect; re-run this job later. A new dispatch is a new candidate.`,
+      `${label} has an upload receipt but is not visible in App Store Connect; re-run this job later.`,
     );
   }
   if (uploadedStoreId && uploadedStoreId !== match.id) {

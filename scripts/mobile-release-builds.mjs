@@ -233,7 +233,14 @@ function reconcilePlatform(state, build, platform, { record, runAttempt, approve
   if (status === "allocated" && storeMark < current) {
     return { outcome: "reused", buildNumber: current };
   }
-  if (platform === "ios") requireUniqueIosDelivery(state, record);
+  if (platform === "ios") {
+    if (status === "uploaded") {
+      throw new DispatchError([
+        `iOS build ${current} has an unsettled upload. Reconcile before allocating.`,
+      ]);
+    }
+    requireUniqueIosDelivery(state, record);
+  }
   const previousBuildNumber = state.buildNumbers[platform];
   const buildNumber = Math.max(previousBuildNumber, storeMark) + 1;
   if (buildNumber > MAX_BUILD_NUMBER) {
@@ -583,7 +590,7 @@ function allocationSummary(record, outcomes, approval, runAttempt) {
 
 function iosStoreHistory(env, dispatch, command) {
   const needed = command === "reconcile" || dispatch.platforms.includes("ios");
-  if (command === "receipt" || !needed) return undefined;
+  if (command === "receipt" || command === "claim" || !needed) return undefined;
   if (command === "reconcile" && !dispatch.platforms.includes("ios")) {
     throw new DispatchError(["Reconciling TestFlight delivery needs ios among the platforms."]);
   }
@@ -602,7 +609,12 @@ function reconcileSummary({ action, kind, buildNumber }) {
   if (action === "unallocated") return "No iOS build number is allocated yet.\n";
   if (action === "record")
     return `Recorded ${kind} receipt for ios build ${buildNumber} from App Store Connect.\n`;
-  return `iOS build ${buildNumber}: ${action === "upload" ? "ready to upload" : "already accepted"}.\n`;
+  const status = {
+    upload: "ready to upload",
+    settled: "already accepted",
+    rejected: "already rejected",
+  };
+  return `iOS build ${buildNumber}: ${status[action]}.\n`;
 }
 
 async function runReceipt({ env, run, receipt }) {
@@ -611,6 +623,20 @@ async function runReceipt({ env, run, receipt }) {
     env.GITHUB_STEP_SUMMARY,
     `${result.changed ? "Recorded" : "Already recorded"} ${receipt.receipt.kind} receipt for ${receipt.platform} build ${receipt.receipt.buildNumber}.\n`,
   );
+}
+
+async function runClaim({ env, run, dispatch, approval }) {
+  if (approval.environment !== "ios-testflight") {
+    throw new DispatchError(["An upload requires ios-testflight approval."]);
+  }
+  const claim = parseReceipt(
+    { ...env, RECEIPT_PLATFORM: "ios", RECEIPT_KIND: "uploaded", RECEIPT_STORE_ID: "" },
+    dispatch.platforms,
+  );
+  const result = await recordReceipt({ ...run, ...claim });
+  if (!result.changed) {
+    throw new DispatchError(["This iOS upload was already claimed. Reconcile before retrying."]);
+  }
 }
 
 async function runReconcile({ env, run, history }) {
@@ -648,12 +674,17 @@ async function runAllocate({ env, run, history, dispatch, candidate, approval, r
   );
 }
 
-const HANDLERS = { allocate: runAllocate, receipt: runReceipt, reconcile: runReconcile };
+const HANDLERS = {
+  allocate: runAllocate,
+  receipt: runReceipt,
+  claim: runClaim,
+  reconcile: runReconcile,
+};
 
 function parseCommand(env, command, recordPath) {
   if (!Object.hasOwn(HANDLERS, command) || (command === "allocate" && !recordPath)) {
     throw new DispatchError([
-      "Usage: mobile-release-builds.mjs allocate <path> | receipt | reconcile",
+      "Usage: mobile-release-builds.mjs allocate <path> | receipt | claim | reconcile",
     ]);
   }
   const dispatch = parseDispatch(env);

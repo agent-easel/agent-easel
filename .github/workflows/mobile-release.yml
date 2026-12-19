@@ -354,20 +354,16 @@ jobs:
           path: ${{ runner.temp }}/testflight-build/AgentEasel.xcarchive.tar.gz.enc
           if-no-files-found: error
           retention-days: 90
-      - name: Record the upload before it starts
+      - name: Preflight, claim and upload to TestFlight
         if: steps.plan.outputs.action == 'upload'
+        working-directory: apps/mobile
         env:
-          RECEIPT_PLATFORM: ios
-          RECEIPT_KIND: uploaded
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          FASTLANE_OPT_OUT: "1"
           RECEIPT_BUILD_NUMBER: ${{ steps.plan.outputs.build-number }}
           RECEIPT_ARTIFACT_SHA256: ${{ steps.archive.outputs.ipa-sha256 }}
           RECEIPT_SYMBOLS: archive:actions/${{ steps.retain.outputs.artifact-id }},${{ steps.archive.outputs.symbols }}
-          RECEIPT_STORE_ID: ""
-        run: node scripts/mobile-release-builds.mjs receipt
-      - name: Upload to TestFlight and wait for processing
-        if: steps.plan.outputs.action == 'upload'
-        working-directory: apps/mobile
-        env: *asc
         run: bundle exec fastlane ios upload_internal ipa:"$RUNNER_TEMP/testflight-build/AgentEasel.ipa"
       - name: Settle processing and AgentEasel Internal availability
         if: steps.plan.outputs.action == 'upload'

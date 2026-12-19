@@ -14,16 +14,21 @@ function facts(overrides = {}) {
       CFBundleVersion: "42",
       CFBundleExecutable: "NitroUI",
       DTPlatformName: "iphoneos",
-      CFBundleIcons: { CFBundlePrimaryIcon: { CFBundleIconName: "AppIcon" } },
+      CFBundleIcons: {
+        CFBundlePrimaryIcon: { CFBundleIconName: "AppIcon", CFBundleIconFiles: ["AppIcon60x60"] },
+      },
     },
+    icons: [{ name: "AppIcon60x60@2x.png", width: 120, height: 120 }],
     sizes: { NitroUI: 1000, "main.hbc": 500, "Assets.car": 300, "embedded.mobileprovision": 100 },
     archs: ["arm64"],
     signature: {
       valid: true,
+      leafCertificate: "Y2VydA==",
       authorities: [`Apple Distribution: Example (${team})`, "Apple Worldwide Developer Relations"],
       teamIdentifier: team,
     },
     entitlements: {
+      "keychain-access-groups": [`${team}.app.agenteasel.mobile`],
       "application-identifier": `${team}.app.agenteasel.mobile`,
       "com.apple.developer.team-identifier": team,
       "beta-reports-active": true,
@@ -31,8 +36,11 @@ function facts(overrides = {}) {
     },
     profile: {
       TeamIdentifier: [team],
+      DeveloperCertificates: ["b2xk", "Y2VydA=="],
       ExpirationDate: "2027-06-01T00:00:00Z",
       Entitlements: {
+        "keychain-access-groups": [`${team}.*`],
+        "com.apple.developer.team-identifier": team,
         "application-identifier": `${team}.app.agenteasel.mobile`,
         "beta-reports-active": true,
         "get-task-allow": false,
@@ -101,6 +109,52 @@ for (const { label, value, pattern } of [
   {
     label: "no app icon",
     value: edit((v) => delete v.info.CFBundleIcons),
+    pattern: /AppIcon/,
+  },
+  {
+    label: "a replacement distribution signer absent from the same team's profile",
+    value: edit((v) => (v.signature.leafCertificate = "bmV3")),
+    pattern: /certificate.*profile/,
+  },
+  {
+    label: "no authorized certificates",
+    value: edit((v) => delete v.profile.DeveloperCertificates),
+    pattern: /certificate.*profile/,
+  },
+  {
+    label: "a signed capability absent from the profile",
+    value: edit((v) => (v.entitlements["aps-environment"] = "production")),
+    pattern: /aps-environment/,
+  },
+  {
+    label: "a different push environment from the profile",
+    value: edit((v) => {
+      v.entitlements["aps-environment"] = "development";
+      v.profile.Entitlements["aps-environment"] = "production";
+    }),
+    pattern: /aps-environment/,
+  },
+  {
+    label: "one keychain group outside the profile grant",
+    value: edit((v) => {
+      v.entitlements["keychain-access-groups"] = [`${team}.app`, "OTHER.app"];
+      v.profile.Entitlements["keychain-access-groups"] = [`${team}.*`];
+    }),
+    pattern: /keychain-access-groups/,
+  },
+  {
+    label: "an AppIcon declaration but only unrelated assets in the export",
+    value: facts({ icons: [] }),
+    pattern: /AppIcon/,
+  },
+  {
+    label: "an icon file not referenced by the primary icon",
+    value: edit((v) => (v.info.CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconFiles = ["Other"])),
+    pattern: /AppIcon/,
+  },
+  {
+    label: "an undersized exported icon",
+    value: edit((v) => (v.icons[0].width = 1)),
     pattern: /AppIcon/,
   },
   {
