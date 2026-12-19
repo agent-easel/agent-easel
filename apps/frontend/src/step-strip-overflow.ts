@@ -50,7 +50,8 @@ function tone(marker: StepMarker): Fold["tone"] {
 
 const ending = (item: Marker) => item.marker.startsWith("end");
 const active = (item: Marker) => URGENCY[tone(item.marker)] > 0;
-const passive = (item: Marker) => !active(item) && !ending(item);
+const chipWidth = (count: number, activeCount: number) =>
+  11 + String(count).length * 5 + (activeCount === count ? 28 : 0);
 
 function fold(items: readonly Marker[]): Fold {
   const count = items.length;
@@ -64,78 +65,198 @@ function fold(items: readonly Marker[]): Fold {
         URGENCY[tone(item.marker)] > URGENCY[highest] ? tone(item.marker) : highest,
       "default",
     ),
-    width: 11 + String(count).length * 5 + (allActive ? 28 : 0),
+    width: chipWidth(count, items.filter(active).length),
   };
-}
-
-function runsOf(items: readonly Marker[], same: (a: Marker, b: Marker) => boolean) {
-  const runs: Marker[][] = [];
-  for (const item of items) {
-    const last = runs.at(-1);
-    if (last && same(last.at(-1)!, item)) last.push(item);
-    else runs.push([item]);
-  }
-  return runs;
-}
-
-function compose(markers: readonly Marker[], hidden: ReadonlySet<Marker>, split: boolean) {
-  return runsOf(markers, (a, b) => hidden.has(a) === hidden.has(b)).flatMap<Marker | Fold>(
-    (run) => {
-      if (!hidden.has(run[0]!)) return run;
-      return split ? runsOf(run, (a, b) => active(a) === active(b)).map(fold) : [fold(run)];
-    },
-  );
 }
 
 const LABEL_GAP = 6;
 const TRUNCATED_LABEL_WIDTH = 24;
+const MARKER_GAP = 6;
 
 export function markerCapacity(stripWidth: number, labelled: boolean) {
   return labelled ? stripWidth - LABEL_GAP - TRUNCATED_LABEL_WIDTH : stripWidth;
+}
+
+type Protection = "owner" | "current" | "problem" | "needsInput";
+
+const RANKED_COUNTS = [
+  "owner",
+  "current",
+  "problem",
+  "needsInput",
+  "activeChips",
+  "mixedChips",
+  "chips",
+] as const;
+type RankedCount = (typeof RANKED_COUNTS)[number];
+
+interface Cost {
+  readonly counts: number;
+  readonly laterFirst: number;
+}
+
+const cheaper = (a: Cost, b: Cost | undefined) =>
+  !b || a.counts < b.counts || (a.counts === b.counts && a.laterFirst < b.laterFirst);
+
+interface Placement {
+  readonly cost: Cost;
+  readonly from: number;
+  readonly fromWidth: number;
+  readonly folded: boolean;
+}
+
+interface Span {
+  readonly to: number;
+  readonly width: number;
+  readonly cost: Cost;
+}
+
+function protection(markers: readonly Marker[]) {
+  const owner = markers.find((item) => item.owned && active(item));
+  const current = markers.find((item) => item.marker === "working") ?? markers.find(active);
+  return (item: Marker): Protection | null => {
+    if (item === owner) return "owner";
+    if (item === current) return "current";
+    if (item.marker === "problem" || item.marker === "needsInput") return item.marker;
+    return null;
+  };
+}
+
+const SINGLE_STEPS = new Set<RankedCount>(["owner", "current"]);
+
+function countWeights(markers: readonly Marker[]) {
+  const weights = new Map<RankedCount, number>();
+  RANKED_COUNTS.toReversed().reduce((weight, count) => {
+    weights.set(count, weight);
+    return weight * (SINGLE_STEPS.has(count) ? 2 : markers.length + 1);
+  }, 1);
+  return (count: RankedCount) => weights.get(count)!;
+}
+
+function spansFrom(
+  markers: readonly Marker[],
+  from: number,
+  kind: ReturnType<typeof protection>,
+  weight: ReturnType<typeof countWeights>,
+) {
+  const spans: Span[] = [];
+  let protectedCounts = 0;
+  let activeCount = 0;
+  let laterFirst = 0;
+  for (let to = from + 1; to <= markers.length && !ending(markers[to - 1]!); to++) {
+    const item = markers[to - 1]!;
+    const protectedAs = kind(item);
+    if (protectedAs) protectedCounts += weight(protectedAs);
+    if (active(item)) activeCount++;
+    laterFirst += markers.length - to + 1;
+    const count = to - from;
+    const allActive = activeCount === count;
+    const chipCounts =
+      weight("chips") +
+      (activeCount > 0 ? weight("activeChips") : 0) +
+      (activeCount > 0 && !allActive ? weight("mixedChips") : 0);
+    spans.push({
+      to,
+      width: chipWidth(count, activeCount),
+      cost: { counts: protectedCounts + chipCounts, laterFirst },
+    });
+  }
+  return spans;
+}
+
+function narrowestRest(markers: readonly Marker[]) {
+  const rest = markers.map(() => Infinity).concat(0);
+  for (let from = markers.length - 1; from >= 0; from--) {
+    rest[from] = MARKER_GAP + MARKER_WIDTH[markers[from]!.marker] + rest[from + 1]!;
+    let activeCount = 0;
+    for (let to = from + 1; to <= markers.length && !ending(markers[to - 1]!); to++) {
+      if (active(markers[to - 1]!)) activeCount++;
+      rest[from] = Math.min(
+        rest[from]!,
+        MARKER_GAP + chipWidth(to - from, activeCount) + rest[to]!,
+      );
+    }
+  }
+  return rest;
+}
+
+function layoutsWithin(markers: readonly Marker[], bound: number) {
+  const kind = protection(markers);
+  const weight = countWeights(markers);
+  const rest = narrowestRest(markers);
+  const best = markers.map(() => new Map<number, Placement>());
+  const done = new Map<number, Placement>();
+  const offer = (index: number, width: number, placement: Placement) => {
+    if (width + rest[index]! > bound) return;
+    const target = index === markers.length ? done : best[index]!;
+    if (cheaper(placement.cost, target.get(width)?.cost)) target.set(width, placement);
+  };
+  best[0]!.set(0, { cost: { counts: 0, laterFirst: 0 }, from: -1, fromWidth: 0, folded: false });
+  for (let from = 0; from < markers.length; from++) {
+    if (best[from]!.size === 0) continue;
+    const spans = spansFrom(markers, from, kind, weight);
+    for (const [width, { cost }] of best[from]!) {
+      offer(from + 1, width + MARKER_GAP + MARKER_WIDTH[markers[from]!.marker], {
+        cost,
+        from,
+        fromWidth: width,
+        folded: false,
+      });
+      for (const span of spans)
+        offer(span.to, width + MARKER_GAP + span.width, {
+          cost: {
+            counts: cost.counts + span.cost.counts,
+            laterFirst: cost.laterFirst + span.cost.laterFirst,
+          },
+          from,
+          fromWidth: width,
+          folded: true,
+        });
+    }
+  }
+  return { best, done };
+}
+
+function rebuild(
+  markers: readonly Marker[],
+  best: readonly Map<number, Placement>[],
+  last: Placement,
+): (Marker | Fold)[] {
+  const shown: (Marker | Fold)[] = [];
+  let index = markers.length;
+  for (let placement: Placement | undefined = last; placement && placement.from >= 0;) {
+    const span = markers.slice(placement.from, index);
+    shown.unshift(...(placement.folded ? [fold(span)] : span));
+    index = placement.from;
+    placement = best[index]!.get(placement.fromWidth);
+  }
+  return shown;
+}
+
+function pick(done: ReadonlyMap<number, Placement>) {
+  let chosen: { width: number; placement: Placement } | undefined;
+  for (const [width, placement] of done) {
+    const { counts, laterFirst } = placement.cost;
+    const wins =
+      !chosen ||
+      counts < chosen.placement.cost.counts ||
+      (counts === chosen.placement.cost.counts &&
+        (width < chosen.width ||
+          (width === chosen.width && laterFirst < chosen.placement.cost.laterFirst)));
+    if (wins) chosen = { width, placement };
+  }
+  return chosen?.placement;
 }
 
 export function foldStepStrip(
   markers: readonly Marker[],
   capacity: number,
 ): readonly (Marker | Fold)[] {
-  const fits = (items: readonly (Marker | Fold)[]) => totalWidth(items) <= capacity;
-  if (fits(markers)) return markers;
-  const hidden = new Set<Marker>();
-  const saving = (run: readonly Marker[]) => totalWidth(run) - width(fold(run));
-  const passiveRuns = runsOf(markers, (a, b) => passive(a) && passive(b))
-    .filter((run) => passive(run[0]!) && saving(run) > 0)
-    .sort((a, b) => saving(b) - saving(a));
-  let shown: readonly (Marker | Fold)[] = markers;
-  for (const run of passiveRuns) {
-    for (const item of run) hidden.add(item);
-    shown = compose(markers, hidden, true);
-    if (fits(shown)) return shown;
-  }
-
-  const owner = markers.find((item) => item.owned && active(item));
-  const current = markers.find((item) => item.marker === "working") ?? markers.find(active);
-  const keep = new Set(
-    markers.filter((item) => ending(item) || item === current || item === owner),
-  );
-  const hideable = (item: Marker) => active(item) && !keep.has(item);
-  const urgency = (run: readonly Marker[]) => URGENCY[tone(run[0]!.marker)];
-  const activeRuns = runsOf(
-    markers,
-    (a, b) => hideable(a) && hideable(b) && tone(a.marker) === tone(b.marker),
-  )
-    .filter((run) => hideable(run[0]!))
-    .reverse()
-    .sort((a, b) => urgency(a) - urgency(b));
-  for (const run of activeRuns) {
-    for (const item of run) hidden.add(item);
-    shown = compose(markers, hidden, true);
-    if (fits(shown)) return shown;
-  }
-
-  const gaps = (kept: ReadonlySet<Marker>) =>
-    compose(markers, new Set(markers.filter((item) => !kept.has(item))), false);
-  shown = gaps(keep);
-  if (fits(shown)) return shown;
-  const last = owner ?? current;
-  return gaps(new Set(markers.filter((item) => ending(item) || item === last)));
+  if (markers.length === 0 || totalWidth(markers) <= capacity) return markers;
+  const within = layoutsWithin(markers, Math.floor(capacity) + MARKER_GAP);
+  const fitting = pick(within.done);
+  if (fitting) return rebuild(markers, within.best, fitting);
+  const narrowest = narrowestRest(markers)[0]!;
+  const tightest = layoutsWithin(markers, narrowest);
+  return rebuild(markers, tightest.best, pick(tightest.done)!);
 }

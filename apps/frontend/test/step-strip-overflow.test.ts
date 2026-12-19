@@ -3,6 +3,8 @@ import { stepStrip } from "../src/step-strip.ts";
 import type { StepLabelRun } from "../src/step-label.ts";
 import { foldStepStrip, markerCapacity } from "../src/step-strip-overflow.ts";
 
+type Marker = Parameters<typeof foldStepStrip>[0][number];
+
 it("a 14-step Flow at 224 px folds quiet runs but keeps original current, attention and ending identities", () => {
   // Arrange
   const run: StepLabelRun = {
@@ -70,8 +72,6 @@ it("a 14-step Flow at 224 px folds quiet runs but keeps original current, attent
 it.each([
   ["working", "working"],
   ["waiting", "waiting"],
-  ["needsInput", "attention"],
-  ["problem", "error"],
 ] as const)("a hidden %s step sets the active chip's %s tone", (marker, tone) => {
   // Arrange
   const markers = [
@@ -94,6 +94,36 @@ it.each([
     markers.at(-1),
   ]);
 });
+
+it.each([
+  ["needsInput", "attention"],
+  ["problem", "error"],
+] as const)(
+  "too many %s steps to show keep the earliest that fit and fold the rest with the %s tone",
+  (marker, tone) => {
+    // Arrange
+    const markers = [
+      { key: "current", marker: "working", owned: false } as const,
+      ...Array.from({ length: 20 }, (_, index) => ({
+        key: `hidden-${index}`,
+        marker,
+        owned: false,
+      })),
+      { key: "end", marker: "endReached", owned: false } as const,
+    ];
+
+    // Act
+    const folded = foldStepStrip(markers, 100);
+
+    // Assert
+    expect(folded).toEqual([
+      markers[0],
+      markers[1],
+      { key: "active:hidden-1", count: 19, active: true, tone, width: 49 },
+      markers.at(-1),
+    ]);
+  },
+);
 
 it("different pixel capacities show more dots without a fixed step cap or mutating the input", () => {
   // Arrange
@@ -291,3 +321,260 @@ it("folding a Block named end does not replace the ending marker with the same d
     markers.at(-1),
   ]);
 });
+
+const ALTERNATING = ["finished", "waiting"] as const;
+
+const step = (key: string, marker: Marker["marker"], owned = false): Marker => ({
+  key,
+  marker,
+  owned,
+});
+
+it("every attention step stays visible when an in-place fold of the steps before it fits", () => {
+  // Arrange
+  const markers = [
+    ...Array.from({ length: 10 }, (_, index) => step(`early-${index}`, ALTERNATING[index % 2]!)),
+    step("human", "needsInput"),
+    step("failure", "problem", true),
+    step("current", "working"),
+    step("end", "endOpen"),
+  ];
+
+  // Act
+  const folded = foldStepStrip(markers, 80);
+
+  // Assert
+  expect(folded).toEqual([
+    { key: "fold:early-0", count: 10, active: false, tone: "waiting", width: 21 },
+    ...markers.slice(10),
+  ]);
+});
+
+it("a lone finished step stays a dot rather than a wider chip that would push out the current step", () => {
+  // Arrange
+  const markers = [
+    step("first", "finished"),
+    step("current", "working"),
+    step("second", "finished"),
+    ...Array.from({ length: 10 }, (_, index) => step(`wait-${index}`, "waiting")),
+    step("failure", "problem", true),
+    step("end", "endOpen"),
+  ];
+
+  // Act
+  const folded = foldStepStrip(markers, 75);
+
+  // Assert
+  expect(folded).toEqual([
+    markers[0],
+    markers[1],
+    { key: "fold:second", count: 11, active: false, tone: "waiting", width: 21 },
+    markers.at(-2),
+    markers.at(-1),
+  ]);
+});
+
+it("a lone waiting step stays a dot rather than a wider active chip that would push out an attention step", () => {
+  // Arrange
+  const markers = [
+    step("early", "waiting"),
+    step("current", "working"),
+    ...Array.from({ length: 8 }, (_, index) => step(`parallel-${index}`, "working")),
+    step("human", "needsInput"),
+    step("review", "needsInput", true),
+    step("end", "endOpen"),
+  ];
+
+  // Act
+  const folded = foldStepStrip(markers, 135);
+
+  // Assert
+  expect(folded).toEqual([
+    markers[0],
+    markers[1],
+    { key: "active:parallel-0", count: 8, active: true, tone: "working", width: 44 },
+    ...markers.slice(-3),
+  ]);
+});
+
+const DOT: Record<Marker["marker"], number> = {
+  finished: 6,
+  notReached: 4,
+  working: 8,
+  waiting: 6,
+  needsInput: 9,
+  problem: 9,
+  stopped: 6,
+  joinWaiting: 6,
+  endOpen: 6,
+  endReached: 8,
+  endSettledManually: 6,
+};
+const ACTIVE_MARKERS = new Set(["working", "waiting", "joinWaiting", "needsInput", "problem"]);
+const ATTENTION_MARKERS = new Set(["needsInput", "problem"]);
+const isEnding = (item: Marker) => item.marker.startsWith("end");
+
+type Layout = readonly (Marker | readonly Marker[])[];
+
+function legalLayouts(markers: readonly Marker[]): Layout[] {
+  if (markers.length === 0) return [[]];
+  const [first, ...rest] = markers;
+  const shown = legalLayouts(rest).map((layout) => [first!, ...layout]);
+  if (isEnding(first!)) return shown;
+  const folded: Layout[] = [];
+  for (let end = 1; end <= markers.length && !isEnding(markers[end - 1]!); end++)
+    for (const layout of legalLayouts(markers.slice(end)))
+      folded.push([markers.slice(0, end), ...layout]);
+  return [...shown, ...folded];
+}
+
+const chipWidth = (span: readonly Marker[]) =>
+  11 +
+  String(span.length).length * 5 +
+  (span.every((item) => ACTIVE_MARKERS.has(item.marker)) ? 28 : 0);
+
+const layoutWidth = (layout: Layout) =>
+  layout.reduce(
+    (sum, part) => sum + ("marker" in part ? DOT[part.marker] : chipWidth(part)),
+    (layout.length - 1) * 6,
+  );
+
+const shownOf = (layout: Layout) => layout.filter((part): part is Marker => "marker" in part);
+
+function protectedOf(markers: readonly Marker[]) {
+  const current =
+    markers.find((item) => item.marker === "working") ??
+    markers.find((item) => ACTIVE_MARKERS.has(item.marker));
+  return markers.filter(
+    (item) => isEnding(item) || item === current || ATTENTION_MARKERS.has(item.marker),
+  );
+}
+
+const PATTERN_MARKERS = [
+  "finished",
+  "notReached",
+  "stopped",
+  "working",
+  "waiting",
+  "needsInput",
+  "problem",
+] as const;
+
+function patterns(count: number) {
+  let seed = 851;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  return Array.from({ length: count }, (_, pattern) => {
+    const length = 3 + Math.floor(next() * 5);
+    const steps = Array.from({ length }, (_, index) =>
+      step(`p${pattern}-${index}`, PATTERN_MARKERS[Math.floor(next() * PATTERN_MARKERS.length)]!),
+    );
+    const attention = steps.filter((item) => ATTENTION_MARKERS.has(item.marker));
+    const owner = attention[Math.floor(next() * attention.length)];
+    return [
+      ...steps.map((item) => (item === owner ? { ...item, owned: true } : item)),
+      step(`p${pattern}-end`, "endOpen"),
+    ];
+  });
+}
+
+type Folded = ReturnType<typeof foldStepStrip>;
+
+const foldedWidth = (folded: Folded) =>
+  folded.reduce(
+    (sum, part) => sum + ("marker" in part ? DOT[part.marker] : part.width),
+    (folded.length - 1) * 6,
+  );
+
+const visibleOf = (folded: Folded) => folded.filter((part): part is Marker => "marker" in part);
+
+const stepCount = (folded: Folded) =>
+  folded.reduce((sum, part) => sum + ("marker" in part ? 1 : part.count), 0);
+
+const keepsProtected = (markers: readonly Marker[], visible: readonly Marker[]) =>
+  protectedOf(markers).every((item) => visible.includes(item));
+
+const passiveOnly = (layout: Layout) =>
+  layout.every(
+    (part) => "marker" in part || part.every((item) => !ACTIVE_MARKERS.has(item.marker)),
+  );
+
+function chipFitsUnfolded(markers: readonly Marker[], folded: Folded, capacity: number) {
+  return folded.some((part, index) => {
+    if ("marker" in part) return false;
+    const start = stepCount(folded.slice(0, index));
+    const span = markers.slice(start, start + part.count);
+    const widths = folded.flatMap((other, at) =>
+      at === index
+        ? span.map((item) => DOT[item.marker])
+        : ["marker" in other ? DOT[other.marker] : other.width],
+    );
+    return widths.reduce((sum, value) => sum + value, (widths.length - 1) * 6) <= capacity;
+  });
+}
+
+function violations(markers: readonly Marker[], layouts: readonly Layout[], capacity: number) {
+  const folded = foldStepStrip(markers, capacity);
+  const visible = visibleOf(folded);
+  const fitting = layouts.filter((layout) => layoutWidth(layout) <= capacity);
+  const protectedFits = fitting.filter((layout) => keepsProtected(markers, shownOf(layout)));
+  const foldsActive = folded.some((part) => !("marker" in part) && part.tone !== "default");
+  return [
+    stepCount(folded) !== markers.length && "step count",
+    visible.some(
+      (item, index) => index > 0 && markers.indexOf(item) < markers.indexOf(visible[index - 1]!),
+    ) && "order",
+    fitting.length > 0 && foldedWidth(folded) > capacity && "overflow",
+    protectedFits.length > 0 && !keepsProtected(markers, visible) && "drops a protected step",
+    protectedFits.some(passiveOnly) &&
+      foldsActive &&
+      "folds an active step while passive folds fit",
+    chipFitsUnfolded(markers, folded, capacity) && "a chip fits unfolded",
+  ].filter((found): found is string => Boolean(found));
+}
+
+const patternName = (markers: readonly Marker[], capacity: number) =>
+  `${markers.map((item) => item.marker + (item.owned ? "*" : "")).join(",")} @${capacity}`;
+
+it("across short step patterns and widths, folding keeps order and every protected step whenever any in-place fold fits, and never adds a chip it does not need", () => {
+  // Arrange
+  const cases = patterns(400).flatMap((markers) => {
+    const layouts = legalLayouts(markers);
+    const widths = [...new Set(layouts.map(layoutWidth))];
+    return widths.map((capacity) => ({ markers, layouts, capacity }));
+  });
+
+  // Act
+  const failures = cases.flatMap(({ markers, layouts, capacity }) =>
+    violations(markers, layouts, capacity).map(
+      (found) => `${patternName(markers, capacity)}: ${found}`,
+    ),
+  );
+
+  // Assert
+  expect(cases.length).toBeGreaterThan(2000);
+  expect(failures).toEqual([]);
+});
+
+it.each([120, 194, 226])(
+  "a 60-step Flow at %i px keeps its current step, each attention step and the ending within the width",
+  (capacity) => {
+    // Arrange
+    const pattern = ["finished", "waiting", "finished", "notReached", "stopped"] as const;
+    const markers = [
+      ...Array.from({ length: 56 }, (_, index) =>
+        step(`s${index}`, pattern[index % pattern.length]!),
+      ),
+      step("current", "working"),
+      step("human", "needsInput"),
+      step("failure", "problem", true),
+      step("end", "endOpen"),
+    ];
+
+    // Act
+    const folded = foldStepStrip(markers, capacity);
+
+    // Assert
+    expect(foldedWidth(folded)).toBeLessThanOrEqual(capacity);
+    expect(folded.slice(-4)).toEqual(markers.slice(-4));
+  },
+);
