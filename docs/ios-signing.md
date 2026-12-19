@@ -10,7 +10,7 @@ Run `bundle exec fastlane ios provision` on a trusted Mac to create or refresh s
 
 ## CI verification
 
-The manual Verify iOS signing workflow uses GitHub-hosted macOS and a temporary keychain. Use a protected `ios-signing` environment limited to the main branch. Require independent approval and disallow bypass. The dispatcher and the approver must be different users. Review the dispatch SHA before approving.
+The manual Verify iOS signing workflow uses GitHub-hosted macOS and a temporary keychain. Use a protected `ios-signing` environment limited to the main branch. Require manual approval and disallow administrator bypass. The single-maintainer setup allows the dispatcher to approve the job. Review the dispatch SHA before approving.
 
 Store only these environment secrets for signing verification.
 
@@ -18,3 +18,13 @@ Store only these environment secrets for signing verification.
 - `MATCH_REPO_TOKEN` is a fine-grained GitHub token restricted to `agent-easel/ios-certificates` with Contents read access and the default metadata permission. Renew it before expiry.
 
 The workflow calls `bundle exec fastlane ios signing` in read-only mode. No Apple account password, App Store Connect key or permission to write certificates is needed. A successful import verifies signing asset availability. Archive validation, upload and tester distribution belong to the separate TestFlight release process.
+
+## TestFlight access
+
+The manual Verify TestFlight access workflow uses a separate main-only environment, `ios-testflight`, with manual approval and no administrator bypass. The single-maintainer setup allows the dispatcher to approve the job. Keep the individual key separate from the desktop credentials and the team-key Apple Store Access Preflight.
+
+Store the individual key ID as `ASC_KEY_ID` and the Base64-encoded contents of the downloaded private key as `ASC_KEY_BASE64`. Do not supply an issuer ID. The Developer user must have access to AgentEasel alone. The `testflight_access` lane lists visible apps and fails if the bundle identifier or app count differs.
+
+By default the workflow only verifies access. Select `create_internal_group` to run `ensure_internal_group` and create AgentEasel Internal with automatic distribution if missing. The lane leaves existing settings unchanged and fails on a matching external group. Add testers separately in App Store Connect.
+
+The separate `upload_internal` lane takes an absolute `ipa:` path to an already signed archive. It checks the bundle ID and account visibility before uploading, waits for processing and skips external distribution. Neither workflow option uploads a build.

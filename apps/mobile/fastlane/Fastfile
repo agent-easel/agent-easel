@@ -2,6 +2,54 @@ opt_out_usage
 default_platform(:ios)
 
 platform :ios do
+  desc "Check that the individual TestFlight key sees only AgentEasel"
+  lane :testflight_access do
+    app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      key_content: ENV.fetch("ASC_KEY_BASE64"),
+      is_key_content_base64: true,
+      in_house: false
+    )
+    apps = Spaceship::ConnectAPI::App.all(includes: nil)
+    unless apps.size == 1 && apps.first.bundle_id == "app.agenteasel.mobile"
+      UI.user_error!("The TestFlight key must have access to AgentEasel alone")
+    end
+    UI.success("Verified App Store Connect access to AgentEasel only")
+    apps.first
+  end
+
+  desc "Ensure the internal TestFlight group exists without inviting testers"
+  lane :ensure_internal_group do
+    app = testflight_access
+    name = "AgentEasel Internal"
+    group = app.get_beta_groups.find { |candidate| candidate.name == name }
+    group ||= app.create_beta_group(
+      group_name: name,
+      is_internal_group: true,
+      has_access_to_all_builds: true
+    )
+    unless group&.is_internal_group && group.name == name
+      UI.user_error!("Could not verify an internal group named #{name}")
+    end
+    UI.success("Verified #{name} (automatic distribution: #{group.has_access_to_all_builds})")
+  end
+
+  desc "Upload an already signed AgentEasel IPA for internal testing"
+  lane :upload_internal do |options|
+    ipa = File.expand_path(options.fetch(:ipa))
+    unless get_ipa_info_plist_value(ipa: ipa, key: "CFBundleIdentifier") == "app.agenteasel.mobile"
+      UI.user_error!("Unexpected IPA bundle identifier")
+    end
+    testflight_access
+    upload_to_testflight(
+      ipa: ipa,
+      app_identifier: "app.agenteasel.mobile",
+      skip_submission: true,
+      skip_waiting_for_build_processing: false,
+      distribute_external: false
+    )
+  end
+
   desc "Install existing App Store signing assets without Apple login"
   lane :signing do
     setup_ci if ENV["GITHUB_ACTIONS"] == "true"
