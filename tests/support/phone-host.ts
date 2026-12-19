@@ -86,12 +86,14 @@ export async function decidePendingPhone(
 }
 
 export class PhoneHostWorld {
-  constructor(
-    protected readonly address: {
-      readonly hostPort: number;
-      readonly controlPort: number;
-    },
-  ) {}
+  protected readonly address: {
+    readonly hostPort: number;
+    readonly controlPort: number;
+  };
+
+  constructor(address: { readonly hostPort: number; readonly controlPort: number }) {
+    this.address = address;
+  }
 
   protected get host() {
     return `http://127.0.0.1:${String(this.address.hostPort)}`;
@@ -192,8 +194,8 @@ export async function pairPhoneTo(
   const limited = rateLimited(screen);
   const waiting = waitingForApproval(screen);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await openPairingLink(await world.pairingCode());
     try {
+      await openPairingLink(await world.pairingCode());
       await waiting.or(limited).first().waitFor({ timeout: PAIRING_WAIT_MS });
     } catch (error) {
       await world.denyPendingPhones().catch(() => undefined);

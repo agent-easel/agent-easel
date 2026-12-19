@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
+import { pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const SIMULATOR = "SIM-UNDER-TEST";
@@ -192,4 +194,88 @@ await test("the iOS journey imports the photo when no job put it in the gallery"
 
   // Assert
   assert.deepEqual(calls.slice(1), [`simctl addmedia ${SIMULATOR} ${photo}`]);
+});
+
+function fakeLocator(visible) {
+  const locator = {
+    or: () => locator,
+    first: () => locator,
+    waitFor: async () => undefined,
+    isVisible: async () => visible,
+  };
+  return locator;
+}
+
+async function startFakePhoneHost(t) {
+  const clients = [];
+  const server = createServer((req, res) => {
+    const url = req.url ?? "";
+    res.setHeader("content-type", "application/json");
+    if (req.method === "POST" && url === "/api/host/phone-pairing") {
+      res.end(JSON.stringify({ ok: true, value: { payload: "agenteasel://pair?token=test" } }));
+      return;
+    }
+    if (req.method === "GET" && url === "/api/host/clients") {
+      res.end(JSON.stringify({ ok: true, value: clients }));
+      return;
+    }
+    const decision = /^\/api\/host\/clients\/([^/]+)\/(approve|deny)$/.exec(url);
+    if (req.method === "POST" && decision) {
+      const client = clients.find((entry) => entry.id === decision[1]);
+      if (!client) {
+        res.end(JSON.stringify({ ok: false, error: { message: "Client not found" } }));
+        return;
+      }
+      client.status = decision[2] === "approve" ? "approved" : "denied";
+      res.end(JSON.stringify({ ok: true, value: client }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ ok: false, error: { message: `Unexpected ${req.method} ${url}` } }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const address = server.address();
+  return {
+    clients,
+    world: new PhoneHostWorld({ hostPort: address.port, controlPort: 0 }),
+  };
+}
+
+await test("a failing openPairingLink that created a pending phone cleans up so the next pairing sees one pending phone", async (t) => {
+  // Arrange
+  const { clients, world } = await startFakePhoneHost(t);
+  const app = { open: async () => undefined };
+  const screen = {
+    getByText: (matcher) => fakeLocator(!(matcher instanceof RegExp)),
+  };
+  const openFailure = new Error("openPairingLink timed out while Checking the server…");
+
+  // Act
+  await assert.rejects(
+    () =>
+      pairPhoneTo(world, app, "ios", screen, async () => {
+        clients.push({ id: "phone-1", kind: "phone", status: "pending" });
+        throw openFailure;
+      }),
+    (error) => error === openFailure,
+  );
+
+  // Assert
+  assert.deepEqual(
+    clients.filter((client) => client.status === "pending"),
+    [],
+    "the failed openPairingLink attempt denied its pending phone",
+  );
+
+  await pairPhoneTo(world, app, "ios", screen, async () => {
+    clients.push({ id: "phone-2", kind: "phone", status: "pending" });
+  });
+  assert.deepEqual(
+    clients.map((client) => [client.id, client.status]),
+    [
+      ["phone-1", "denied"],
+      ["phone-2", "approved"],
+    ],
+  );
 });
