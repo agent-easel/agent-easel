@@ -90,27 +90,6 @@ const RANKED_COUNTS = [
 ] as const;
 type RankedCount = (typeof RANKED_COUNTS)[number];
 
-interface Cost {
-  readonly counts: number;
-  readonly laterFirst: number;
-}
-
-const cheaper = (a: Cost, b: Cost | undefined) =>
-  !b || a.counts < b.counts || (a.counts === b.counts && a.laterFirst < b.laterFirst);
-
-interface Placement {
-  readonly cost: Cost;
-  readonly from: number;
-  readonly fromWidth: number;
-  readonly folded: boolean;
-}
-
-interface Span {
-  readonly to: number;
-  readonly width: number;
-  readonly cost: Cost;
-}
-
 function protection(markers: readonly Marker[]) {
   const owner = markers.find((item) => item.owned && active(item));
   const current = markers.find((item) => item.marker === "working") ?? markers.find(active);
@@ -133,119 +112,255 @@ function countWeights(markers: readonly Marker[]) {
   return (count: RankedCount) => weights.get(count)!;
 }
 
-function spansFrom(
-  markers: readonly Marker[],
-  from: number,
-  kind: ReturnType<typeof protection>,
-  weight: ReturnType<typeof countWeights>,
-) {
-  const spans: Span[] = [];
-  let protectedCounts = 0;
-  let activeCount = 0;
-  let laterFirst = 0;
-  for (let to = from + 1; to <= markers.length && !ending(markers[to - 1]!); to++) {
-    const item = markers[to - 1]!;
-    const protectedAs = kind(item);
-    if (protectedAs) protectedCounts += weight(protectedAs);
-    if (active(item)) activeCount++;
-    laterFirst += markers.length - to + 1;
-    const count = to - from;
-    const allActive = activeCount === count;
-    const chipCounts =
-      weight("chips") +
-      (activeCount > 0 ? weight("activeChips") : 0) +
-      (activeCount > 0 && !allActive ? weight("mixedChips") : 0);
-    spans.push({
-      to,
-      width: chipWidth(count, activeCount),
-      cost: { counts: protectedCounts + chipCounts, laterFirst },
-    });
-  }
-  return spans;
+interface Span {
+  readonly lo: number;
+  readonly hi: number;
+  readonly width: number;
+  readonly cost: number;
 }
 
-function narrowestRest(markers: readonly Marker[]) {
-  const rest = markers.map(() => Infinity).concat(0);
-  for (let from = markers.length - 1; from >= 0; from--) {
-    rest[from] = MARKER_GAP + MARKER_WIDTH[markers[from]!.marker] + rest[from + 1]!;
-    let activeCount = 0;
-    for (let to = from + 1; to <= markers.length && !ending(markers[to - 1]!); to++) {
-      if (active(markers[to - 1]!)) activeCount++;
-      rest[from] = Math.min(
-        rest[from]!,
-        MARKER_GAP + chipWidth(to - from, activeCount) + rest[to]!,
+interface Chip extends Span {
+  readonly rest: number;
+}
+
+interface Plan {
+  readonly dots: readonly number[];
+  readonly guards: readonly number[];
+  readonly chips: readonly (readonly Chip[])[];
+  readonly rest: readonly number[];
+}
+
+function nextIndex(markers: readonly Marker[], matches: (item: Marker) => boolean) {
+  const next = markers.map(() => markers.length).concat(markers.length);
+  for (let index = markers.length - 1; index >= 0; index--)
+    next[index] = matches(markers[index]!) ? index : next[index + 1]!;
+  return next;
+}
+
+function chipsFrom(
+  markers: readonly Marker[],
+  from: number,
+  breaks: { readonly ending: readonly number[]; readonly change: readonly number[] },
+  weight: ReturnType<typeof countWeights>,
+) {
+  if (ending(markers[from]!)) return [];
+  const last = breaks.ending[from]!;
+  const change = breaks.change[from]!;
+  const startsActive = active(markers[from]!);
+  const cuts = [change, from + 9, from + 99, last].toSorted((a, b) => a - b);
+  const chips: Span[] = [];
+  let lo = from + 1;
+  for (const cut of cuts) {
+    if (lo > last) break;
+    if (cut < lo) continue;
+    const hi = Math.min(cut, last);
+    const mixed = hi > change;
+    const allActive = startsActive && !mixed;
+    chips.push({
+      lo,
+      hi,
+      width: chipWidth(lo - from, allActive ? lo - from : 0),
+      cost:
+        weight("chips") +
+        (startsActive || mixed ? weight("activeChips") : 0) +
+        (mixed ? weight("mixedChips") : 0),
+    });
+    lo = hi + 1;
+  }
+  return chips;
+}
+
+function narrowest(dots: readonly number[], spans: readonly (readonly Span[])[]) {
+  const rest = dots.map(() => Infinity).concat(0);
+  const levels = [rest.map(() => Infinity)];
+  const lowest = ({ lo, hi }: Span) => {
+    const level = Math.floor(Math.log2(hi - lo + 1));
+    return Math.min(levels[level]![lo]!, levels[level]![hi - 2 ** level + 1]!);
+  };
+  const chips: Chip[][] = [];
+  for (let index = dots.length; index >= 0; index--) {
+    if (index < dots.length) {
+      chips[index] = spans[index]!.map((span) => ({ ...span, rest: lowest(span) }));
+      rest[index] = chips[index]!.reduce(
+        (least, chip) => Math.min(least, MARKER_GAP + chip.width + chip.rest),
+        MARKER_GAP + dots[index]! + rest[index + 1]!,
+      );
+    }
+    levels[0]![index] = rest[index]!;
+    for (let level = 1; index + 2 ** level <= rest.length; level++) {
+      levels[level] ??= rest.map(() => Infinity);
+      levels[level]![index] = Math.min(
+        levels[level - 1]![index]!,
+        levels[level - 1]![index + 2 ** (level - 1)]!,
       );
     }
   }
-  return rest;
+  return { rest, chips };
 }
 
-function layoutsWithin(markers: readonly Marker[], bound: number) {
+function plan(markers: readonly Marker[]): Plan {
   const kind = protection(markers);
   const weight = countWeights(markers);
-  const rest = narrowestRest(markers);
-  const best = markers.map(() => new Map<number, Placement>());
-  const done = new Map<number, Placement>();
-  const offer = (index: number, width: number, placement: Placement) => {
-    if (width + rest[index]! > bound) return;
-    const target = index === markers.length ? done : best[index]!;
-    if (cheaper(placement.cost, target.get(width)?.cost)) target.set(width, placement);
+  const isActive = nextIndex(markers, active);
+  const isPassive = nextIndex(markers, (item) => !active(item));
+  const breaks = {
+    ending: nextIndex(markers, ending),
+    change: markers.map((item, index) => (active(item) ? isPassive : isActive)[index]!),
   };
-  best[0]!.set(0, { cost: { counts: 0, laterFirst: 0 }, from: -1, fromWidth: 0, folded: false });
-  for (let from = 0; from < markers.length; from++) {
-    if (best[from]!.size === 0) continue;
-    const spans = spansFrom(markers, from, kind, weight);
-    for (const [width, { cost }] of best[from]!) {
-      offer(from + 1, width + MARKER_GAP + MARKER_WIDTH[markers[from]!.marker], {
-        cost,
-        from,
-        fromWidth: width,
-        folded: false,
+  const dots = markers.map((item) => MARKER_WIDTH[item.marker]);
+  return {
+    dots,
+    guards: markers.map((item) => {
+      const guarded = kind(item);
+      return guarded ? weight(guarded) : 0;
+    }),
+    ...narrowest(
+      dots,
+      markers.map((_, from) => chipsFrom(markers, from, breaks, weight)),
+    ),
+  };
+}
+
+interface State {
+  readonly width: number;
+  readonly cost: number;
+  readonly later: number;
+  readonly from: number;
+  readonly fromWidth: number;
+  readonly folded: boolean;
+}
+
+interface Offer extends State {
+  readonly hi: number;
+}
+
+const better = (a: State, b: State | undefined) =>
+  !b || a.cost < b.cost || (a.cost === b.cost && a.later < b.later);
+
+function admit(open: (Offer[] | undefined)[], offer: Offer) {
+  const offers = open[offer.width] ?? [];
+  if (offers.some((other) => other.hi >= offer.hi && !better(offer, other))) return;
+  const kept = offers.filter((other) => other.hi > offer.hi || better(other, offer));
+  const at = kept.findIndex((other) => other.hi > offer.hi);
+  kept.splice(at < 0 ? kept.length : at, 0, offer);
+  open[offer.width] = kept;
+}
+
+function frontier(
+  reached: readonly (State | undefined)[],
+  open: readonly (Offer[] | undefined)[],
+  index: number,
+  room: number,
+) {
+  const front: State[] = [];
+  for (let width = 0; width <= room; width++) {
+    const offers = open[width];
+    while (offers && offers.length > 0 && offers[0]!.hi < index) offers.shift();
+    const offered = offers?.[0];
+    const state = offered && better(offered, reached[width]) ? offered : reached[width];
+    if (state && (front.length === 0 || state.cost < front.at(-1)!.cost)) front.push(state);
+  }
+  return front;
+}
+
+function offerChips(steps: Plan, state: State, index: number, bound: number, starting: Offer[][]) {
+  for (const chip of steps.chips[index]!) {
+    const width = state.width + MARKER_GAP + chip.width;
+    if (width + chip.rest <= bound)
+      starting[chip.lo]!.push({
+        width,
+        cost: state.cost + chip.cost,
+        later: state.later,
+        from: index,
+        fromWidth: state.width,
+        folded: true,
+        hi: chip.hi,
       });
-      for (const span of spans)
-        offer(span.to, width + MARKER_GAP + span.width, {
-          cost: {
-            counts: cost.counts + span.cost.counts,
-            laterFirst: cost.laterFirst + span.cost.laterFirst,
-          },
-          from,
-          fromWidth: width,
-          folded: true,
-        });
+  }
+}
+
+function search(steps: Plan, bound: number) {
+  const count = steps.dots.length;
+  const starting: Offer[][] = steps.rest.map(() => []);
+  const open: (Offer[] | undefined)[] = [];
+  const placed: Map<number, State>[] = [];
+  let reached: (State | undefined)[] = [
+    { width: 0, cost: 0, later: 0, from: -1, fromWidth: 0, folded: false },
+  ];
+  for (let index = 0; ; index++) {
+    for (const offer of starting[index]!) admit(open, offer);
+    const front = frontier(reached, open, index, bound - steps.rest[index]!);
+    placed.push(new Map(front.map((state) => [state.width, state])));
+    if (index === count) return { placed, front };
+    reached = [];
+    for (const state of front) {
+      const width = state.width + MARKER_GAP + steps.dots[index]!;
+      reached[width] = {
+        width,
+        cost: state.cost - steps.guards[index]!,
+        later: state.later - (count - index),
+        from: index,
+        fromWidth: state.width,
+        folded: false,
+      };
+      offerChips(steps, state, index, bound, starting);
     }
   }
-  return { best, done };
 }
+
+type Part = number | Fold;
 
 function rebuild(
   markers: readonly Marker[],
-  best: readonly Map<number, Placement>[],
-  last: Placement,
-): (Marker | Fold)[] {
-  const shown: (Marker | Fold)[] = [];
+  placed: readonly ReadonlyMap<number, State>[],
+  last: State,
+): Part[] {
+  const parts: Part[] = [];
   let index = markers.length;
-  for (let placement: Placement | undefined = last; placement && placement.from >= 0;) {
-    const span = markers.slice(placement.from, index);
-    shown.unshift(...(placement.folded ? [fold(span)] : span));
-    index = placement.from;
-    placement = best[index]!.get(placement.fromWidth);
+  for (let state: State | undefined = last; state && state.from >= 0;) {
+    parts.unshift(state.folded ? fold(markers.slice(state.from, index)) : state.from);
+    index = state.from;
+    state = placed[index]!.get(state.fromWidth);
   }
-  return shown;
+  return parts;
 }
 
-function pick(done: ReadonlyMap<number, Placement>) {
-  let chosen: { width: number; placement: Placement } | undefined;
-  for (const [width, placement] of done) {
-    const { counts, laterFirst } = placement.cost;
-    const wins =
-      !chosen ||
-      counts < chosen.placement.cost.counts ||
-      (counts === chosen.placement.cost.counts &&
-        (width < chosen.width ||
-          (width === chosen.width && laterFirst < chosen.placement.cost.laterFirst)));
-    if (wins) chosen = { width, placement };
-  }
-  return chosen?.placement;
+interface Layout {
+  readonly width: number;
+  readonly parts: readonly Part[];
+}
+
+interface Folding {
+  readonly markers: readonly Marker[];
+  readonly steps: Plan;
+  bound: number;
+  layouts: readonly Layout[];
+}
+
+const BOUND_HEADROOM = 64;
+const KEPT_SHAPES = 256;
+const byIdentity = new WeakMap<readonly Marker[], Folding>();
+const byShape = new Map<string, Folding>();
+
+function folding(markers: readonly Marker[]) {
+  const known = byIdentity.get(markers);
+  if (known) return known;
+  const shape = JSON.stringify(markers.map(({ key, marker, owned }) => [key, marker, owned]));
+  const found = byShape.get(shape) ?? { markers, steps: plan(markers), bound: 0, layouts: [] };
+  byShape.delete(shape);
+  byShape.set(shape, found);
+  if (byShape.size > KEPT_SHAPES) byShape.delete(byShape.keys().next().value!);
+  byIdentity.set(markers, found);
+  return found;
+}
+
+function widen(found: Folding, room: number) {
+  found.bound = found.bound === 0 ? room : room + BOUND_HEADROOM;
+  const { placed, front } = search(found.steps, found.bound);
+  found.layouts = front.map((state) => ({
+    width: state.width,
+    parts: rebuild(found.markers, placed, state),
+  }));
 }
 
 export function foldStepStrip(
@@ -253,10 +368,10 @@ export function foldStepStrip(
   capacity: number,
 ): readonly (Marker | Fold)[] {
   if (markers.length === 0 || totalWidth(markers) <= capacity) return markers;
-  const within = layoutsWithin(markers, Math.floor(capacity) + MARKER_GAP);
-  const fitting = pick(within.done);
-  if (fitting) return rebuild(markers, within.best, fitting);
-  const narrowest = narrowestRest(markers)[0]!;
-  const tightest = layoutsWithin(markers, narrowest);
-  return rebuild(markers, tightest.best, pick(tightest.done)!);
+  const found = folding(markers);
+  const room = Math.max(Math.floor(capacity) + MARKER_GAP, found.steps.rest[0]!);
+  if (room > found.bound) widen(found, room);
+  return found.layouts
+    .findLast((layout) => layout.width <= room)!
+    .parts.map((part) => (typeof part === "number" ? markers[part]! : part));
 }

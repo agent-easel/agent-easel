@@ -578,3 +578,116 @@ it.each([120, 194, 226])(
     expect(folded.slice(-4)).toEqual(markers.slice(-4));
   },
 );
+
+function seeded(seed: number) {
+  let state = seed;
+  return () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
+}
+
+const NEAR_LIMIT_FLOWS = {
+  "mixed states": (next: () => number) =>
+    PATTERN_MARKERS[Math.floor(next() * PATTERN_MARKERS.length)]!,
+  "many attention steps": (next: () => number) =>
+    (["needsInput", "problem", "finished", "waiting", "notReached"] as const)[
+      Math.floor(next() * 5)
+    ]!,
+  "attention only": (next: () => number) => (next() < 0.5 ? "needsInput" : "problem"),
+} satisfies Record<string, (next: () => number) => Marker["marker"]>;
+
+function nearLimitFlow(pattern: keyof typeof NEAR_LIMIT_FLOWS, keys = "n") {
+  const next = seeded(857);
+  const steps = Array.from({ length: 500 }, (_, index) =>
+    step(`${keys}${index}`, NEAR_LIMIT_FLOWS[pattern](next)),
+  );
+  const owner = steps.findIndex((item) => ATTENTION_MARKERS.has(item.marker));
+  return [
+    ...steps.map((item, index) => (index === owner ? { ...item, owned: true } : item)),
+    step(`${keys}-end`, "endOpen"),
+  ];
+}
+
+function stripFailures(markers: readonly Marker[], stripWidth: number) {
+  const capacity = markerCapacity(stripWidth, true);
+  const folded = foldStepStrip(markers, capacity);
+  const visible = visibleOf(folded);
+  const kept = [
+    markers.find((item) => item.marker === "working") ??
+      markers.find((item) => ACTIVE_MARKERS.has(item.marker)),
+    markers.find((item) => item.owned),
+    markers.at(-1),
+  ];
+  return [
+    foldedWidth(folded) > capacity && "overflow",
+    stepCount(folded) !== markers.length && "step count",
+    visible.some(
+      (item, index) => index > 0 && markers.indexOf(item) < markers.indexOf(visible[index - 1]!),
+    ) && "order",
+    kept.some((item) => !visible.includes(item!)) && "drops the current step, owner or ending",
+  ]
+    .filter((found): found is string => Boolean(found))
+    .map((found) => `${stripWidth} px: ${found}`);
+}
+
+const shapeOf = (folded: Folded) =>
+  folded.map((part) =>
+    "marker" in part ? part.marker : `+${part.count}${part.active ? " active" : ""}`,
+  );
+
+it.each(
+  (Object.keys(NEAR_LIMIT_FLOWS) as (keyof typeof NEAR_LIMIT_FLOWS)[]).flatMap((pattern) =>
+    [224, 280, 300].map((width) => [pattern, width] as const),
+  ),
+)(
+  "a 500-step Flow of %s at a %i px strip keeps its current step, owner and ending in order within the width",
+  (pattern, width) => {
+    // Arrange
+    const markers = nearLimitFlow(pattern);
+
+    // Act
+    const failures = stripFailures(markers, width);
+
+    // Assert
+    expect(failures).toEqual([]);
+  },
+);
+
+it("dragging a 500-step strip through every width keeps each guarantee and matches a fresh fold", () => {
+  // Arrange
+  const markers = nearLimitFlow("many attention steps");
+  const widths = Array.from({ length: 257 }, (_, index) => 480 - index);
+  const checked = [224, 280, 300, 480];
+
+  // Act
+  const failures = [...widths, ...widths.toReversed()].flatMap((width) =>
+    stripFailures(markers, width),
+  );
+  const dragged = checked.map((width) =>
+    shapeOf(foldStepStrip(markers, markerCapacity(width, true))),
+  );
+  const fresh = checked.map((width, index) =>
+    shapeOf(
+      foldStepStrip(
+        nearLimitFlow("many attention steps", `fresh${index}-`),
+        markerCapacity(width, true),
+      ),
+    ),
+  );
+
+  // Assert
+  expect(failures).toEqual([]);
+  expect(dragged).toEqual(fresh);
+});
+
+it("a live update with the same step shape folds the same way and shows that update's own steps", () => {
+  // Arrange
+  const markers = nearLimitFlow("mixed states");
+  const update = structuredClone(markers);
+  const first = foldStepStrip(markers, 194);
+
+  // Act
+  const updated = foldStepStrip(update, 194);
+
+  // Assert
+  expect(updated).toEqual(first);
+  expect(visibleOf(updated).every((item) => update.includes(item))).toBe(true);
+});

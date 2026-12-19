@@ -36,7 +36,7 @@ export function StepStrip({
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const measure = () => setCapacity(node.getBoundingClientRect().width);
+    const measure = () => setCapacity(Math.floor(node.getBoundingClientRect().width));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
