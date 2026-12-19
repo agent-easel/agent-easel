@@ -52,6 +52,7 @@ test(
     await screen
       .getByPlaceholder("https://factory.tail.example:4312")
       .fill(await pairingHost.newPastedCode());
+    if (platform === "ios") await screen.getByRole("textbox").press("Enter");
     await screen.getByText("Continue").tap();
     await expect(screen.getByText(WAITING)).toBeVisible();
 

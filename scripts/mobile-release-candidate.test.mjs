@@ -522,31 +522,32 @@ for (const platform of ["ios", "android"]) {
     const job = phone.jobs[platform];
 
     // Act
-    const lastPassingStep = job.steps.filter((step) => !step.if?.includes("failure()")).at(-1);
+    const result = phone.jobs.result;
 
     // Assert
-    assert.deepEqual(
-      [
-        phone.on.workflow_call.inputs[platform].type,
-        phone.on.workflow_call.inputs[platform].default,
-      ],
-      ["boolean", true],
-    );
-    assert.equal(phone.on.workflow_call.inputs[platform].required, false);
+    const input = phone.on.workflow_call.inputs[platform];
+    assert.deepEqual([input.type, input.default, input.required], ["boolean", true, false]);
     assert.equal(
       phone.on.workflow_call.outputs[`${platform}-passed`].value,
-      `\${{ jobs.${platform}.outputs.passed }}`,
+      `\${{ jobs.result.outputs.${platform}-passed }}`,
     );
-    assert.equal(job.if, `inputs.${platform}`);
-    assert.equal(job.outputs.passed, "${{ steps.passed.outputs.passed }}");
-    assert.equal(lastPassingStep.id, "passed");
+    assert.equal(job.if, `inputs.${platform} && !inputs.warm-cache`);
+    assert.deepEqual(result.needs, ["ios", "android"]);
+    assert.equal(
+      result.outputs[`${platform}-passed`],
+      `\${{ needs.${platform}.result == 'success' && 'true' || '' }}`,
+    );
   });
 }
 
-await test("the PR caller keeps two-platform phone journeys by leaving the defaults alone", () => {
+await test("the PR caller runs exactly the phone platforms selected for this diff", () => {
   // Act
   const { jobs } = workflow("ui-journeys.yml");
 
   // Assert
-  assert.deepEqual(jobs.phone.with, { sha: "${{ github.sha }}" });
+  assert.deepEqual(jobs.phone.with, {
+    sha: "${{ github.sha }}",
+    ios: "${{ needs.select.outputs.ios == 'true' }}",
+    android: "${{ needs.select.outputs.android == 'true' }}",
+  });
 });

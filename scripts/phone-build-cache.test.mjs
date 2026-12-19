@@ -5,16 +5,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { simulatorCacheKey } from "./ios-simulator-cache.mjs";
+import { phoneCacheKey } from "./phone-build-cache.mjs";
 
 const workflowPath = ".github/workflows/phone-journeys.yml";
 const workflow = readFileSync(new URL(`../${workflowPath}`, import.meta.url), "utf8");
+const warmPath = ".github/workflows/warm-phone-builds.yml";
+const warmWorkflow = readFileSync(new URL(`../${warmPath}`, import.meta.url), "utf8");
 const phone = parse(workflow);
 const steps = phone.jobs["ios-build"].steps;
+const androidSteps = phone.jobs["android-build"].steps;
 const app = steps.find((step) => step.id === "app");
 
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), "ios simulator-"));
+  const dir = mkdtempSync(join(tmpdir(), "phone build-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const write = (path, data, mode) => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -23,14 +26,15 @@ function fixture(t) {
   return { dir, write };
 }
 
-function checkout(t) {
+function checkout(t, platform = "ios") {
   const { dir, write } = fixture(t);
   const git = (...args) => execFileSync("git", args, { cwd: dir });
   git("init", "--quiet");
   write(workflowPath, workflow);
+  write(warmPath, warmWorkflow);
   const key = (toolchain = { xcode: "27" }) => {
     git("add", "-A");
-    return simulatorCacheKey(dir, toolchain);
+    return phoneCacheKey(dir, platform, toolchain);
   };
   return { dir, write, key };
 }
@@ -74,7 +78,7 @@ for (const input of [
   ".node-version",
   ".npmrc",
   "tsconfig.base.json",
-  "scripts/ios-simulator-cache.mjs",
+  "scripts/phone-build-cache.mjs",
 ]) {
   await test(`a change to ${input} invalidates the iOS archive`, (t) => {
     // Arrange
@@ -111,24 +115,71 @@ await test("the key includes paths, build settings and the active toolchain", (t
   assert.equal(new Set([before, upgraded, reconfigured, renamed]).size, 4);
 });
 
-await test("only the exact simulator key is restored, and release validation and forks cannot publish", () => {
+for (const platform of ["ios", "android"]) {
+  await test(`only the exact ${platform} key is restored, and release validation and forks cannot publish`, () => {
+    // Arrange
+    const steps = phone.jobs[`${platform}-build`].steps;
+    // Act
+    const signature = steps.find((step) => step.id === "signature");
+    const restore = steps.find((step) => step.id === "restore");
+    const save = steps.find((step) => step.uses?.startsWith("actions/cache/save@"));
+
+    // Assert
+    assert.deepEqual(parse(warmWorkflow).on.push.branches, ["main"]);
+    assert.equal(
+      signature.if,
+      "github.event_name == 'pull_request' || github.event_name == 'push'",
+    );
+    assert.equal(restore.if, "steps.signature.outputs.key");
+    assert.deepEqual(restore.with, {
+      key: "${{ steps.signature.outputs.key }}",
+      path: "${{ runner.temp }}/${{ env.APP_FILE }}",
+    });
+    assert.deepEqual(save.with, restore.with);
+    assert.match(
+      save.if,
+      /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/,
+    );
+    assert.match(save.if, /steps\.app\.outputs\.built == 'true' && steps\.signature\.outputs\.key/);
+    assert.match(
+      steps.find((step) => step.id === "app").env.EXACT_HIT,
+      /steps\.restore\.outputs\.cache-hit == 'true'/,
+    );
+  });
+}
+
+await test("the APK tracks shared, native, signing and tool inputs, and ignores iOS and tests", (t) => {
+  // Arrange
+  const { key, write } = checkout(t, "android");
+  const baseline = key({ java: "17" });
+  write("apps/mobile/ios/Simulator.entitlements", "ios");
+  write("apps/mobile/Modules/DeviceAccess/ios/ConnectionStore.swift", "ios");
+  write("apps/mobile/Modules/DeviceAccess/Package.swift", "ios");
+  write("tests/mobile-connect.e2e.ts", "test");
+  write("apps/mobile/test/App.test.tsx", "test");
+
   // Act
-  const signature = steps.find((step) => step.id === "signature");
-  const restore = steps.find((step) => step.id === "restore");
-  const save = steps.find((step) => step.uses?.startsWith("actions/cache/save@"));
+  const unchanged = key({ java: "17" });
+  const changed = [
+    "apps/mobile/android/app/debug.keystore",
+    "apps/mobile/android/gradle/wrapper/gradle-wrapper.properties",
+    "apps/mobile/Modules/DeviceAccess/android/build.gradle",
+    "apps/mobile/android/app/src/main/AndroidManifest.xml",
+    "apps/mobile/src/App.tsx",
+    "packages/contracts/src/index.ts",
+    "packages/domain-validation/src/index.ts",
+    "pnpm-lock.yaml",
+    "patches/nitro-ui-navigation@0.4.0.patch",
+    "apps/mobile/scripts/verify-android-apk.sh",
+  ].map((file) => {
+    write(file, "input");
+    return key({ java: "17" });
+  });
+  const upgraded = key({ java: "21" });
 
   // Assert
-  assert.deepEqual(phone.on.push.branches, ["main"]);
-  assert.equal(signature.if, "github.event_name == 'pull_request' || github.event_name == 'push'");
-  assert.equal(restore.if, "steps.signature.outputs.key");
-  assert.deepEqual(restore.with, {
-    key: "${{ steps.signature.outputs.key }}",
-    path: "${{ runner.temp }}/NitroUI.app.tar.gz",
-  });
-  assert.deepEqual(save.with, restore.with);
-  assert.match(save.if, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-  assert.match(save.if, /steps\.app\.outputs\.built == 'true' && steps\.signature\.outputs\.key/);
-  assert.match(app.env.EXACT_HIT, /steps\.restore\.outputs\.cache-hit == 'true'/);
+  assert.equal(unchanged, baseline);
+  assert.equal(new Set([baseline, ...changed, upgraded]).size, changed.length + 2);
 });
 
 function simulatorJob(t) {
@@ -221,6 +272,73 @@ await test("a freshly built archive must also have a valid resource signature", 
 
   // Act
   const result = run(false);
+
+  // Assert
+  assert.notEqual(result.status, 0);
+  assert.equal(result.output, "");
+});
+
+function emulatorJob(t, cached, fresh = "verified", exact = true) {
+  const { dir, write } = fixture(t);
+  const step = androidSteps.find((item) => item.id === "app");
+  const file = phone.jobs["android-build"].env.APP_FILE;
+  const apk = "apps/mobile/android/app/build/outputs/apk/release/app-release.apk";
+  if (cached !== undefined) write(file, cached);
+  write(apk, fresh);
+  write("output", "");
+  write("apps/mobile/scripts/verify-android-apk.sh", 'test "$(cat "$1")" = verified\n');
+  write("cmdline-tools/latest/bin/sdkmanager", "#!/bin/sh\necho sdkmanager\n", 0o755);
+  write("pnpm", '#!/bin/sh\necho "$*"\n', 0o755);
+  const result = spawnSync("bash", ["-e", "-c", step.run], {
+    cwd: dir,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${dir}:${process.env.PATH}`,
+      ANDROID_HOME: dir,
+      RUNNER_TEMP: dir,
+      APP_FILE: file,
+      GITHUB_OUTPUT: join(dir, "output"),
+      EXACT_HIT: String(exact),
+    },
+  });
+  return {
+    ...result,
+    output: readFileSync(join(dir, "output"), "utf8"),
+    apk: readFileSync(join(dir, file), "utf8"),
+  };
+}
+
+await test("an exact validated APK hit skips the NDK installation and Gradle", (t) => {
+  // Act
+  const result = emulatorJob(t, "verified");
+
+  // Assert
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /sdkmanager|build:android/);
+  assert.equal(result.output, "");
+});
+
+for (const [scenario, cached, exact] of [
+  ["corrupt APK", "damaged", true],
+  ["missing APK", undefined, true],
+  ["partial key match", "verified", false],
+]) {
+  await test(`Android rebuilds on a ${scenario} and verifies the x86_64 APK`, (t) => {
+    // Act
+    const result = emulatorJob(t, cached, "verified", exact);
+
+    // Assert
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /build:android --abi x86_64/);
+    assert.equal(result.apk, "verified");
+    assert.equal(result.output, "built=true\n");
+  });
+}
+
+await test("an invalid fresh APK fails the job before publishing", (t) => {
+  // Act
+  const result = emulatorJob(t, "damaged", "bad signature");
 
   // Assert
   assert.notEqual(result.status, 0);

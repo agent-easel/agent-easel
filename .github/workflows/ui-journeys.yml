@@ -18,6 +18,8 @@ jobs:
     outputs:
       run: ${{ steps.select.outputs.run }}
       phone: ${{ steps.select.outputs.phone }}
+      ios: ${{ steps.select.outputs.ios }}
+      android: ${{ steps.select.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +73,8 @@ jobs:
     uses: ./.github/workflows/phone-journeys.yml
     with:
       sha: ${{ github.sha }}
+      ios: ${{ needs.select.outputs.ios == 'true' }}
+      android: ${{ needs.select.outputs.android == 'true' }}
 
   result:
     name: Controlled UI journeys

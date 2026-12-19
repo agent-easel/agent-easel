@@ -16,8 +16,6 @@ const SIMULATOR = "SIM-UNDER-TEST";
 const phoneJourneysWorkflow = () =>
   parse(readFileSync(join(root, ".github/workflows/phone-journeys.yml"), "utf8"));
 
-const iosSteps = () => phoneJourneysWorkflow().jobs.ios.steps;
-
 function recordingXcrunOnPath(t) {
   const dir = mkdtempSync(join(tmpdir(), "phone gallery-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -49,19 +47,16 @@ function photoAsPhoneDetailHostWritesIt(dir) {
   return path;
 }
 
-function runGalleryStepAndReadExportedEnv(xcrun) {
-  const step = iosSteps().find(
-    (candidate) => candidate.name === "Put the New Run photo in the iOS gallery",
-  );
-  assert.ok(step, "the iOS job has a step that puts the New Run photo in the gallery");
+function runGalleryStepAndReadExportedEnv(xcrun, importPhoto = true) {
   const githubEnv = join(xcrun.dir, "github-env");
   writeFileSync(githubEnv, "");
-  const result = spawnSync("bash", ["-e", "-c", step.run], {
+  const result = spawnSync("bash", ["scripts/phone-ios-stage.sh"], {
     cwd: root,
     encoding: "utf8",
     env: {
       ...process.env,
       PATH: xcrun.path,
+      IMPORT_PHOTO: String(importPhoto),
       E2E_IOS_DEVICE: SIMULATOR,
       GITHUB_ENV: githubEnv,
       RUNNER_TEMP: xcrun.dir,
@@ -88,24 +83,23 @@ await test("the iOS journey reuses the photo the job put in its simulator's gall
 
   // Assert
   assert.deepEqual(
-    xcrun.calls(),
+    xcrun.calls().filter((call) => call.startsWith("simctl addmedia")),
     [`simctl addmedia ${SIMULATOR} ${photo}`],
     "only the job's step imported the expected photo",
   );
 });
 
-await test("the gallery step runs between the simulator boot and the iOS journeys", () => {
+await test("shards without New Run install the app without importing media", (t) => {
   // Arrange
-  const names = iosSteps().map((step) => step.name);
+  const xcrun = recordingXcrunOnPath(t);
 
   // Act
-  const boot = names.indexOf("Boot the iPhone 17 Pro simulator");
-  const gallery = names.indexOf("Put the New Run photo in the iOS gallery");
+  const exported = runGalleryStepAndReadExportedEnv(xcrun, false);
 
   // Assert
-  assert.ok(boot >= 0, "the ios job boots the iPhone 17 Pro simulator");
-  assert.ok(gallery > boot);
-  assert.ok(gallery < names.indexOf("Check phone journeys on iOS"));
+  assert.deepEqual(exported, {});
+  assert.equal(xcrun.calls().length, 1);
+  assert.match(xcrun.calls()[0], /^simctl install SIM-UNDER-TEST /);
 });
 
 await test("the iOS build stays on xcode-27 without booting a simulator and the iOS journeys run on macos-26", () => {
@@ -123,12 +117,12 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
 
   // Assert
   assert.ok(buildJob, "phone-journeys.yml defines an ios-build job");
-  assert.equal(buildJob.if, "inputs.ios || github.event_name == 'push'");
+  assert.equal(buildJob.if, "inputs.ios");
   assert.equal(buildJob["runs-on"], "xcode-27");
   assert.doesNotMatch(buildCommands, /\bsimctl\b/);
   assert.match(buildCommands, /COPYFILE_DISABLE=1 tar -czf/);
   assert.equal(uploadStep?.id, "upload");
-  assert.equal(uploadStep.if, "inputs.ios");
+  assert.equal(uploadStep.if, "${{ !inputs.warm-cache }}");
   assert.equal(buildJob.outputs?.["artifact-id"], "${{ steps.upload.outputs.artifact-id }}");
 
   assert.equal(runJob.needs, "ios-build");
@@ -144,7 +138,11 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   const prepareIndex = runStepNames.indexOf("Prepare the iOS automation runner");
   const warmupIndex = runStepNames.indexOf("Warm up the iOS simulator app");
   const journeysIndex = runStepNames.indexOf("Check phone journeys on iOS");
-  assert.ok(prepareIndex > runStepNames.indexOf("Put the New Run photo in the iOS gallery"));
+  const booted = runStepNames.indexOf("Wait for simulator boot");
+  const install = runJob.steps.findIndex((step) => step.run === "pnpm install --frozen-lockfile");
+  assert.ok(runJob.steps.indexOf(bootStep) < install && install < booted);
+  assert.ok(prepareIndex > booted);
+  assert.match(runJob.steps[booted].run, /simctl bootstatus/);
   assert.ok(warmupIndex > prepareIndex, "the simulator warm-up runs after runner preparation");
   assert.ok(warmupIndex < journeysIndex, "the simulator warm-up runs before the iOS journeys");
 });
@@ -153,9 +151,10 @@ async function importsWhenCiExported(t, describeExport) {
   const xcrun = recordingXcrunOnPath(t);
   const photo = photoAsPhoneDetailHostWritesIt(xcrun.dir);
   const { E2E_IOS_GALLERY_PHOTO: exported } = runGalleryStepAndReadExportedEnv(xcrun);
+  const before = xcrun.calls().length;
   withEnv(t, { PATH: xcrun.path, E2E_IOS_GALLERY_PHOTO: describeExport(exported) });
   await putPhotoInPhoneGallery("ios", SIMULATOR, photo);
-  return { calls: xcrun.calls(), photo };
+  return { calls: xcrun.calls().slice(before), photo };
 }
 
 await test("the iOS journey imports the photo when the job put it in another simulator", async (t) => {
@@ -166,7 +165,7 @@ await test("the iOS journey imports the photo when the job put it in another sim
   const { calls, photo } = await importsWhenCiExported(t, otherSimulator);
 
   // Assert
-  assert.deepEqual(calls.slice(1), [`simctl addmedia ${SIMULATOR} ${photo}`]);
+  assert.deepEqual(calls, [`simctl addmedia ${SIMULATOR} ${photo}`]);
 });
 
 await test("the iOS journey imports the photo when the job put another photo in its simulator", async (t) => {
@@ -177,7 +176,7 @@ await test("the iOS journey imports the photo when the job put another photo in 
   const { calls, photo } = await importsWhenCiExported(t, otherPhoto);
 
   // Assert
-  assert.deepEqual(calls.slice(1), [`simctl addmedia ${SIMULATOR} ${photo}`]);
+  assert.deepEqual(calls, [`simctl addmedia ${SIMULATOR} ${photo}`]);
 });
 
 await test("the iOS journey imports the photo when no job put it in the gallery", async (t) => {
@@ -188,7 +187,7 @@ await test("the iOS journey imports the photo when no job put it in the gallery"
   const { calls, photo } = await importsWhenCiExported(t, nothingExported);
 
   // Assert
-  assert.deepEqual(calls.slice(1), [`simctl addmedia ${SIMULATOR} ${photo}`]);
+  assert.deepEqual(calls, [`simctl addmedia ${SIMULATOR} ${photo}`]);
 });
 
 function fakeLocator(visible) {

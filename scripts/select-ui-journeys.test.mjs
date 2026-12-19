@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   selectAffectedJourneys,
-  shouldRunPhoneJourneys,
+  phonePlatforms,
   shouldRunUiJourneys,
 } from "./select-ui-journeys.mjs";
 
@@ -239,7 +239,7 @@ await test("phone app changes skip the desktop journeys", () => {
 });
 
 for (const path of [
-  "apps/mobile/android/app/src/main/res/values/splash.xml",
+  "scripts/phone-journeys.mjs",
   "patches/nitro-ui-navigation@0.3.0.patch",
   "tests/support/phone-detail-host.ts",
   "tests/support/phone-fixture.ts",
@@ -250,11 +250,57 @@ for (const path of [
 ]) {
   await test(`phone app change ${path} runs the phone journeys`, () => {
     // Act
-    const run = shouldRunPhoneJourneys([path]);
+    const run = phonePlatforms([path]);
 
     // Assert
-    assert.equal(run, true);
+    assert.deepEqual(run, { ios: true, android: true });
     assert.equal(shouldRunUiJourneys([path]), false);
+  });
+}
+
+for (const path of [
+  "apps/mobile/ios/NitroUI/AppDelegate.swift",
+  "apps/mobile/Modules/DeviceAccess/ios/ConnectionStore.swift",
+  "apps/mobile/Modules/PlatformChrome/Package.swift",
+  "apps/mobile/scripts/build-ios-simulator.sh",
+  "scripts/phone-ios-stage.sh",
+]) {
+  await test(`${path} runs iOS alone`, () => {
+    // Act
+    const platforms = phonePlatforms([path, "docs/release.md"]);
+
+    // Assert
+    assert.deepEqual(platforms, { ios: true, android: false });
+  });
+}
+
+for (const path of [
+  "apps/mobile/android/app/src/main/res/values/splash.xml",
+  "apps/mobile/Modules/DeviceAccess/android/build.gradle",
+  "apps/mobile/scripts/verify-android-apk.sh",
+]) {
+  await test(`${path} runs Android alone`, () => {
+    // Act
+    const platforms = phonePlatforms([path, "apps/desktop/src/main.ts"]);
+
+    // Assert
+    assert.deepEqual(platforms, { ios: false, android: true });
+  });
+}
+
+for (const paths of [
+  [],
+  ["apps/mobile/android/app/build.gradle.kts", "apps/mobile/ios/Simulator.entitlements"],
+  ["apps/mobile/android/app/build.gradle.kts", "tests/mobile-new.e2e.ts"],
+  ["apps/mobile/Modules/NewModule/src/specs/Device.nitro.ts"],
+  ["apps/mobile/something-new"],
+]) {
+  await test(`mixed or ambiguous changes ${JSON.stringify(paths)} run both platforms`, () => {
+    // Act
+    const platforms = phonePlatforms(paths);
+
+    // Assert
+    assert.deepEqual(platforms, { ios: true, android: true });
   });
 }
 
@@ -274,10 +320,10 @@ await test("desktop and documentation changes skip the phone journeys", () => {
   const paths = ["apps/frontend/src/main.tsx", "apps/backend/src/server.ts", "docs/testing.md"];
 
   // Act
-  const run = shouldRunPhoneJourneys(paths);
+  const run = phonePlatforms(paths);
 
   // Assert
-  assert.equal(run, false);
+  assert.deepEqual(run, { ios: false, android: false });
 });
 
 for (const path of [
@@ -287,15 +333,15 @@ for (const path of [
   "tests/support/fixture/remote-access.ts",
   "package.json",
   "pnpm-lock.yaml",
-  "scripts/ios-simulator-cache.mjs",
+  "scripts/phone-build-cache.mjs",
   ".github/workflows/phone-journeys.yml",
 ]) {
   await test(`shared input ${path} runs the phone journeys`, () => {
     // Act
-    const run = shouldRunPhoneJourneys([path]);
+    const run = phonePlatforms([path]);
 
     // Assert
-    assert.equal(run, true);
+    assert.deepEqual(run, { ios: true, android: true });
   });
 }
 
