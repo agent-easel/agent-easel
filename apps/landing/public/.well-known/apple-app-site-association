@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["F83XY5TCSS.app.agenteasel.desktop"],
+        "components": [{ "/": "/open" }]
+      }
+    ]
+  }
+}

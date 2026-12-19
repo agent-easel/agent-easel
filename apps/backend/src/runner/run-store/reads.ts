@@ -33,7 +33,8 @@ export function openRunReads(database: RunnerDatabase) {
             input: string;
             entry_input: number;
             state: string;
-          }>`SELECT input,entry_input,state FROM subflow_invocations WHERE id=${invocationId}`,
+            number: number;
+          }>`SELECT input,entry_input,state,number FROM subflow_invocations WHERE id=${invocationId}`,
           ([row]) => row,
         ),
       ),

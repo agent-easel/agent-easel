@@ -160,7 +160,20 @@ function runTransitions(context: Context) {
   };
 }
 
-async function serialSubflowReview(context: Context, agentId: string, keyNamespace: string) {
+function serialReviewer(run: RunDetail) {
+  const panel = run.subflows?.find((item) => item.blockId === "panel")?.defaultInvocation;
+  const checks = panel?.blocks.find((block) => block.templateBlockId === "checks");
+  return run.subflows
+    ?.find((item) => item.blockId === checks?.blockId)
+    ?.defaultInvocation?.blocks.find((block) => block.templateBlockId === "reviewer");
+}
+
+async function serialSubflowReview(
+  context: Context,
+  agentId: string,
+  keyNamespace: string,
+  repeatedPlacement = false,
+) {
   const { factory } = context;
   const leaf = await saveFlow(factory, "UI · Review checks", {
     flowInput: flowInput("reviewer"),
@@ -190,11 +203,19 @@ async function serialSubflowReview(context: Context, agentId: string, keyNamespa
     finish: { position: { x: 1350, y: 100 }, endings: [ending("approved", "Approved")] },
   });
   const flow = await saveFlow(factory, "UI · Serial reviews and notes", {
-    flowInput: flowInput("worker", "second", "notes"),
+    flowInput: flowInput(
+      "worker",
+      "second",
+      "notes",
+      ...(repeatedPlacement ? ["panel-other"] : []),
+    ),
     blocks: [
       agentBlock("worker", "First change", agentId, { x: 310, y: 100 }),
       agentBlock("second", "Second change", agentId, { x: 310, y: 360 }),
       subflowBlock("panel", "Review panel", panel, { x: 630, y: 100 }),
+      ...(repeatedPlacement
+        ? [subflowBlock("panel-other", "Other review panel", panel, { x: 630, y: 2100 })]
+        : []),
       agentBlock(
         "notes",
         "Release notes",
@@ -227,10 +248,13 @@ async function serialSubflowReview(context: Context, agentId: string, keyNamespa
   const second = await blockWorkerLaunched(context, started.id, "second");
   await blockWorkerLaunched(context, started.id, "notes");
   await resultReported(context, first, { exit: "review", message: "First search change." });
-  const active = await observeFor("observe first nested reviewer", context, started.id, (run) =>
-    run.blocks.some((block) => block.templateBlockId === "reviewer" && block.executionId),
+  const active = await observeFor(
+    "observe first nested reviewer",
+    context,
+    started.id,
+    (run) => !!serialReviewer(run)?.executionId,
   );
-  const leafBlock = active.blocks.find((block) => block.templateBlockId === "reviewer")!;
+  const leafBlock = serialReviewer(active)!;
   const reviewer = workerHandle(context, active, leafBlock.blockId);
   await resultReported(context, second, { exit: "review", message: "Second search change." });
   await resultReported(context, reviewer, { exit: "Recheck", message: "Review again." });
@@ -848,6 +872,10 @@ export async function scenariosFixture(host: Host) {
   /** The fixture's scenario copy, prepared on a journey's first request. */
   const refreshPrepared = scenarioCopy("UI worker · ", "ui-worker", [
     [
+      "run-link-placements",
+      (keyNamespace) => serialSubflowReview(context, world.agents.worker, keyNamespace, true),
+    ],
+    [
       "subflow-serial",
       (keyNamespace) => serialSubflowReview(context, world.agents.worker, keyNamespace),
     ],
@@ -981,6 +1009,42 @@ export async function scenariosFixture(host: Host) {
 
   return {
     actions: {
+      async repeatRun({ id }: { id: string }) {
+        const run = requireSuccess(await factory.getRun(id));
+        const started = requireSuccess(
+          await factory.startRun(
+            await demoStart(context, run.flowId, `repeat-${id}`, run.title, run.input, undefined, {
+              titlePrefix: "",
+              keyNamespace: `ui-repeat:${attempt}:`,
+            }),
+          ),
+        );
+        await observeFor("repeat Run nested worker", context, started.id, (detail) =>
+          detail.blocks.some(
+            (block) => block.templateBlockId === "reviewer" && !!block.executionId,
+          ),
+        );
+        return { id: started.id };
+      },
+      async workerReference({
+        id,
+        blockId,
+        invocationId,
+      }: {
+        id: string;
+        blockId: string;
+        invocationId?: string;
+      }) {
+        const run = requireSuccess(await factory.getRun(id));
+        if (invocationId) {
+          const evidence = requireSuccess(await factory.getSubflowInvocation(id, invocationId));
+          return {
+            blockId: workerHandle(context, { ...run, blocks: evidence.invocation.blocks }, blockId)
+              .blockId,
+          };
+        }
+        return { blockId: workerHandle(context, run, blockId).blockId };
+      },
       /** Prepares only the requested scenario in this attempt's authorization context. */
       prepare({ key }: { key: string }) {
         const result = preparing.then(async () => {

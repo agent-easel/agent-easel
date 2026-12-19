@@ -1,4 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
+import { SUBFLOW_EXPANDED_BLOCKS_LIMIT } from "@agent-easel/contracts";
 import type {
   AgentDefinition,
   AgentExecutionSettingsStatus,
@@ -8,6 +9,7 @@ import type {
 } from "@agent-easel/contracts";
 import { CANVAS_COORD_MAX, CANVAS_COORD_MIN } from "@agent-easel/domain-validation";
 import { agentSettingsStatus } from "./agents.ts";
+import { MCP_FLOW_BLOCK_ID_LIMIT } from "./mcp-argument-limits.ts";
 
 /** The definition operations Studio's API uses; authoring tools call nothing else. */
 export type AuthoringOperations = Pick<
@@ -334,10 +336,27 @@ export const authoringTools: Tool[] = [
   },
   {
     name: "factory_get_flow",
-    description: "Read one Flow's current revision, graph, workspace and readiness.",
+    description:
+      "Read one Flow's current revision, graph, workspace and readiness. To inspect saved Blocks and obtain their link {url, label, target}, pass placementPath: [] for root Blocks, or ordered Subflow Block ids from this root for one exact nested placement. Bulk blockInspection lists all saved Blocks but conservatively bounds repeated link generation: linkCoverage reports total candidate Blocks, returned/omitted link counts, emitted bytes, budgetBytes, truncated and selectedBlockId. If a Block has no bulk link, call this tool again with the same flowId and placementPath plus its exact blockId. Selected inspection returns only that Block with its complete link under the existing per-link limit, independently of the bulk budget (budgetBytes null); a missing id returns an empty blocks list. blockId without placementPath selects a root Block. The original Flow fields and root link remain unchanged. Omit both optional fields for the usual definition response. Unresolved or inaccessible placements have no blockInspection. Present link.label as a Markdown link to link.url unchanged; these links only select and reveal a Block in Studio.",
     inputSchema: {
       type: "object",
-      properties: { flowId },
+      properties: {
+        flowId,
+        blockId: {
+          type: "string",
+          minLength: 1,
+          maxLength: MCP_FLOW_BLOCK_ID_LIMIT,
+          description:
+            "Optional exact saved Block id in the inspected placement, up to 2048 UTF-16 code units. Selects only that Block and obtains its full link independently of the bulk metadata budget. Exact selection reserves bounded JSON-escaped headroom for this field; flowId and placementPath must still fit their original 2 MB argument budget. Other calls retain their existing limits. Omit placementPath to select a root Block; names are never resolved.",
+        },
+        placementPath: {
+          type: "array",
+          maxItems: SUBFLOW_EXPANDED_BLOCKS_LIMIT,
+          items: { type: "string", minLength: 1, maxLength: 2048 },
+          description:
+            "Ordered saved Subflow Block ids from this Flow; [] inspects root Blocks. Omit for a normal definition read.",
+        },
+      },
       required: ["flowId"],
       additionalProperties: false,
     },

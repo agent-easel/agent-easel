@@ -140,6 +140,7 @@ type PreviewBuild = {
   readonly dimensions: CanvasDimensions;
   readonly ancestors: Set<string>;
   readonly runCollapsed?: ReadonlySet<string> | undefined;
+  readonly collapsedPaths?: ReadonlySet<string> | undefined;
   readonly affected: ReadonlySet<string>;
   readonly arranged?: boolean | undefined;
   readonly revisions: Map<string, PreviewGeometry>;
@@ -203,7 +204,7 @@ function buildPreviewGeometry(
   const innerPreviews = new Map<string, SubflowPreview>();
   for (const innerBlock of innerGraph.blocks) {
     const key = placementKey(path, innerBlock.id);
-    if (runCollapsed?.has(key)) continue;
+    if (runCollapsed?.has(key) || build.collapsedPaths?.has(key)) continue;
     const nested = buildSubflowPreview(innerBlock, key, build);
     if (nested) innerPreviews.set(innerBlock.id, nested);
   }
@@ -277,6 +278,7 @@ export function computeSubflowPreviews({
   blocked,
   runCollapsed,
   arranged,
+  collapsedPaths,
 }: {
   readonly rootFlowId: string;
   readonly graph: CanvasGraph;
@@ -287,6 +289,7 @@ export function computeSubflowPreviews({
   readonly blocked: ReadonlyMap<string, SubflowCollapseReason>;
   readonly runCollapsed?: ReadonlySet<string>;
   readonly arranged?: boolean;
+  readonly collapsedPaths?: ReadonlySet<string>;
 }): ReadonlyMap<string, SubflowPreview> {
   const previews = new Map<string, SubflowPreview>();
   const affected = new Set<string>();
@@ -300,6 +303,7 @@ export function computeSubflowPreviews({
     dimensions,
     ancestors: new Set([rootFlowId]),
     runCollapsed,
+    collapsedPaths,
     affected,
     arranged,
     revisions: new Map(),
@@ -309,7 +313,7 @@ export function computeSubflowPreviews({
     if (block.kind !== "subflow") continue;
     if (collapsed.has(block.id) || blocked.has(block.id)) continue;
     const key = placementKey("", block.id);
-    if (runCollapsed?.has(key)) continue;
+    if (runCollapsed?.has(key) || collapsedPaths?.has(key)) continue;
     const preview = buildSubflowPreview(block, key, build);
     if (preview) previews.set(block.id, preview);
   }

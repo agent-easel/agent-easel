@@ -1014,6 +1014,14 @@ export const runOperations = {
     body: "json",
   }),
   getRun: operation<never, RunDetail>()({ method: "GET", path: "/api/runs/:id" }),
+  getRunBlockLocation: operation<
+    never,
+    { readonly blockId: string; readonly invocationId: string | null } | null
+  >()({
+    method: "GET",
+    path: "/api/runs/:runId/block-location",
+    query: ["blockId"],
+  }),
   listRuns: operation<never, readonly RunSummary[]>()({
     method: "GET",
     path: "/api/runs",

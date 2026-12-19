@@ -125,3 +125,49 @@ await test("the built hero images, desktop and phone, exist and match their PNG 
   assert.ok(phone.attributes && phone.png);
   assert.deepEqual(phone.attributes, phone.png);
 });
+
+await test("the published site carries the exact desktop association and a private, non-redirecting handoff page", (context) => {
+  // Arrange
+  const config = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+  // Act
+  const output = buildLanding(context, { FACTORY_SITE_URL: "" });
+  const association = JSON.parse(
+    readFileSync(join(output, ".well-known/apple-app-site-association"), "utf8"),
+  );
+  const handoff = readFileSync(join(output, "open"), "utf8");
+  const entitlements = readFileSync(
+    new URL("../../desktop/resources/entitlements.mac.plist", import.meta.url),
+    "utf8",
+  );
+  // Assert
+  assert.deepEqual(association, {
+    applinks: {
+      details: [
+        {
+          appIDs: ["F83XY5TCSS.app.agenteasel.desktop"],
+          components: [{ "/": "/open" }],
+        },
+      ],
+    },
+  });
+  assert.ok(entitlements.includes("<key>com.apple.developer.associated-domains</key>"));
+  assert.ok(entitlements.includes("<string>applinks:agenteasel.app</string>"));
+  assert.ok(handoff.includes("AgentEasel"));
+  assert.ok(handoff.includes('name="referrer" content="no-referrer"'));
+  assert.ok(!/<script\b|http-equiv=["']refresh/i.test(handoff));
+  assert.ok(!handoff.includes("agenteasel://"));
+  assert.deepEqual(
+    config.headers.find((header) => header.source === "/.well-known/apple-app-site-association")
+      .headers,
+    [{ key: "Content-Type", value: "application/json" }],
+  );
+  assert.ok(
+    config.headers.some(
+      (header) =>
+        header.source === "/open" &&
+        header.headers.some(
+          (value) => value.key === "Content-Type" && value.value.startsWith("text/html"),
+        ),
+    ),
+  );
+});

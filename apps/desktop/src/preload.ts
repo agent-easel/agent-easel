@@ -10,6 +10,15 @@ import {
   type FactoryDesktop,
 } from "@agent-easel/contracts/desktop-bridge";
 import { channels } from "./ipc.ts";
+import { routeDelivery } from "./route-delivery.ts";
+
+const routes = routeDelivery();
+let receivedActivation = false;
+let requestedRoute = false;
+ipcRenderer.on(channels.route, (_event: IpcRendererEvent, route: DesktopRoute) => {
+  receivedActivation = true;
+  routes.receive(route);
+});
 
 contextBridge.exposeInMainWorld("factoryDesktop", {
   getState: () => ipcRenderer.invoke(channels.getState),
@@ -51,14 +60,14 @@ contextBridge.exposeInMainWorld("factoryDesktop", {
     };
   },
   onRoute(listener) {
-    const handler = (_event: IpcRendererEvent, route: DesktopRoute) => listener(route);
-    ipcRenderer.on(channels.route, handler);
-    void ipcRenderer
-      .invoke(channels.takeRoute)
-      .then((route: DesktopRoute | null) => route && listener(route));
-    return () => {
-      ipcRenderer.removeListener(channels.route, handler);
-    };
+    const unsubscribe = routes.subscribe(listener);
+    if (!requestedRoute) {
+      requestedRoute = true;
+      void ipcRenderer.invoke(channels.takeRoute).then((route: DesktopRoute | null) => {
+        if (route && !receivedActivation) routes.receive(route);
+      });
+    }
+    return unsubscribe;
   },
   /**
    * contextBridge cannot pass a MessagePort: the port arrives here and is forwarded to the

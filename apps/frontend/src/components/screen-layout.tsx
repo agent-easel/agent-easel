@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { PageTopBar } from "./page.tsx";
+import { LinkWarning } from "./link-warning.tsx";
 
 /** Full-height workspace shared by the authoring and execution canvases. */
 export function CanvasLayout({ children }: { children: ReactNode }) {
@@ -12,6 +13,7 @@ export function ScreenLayout({ title, children }: { title: ReactNode; children: 
   return (
     <div className="flex min-h-full flex-col">
       <PageTopBar>{title}</PageTopBar>
+      <LinkWarning context={typeof title === "string" ? title : "Runs"} />
       {children}
     </div>
   );

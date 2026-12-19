@@ -60,6 +60,7 @@ import {
   type ApiTarget,
 } from "./protocol.ts";
 import { SettingsStore, type DesktopSettings, type RememberedServer } from "./settings-store.ts";
+import { definitionActivityRoute } from "./definition-links.ts";
 import { buildChannel, Updates } from "./updates.ts";
 import { WindowBoundsTracker } from "./window-bounds.ts";
 
@@ -100,6 +101,7 @@ let windowBounds = new WindowBoundsTracker(null);
 /** The window's page once it listens for routes; a route chosen before that waits in `pendingRoute`. */
 let routeReceiver: WebContents | null = null;
 let pendingRoute: DesktopRoute | null = null;
+let launchLink: string | null = null;
 /** The page a closed window showed; reopening the window returns to it. */
 let lastView = `${appOrigin}/`;
 /** The notification whose click launched this process, read before any window exists. */
@@ -203,7 +205,7 @@ function attentionSelection(): AttentionSelection | null {
 /** Replaces the subscription after a server, role, credential or backend change. */
 function followAttention() {
   // A route chosen for the previous selection never opens in the next one.
-  pendingRoute = null;
+  if (pendingRoute?.kind !== "link") pendingRoute = null;
   attentionHost = store.get().role === "server" ? attentionHostBase() : null;
   attentionSubscription.follow(attentionSelection());
 }
@@ -279,6 +281,16 @@ function openRoute(route: DesktopRoute | null) {
   if (!route) return;
   if (routeReceiver) routeReceiver.send(channels.route, route);
   else pendingRoute = route;
+}
+
+function activateLink(url: string) {
+  if (!started) {
+    launchLink = url;
+    pendingOpen = true;
+    return;
+  }
+  openWindow();
+  openRoute({ kind: "link", url });
 }
 
 /** A notification click focuses or opens the window, then routes to the Run's current state. */
@@ -711,6 +723,12 @@ function registerUi() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  app.on("continue-activity", (event, type, _userInfo, details) => {
+    const route = definitionActivityRoute(type, details);
+    if (!route) return;
+    event.preventDefault();
+    activateLink(route.url);
+  });
   app.on("second-instance", () => {
     if (started) openWindow();
     else pendingOpen = true;
@@ -843,6 +861,8 @@ async function start() {
   applyMenuBarIcon();
   refreshTray();
   started = true;
+  const externalLink = launchLink;
+  launchLink = null;
   const settings = store.get();
   // Launch at login starts in the background with the remembered role.
   const background =
@@ -851,6 +871,9 @@ async function start() {
     settings.role !== null &&
     app.getLoginItemSettings().wasOpenedAtLogin;
   if (!background) openWindow();
-  if (pendingActivate) void attention.dock(false).then(openRoute);
+  if (externalLink !== null) {
+    openWindow();
+    openRoute({ kind: "link", url: externalLink });
+  } else if (pendingActivate) void attention.dock(false).then(openRoute);
   if (store.problem) void dialog.showMessageBox({ type: "warning", message: store.problem });
 }

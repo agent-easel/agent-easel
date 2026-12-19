@@ -47,6 +47,7 @@ export default {
       { target: "zip", arch: ["arm64"] },
     ],
     category: "public.app-category.developer-tools",
+    extendInfo: { NSUserActivityTypes: ["NSUserActivityTypeBrowsingWeb"] },
     // macOS bundle version fields stay numeric; package/app and artifact versions carry Git identity.
     bundleVersion: factoryBuild.baseVersion,
     bundleShortVersion: factoryBuild.baseVersion,
@@ -55,8 +56,11 @@ export default {
     // Notarization requires the hardened runtime; ad-hoc developer packages cannot use it.
     hardenedRuntime: signed,
     gatekeeperAssess: false,
-    entitlements: "resources/entitlements.mac.plist",
-    entitlementsInherit: "resources/entitlements.mac.plist",
+    entitlements: signed
+      ? "resources/entitlements.mac.plist"
+      : "resources/entitlements.mac.inherit.plist",
+    entitlementsInherit: "resources/entitlements.mac.inherit.plist",
+    provisioningProfile: signed ? process.env.FACTORY_MAC_PROVISIONING_PROFILE : undefined,
     // Apple Silicon kills unsigned binaries, and fuse flipping voids Electron's linker
     // signature: developer packages are ad-hoc signed ("-"), which is not a release signature.
     identity: signed ? undefined : "-",

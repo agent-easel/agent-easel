@@ -177,6 +177,8 @@ export function hasWire(graph: FlowGraph, wire: FlowWire) {
 
 export const FINISH_SELECTION = Symbol("Finish block");
 export type CanvasBlockSelection = string | typeof FINISH_SELECTION;
+export const FLOW_INPUT = Symbol("Flow input");
+export type FlowCanvasSelection = CanvasBlockSelection | typeof FLOW_INPUT;
 
 export type WireTarget = Pick<FlowWire, "targetBlockId" | "targetEndingId">;
 

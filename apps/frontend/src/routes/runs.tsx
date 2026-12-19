@@ -2,6 +2,7 @@ import { invocationBlockPath, useRunSubflows } from "../run-subflows.ts";
 import { inspectedInvocationSummary } from "../components/run-subflow.tsx";
 import { T3LinksAvailable } from "../components/open-in-t3.tsx";
 import { CanvasLayout } from "../components/screen-layout.tsx";
+import { LinkWarning } from "../components/link-warning.tsx";
 import { RunConversationAction, RunConversationNotice } from "../components/run-conversation.tsx";
 import { RunInspector } from "../components/run-inspector.tsx";
 import { RunOriginMeta } from "../components/run-origin.tsx";
@@ -15,6 +16,7 @@ import {
   type RunDetail,
   type RunNavigationEntry,
   type SubflowInvocation,
+  type SubflowInvocationPath,
 } from "@agent-easel/contracts";
 import { ChevronRight, Ellipsis, Info, Moon, PanelRight, Unplug, Workflow } from "lucide-react";
 import { attentionPending, RunAttentionDetails } from "../components/run-attention.tsx";
@@ -137,6 +139,10 @@ type Inspected =
       readonly blockId: CanvasBlockSelection;
       readonly attention?: RunAttention;
       readonly routedAttentionId?: string;
+      readonly routedSelection?: {
+        readonly invocation?: SubflowInvocationPath | undefined;
+        readonly activation: string;
+      };
     }
   | "run-title"
   | null;
@@ -148,10 +154,11 @@ function useRoutedInspection(setInspected: (inspected: Inspected) => void) {
   });
   const routedBlock = useLocation({ select: ({ state }) => state.routedBlock ?? null });
   const routedAttentionId = useLocation({ select: ({ state }) => state.routedAttentionId });
+  const routedInvocation = useLocation({ select: ({ state }) => state.routedInvocation });
   const routedOverview = useLocation({ select: ({ state }) => state.routedOverview === true });
   const [appliedKey, setAppliedKey] = useState<string>();
   useEffect(() => {
-    if (routedKey !== undefined && routedOverview) openRunInspector();
+    if (routedKey !== undefined && routedOverview) openRunInspector(true);
   }, [routedKey, routedOverview]);
   if (routedKey !== undefined && routedKey !== appliedKey) {
     setAppliedKey(routedKey);
@@ -160,6 +167,7 @@ function useRoutedInspection(setInspected: (inspected: Inspected) => void) {
         ? null
         : {
             blockId: routedBlock,
+            routedSelection: { invocation: routedInvocation, activation: routedKey },
             ...(routedAttentionId && { routedAttentionId }),
           },
     );
@@ -179,6 +187,7 @@ export function RunScreen({ id }: { id: string }) {
   useOpenRunActions(navigationRun, run ?? undefined);
   return (
     <CanvasLayout>
+      {!run && <LinkWarning context="this Run" />}
       {run ? (
         <RunDetailView
           key={id}
@@ -252,6 +261,32 @@ function useNestedAttention({
   return { inspectAttention, navigationError };
 }
 
+function useRoutedCanvasSelection(
+  inspected: Inspected,
+  subflows: ReturnType<typeof useRunSubflows>,
+  revealPath: (path: string) => void,
+) {
+  const selected = inspected !== null && inspected !== "run-title" ? inspected.blockId : null;
+  const routedSelection = inspected !== "run-title" && inspected?.routedSelection;
+  const [appliedSelection, setAppliedSelection] = useState<string>();
+  if (
+    routedSelection &&
+    appliedSelection !== routedSelection.activation &&
+    typeof selected === "string"
+  ) {
+    setAppliedSelection(routedSelection.activation);
+    const evidence = routedSelection.invocation;
+    if (evidence) subflows.inspectPath(evidence);
+    const path = evidence
+      ? invocationBlockPath(evidence, selected)
+      : (subflows.byBlock.get(selected)?.path ?? selected);
+    if (path) revealPath(path);
+  }
+  useEffect(() => {
+    if (routedSelection) openRunInspector(true);
+  }, [routedSelection]);
+}
+
 function useRunCanvasInspection(
   run: RunDetail,
   inspected: Inspected,
@@ -264,6 +299,15 @@ function useRunCanvasInspection(
   const navigationRequestRef = useRef(0);
   const [reveal, setReveal] = useState<{ path: string; request: number } | null>(null);
   const inspectedSummary = inspectedInvocationSummary(subflows, selected);
+  const revealPath = (path: string) => {
+    setCollapsed(
+      (previous) =>
+        new Set([...previous].filter((entry) => entry !== path && !path.startsWith(`${entry}/`))),
+    );
+    setPause((current) => current + 1);
+    setReveal((previous) => ({ path, request: (previous?.request ?? 0) + 1 }));
+  };
+  useRoutedCanvasSelection(inspected, subflows, revealPath);
   const updateCollapsed = (path: string, closed: boolean) =>
     setCollapsed((previous) => {
       const next = new Set(previous);
@@ -294,14 +338,7 @@ function useRunCanvasInspection(
     subflows,
     navigationRequestRef,
     onInspect,
-    reveal: (path) => {
-      setCollapsed(
-        (previous) =>
-          new Set([...previous].filter((entry) => entry !== path && !path.startsWith(`${entry}/`))),
-      );
-      setPause((current) => current + 1);
-      setReveal((previous) => ({ path, request: (previous?.request ?? 0) + 1 }));
-    },
+    reveal: revealPath,
   });
   const routedAttentionId = inspected !== "run-title" && inspected?.routedAttentionId;
   const routedAttention = run.attention.find((item) => item.id === routedAttentionId);
@@ -386,6 +423,7 @@ function RunDetailView({
         freshness={freshness}
         inspectorOpen={inspectorOpen}
       />
+      <LinkWarning context={run.title} />
       {error && <ProblemCard density="compact" tone="error" title={error} />}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">

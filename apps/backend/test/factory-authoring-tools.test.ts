@@ -408,7 +408,10 @@ it("an MCP-created Flow with an eight-day Wait saves with Studio's readiness gap
     duration: { amount: 8, unit: "days" },
     position: { x: expect.any(Number), y: expect.any(Number) },
   });
-  expect(assertOk(await factory.getFlow(flow.id))).toStrictEqual(flow);
+  expect(flow).toStrictEqual({
+    ...assertOk(await factory.getFlow(flow.id)),
+    link: expect.objectContaining({ label: "Delayed review · Flow · Global" }),
+  });
 });
 
 it("an MCP-created Flow whose Condition rules ascend saves with Studio's readiness gap at the rule row and arranged positions", async (c) => {
@@ -467,7 +470,10 @@ it("an MCP-created Flow whose Condition rules ascend saves with Studio's readine
     otherwise: { id: "otherwise" },
     position: { x: expect.any(Number), y: expect.any(Number) },
   });
-  expect(assertOk(await factory.getFlow(flow.id))).toStrictEqual(flow);
+  expect(flow).toStrictEqual({
+    ...assertOk(await factory.getFlow(flow.id)),
+    link: expect.objectContaining({ label: "Escalating review · Flow · Global" }),
+  });
 });
 
 function revisitGraph(agentId: string, revisitInstruction: string) {
@@ -1009,7 +1015,13 @@ it("a previewed Flow Duplicate into the other clone commits a new Flow there wit
   const duplicate = toolReply(result);
   expect(duplicate.flow).toMatchObject({ name: "Release copy", projectId: second.id, revision: 1 });
   expect(duplicate.copies).toStrictEqual([
-    { sourceAgentId: releaser.id, agentId: expect.any(String) },
+    {
+      sourceAgentId: releaser.id,
+      agentId: expect.any(String),
+      link: expect.objectContaining({
+        target: expect.objectContaining({ kind: "agent", projectId: second.id }),
+      }),
+    },
   ]);
   expect(assertOk(await factory.listFlows())).toHaveLength(2);
 });
@@ -1188,6 +1200,7 @@ it("a compact Agent list gives each Agent's model and override Projects without 
       },
       overrideProjectIds: [],
       updatedAt: agent.updatedAt,
+      link: expect.objectContaining({ label: "Coder · Agent · Global" }),
     },
   ]);
 });
@@ -1239,6 +1252,7 @@ it("a compact Flow list names each block's Agent or Flow and drops the graph and
       issueCount: flow.readiness.issues.length,
       updatedAt: flow.updatedAt,
       blocks: [{ id: "code", kind: "agent", name: "Code", agentId: agent.id }],
+      link: flow.link,
     },
   ]);
 });

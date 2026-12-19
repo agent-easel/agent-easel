@@ -72,7 +72,11 @@ export function desktopBridgeScript({
   const menuListeners = new Set<Parameters<FactoryDesktop["onMenuCommand"]>[0]>();
   desktopWindow.__chooseMenuItem = (id) => menuListeners.forEach((listener) => listener(id));
   const routeListeners = new Set<Parameters<FactoryDesktop["onRoute"]>[0]>();
-  desktopWindow.__route = (route) => routeListeners.forEach((listener) => listener(route));
+  let pendingRoute: DesktopRoute | null = null;
+  desktopWindow.__route = (route) => {
+    if (routeListeners.size === 0) pendingRoute = route;
+    else routeListeners.forEach((listener) => listener(route));
+  };
   desktopWindow.__observePermission = (notificationPermission) => {
     state = { ...state, notificationPermission };
     publish();
@@ -136,7 +140,17 @@ export function desktopBridgeScript({
       menuListeners.add(listener),
       () => menuListeners.delete(listener)
     ),
-    onRoute: (listener) => (routeListeners.add(listener), () => routeListeners.delete(listener)),
+    onRoute: (listener) => {
+      routeListeners.add(listener);
+      if (pendingRoute) {
+        const route = pendingRoute;
+        pendingRoute = null;
+        listener(route);
+      }
+      return () => {
+        routeListeners.delete(listener);
+      };
+    },
     openLive: async (query, nonce) => {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       const socket = new WebSocket(scheme + "://" + location.host + "/api/live" + query);
