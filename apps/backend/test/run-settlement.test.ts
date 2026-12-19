@@ -293,6 +293,68 @@ it("manual Run settlement settles a newer completed turn without an ordinal afte
   ]);
 });
 
+function revealTurnAfterFirstRead(
+  threads: ControlledT3Threads,
+  threadId: string,
+  next: NonNullable<ReturnType<ControlledT3Threads["executionObservations"]["get"]>>,
+) {
+  const read = threads.readExecution.bind(threads);
+  let sawObservation = false;
+  threads.readExecution = (target, id) => {
+    if (!sawObservation && id === threadId) {
+      sawObservation = true;
+      const result = read(target, id);
+      threads.executionObservations.set(threadId, next);
+      return result;
+    }
+    return read(target, id);
+  };
+}
+
+it("automatic Run settlement records and settles a newer turn first seen during the final settlement read", async (c) => {
+  // Arrange
+  const setup = await prepared(c, handoffFlow);
+  const atWork = await workerAtWork(setup.world, setup.input);
+  const worker = await resultReported(setup.world, atWork);
+  const second = await resultReleasedToSecondWorker(setup.world, worker);
+  await setup.f.reconcileRuns();
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  await resultReported(setup.world, second);
+  const prior = setup.t3.threads.executionObservations.get(worker.threadId)!;
+  revealTurnAfterFirstRead(setup.t3.threads, worker.threadId, {
+    ...prior,
+    activeRunId: null,
+    latestRunId: "unseen-during-observation",
+    recentRuns: [
+      { runId: worker.executionId, status: "completed", ordinal: 1 },
+      { runId: "unseen-during-observation", status: "completed" },
+    ],
+  });
+  setup.t3.threads.answerDelegatedWait(
+    worker.threadId,
+    "unseen-during-observation",
+    "settled",
+    "completed",
+  );
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
+  expect(
+    setup.t3.threads.settlements.filter((entry) => entry.threadId === "thread-1"),
+  ).toStrictEqual([{ threadId: "thread-1" }, { threadId: "thread-1" }]);
+  expect(run.value.events).toContainEqual(
+    expect.objectContaining({
+      kind: "execution-observed",
+      executionId: "unseen-during-observation",
+    }),
+  );
+});
+
 it("a finished Block on a snoozed Run still settles its worker thread", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
