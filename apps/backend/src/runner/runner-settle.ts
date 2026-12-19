@@ -114,12 +114,15 @@ export function openRunnerSettle(
   function threadsFinished(run: RunRow, threads: readonly string[]) {
     return recoverOperation(
       Effect.gen(function* () {
-        for (const thread of threads)
-          if (!(yield* Effect.tryPromise(() => readWorkerThread(t3, run, thread))).finished)
-            return false;
-        return true;
+        const latestByThread = new Map<string, string>();
+        for (const thread of threads) {
+          const worker = yield* Effect.tryPromise(() => readWorkerThread(t3, run, thread));
+          if (!worker.finished) return null;
+          if (worker.latest) latestByThread.set(thread, worker.latest.runId);
+        }
+        return latestByThread;
       }),
-      () => Effect.succeed(false),
+      () => Effect.succeed(null),
     );
   }
 
@@ -132,9 +135,12 @@ export function openRunnerSettle(
       const threads = yield* store.reportedBlockThreads(run.id);
       if (!threads) return;
       const snapshot = yield* freshSnapshot();
-      if (!runConnected(run, snapshot) || !(yield* threadsFinished(run, threads))) return;
+      const latestByThread = runConnected(run, snapshot)
+        ? yield* threadsFinished(run, threads)
+        : null;
+      if (!latestByThread) return;
       if (yield* store.settleAutomatically(run))
-        yield* settleWorkerThreads(run, Effect.succeed(snapshot));
+        yield* settleWorkerThreads(run, Effect.succeed(snapshot), latestByThread);
     });
   }
 
@@ -172,18 +178,24 @@ export function openRunnerSettle(
   /** Best-effort native organization of a Settled Run's worker threads. A possibly issued
    * settlement is never replayed for the same run of a thread, so a manual reopen in T3 is
    * preserved; Factory never unsettles. `snapshot` is taken only when there is a thread. */
-  function settleWorkerThreads(run: RunRow, snapshot: Effect.Effect<T3ContractSnapshot, unknown>) {
+  function settleWorkerThreads(
+    run: RunRow,
+    snapshot: Effect.Effect<T3ContractSnapshot, unknown>,
+    latestByThread: ReadonlyMap<string, string>,
+  ) {
     return Effect.gen(function* () {
       const threads = yield* store.settledRunThreads(run.id);
       if (!threads.length) return;
       const settle = ownedThreads.settler(runTarget(run), yield* snapshot);
       if (!settle) return;
-      for (const thread of threads)
+      for (const thread of threads) {
+        const executionId = latestByThread.get(thread.thread_id) ?? thread.execution_id;
         yield* settle({
           threadId: thread.thread_id,
-          claim: store.claimSettledRunThreadSettlement(run, thread.thread_id, thread.execution_id),
-          release: store.releaseThreadSettlement(run.id, thread.thread_id, thread.execution_id),
+          claim: store.claimSettledRunThreadSettlement(run, thread.thread_id, executionId),
+          release: store.releaseThreadSettlement(run.id, thread.thread_id, executionId),
         });
+      }
     });
   }
 
@@ -339,10 +351,16 @@ export function openRunnerSettle(
         }),
       );
       if (settled) {
+        const latestByThread = new Map(
+          workers.flatMap((worker) => {
+            const runId = reads.get(worker.thread_id)?.latest?.runId;
+            return runId ? ([[worker.thread_id, runId]] as const) : [];
+          }),
+        );
         yield* lifecycle.fork(
           recoverOperation(
             Effect.flatMap(store.readRun(run.id), (row) =>
-              row ? settleWorkerThreads(row, freshSnapshot()) : Effect.void,
+              row ? settleWorkerThreads(row, freshSnapshot(), latestByThread) : Effect.void,
             ),
             () => Effect.void,
           ),
