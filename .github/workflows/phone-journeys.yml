@@ -1,6 +1,29 @@
 name: Run phone journeys
 
 on:
+  # A PR can read main's cache, but its own entries are scoped to that PR's merge ref.
+  # Warm only the build on main. The cache key uses these same paths as Git pathspecs.
+  push:
+    branches: [main]
+    paths:
+      - apps/mobile/**
+      - "!apps/mobile/android/**"
+      - "!apps/mobile/Modules/*/android/**"
+      - "!apps/mobile/test/**"
+      - "!apps/mobile/vite.config.ts"
+      - "!apps/mobile/tsconfig.test.json"
+      - packages/contracts/**
+      - packages/domain-validation/**
+      - patches/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .npmrc
+      - .node-version
+      - tsconfig.base.json
+      - tsconfig.json
+      - scripts/ios-simulator-cache.mjs
+      - .github/workflows/phone-journeys.yml
   workflow_call:
     inputs:
       sha:
@@ -38,7 +61,10 @@ permissions:
 # iOS 16+ simulator bundle on macos-26 (iOS 26.5) avoids the runner hang.
 jobs:
   ios-build:
-    if: inputs.ios
+    if: inputs.ios || github.event_name == 'push'
+    concurrency:
+      group: phone-ios-build-${{ github.event_name == 'push' && 'main' || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: xcode-27
     timeout-minutes: 45
     outputs:
@@ -46,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.sha }}
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -55,14 +81,51 @@ jobs:
           cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: pnpm install --frozen-lockfile
-      - name: Build the simulator app
-        run: pnpm --filter @agent-easel/mobile build:ios
-      - name: Archive the simulator app
-        run: >-
-          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/NitroUI.app.tar.gz"
-          -C apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator NitroUI.app
+      # Release validation (workflow_dispatch) always builds from the requested commit.
+      - name: Identify the simulator build
+        id: signature
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: node scripts/ios-simulator-cache.mjs >> "$GITHUB_OUTPUT"
+      - name: Restore the simulator app
+        id: restore
+        if: steps.signature.outputs.key
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/NitroUI.app.tar.gz
+          key: ${{ steps.signature.outputs.key }}
+      - name: Verify or build the simulator app
+        id: app
+        env:
+          EXACT_HIT: ${{ steps.restore.outcome == 'success' && steps.restore.outputs.cache-hit == 'true' }}
+          XCODE_XCCONFIG_FILE: ${{ github.workspace }}/apps/mobile/scripts/ci-simulator.xcconfig
+        run: |
+          archive="$RUNNER_TEMP/NitroUI.app.tar.gz"
+          if [[ "$EXACT_HIT" == true ]]; then
+            if sh apps/mobile/scripts/verify-ios-archive.sh "$archive"; then
+              echo "Reusing the signed simulator app."
+              exit 0
+            fi
+            echo "::warning::Invalid cached simulator app. Rebuilding."
+          fi
+          rm -f "$archive"
+          pnpm --filter @agent-easel/mobile build:ios
+          COPYFILE_DISABLE=1 tar -czf "$archive" \
+            -C apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator NitroUI.app
+          sh apps/mobile/scripts/verify-ios-archive.sh "$archive"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - name: Cache the simulator app
+        if: >-
+          steps.app.outputs.built == 'true' && steps.signature.outputs.key &&
+          (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/NitroUI.app.tar.gz
+          key: ${{ steps.signature.outputs.key }}
       - id: upload
         name: Upload the simulator app
+        if: inputs.ios
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-ios-simulator-app-${{ github.run_id }}-${{ github.run_attempt }}

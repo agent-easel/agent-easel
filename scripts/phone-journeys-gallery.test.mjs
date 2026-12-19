@@ -123,11 +123,12 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
 
   // Assert
   assert.ok(buildJob, "phone-journeys.yml defines an ios-build job");
-  assert.equal(buildJob.if, "inputs.ios");
+  assert.equal(buildJob.if, "inputs.ios || github.event_name == 'push'");
   assert.equal(buildJob["runs-on"], "xcode-27");
   assert.doesNotMatch(buildCommands, /\bsimctl\b/);
   assert.match(buildCommands, /COPYFILE_DISABLE=1 tar -czf/);
   assert.equal(uploadStep?.id, "upload");
+  assert.equal(uploadStep.if, "inputs.ios");
   assert.equal(buildJob.outputs?.["artifact-id"], "${{ steps.upload.outputs.artifact-id }}");
 
   assert.equal(runJob.needs, "ios-build");

@@ -287,6 +287,7 @@ for (const path of [
   "tests/support/fixture/remote-access.ts",
   "package.json",
   "pnpm-lock.yaml",
+  "scripts/ios-simulator-cache.mjs",
   ".github/workflows/phone-journeys.yml",
 ]) {
   await test(`shared input ${path} runs the phone journeys`, () => {

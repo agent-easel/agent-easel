@@ -1,0 +1,2 @@
+// The phone journey runner uses an Apple Silicon iOS simulator.
+ARCHS[sdk=iphonesimulator*] = arm64
