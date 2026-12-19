@@ -11,8 +11,10 @@ import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gall
 const root = fileURLToPath(new URL("..", import.meta.url));
 const SIMULATOR = "SIM-UNDER-TEST";
 
-const iosSteps = () =>
-  parse(readFileSync(join(root, ".github/workflows/phone-journeys.yml"), "utf8")).jobs.ios.steps;
+const phoneJourneysWorkflow = () =>
+  parse(readFileSync(join(root, ".github/workflows/phone-journeys.yml"), "utf8"));
+
+const iosSteps = () => phoneJourneysWorkflow().jobs.ios.steps;
 
 function recordingXcrunOnPath(t) {
   const dir = mkdtempSync(join(tmpdir(), "phone gallery-"));
@@ -95,11 +97,39 @@ await test("the gallery step runs between the simulator boot and the iOS journey
   const names = iosSteps().map((step) => step.name);
 
   // Act
+  const boot = names.indexOf("Boot the iPhone 17 Pro simulator");
   const gallery = names.indexOf("Put the New Run photo in the iOS gallery");
 
   // Assert
-  assert.ok(gallery > names.indexOf("Boot the iPhone 18 Pro simulator"));
+  assert.ok(boot >= 0, "the ios job boots the iPhone 17 Pro simulator");
+  assert.ok(gallery > boot);
   assert.ok(gallery < names.indexOf("Check phone journeys on iOS"));
+});
+
+await test("the iOS build stays on xcode-27 without booting a simulator and the iOS journeys run on macos-26", () => {
+  // Arrange
+  const { jobs } = phoneJourneysWorkflow();
+  const buildJob = jobs["ios-build"];
+  const runJob = jobs.ios;
+
+  // Act
+  const buildCommands = buildJob?.steps.map((step) => step.run ?? "").join("\n") ?? "";
+  const runStepNames = runJob.steps.map((step) => step.name);
+  const bootStep = runJob.steps.find((step) => step.name === "Boot the iPhone 17 Pro simulator");
+
+  // Assert
+  assert.ok(buildJob, "phone-journeys.yml defines an ios-build job");
+  assert.equal(buildJob.if, "inputs.ios");
+  assert.equal(buildJob["runs-on"], "xcode-27");
+  assert.doesNotMatch(buildCommands, /\bsimctl\b/);
+  assert.match(buildCommands, /COPYFILE_DISABLE=1 tar -czf/);
+
+  assert.equal(runJob.needs, "ios-build");
+  assert.equal(runJob["runs-on"], "macos-26");
+  assert.ok(runStepNames.includes("Download the simulator app"));
+  assert.ok(runStepNames.includes("Unpack the simulator app"));
+  assert.ok(bootStep, "the ios job boots the iPhone 17 Pro simulator");
+  assert.match(bootStep.run, /com\.apple\.CoreSimulator\.SimRuntime\.iOS-26-5/);
 });
 
 async function importsWhenCiExported(t, describeExport) {
