@@ -4,6 +4,7 @@ import {
   openPhoneApp,
   openRunRow,
   phoneOnly,
+  phoneTab,
   revealPhoneText,
 } from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
@@ -29,7 +30,7 @@ test(
     await expect(screen.getByText("NEW RESULTS")).toBeHidden();
     await expect(screen.getByText(SETTLED)).toBeHidden();
 
-    await screen.getByRole("tab", { name: "Runs" }).tap();
+    await phoneTab(screen, "Runs").tap();
     await expect(screen.getByText(SETTLED)).toBeVisible();
   },
 );
@@ -83,11 +84,11 @@ test(
   async ({ pairPhone, platform, screen }) => {
     await pairPhone();
 
-    await screen.getByRole("tab", { name: "Runs" }).tap();
+    await phoneTab(screen, "Runs").tap();
     await expect(screen.getByText(ASKING)).toBeVisible();
     await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
 
-    if (platform === "ios") await screen.getByRole("tab", { name: "Search" }).tap();
+    if (platform === "ios") await phoneTab(screen, "Search").tap();
     else await screen.getByRole("button", { name: "Search" }).tap();
 
     await screen.getByPlaceholder("Title, Flow or EASEL-N").fill("filters");
