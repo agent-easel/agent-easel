@@ -2,6 +2,11 @@ name: Verify TestFlight access
 
 on:
   workflow_dispatch:
+    inputs:
+      create_internal_group:
+        description: Create AgentEasel Internal with automatic distribution if missing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,4 +36,10 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
           FASTLANE_OPT_OUT: "1"
-        run: bundle exec fastlane ios testflight_access
+          CREATE_INTERNAL_GROUP: ${{ inputs.create_internal_group }}
+        run: |
+          if [[ "$CREATE_INTERNAL_GROUP" == "true" ]]; then
+            bundle exec fastlane ios ensure_internal_group
+          else
+            bundle exec fastlane ios testflight_access
+          fi

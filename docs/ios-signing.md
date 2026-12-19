@@ -25,4 +25,6 @@ The manual Verify TestFlight access workflow uses a separate main-only environme
 
 Store the individual key ID as `ASC_KEY_ID` and the Base64-encoded contents of the downloaded private key as `ASC_KEY_BASE64`. Do not supply an issuer ID. The Developer user must have access to AgentEasel alone. The `testflight_access` lane lists visible apps and fails if the bundle identifier or app count differs.
 
-The separate `upload_internal` lane takes an absolute `ipa:` path to an already signed archive. It checks the bundle ID and account visibility before uploading, waits for processing and skips external distribution. Configure the internal tester group and automatic distribution in App Store Connect. Verification alone does not upload anything.
+By default the workflow only verifies access. Select `create_internal_group` to run `ensure_internal_group` and create AgentEasel Internal with automatic distribution if missing. The lane leaves existing settings unchanged and fails on a matching external group. Add testers separately in App Store Connect.
+
+The separate `upload_internal` lane takes an absolute `ipa:` path to an already signed archive. It checks the bundle ID and account visibility before uploading, waits for processing and skips external distribution. Neither workflow option uploads a build.
