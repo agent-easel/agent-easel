@@ -480,7 +480,7 @@ export const makeRunTitles = (
         const { titleGenerationId, title } = call;
         const outcome = yield* sql.withTransaction(
           Effect.gen(function* (): Effect.fn.Return<
-            { reply: RuntimeReply; appliedTo?: string },
+            { reply: RuntimeReply; appliedTo?: string; titleChanged?: boolean },
             unknown
           > {
             const generation = yield* store.readSubmittedTitleGeneration(sql, titleGenerationId);
@@ -498,16 +498,16 @@ export const makeRunTitles = (
               return { reply: titleRejection("TITLE_GENERATION_CLOSED") };
             const problem = generatedTitleProblem(title);
             if (problem) return { reply: { ...titleRejection("INVALID_TITLE"), reason: problem } };
-            yield* store.applyGeneratedTitle(
+            const titleChanged = yield* store.applyGeneratedTitle(
               sql,
               { id: titleGenerationId, runId: generation.run_id },
               title,
               new Date(time).toISOString(),
             );
-            return { reply: titleApplied(title), appliedTo: generation.run_id };
+            return { reply: titleApplied(title), appliedTo: generation.run_id, titleChanged };
           }),
         );
-        if (outcome.appliedTo) changes.runChanged(outcome.appliedTo, true);
+        if (outcome.appliedTo) changes.runChanged(outcome.appliedTo, outcome.titleChanged);
         return outcome.reply;
       }).pipe(Effect.catchCause(() => Effect.succeed(titleRejection("RUNTIME_UNAVAILABLE"))));
 

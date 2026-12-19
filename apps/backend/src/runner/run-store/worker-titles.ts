@@ -230,6 +230,7 @@ export function queueWorkerTitleSync(sql: SqlClient.SqlClient, runId: string) {
     const [run] =
       yield* sql<TitleRun>`SELECT id,number,title,flow_revision_id,archived_at FROM runs WHERE id=${runId}`;
     if (!run || run.archived_at) return;
+    yield* sql`UPDATE runs SET group_title_revision=group_title_revision+1 WHERE id=${runId}`;
     const flow = yield* readFlowRevision(sql, run.flow_revision_id);
     const bindings = yield* sql<TitleBinding>`SELECT ${sql.literal(titleBindingColumns)}
       FROM run_thread_bindings WHERE run_id=${runId} AND role='worker'`;
@@ -294,13 +295,23 @@ type ClaimState = {
   title_disposition: string | null;
 };
 
+function supersededByAcknowledgedTitle(claim: WorkerTitleSyncClaim, row: ClaimState) {
+  return (
+    row.title_target_revision > claim.revision &&
+    row.title_disposition === null &&
+    row.title_target === row.title_acknowledged
+  );
+}
+
 function finishRename(
   sql: SqlClient.SqlClient,
   claim: WorkerTitleSyncClaim,
   row: ClaimState,
   acknowledged: string | null,
+  { replied }: { readonly replied: boolean },
 ) {
-  const satisfied = row.title_target === acknowledged;
+  const satisfied =
+    row.title_target === acknowledged && (!replied || row.title_target_revision === claim.revision);
   const compacted =
     (satisfied && row.title_target_compact === 1) ||
     (claim.compact === 1 && acknowledged === claim.title);
@@ -472,7 +483,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
               const [left] = yield* sql<{ id: string; dispatched: number }>`
             UPDATE ${tableOf(sql, kind)} SET group_membership='left',title_compact_queued=0
             WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
-              AND title_naming!='legacy' AND group_membership='assigned'
+              AND title_naming!='legacy' AND group_membership IS NOT 'left'
             RETURNING id,title_inflight_request_id IS NOT NULL AS dispatched`;
               if (left && !left.dispatched) yield* clearUnsentTarget(sql, { id: left.id, kind });
             }),
@@ -636,7 +647,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
             SELECT ${record.kind} AS kind,b.id AS recordId,b.run_id AS runId,b.thread_id AS threadId,
               b.title_inflight_revision AS revision,b.title_target AS title,b.title_request_id AS requestId,
               b.title_target_compact AS compact,
-              (b.title_naming='full' AND b.group_membership='assigned') AS groupAssigned,
+              (b.title_naming IN ('full','restored') AND b.group_membership='assigned') AS groupAssigned,
               b.title_attempt AS attempt,b.title_last_dispatched_key AS lastDispatchedKey,c.id AS contextId,c.authorization_identity AS authorizationIdentity,
               c.endpoint,c.environment_id AS environmentId
              FROM ${tableOf(sql, record.kind)} b JOIN t3_authorization_contexts c ON c.id=${contextId}
@@ -675,12 +686,8 @@ export function openWorkerTitles(database: RunnerDatabase) {
           const row = yield* currentClaim(sql, claim);
           if (!row) return false;
           const dispatched = row.title_inflight_request_id === claim.requestId;
-          if (
-            !dispatched &&
-            row.title_disposition === null &&
-            row.title_target === row.title_acknowledged
-          ) {
-            return yield* finishRename(sql, claim, row, row.title_acknowledged);
+          if (!dispatched && supersededByAcknowledgedTitle(claim, row)) {
+            return yield* finishRename(sql, claim, row, row.title_acknowledged, { replied: false });
           }
           if (
             disposition === "acknowledged" ||
@@ -691,6 +698,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
               claim,
               row,
               disposition === "acknowledged" ? claim.title : null,
+              { replied: true },
             );
           }
           if (disposition === "thread-not-found") {
@@ -716,61 +724,118 @@ export function openWorkerTitles(database: RunnerDatabase) {
     title: string;
     endpoint: string;
     environmentId: string;
-    unassigned: number;
+    awaitingAssignment: number;
+    dispatched: number;
   };
+
+  const groupWriteHeld = (sql: SqlClient.SqlClient, runId: string, contextId: string) =>
+    guardsHold(sql, database.owner.token, runId, {
+      owner: true,
+      notArchived: true,
+      liveEnvironment: true,
+      liveContext: contextId,
+    });
 
   return {
     workerGroupMembers: (id: string) =>
       database.transaction((sql) =>
         Effect.gen(function* () {
           const workers =
-            yield* sql<GroupMember>`SELECT b.thread_id AS threadId,r.number,r.title,c.endpoint,c.environment_id AS environmentId,0 AS unassigned
+            yield* sql<GroupMember>`SELECT b.thread_id AS threadId,r.number,r.title,c.endpoint,c.environment_id AS environmentId,
+              0 AS awaitingAssignment,(b.group_membership IS NOT NULL OR b.group_assignment_sent=1) AS dispatched
            FROM run_thread_bindings b JOIN runs r ON r.id=b.run_id
            JOIN t3_authorization_contexts c ON c.id=r.context_id
            WHERE b.run_id=${id} AND b.role='worker' AND r.archived_at IS NULL`;
           const titleThreads =
-            yield* sql<GroupMember>`SELECT g.thread_id AS threadId,r.number,r.title,c.endpoint,c.environment_id AS environmentId,g.group_membership IS NULL AS unassigned
+            yield* sql<GroupMember>`SELECT g.thread_id AS threadId,r.number,r.title,c.endpoint,c.environment_id AS environmentId,
+              (g.group_membership IS NULL AND g.group_assignment_sent=0) AS awaitingAssignment,
+              (g.group_membership IS NOT NULL OR g.group_assignment_sent=1) AS dispatched
            FROM run_title_generations g JOIN runs r ON r.id=g.run_id
            JOIN t3_authorization_contexts c ON c.id=r.context_id
            WHERE g.run_id=${id} AND g.thread_id IS NOT NULL AND g.title_naming!='legacy' AND r.archived_at IS NULL`;
           return [...workers, ...titleThreads];
         }),
       ),
-    groupWriteTitle: (runId: string) =>
+    groupWriteAuthority: (runId: string, contextId: string) =>
+      database.transaction((sql) =>
+        Effect.gen(function* () {
+          if (!(yield* groupWriteHeld(sql, runId, contextId))) return undefined;
+          const [authority] = yield* sql<{
+            number: number;
+            title: string;
+            authorizationIdentity: string;
+          }>`SELECT r.number,r.title,c.authorization_identity AS authorizationIdentity
+            FROM runs r JOIN t3_authorization_contexts c ON c.id=${contextId} WHERE r.id=${runId}`;
+          return authority;
+        }),
+      ),
+    authorizeGroupWrite: (runId: string, threadId: string, contextId: string, claim: boolean) =>
+      database.transaction((sql) =>
+        Effect.gen(function* () {
+          if (!(yield* groupWriteHeld(sql, runId, contextId))) return false;
+          if (!claim) return true;
+          let tracked = false;
+          let claimed = false;
+          for (const kind of titleKinds) {
+            const records = yield* sql<{ id: string; claimable: number }>`
+              SELECT id,(group_membership IS NULL AND group_assignment_sent=0) AS claimable
+              FROM ${tableOf(sql, kind)} WHERE run_id=${runId} AND thread_id=${threadId}
+                AND ${scopeOf(sql, kind)} AND title_naming!='legacy'`;
+            for (const record of records) {
+              tracked = true;
+              if (!record.claimable) continue;
+              yield* sql`UPDATE ${tableOf(sql, kind)} SET group_assignment_sent=1 WHERE id=${record.id}`;
+              claimed = true;
+            }
+          }
+          return !tracked || claimed;
+        }),
+      ),
+    releaseGroupAssignment: (runId: string, threadId: string) =>
+      database.transaction((sql) =>
+        Effect.forEach(
+          titleKinds,
+          (kind) =>
+            sql`UPDATE ${tableOf(sql, kind)} SET group_assignment_sent=0 WHERE run_id=${runId}
+              AND thread_id=${threadId} AND ${scopeOf(sql, kind)} AND group_membership IS NULL`,
+          { discard: true },
+        ),
+      ),
+    owedGroupSync: (runId: string) =>
       database.transaction((sql) =>
         Effect.map(
-          sql<{ title: string }>`SELECT title FROM runs WHERE id=${runId} AND archived_at IS NULL`,
-          (rows) => rows[0]?.title,
+          sql<{ revision: number }>`SELECT group_title_revision AS revision FROM runs
+            WHERE id=${runId} AND archived_at IS NULL AND group_title_revision>group_synced_title_revision`,
+          ([row]) => row?.revision,
         ),
+      ),
+    settleGroupSync: (runId: string, revision: number) =>
+      database.transaction(
+        (
+          sql,
+        ) => sql`UPDATE runs SET group_synced_title_revision=MAX(group_synced_title_revision,${revision})
+          WHERE id=${runId}`,
       ),
     markWorkerGroupAssigned,
     leaveWorkerGroup,
-    unconfirmedWorkerGroups: () =>
+    runsOwingGroupWork: () =>
       database.transaction((sql) =>
         Effect.gen(function* () {
-          const unconfirmed = yield* Effect.forEach(
+          const owed = yield* sql<{ runId: string }>`SELECT id AS runId FROM runs
+            WHERE archived_at IS NULL AND group_title_revision>group_synced_title_revision`;
+          const members = yield* Effect.forEach(
             titleKinds,
-            (kind) => sql<{
-              runId: string;
-              threadId: string;
-              endpoint: string;
-              environmentId: string;
-            }>`SELECT b.run_id AS runId,b.thread_id AS threadId,c.endpoint,c.environment_id AS environmentId
-           FROM ${tableOf(sql, kind)} b JOIN runs r ON r.id=b.run_id
-           JOIN t3_authorization_contexts c ON c.id=r.context_id
-           WHERE ${aliasedScopeOf(sql, kind)} AND b.title_naming='full' AND b.group_membership='assigned'
-             AND b.title_target_compact=0 AND b.title_compact_queued=0
-             AND b.title_sync_state IS NOT 'retired' AND r.archived_at IS NULL ORDER BY b.rowid`,
+            (kind) => sql<{ runId: string }>`SELECT DISTINCT b.run_id AS runId
+              FROM ${tableOf(sql, kind)} b JOIN runs r ON r.id=b.run_id
+              WHERE ${aliasedScopeOf(sql, kind)} AND b.title_naming!='legacy'
+                AND b.title_sync_state IS NOT 'retired' AND r.archived_at IS NULL
+                AND ((b.title_naming='full' AND b.group_membership='assigned'
+                    AND b.title_target_compact=0 AND b.title_compact_queued=0)
+                  OR (b.group_membership IS NULL
+                    AND (b.group_assignment_sent=1 OR ${kind === "thread" ? 1 : 0})))`,
           );
-          return unconfirmed.flat();
+          return [...new Set([...owed, ...members.flat()].map((row) => row.runId))];
         }),
-      ),
-    runsWithUnassignedTitleThreads: () =>
-      database.transaction(
-        (sql) => sql<{ runId: string }>`SELECT DISTINCT g.run_id AS runId
-           FROM run_title_generations g JOIN runs r ON r.id=g.run_id
-           WHERE g.title_naming='full' AND g.thread_id IS NOT NULL AND g.group_membership IS NULL
-             AND g.title_sync_state IS NOT 'retired' AND r.archived_at IS NULL`,
       ),
     compactWorkerTitleEligible: (runId: string, threadId: string) =>
       database.transaction((sql) =>
@@ -792,8 +857,8 @@ export function openWorkerTitles(database: RunnerDatabase) {
             (row.title_target_revision === claim.revision && row.title_attempt !== claim.attempt)
           )
             return;
-          if (row.title_disposition === null && row.title_target === row.title_acknowledged) {
-            yield* finishRename(sql, claim, row, row.title_acknowledged);
+          if (supersededByAcknowledgedTitle(claim, row)) {
+            yield* finishRename(sql, claim, row, row.title_acknowledged, { replied: false });
             return;
           }
           yield* sql`UPDATE ${tableOf(sql, claim.kind)} SET title_inflight_request_id=NULL WHERE id=${claim.recordId}`;

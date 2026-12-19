@@ -5,9 +5,11 @@ import { prepared } from "./support/prepared-runner.ts";
 import {
   enableRunTitles,
   holdGroupReads,
+  holdNextGroupWrite,
   holdTitleDispatchBeforeLaunch,
   holdTitleThreadLaunch,
   loseTitleThreadLaunchReply,
+  movedBeforeNextRenameDispatch,
   titleThreadLaunchRecorded,
   titleThreadReference,
   titleThreadStopRequested,
@@ -19,6 +21,16 @@ type ControlledThreads = Fixture["t3"]["threads"];
 const compactTitle = "AgentEasel title · EASEL-1";
 const launchTitle = (runId: string) => `AgentEasel title · EASEL-1 · ${runId}`;
 const groupNamed = (runId: string, title: string) => ({ id: runId, name: `EASEL-1 · ${title}` });
+const compactWorkerTitle = "Entry worker · EASEL-1";
+const personal = { id: "personal", name: "Mine" };
+
+function countedInspections(t3: Fixture["t3"]) {
+  let inspections = 0;
+  t3.contract.beforeInspection = () => {
+    inspections++;
+  };
+  return () => inspections;
+}
 
 function holdWorkerLaunches(c: TestContext, threads: ControlledThreads) {
   let release = () => {};
@@ -45,6 +57,12 @@ async function titleThreadBound(f: Fixture["f"], t3: Fixture["t3"], runId: strin
     .toBeTruthy();
   return titleThreadLaunchRecorded(t3);
 }
+
+const isTitleThread = (threads: ControlledThreads, id: string) =>
+  [...threads.launches.values()].some(
+    (launch) =>
+      launch.reference.threadId === id && launch.payload.title.startsWith("AgentEasel title · "),
+  );
 
 const workerThreadId = (threads: ControlledThreads) =>
   [...threads.launches.values()].find((launch) => launch.payload.title.startsWith("EASEL-1 "))
@@ -432,31 +450,49 @@ it("Archive before a lost title launch reply is recovered neither groups nor ren
   expect(t3.threads.threadTitle(threadId)).toBe(launchTitle(started.id));
 });
 
-it("a group assignment still in flight at Archive neither shortens the title thread nor renames it", async (c) => {
+it("Archive while the title thread's group assignment waits for dispatch writes no group and neither shortens nor renames it", async (c) => {
   // Arrange
   const { f, t3, input } = await titleThreadRun(c);
-  let assign = () => {};
-  const assigned = new Promise<void>((resolve) => {
-    assign = resolve;
-  });
-  const write = t3.threads.setGroup.bind(t3.threads);
-  t3.threads.setGroup = async (target, id, group) => {
-    await assigned;
-    await write(target, id, group);
-  };
+  holdWorkerLaunches(c, t3.threads);
+  const assignment = holdNextGroupWrite(t3.threads);
   const started = assertOk(await f.startRun(input));
   await titleThreadBound(f, t3, started.id);
+  await assignment.reached;
   assert((await f.archiveRun(started.id)).ok);
 
   // Act
-  assign();
+  assignment.release();
+  await assignment.finished;
   await f.reconcileRuns();
   await f.awaitWorkerTitles();
 
   // Assert
   const { threadId } = titleThreadReference(t3);
+  expect(t3.threads.groups.get(threadId)).toBeUndefined();
   expect(t3.threads.renames).toEqual([]);
   expect(t3.threads.threadTitle(threadId)).toBe(launchTitle(started.id));
+});
+
+it("Archive while the title thread's group header update waits for dispatch keeps the old header", async (c) => {
+  // Arrange
+  const { f, t3, input } = await titleThreadRun(c);
+  holdWorkerLaunches(c, t3.threads);
+  const started = assertOk(await f.startRun(input));
+  await titleThreadBound(f, t3, started.id);
+  const { threadId } = titleThreadReference(t3);
+  await expect.poll(() => t3.threads.threadTitle(threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  const header = holdNextGroupWrite(t3.threads);
+  assertOk(await f.renameRun(started.id, { title: "Search ranking" }));
+  await header.reached;
+  assert((await f.archiveRun(started.id)).ok);
+
+  // Act
+  header.release();
+  await header.finished;
+
+  // Assert
+  expect(t3.threads.groups.get(threadId)).toEqual(groupNamed(started.id, "Improve search"));
 });
 
 it("Archive between the title thread's claimed compact rename and its dispatch cancels the unsent rename", async (c) => {
@@ -546,4 +582,267 @@ it("a group sync that read the title thread's group before Archive writes no gro
 
   // Assert
   expect(t3.threads.groups.get(threadId)).toEqual(groupNamed(run.id, "Improve search"));
+});
+
+it.for([{ resend: false }, { resend: true }])(
+  "a title thread moved out of its Run group before its compact rename is authorized (resend: $resend) keeps its launch title",
+  async ({ resend }, c) => {
+    // Arrange
+    const { f, t3, input } = await titleThreadRun(c);
+    holdWorkerLaunches(c, t3.threads);
+    movedBeforeNextRenameDispatch(t3.threads, { resend });
+    const started = assertOk(await f.startRun(input));
+    await titleThreadBound(f, t3, started.id);
+    const { threadId } = titleThreadReference(t3);
+    await expect.poll(() => t3.threads.groups.get(threadId)).toEqual(personal);
+    await f.awaitWorkerTitles();
+
+    // Act
+    assertOk(await f.renameRun(started.id, { title: "Noticed the move" }));
+    await f.awaitWorkerTitles();
+
+    // Assert
+    expect(t3.threads.renames).toEqual([]);
+    expect(t3.threads.threadTitle(threadId)).toBe(launchTitle(started.id));
+    expect(t3.threads.groups.get(threadId)).toEqual(personal);
+  },
+);
+
+it("a title thread moved out of its Run group while its compact rename reply is pending is not restored after grouping disappears", async (c) => {
+  // Arrange
+  const { f, t3, input } = await titleThreadRun(c);
+  holdWorkerLaunches(c, t3.threads);
+  const release = t3.threads.holdRenameReply();
+  const compact = t3.threads.nextRename();
+  const started = assertOk(await f.startRun(input));
+  await titleThreadBound(f, t3, started.id);
+  expect(await compact).toMatchObject({ title: compactTitle });
+  const { threadId } = titleThreadReference(t3);
+  t3.threads.groups.set(threadId, personal);
+  release();
+  await f.awaitWorkerTitles();
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  const inspections = countedInspections(t3);
+
+  // Act
+  assertOk(await f.renameRun(started.id, { title: "Flat list" }));
+  await expect.poll(inspections).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+  expect(t3.threads.threadTitle(threadId)).toBe(compactTitle);
+  expect(t3.threads.groups.get(threadId)).toEqual(personal);
+});
+
+it("a title thread bound after grouping disappeared leaves a compact Worker title alone", async (c) => {
+  // Arrange
+  const { f, t3, input } = await titleThreadRun(c);
+  const titleLaunch = holdTitleThreadLaunch(t3);
+  const started = assertOk(await f.startRun(input));
+  await titleLaunch.sent;
+  await expect.poll(() => workerThreadId(t3.threads)).toBeDefined();
+  const worker = workerThreadId(t3.threads)!;
+  await expect.poll(() => t3.threads.threadTitle(worker)).toBe(compactWorkerTitle);
+  await f.awaitWorkerTitles();
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  const inspections = countedInspections(t3);
+
+  // Act
+  titleLaunch.release();
+  await titleThreadBound(f, t3, started.id);
+  await expect.poll(inspections).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.threadTitle(worker)).toBe(compactWorkerTitle);
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactWorkerTitle]);
+});
+
+it("a generated Run title equal to the current title leaves compact titles alone after grouping disappears", async (c) => {
+  // Arrange
+  const { f, t3, input } = await titleThreadRun(c);
+  holdWorkerLaunches(c, t3.threads);
+  const started = assertOk(await f.startRun(input));
+  const launch = await titleThreadBound(f, t3, started.id);
+  const { threadId } = titleThreadReference(t3);
+  await expect.poll(() => t3.threads.threadTitle(threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+
+  // Act
+  const applied = await f.runtime.title({
+    arguments: {
+      titleGenerationId: /titleGenerationId "([^"]+)"/.exec(launch.message)?.[1],
+      title: "Improve search",
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(applied.code).toBe("TITLE_APPLIED");
+  expect(t3.threads.threadTitle(threadId)).toBe(compactTitle);
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+});
+
+function groupWritesTo(threads: ControlledThreads, write: (id: string) => Promise<void> | void) {
+  const ids: string[] = [];
+  const set = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    ids.push(id);
+    await set(target, id, group);
+    await write(id);
+  };
+  return ids;
+}
+
+it("a title thread whose group assignment applied but lost its receipt is not regrouped after the user removed it", async (c) => {
+  // Arrange
+  const { f, t3, input } = await titleThreadRun(c);
+  holdWorkerLaunches(c, t3.threads);
+  const writes = groupWritesTo(t3.threads, () => {
+    throw Error("Lost response after remote acceptance");
+  });
+  const started = assertOk(await f.startRun(input));
+  await titleThreadBound(f, t3, started.id);
+  const { threadId } = titleThreadReference(t3);
+  await expect
+    .poll(() => t3.threads.groups.get(threadId))
+    .toEqual(groupNamed(started.id, "Improve search"));
+  t3.threads.groups.delete(threadId);
+  const read = holdGroupReads(t3.threads);
+
+  // Act
+  assertOk(await f.renameRun(started.id, { title: "Later" }));
+  await read.reached;
+  read.release();
+  await read.answered;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(writes).toEqual([threadId]);
+  expect(t3.threads.groups.get(threadId)).toBeUndefined();
+  expect(t3.threads.threadTitle(threadId)).toBe(launchTitle(started.id));
+});
+
+function titleThreadGroupWriteNeverAnswers(threads: ControlledThreads) {
+  return groupWritesTo(threads, async (id) => {
+    if (isTitleThread(threads, id)) await new Promise<never>(() => {});
+  });
+}
+
+it("a restart after a title thread's group assignment applied without a recorded receipt leaves the thread where the user put it", async (c) => {
+  // Arrange
+  const fixture = await titleThreadRun(c);
+  const { t3, input } = fixture;
+  const writes = titleThreadGroupWriteNeverAnswers(t3.threads);
+  const started = assertOk(await fixture.f.startRun(input));
+  await titleThreadBound(fixture.f, t3, started.id);
+  const { threadId } = titleThreadReference(t3);
+  await expect
+    .poll(() => t3.threads.groups.get(threadId))
+    .toEqual(groupNamed(started.id, "Improve search"));
+  await fixture.f.close();
+  const sentBeforeRestart = [...writes];
+  t3.threads.groups.delete(threadId);
+  const read = holdGroupReads(t3.threads);
+
+  // Act
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  await read.reached;
+  read.release();
+  await read.answered;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await fixture.f.awaitWorkerTitles();
+
+  // Assert
+  expect(sentBeforeRestart).toContain(threadId);
+  expect(writes).toEqual(sentBeforeRestart);
+  expect(t3.threads.groups.get(threadId)).toBeUndefined();
+  expect(t3.threads.threadTitle(threadId)).toBe(launchTitle(started.id));
+});
+
+function firstReadFindsPersonalGroup(threads: ControlledThreads) {
+  const read = threads.readGroup.bind(threads);
+  let answered = false;
+  threads.readGroup = async (target, id) => {
+    threads.readGroup = read;
+    threads.groups.set(id, personal);
+    const group = await read(target, id);
+    answered = true;
+    return group;
+  };
+  return () => answered;
+}
+
+it("a title thread first found in another group stays out of the Run group after the user ungroups it", async (c) => {
+  // Arrange
+  const { f, t3, input } = await titleThreadRun(c);
+  const releaseWorkers = holdWorkerLaunches(c, t3.threads);
+  const firstRead = firstReadFindsPersonalGroup(t3.threads);
+  const writes = groupWritesTo(t3.threads, () => {});
+  const started = assertOk(await f.startRun(input));
+  await titleThreadBound(f, t3, started.id);
+  const { threadId } = titleThreadReference(t3);
+  await expect.poll(firstRead).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  t3.threads.groups.delete(threadId);
+
+  // Act
+  assertOk(await f.renameRun(started.id, { title: "Later" }));
+  releaseWorkers();
+
+  // Assert
+  await expect.poll(() => workerThreadId(t3.threads)).toBeDefined();
+  const worker = workerThreadId(t3.threads)!;
+  await expect.poll(() => t3.threads.groups.get(worker)).toEqual(groupNamed(started.id, "Later"));
+  await f.awaitWorkerTitles();
+  expect(writes).toEqual([worker]);
+  expect(t3.threads.groups.get(threadId)).toBeUndefined();
+  expect(t3.threads.threadTitle(threadId)).toBe(launchTitle(started.id));
+});
+
+it("a restart recovery assignment held under the earlier Run title cannot overwrite the header of a later Run rename", async (c) => {
+  // Arrange
+  const fixture = await titleThreadRun(c);
+  const { t3, input } = fixture;
+  const write = t3.threads.setGroup.bind(t3.threads);
+  const refused: string[] = [];
+  t3.threads.setGroup = async (_target, id) => {
+    refused.push(id);
+    throw Error("T3 Code is restarting");
+  };
+  const started = assertOk(await fixture.f.startRun(input));
+  await titleThreadBound(fixture.f, t3, started.id);
+  const { threadId } = titleThreadReference(t3);
+  await expect.poll(() => refused).toContain(threadId);
+  await fixture.f.close();
+  t3.threads.setGroup = write;
+  const recovery = holdNextGroupWrite(t3.threads);
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  await recovery.reached;
+
+  // Act
+  assertOk(await fixture.f.renameRun(started.id, { title: "Latest" }));
+  await Promise.race([t3.threads.nextRename(), new Promise((resolve) => setTimeout(resolve, 200))]);
+  await fixture.f.awaitWorkerTitles();
+  recovery.release();
+  await recovery.finished;
+
+  // Assert
+  await expect
+    .poll(() => t3.threads.groups.get(threadId))
+    .toEqual(groupNamed(started.id, "Latest"));
+  await expect.poll(() => t3.threads.threadTitle(threadId)).toBe(compactTitle);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(t3.threads.groups.get(threadId)).toEqual(groupNamed(started.id, "Latest"));
 });

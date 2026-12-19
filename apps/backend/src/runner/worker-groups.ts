@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import type { ContractSnapshots } from "../connection.ts";
+import { makeOperationLanes } from "../operation-lanes.ts";
 import type { T3Threads } from "../t3/threads.ts";
 import type { RunStore } from "./run-store/run-store.ts";
 import { runTarget, type RunRow } from "./runner-types.ts";
@@ -18,7 +19,7 @@ function workerGroupName(number: number, title: string) {
 
 export type AssignWorkerGroup = (run: RunRow, threadId: string) => void;
 
-export function groupsReadableIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTarget) {
+function groupsReadableIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTarget) {
   return (
     snapshot.answered &&
     snapshot.support.threadGroups &&
@@ -30,9 +31,9 @@ export function canCompactIn(snapshot: T3ContractSnapshot, target: T3Environment
   return groupsReadableIn(snapshot, target) && snapshot.support.rename.supported;
 }
 
-export type GroupMembership = "member" | "elsewhere" | "unknown";
+type GroupMembership = "member" | "elsewhere" | "unknown";
 
-export function readMembership(
+function readMembership(
   t3: T3Threads,
   target: T3EnvironmentTarget,
   threadId: string,
@@ -44,8 +45,21 @@ export function readMembership(
   );
 }
 
+export function membershipNow(
+  t3: T3Threads,
+  snapshots: ContractSnapshots,
+  target: T3EnvironmentTarget,
+  threadId: string,
+  runId: string,
+) {
+  return Effect.gen(function* () {
+    if (!groupsReadableIn(yield* snapshots.latest(), target)) return "unknown" as const;
+    return yield* readMembership(t3, target, threadId, runId);
+  });
+}
+
 export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: ContractSnapshots) {
-  const assigning = new Map<string, Promise<void>>();
+  const lanes = makeOperationLanes();
   const compactWhen = (
     runId: string,
     target: T3EnvironmentTarget,
@@ -59,98 +73,128 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       if (found === "member") yield* store.requestCompactWorkerTitle(runId, threadId);
       if (found === "elsewhere") yield* store.leaveWorkerGroup(runId, threadId);
     }).pipe(Effect.ignore);
-  const writeCurrentGroup = (
+  const writeGroup = (
     runId: string,
-    number: number,
     target: T3EnvironmentTarget,
     threadId: string,
+    initial: boolean,
   ) =>
     Effect.gen(function* () {
-      const title = yield* store.groupWriteTitle(runId);
-      if (title === undefined) return false;
-      const group = { id: runId, name: workerGroupName(number, title) };
-      yield* Effect.tryPromise(() => t3.setGroup(target, threadId, group));
+      const { contextId } = yield* snapshots.latest();
+      if (!contextId) return false;
+      const authority = yield* store.groupWriteAuthority(runId, contextId);
+      if (!authority) return false;
+      let claimed = false;
+      const authorizeDispatch = Effect.gen(function* () {
+        if (!initial) {
+          const found = yield* readMembership(t3, target, threadId, runId);
+          if (found === "elsewhere") yield* store.leaveWorkerGroup(runId, threadId);
+          if (found !== "member") return false;
+        }
+        const allowed = yield* store.authorizeGroupWrite(
+          runId,
+          threadId,
+          contextId,
+          initial && !claimed,
+        );
+        if (initial && allowed) claimed = true;
+        return allowed;
+      });
+      const refuseDispatch = Effect.gen(function* () {
+        if (!claimed) return;
+        claimed = false;
+        yield* store.releaseGroupAssignment(runId, threadId);
+      });
+      yield* Effect.tryPromise((signal) =>
+        t3.setGroup(
+          {
+            endpoint: target.endpoint,
+            authorizationIdentity: authority.authorizationIdentity,
+            signal,
+            authorizeDispatch: () => Effect.runPromise(authorizeDispatch),
+            refuseDispatch: () => Effect.runPromise(refuseDispatch),
+          },
+          threadId,
+          { id: runId, name: workerGroupName(authority.number, authority.title) },
+        ),
+      ).pipe(Effect.timeout("20 seconds"));
       return true;
     });
+  const assignNow = (runId: string, target: T3EnvironmentTarget, threadId: string) =>
+    Effect.gen(function* () {
+      if (!(yield* writeGroup(runId, target, threadId, true))) return;
+      yield* store.markWorkerGroupAssigned(runId, threadId);
+      yield* compactWhen(runId, target, threadId, readMembership(t3, target, threadId, runId));
+    });
   const assign: AssignWorkerGroup = (run, threadId) => {
-    const target = runTarget(run);
-    const pending = Effect.runPromise(
-      Effect.gen(function* () {
-        if (!(yield* writeCurrentGroup(run.id, run.number, target, threadId))) return;
-        yield* store.markWorkerGroupAssigned(run.id, threadId);
-        yield* compactWhen(run.id, target, threadId, readMembership(t3, target, threadId, run.id));
-      }),
-    )
-      .catch(() => undefined)
-      .finally(() => assigning.delete(threadId));
-    assigning.set(threadId, pending);
+    void Effect.runPromise(
+      lanes.serial(run.id, () => assignNow(run.id, runTarget(run), threadId).pipe(Effect.ignore)),
+    ).catch(() => undefined);
   };
   function sync(id: string) {
-    return Effect.gen(function* () {
-      const members = yield* store.workerGroupMembers(id);
-      const target = members[0];
-      if (!target) return false;
-      const snapshot = yield* snapshots.fresh();
-      if (!sameT3Environment(snapshot.environment, target)) return false;
-      if (!snapshot.support.threadGroups)
-        return snapshot.answered && (yield* store.restoreFullWorkerTitles(id));
-      const name = workerGroupName(target.number, target.title);
-      const supported = () =>
-        Effect.map(
-          snapshots.latest(),
-          (latest) =>
-            latest.support.threadGroups &&
-            latest.contextId === snapshot.contextId &&
-            sameT3Environment(latest.environment, target),
-        );
-      yield* Effect.forEach(
-        members,
-        ({ threadId, unassigned }) =>
-          Effect.gen(function* () {
-            const pending = assigning.get(threadId);
-            if (pending) yield* Effect.promise(() => pending);
-            if (!(yield* supported())) return;
-            const current = yield* Effect.tryPromise(() => t3.readGroup(target, threadId));
-            if (unassigned && current === null) {
-              if (!(yield* writeCurrentGroup(id, target.number, target, threadId))) return;
-              yield* store.markWorkerGroupAssigned(id, threadId);
-              return yield* compactWhen(
-                id,
-                target,
-                threadId,
-                readMembership(t3, target, threadId, id),
-              );
-            }
-            if (current?.id !== id) return yield* store.leaveWorkerGroup(id, threadId);
-            yield* compactWhen(id, target, threadId, Effect.succeed("member"));
-            if (current.name === name || !(yield* supported())) return;
-            yield* writeCurrentGroup(id, target.number, target, threadId);
-          }).pipe(Effect.ignore),
-        { concurrency: 4, discard: true },
-      );
-      return false;
-    }).pipe(Effect.orElseSucceed(() => false));
+    return lanes
+      .serial(id, () =>
+        Effect.gen(function* () {
+          const owed = yield* store.owedGroupSync(id);
+          const members = yield* store.workerGroupMembers(id);
+          const target = members[0];
+          if (!target) {
+            if (owed !== undefined) yield* store.settleGroupSync(id, owed);
+            return;
+          }
+          const snapshot = yield* snapshots.fresh();
+          if (!sameT3Environment(snapshot.environment, target)) return;
+          if (!snapshot.support.threadGroups) {
+            if (!snapshot.answered || owed === undefined) return;
+            yield* store.restoreFullWorkerTitles(id);
+            yield* store.settleGroupSync(id, owed);
+            return;
+          }
+          const name = workerGroupName(target.number, target.title);
+          const supported = Effect.map(
+            snapshots.latest(),
+            (latest) =>
+              latest.support.threadGroups &&
+              latest.contextId === snapshot.contextId &&
+              sameT3Environment(latest.environment, target),
+          );
+          let complete = true;
+          yield* Effect.forEach(
+            members,
+            ({ threadId, awaitingAssignment, dispatched }) =>
+              Effect.gen(function* () {
+                if (!(yield* supported)) return yield* Effect.fail("unsupported");
+                const current = yield* Effect.tryPromise(() => t3.readGroup(target, threadId));
+                if (awaitingAssignment && current === null)
+                  return yield* assignNow(id, target, threadId);
+                if (current?.id !== id) {
+                  if (current !== null || dispatched) yield* store.leaveWorkerGroup(id, threadId);
+                  return;
+                }
+                yield* store.markWorkerGroupAssigned(id, threadId);
+                yield* compactWhen(id, target, threadId, Effect.succeed("member"));
+                if (current.name === name) return;
+                if (!(yield* supported)) return yield* Effect.fail("unsupported");
+                yield* writeGroup(id, target, threadId, false);
+              }).pipe(
+                Effect.catch(() =>
+                  Effect.sync(() => {
+                    complete = false;
+                  }),
+                ),
+              ),
+            { concurrency: 4, discard: true },
+          );
+          if (complete && owed !== undefined) yield* store.settleGroupSync(id, owed);
+        }),
+      )
+      .pipe(Effect.ignore);
   }
   const resumeInterruptedConfirmations = Effect.gen(function* () {
-    const unconfirmed = yield* store.unconfirmedWorkerGroups();
-    const unassigned = yield* store.runsWithUnassignedTitleThreads();
-    if (!unconfirmed.length && !unassigned.length) return true;
+    const owing = yield* store.runsOwingGroupWork();
+    if (!owing.length) return true;
     if (!(yield* snapshots.fresh()).answered) return false;
-    yield* Effect.forEach(unassigned, ({ runId }) => sync(runId), {
-      concurrency: 4,
-      discard: true,
-    });
-    yield* Effect.forEach(
-      unconfirmed,
-      (member) =>
-        compactWhen(
-          member.runId,
-          member,
-          member.threadId,
-          readMembership(t3, member, member.threadId, member.runId),
-        ),
-      { concurrency: 4, discard: true },
-    );
+    yield* Effect.forEach(owing, sync, { concurrency: 4, discard: true });
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
   return { assign, sync, resumeInterruptedConfirmations };

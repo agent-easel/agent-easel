@@ -161,18 +161,22 @@ export class LiveT3Threads implements T3Threads {
       return { id: group.id, name: group.name };
     });
   }
-  async setGroup(target: T3Endpoint, threadId: string, { id, name }: ThreadGroup) {
-    await this.connection.authorized(target, async (session) => {
-      const { sequence } = structured(
-        await session.call(
-          "t3_thread_group",
-          { threadId, action: "group", group: { id, name } },
-          2000,
-        ),
-      ) as { sequence: number };
-      if (!Number.isSafeInteger(sequence) || sequence < 0)
-        throw Error("Invalid thread group receipt");
-    });
+  async setGroup(target: T3Endpoint & DispatchFence, threadId: string, { id, name }: ThreadGroup) {
+    await this.connection.authorized(
+      target,
+      async (session) => {
+        const { sequence } = structured(
+          await session.call(
+            "t3_thread_group",
+            { threadId, action: "group", group: { id, name } },
+            2000,
+          ),
+        ) as { sequence: number };
+        if (!Number.isSafeInteger(sequence) || sequence < 0)
+          throw Error("Invalid thread group receipt");
+      },
+      target,
+    );
   }
   /** The upload URL is a signed capability on the MCP origin: it is sent without the OAuth bearer
    * and never logged or included in errors. */

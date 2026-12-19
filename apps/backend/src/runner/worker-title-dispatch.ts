@@ -1,9 +1,4 @@
-import {
-  canCompactIn,
-  groupsReadableIn,
-  openWorkerGroups,
-  readMembership,
-} from "./worker-groups.ts";
+import { canCompactIn, membershipNow, openWorkerGroups } from "./worker-groups.ts";
 import * as Latch from "effect/Latch";
 import type { LiveChanges } from "../live-changes.ts";
 import { recoverOperation } from "./runner-effects.ts";
@@ -31,18 +26,17 @@ function syncWorkerTitle(
   return Effect.gen(function* () {
     const claimed = yield* store.claimWorkerTitleSync(runId, record, capability.contextId);
     if (!claimed) return false;
-    if (claimed.compact || claimed.groupAssigned) {
-      const latest = yield* snapshots.latest();
-      const membershipBeforeDispatch = groupsReadableIn(latest, claimed)
-        ? yield* readMembership(t3, claimed, claimed.threadId, claimed.runId)
-        : "unknown";
-      if (claimed.groupAssigned && membershipBeforeDispatch === "elsewhere") {
+    const groupBound = Boolean(claimed.compact || claimed.groupAssigned);
+    const membership = membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId);
+    if (groupBound) {
+      const found = yield* membership;
+      if (found === "elsewhere") {
         yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
         return false;
       }
       if (
         claimed.compact &&
-        !(canCompactIn(latest, claimed) && membershipBeforeDispatch === "member")
+        !(canCompactIn(yield* snapshots.latest(), claimed) && found === "member")
       )
         return yield* store.abandonCompactWorkerTitle(claimed);
     }
@@ -54,6 +48,14 @@ function syncWorkerTitle(
         (claimed.compact && !canCompactIn(latest, claimed))
       )
         return false;
+      if (groupBound) {
+        const found = yield* membership;
+        if (found === "elsewhere") {
+          yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
+          return false;
+        }
+        if (claimed.compact && found !== "member") return false;
+      }
       return yield* store.authorizeWorkerTitleDispatch(claimed);
     });
     const disposition = yield* Effect.promise((signal) =>
@@ -79,6 +81,8 @@ function syncWorkerTitle(
       Effect.timeout("15 seconds"),
       Effect.catchTag("TimeoutError", () => Effect.succeed({ kind: "unavailable" as const })),
     );
+    if (groupBound && disposition.kind === "acknowledged" && (yield* membership) === "elsewhere")
+      yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
     return yield* store.recordWorkerTitleSync(claimed, disposition.kind);
   });
 }
@@ -108,8 +112,8 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
   const syncingGroups = new Set<string>();
   const groupChanges = new Set<string>();
   let interruptedConfirmations: "owed" | "requested" | "running" | "done" = "owed";
-  yield* changes.onRunChanged((id, titleChanged) => {
-    if (titleChanged) groupChanges.add(id);
+  yield* changes.onRunChanged((id, groupsChanged) => {
+    if (groupsChanged) groupChanges.add(id);
     queue(id);
   });
   const dispatchGroups = Effect.gen(function* () {
@@ -129,7 +133,6 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
       groupChanges.delete(id);
       syncingGroups.add(id);
       yield* groups.sync(id).pipe(
-        Effect.tap((restored) => Effect.sync(() => restored && queue(id))),
         Effect.ensuring(
           Effect.sync(() => {
             syncingGroups.delete(id);

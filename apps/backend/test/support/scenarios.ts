@@ -222,6 +222,35 @@ export function holdGroupReads(threads: ControlledT3["threads"]) {
   };
   return { release: released.fire, reached: reached.fired, answered: answered.fired };
 }
+export function holdNextGroupWrite(threads: ControlledT3["threads"]) {
+  const released = signal();
+  const reached = signal();
+  const finished = signal();
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    threads.setGroup = write;
+    reached.fire();
+    await released.fired;
+    try {
+      await write(target, id, group);
+    } finally {
+      finished.fire();
+    }
+  };
+  return { release: released.fire, reached: reached.fired, finished: finished.fired };
+}
+export function movedBeforeNextRenameDispatch(
+  threads: ControlledT3["threads"],
+  { resend = false } = {},
+) {
+  const rename = threads.renameThread.bind(threads);
+  threads.renameThread = async (target, request) => {
+    threads.renameThread = rename;
+    if (resend && !(await target.authorizeDispatch())) return { kind: "unavailable" };
+    threads.groups.set(request.threadId, { id: "personal", name: "Mine" });
+    return rename(target, request);
+  };
+}
 
 export function holdWorkerLaunchReply(t3: ControlledT3, title: string) {
   const launch = t3.threads.launchThread.bind(t3.threads);
