@@ -1,0 +1,49 @@
+name: Verify iOS signing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signing:
+    if: github.ref == 'refs/heads/main'
+    environment: ios-signing
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: "4.0"
+          working-directory: apps/mobile
+      - run: bundle install --jobs 4
+        env:
+          BUNDLE_FROZEN: "true"
+      - name: Install existing signing assets in a temporary keychain
+        env:
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_REPO_TOKEN: ${{ secrets.MATCH_REPO_TOKEN }}
+          FASTLANE_OPT_OUT: "1"
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -eu
+          : "${MATCH_PASSWORD:?Missing MATCH_PASSWORD}" "${MATCH_REPO_TOKEN:?Missing MATCH_REPO_TOKEN}"
+          export GIT_ASKPASS="$RUNNER_TEMP/match-askpass"
+          trap 'rm -f "$GIT_ASKPASS"' EXIT
+          cat >"$GIT_ASKPASS" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            Username*https://github.com*) echo x-access-token ;;
+            Password*https://x-access-token@github.com*) printf '%s\n' "$MATCH_REPO_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$GIT_ASKPASS"
+          bundle exec fastlane ios signing
