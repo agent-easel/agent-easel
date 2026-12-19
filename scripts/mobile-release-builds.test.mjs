@@ -114,8 +114,8 @@ function storeHistory(builds = []) {
   };
 }
 
-async function withStore(remote, action) {
-  const store = gitStateStore({ remote });
+async function withStore(remote, action, env) {
+  const store = gitStateStore({ remote, env });
   try {
     return await action(store);
   } finally {
@@ -1299,6 +1299,38 @@ await test("an upload started after reconciliation cannot be superseded by alloc
   // Assert
   await assert.rejects(retry, (error) => error.problems.some((p) => /unsettled/.test(p)));
   assert.equal(stateOf(remote).buildNumbers.ios, 1);
+});
+
+await test("only the uploader that advances the ref wins when concurrent claims create the same commit", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  const date = "2026-01-01T00:00:00Z";
+  const env = { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+  const claim = (store) =>
+    recordReceipt({
+      store,
+      runId: 9001,
+      runAttempt: 1,
+      platform: "ios",
+      receipt: { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") },
+    });
+
+  // Act
+  const [winner, delayed] = await withStore(
+    remote,
+    async (slow) => {
+      const race = readThenYield(slow, () => withStore(remote, claim, env));
+      const result = await claim(race.store);
+      return [await race.competitor(), result];
+    },
+    env,
+  );
+
+  // Assert
+  assert.equal(winner.changed, true);
+  assert.equal(delayed.changed, false);
+  assert.equal(history(remote).length, 2);
 });
 
 await test("only one uploader can claim an identical IPA, even with concurrent approval", async () => {

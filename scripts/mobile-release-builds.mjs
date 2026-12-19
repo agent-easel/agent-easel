@@ -142,14 +142,18 @@ export function gitStateStore({ remote, env = {} }) {
       const parents = tip ? ["-p", tip] : [];
       const commit = await git(["commit-tree", "--no-gpg-sign", tree, ...parents, "-m", message]);
       try {
-        await git([
+        const report = await git([
           "push",
-          "-q",
+          "--porcelain",
           `--force-with-lease=${STATE_REF}:${tip ?? ""}`,
           remote,
           `${commit}:${STATE_REF}`,
         ]);
-        return true;
+        return report.split("\n").some((line) => {
+          const [flag, refs] = line.split("\t");
+          const createdOrFastForwarded = flag === "*" || flag === " ";
+          return createdOrFastForwarded && refs?.endsWith(`:${STATE_REF}`);
+        });
       } catch (error) {
         if ((await remoteTip()) !== tip) return false;
         throw error;
