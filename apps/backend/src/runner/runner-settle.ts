@@ -11,6 +11,7 @@ import {
   stopDeferredForAuthorization,
   type BoundWorker,
   type RunStore,
+  type SettledWorker,
   type SettlementWorkerRecord,
 } from "./run-store/run-store.ts";
 import { runConnected, runTarget, type RunnerLifecycle, type RunRow } from "./runner-types.ts";
@@ -27,6 +28,7 @@ export type SettlementRead =
   | {
       readonly finished: true;
       readonly latest: WorkerThread["latest"];
+      readonly latestRunId: string | null;
       readonly recentRuns: WorkerThread["thread"]["recentRuns"];
     }
   | {
@@ -111,16 +113,37 @@ export function openRunnerSettle(
   freshSnapshot: ContractSnapshots["fresh"],
   ownedThreads: OwnedThreads,
 ) {
+  function latestExecutions(workers: readonly SettledWorker[]) {
+    return new Map(
+      workers.flatMap((worker) => {
+        const latestId = worker.latestRunId ?? worker.latest?.runId ?? null;
+        return latestId ? ([[worker.threadId, latestId]] as const) : [];
+      }),
+    );
+  }
+
   /** A worker thread T3 cannot read now keeps the Run Active until a later sweep. */
-  function threadsFinished(run: RunRow, threads: readonly string[]) {
+  function threadsFinished(
+    run: RunRow,
+    blocks: readonly { readonly block_id: string; readonly thread_id: string }[],
+  ) {
     return recoverOperation(
       Effect.gen(function* () {
-        for (const thread of threads)
-          if (!(yield* Effect.tryPromise(() => readWorkerThread(t3, run, thread))).finished)
-            return false;
-        return true;
+        const workers: SettledWorker[] = [];
+        for (const block of blocks) {
+          const worker = yield* Effect.tryPromise(() => readWorkerThread(t3, run, block.thread_id));
+          if (!worker.finished) return null;
+          workers.push({
+            blockId: block.block_id,
+            threadId: block.thread_id,
+            latest: worker.latest,
+            latestRunId: worker.latest?.runId ?? worker.thread.latestRunId ?? null,
+            executions: worker.thread.recentRuns,
+          });
+        }
+        return workers;
       }),
-      () => Effect.succeed(false),
+      () => Effect.succeed(null),
     );
   }
 
@@ -130,12 +153,13 @@ export function openRunnerSettle(
     return Effect.gen(function* () {
       const run = yield* store.readRun(id);
       if (!run || run.archived_at || run.settled_at || !run.gate_open) return;
-      const threads = yield* store.reportedBlockThreads(run.id);
-      if (!threads) return;
+      const blocks = yield* store.reportedBlockThreads(run.id);
+      if (!blocks) return;
       const snapshot = yield* freshSnapshot();
-      if (!runConnected(run, snapshot) || !(yield* threadsFinished(run, threads))) return;
-      if (yield* store.settleAutomatically(run))
-        yield* settleWorkerThreads(run, Effect.succeed(snapshot));
+      const workers = runConnected(run, snapshot) ? yield* threadsFinished(run, blocks) : null;
+      if (!workers) return;
+      if (yield* store.settleAutomatically(run, workers))
+        yield* settleWorkerThreads(run, Effect.succeed(snapshot), latestExecutions(workers));
     });
   }
 
@@ -173,18 +197,23 @@ export function openRunnerSettle(
   /** Best-effort native organization of a Settled Run's worker threads. A possibly issued
    * settlement is never replayed for the same run of a thread, so a manual reopen in T3 is
    * preserved; Factory never unsettles. `snapshot` is taken only when there is a thread. */
-  function settleWorkerThreads(run: RunRow, snapshot: Effect.Effect<T3ContractSnapshot, unknown>) {
+  function settleWorkerThreads(
+    run: RunRow,
+    snapshot: Effect.Effect<T3ContractSnapshot, unknown>,
+    latestByThread: ReadonlyMap<string, string>,
+  ) {
     return Effect.gen(function* () {
-      const threads = yield* store.settledRunThreads(run.id);
+      const threads = yield* store.settledRunThreads(run.id, latestByThread);
       if (!threads.length) return;
       const settle = ownedThreads.settler(runTarget(run), yield* snapshot);
       if (!settle) return;
-      for (const thread of threads)
+      for (const thread of threads) {
         yield* settle({
           threadId: thread.thread_id,
           claim: store.claimSettledRunThreadSettlement(run, thread.thread_id, thread.execution_id),
           release: store.releaseThreadSettlement(run.id, thread.thread_id, thread.execution_id),
         });
+      }
     });
   }
 
@@ -213,7 +242,12 @@ export function openRunnerSettle(
           const worker = await readWorkerThread(t3, run, threadId);
           const queued = worker.thread.recentRuns.some((entry) => entry.status === "queued");
           if (worker.finished && !queued)
-            return { finished: true, latest: worker.latest, recentRuns: worker.thread.recentRuns };
+            return {
+              finished: true,
+              latest: worker.latest,
+              latestRunId: worker.latest?.runId ?? worker.thread.latestRunId ?? null,
+              recentRuns: worker.thread.recentRuns,
+            };
           const judged = judgedRun(worker);
           const stoppable =
             judged === worker.latest
@@ -327,23 +361,23 @@ export function openRunnerSettle(
     reads: ReadonlyMap<string, SettlementRead>,
   ) {
     return Effect.gen(function* () {
-      const settled = yield* store.completeSettlement(
-        run,
-        workers.map((worker) => {
-          const read = reads.get(worker.thread_id)!;
-          return {
-            blockId: worker.block_id,
-            threadId: worker.thread_id,
-            latest: read.latest,
-            executions: read.finished ? read.recentRuns : [],
-          };
-        }),
-      );
+      const settledWorkers = workers.map((worker) => {
+        const read = reads.get(worker.thread_id)!;
+        return {
+          blockId: worker.block_id,
+          threadId: worker.thread_id,
+          latest: read.latest,
+          latestRunId: read.finished ? read.latestRunId : null,
+          executions: read.finished ? read.recentRuns : [],
+        };
+      });
+      const settled = yield* store.completeSettlement(run, settledWorkers);
       if (settled) {
+        const latestByThread = latestExecutions(settledWorkers);
         yield* lifecycle.fork(
           recoverOperation(
             Effect.flatMap(store.readRun(run.id), (row) =>
-              row ? settleWorkerThreads(row, freshSnapshot()) : Effect.void,
+              row ? settleWorkerThreads(row, freshSnapshot(), latestByThread) : Effect.void,
             ),
             () => Effect.void,
           ),

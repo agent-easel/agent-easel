@@ -7,6 +7,10 @@ on:
         description: Exact commit to test
         required: true
         type: string
+      use-cache:
+        description: Reuse verified app builds for on-demand tests
+        type: boolean
+        default: false
       ios:
         description: Run the iOS phone journeys
         required: false
@@ -21,37 +25,145 @@ on:
       # "true" only when that platform's journeys ran and passed. A skipped platform has no value.
       ios-passed:
         description: Whether the iOS phone journeys passed
-        value: ${{ jobs.ios.outputs.passed }}
+        value: ${{ jobs.result.outputs.ios-passed }}
       android-passed:
         description: Whether the Android phone journeys passed
-        value: ${{ jobs.android.outputs.passed }}
+        value: ${{ jobs.result.outputs.android-passed }}
 
 permissions:
   contents: read
 
 # Each platform builds the phone app's Release build (apps/mobile) and runs tests/mobile-*.e2e.ts
 # against it on its own simulator or emulator. The NitroUI CLI runs on Bun.
+#
+# Build with Swift 6.4 on Xcode 27. The macos-15 image also has Xcode 26.3 and iOS 26.2.
+# Its default iOS 18.5 runtime hid the system photo picker from XCTest (run 50515970949).
+# On macos-26 with iOS 26.5, XCTest stalled after a successful health check (run 50502720052).
 jobs:
-  ios:
+  ios-build:
     if: inputs.ios
     runs-on: xcode-27
-    timeout-minutes: 90
-    outputs:
-      passed: ${{ steps.passed.outputs.passed }}
+    timeout-minutes: 45
     env:
-      AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: 5400000
+      APP_FILE: NitroUI.app.tar.gz
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: pnpm install --frozen-lockfile
+      - name: Identify the simulator build
+        id: signature
+        if: inputs.use-cache && inputs.sha == github.sha
+        run: node scripts/phone-build-cache.mjs ios >> "$GITHUB_OUTPUT"
+      - &restore
+        name: Restore the phone app
+        id: restore
+        if: steps.signature.outputs.key
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/${{ env.APP_FILE }}
+          key: ${{ steps.signature.outputs.key }}
+      - name: Verify or build the simulator app
+        id: app
+        env:
+          EXACT_HIT: ${{ steps.restore.outcome == 'success' && steps.restore.outputs.cache-hit == 'true' }}
+          XCODE_XCCONFIG_FILE: ${{ github.workspace }}/apps/mobile/scripts/ci-simulator.xcconfig
+        run: |
+          archive="$RUNNER_TEMP/NitroUI.app.tar.gz"
+          if [[ "$EXACT_HIT" == true ]]; then
+            if sh apps/mobile/scripts/verify-ios-archive.sh "$archive"; then
+              echo "Reusing the signed simulator app."
+              exit 0
+            fi
+            echo "::warning::Invalid cached simulator app. Rebuilding."
+          fi
+          rm -f "$archive"
+          pnpm --filter @agent-easel/mobile build:ios
+          COPYFILE_DISABLE=1 tar -czf "$archive" \
+            -C apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator NitroUI.app
+          sh apps/mobile/scripts/verify-ios-archive.sh "$archive"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - &save
+        name: Cache the phone app
+        if: >-
+          steps.app.outputs.built == 'true' && steps.signature.outputs.key &&
+          github.actor != 'dependabot[bot]' &&
+          ((github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/heads/dependabot/')) ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/${{ env.APP_FILE }}
+          key: ${{ steps.signature.outputs.key }}
+      - id: upload
+        name: Upload the simulator app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-ios-simulator-app-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/${{ env.APP_FILE }}
+          if-no-files-found: error
+          retention-days: 1
+
+  ios:
+    needs: ios-build
+    if: inputs.ios
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: macos-15
+    timeout-minutes: 100
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: 5400000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      # Lockfile verification took 2–3 minutes under simulator load. Finish it before
+      # starting the simulator, then overlap boot with artifact download and daemon startup.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Boot the iOS simulator
+        run: |
+          echo "IOS_SETUP_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          udid=$(xcrun simctl list devices available --json |
+            node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const phone = devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]?.find(
+                (device) => device.name === "iPhone 17 Pro",
+              );
+              if (!phone) throw new Error("The macOS 15 runner has no iPhone 17 Pro on iOS 26.2.");
+              console.log(phone.udid);')
+          if ! xcrun simctl boot "$udid"; then
+            xcrun simctl bootstatus "$udid" -b
+          fi
+          echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
+      - name: Download the simulator app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-build.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Unpack the simulator app
+        run: |
+          mkdir -p apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator
+          tar -xzf "$RUNNER_TEMP/NitroUI.app.tar.gz" -C apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator
       - name: Start the iOS automation daemon
         run: |
           agent_device=$(node --experimental-import-meta-resolve --input-type=module -e '
@@ -61,71 +173,56 @@ jobs:
           ')
           node "$agent_device" session list --json
           echo "AGENT_DEVICE_CLI=$agent_device" >> "$GITHUB_ENV"
-      - name: Build the pairing fixture
-        run: pnpm e2e:prepare
-      - name: Build the simulator app
-        run: pnpm --filter @agent-easel/mobile build:ios
-      - name: Boot the iPhone 18 Pro simulator
-        run: |
-          udid=$(xcrun simctl list devices available --json |
-            node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-              const phone = devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]?.find(
-                (device) => device.name === "iPhone 18 Pro",
-              );
-              if (!phone) throw new Error("The Xcode runner has no iPhone 18 Pro on iOS 27.0.");
-              console.log(phone.udid);')
-          xcrun simctl bootstatus "$udid" -b
-          echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
-      # On the hosted simulator each `simctl addmedia` takes minutes, even for a tiny image (2 to 7
-      # minutes observed), so a second import inside the New Run journey consumed its time limit.
-      # The job imports the journey's photo once here, and the journey skips its own import when
-      # E2E_IOS_GALLERY_PHOTO names this simulator and this photo's SHA-256.
-      - name: Put the New Run photo in the iOS gallery
+      - name: Wait for simulator boot
         timeout-minutes: 10
         run: |
-          photo="$RUNNER_TEMP/phone-photo.png"
-          node --conditions=factory-source tests/support/phone-gallery.ts "$photo"
-          xcrun simctl addmedia "$E2E_IOS_DEVICE" "$photo"
-          digest=$(shasum -a 256 "$photo" | cut -d ' ' -f 1)
-          echo "E2E_IOS_GALLERY_PHOTO=$E2E_IOS_DEVICE:$digest" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$E2E_IOS_DEVICE" -b
+          uptime
       - name: Prepare the iOS automation runner
+        # Both attempts retain the full Xcode discovery and runner startup budgets.
+        timeout-minutes: 30
+        env:
+          IMPORT_PHOTO: ${{ matrix.shard == 4 }}
         run: |
-          prepare_runner() {
-            node "$AGENT_DEVICE_CLI" prepare ios-runner --platform ios --udid "$E2E_IOS_DEVICE" \
-              --session e2e-ios-0 --timeout 600000 --json
-          }
-          if result=$(prepare_runner); then
-            printf '%s\n' "$result"
-          else
-            printf '%s\n' "$result"
-            [[ "$result" == *'xcrun timed out after '* ]] || exit 1
-            prepare_runner
-          fi
+          bash scripts/phone-ios-runner.sh &
+          runner=$!
+          trap 'kill "$runner" 2>/dev/null || true' EXIT
+          bash scripts/phone-ios-stage.sh
+          echo "Simulator app and media ready in ${SECONDS}s."
+          wait "$runner"
+          trap - EXIT
+      - name: Warm up the iOS simulator app
+        timeout-minutes: 5
+        run: |
+          xcrun simctl launch "$E2E_IOS_DEVICE" app.agenteasel.mobile
+          # Let first-launch initialization and post-boot simulator daemons settle before Test 1.
+          sleep 15
+          xcrun simctl terminate "$E2E_IOS_DEVICE" app.agenteasel.mobile || true
+          uptime
+          echo "iOS setup from boot request to test command took $(( $(date +%s) - IOS_SETUP_STARTED ))s." >> "$GITHUB_STEP_SUMMARY"
       - name: Check phone journeys on iOS
         timeout-minutes: 40
         run: >-
-          pnpm exec e2e run --target ios tests/mobile-*.e2e.ts --retries 0
+          node scripts/phone-journeys.mjs ios ${{ matrix.shard }} --retries 0
           --action-timeout 60000 --assertion-timeout 20000
           --trace retain-on-failure --output .e2e/ci/ios
-      - id: passed
-        run: echo "passed=true" >> "$GITHUB_OUTPUT"
       - name: Keep failure evidence
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: phone-journeys-${{ github.run_id }}-${{ github.run_attempt }}-ios
+          name: phone-journeys-${{ github.run_id }}-${{ github.run_attempt }}-ios-${{ matrix.shard }}
           path: .e2e/ci/
           include-hidden-files: true
           retention-days: 7
 
-  android:
+  android-build:
     if: inputs.android
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     outputs:
-      passed: ${{ steps.passed.outputs.passed }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     env:
-      # The app's ndkVersion (apps/mobile/android/app/build.gradle.kts) and the CMake it builds with.
+      APP_FILE: app-release.apk
       NDK_VERSION: 29.0.14206865
       CMAKE_VERSION: 3.22.1
     steps:
@@ -134,22 +231,80 @@ jobs:
           ref: ${{ inputs.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: pnpm install --frozen-lockfile
-      - name: Install the NDK and CMake
+      - name: Select Java and Android tools
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
-          echo "$ANDROID_HOME/cmake/$CMAKE_VERSION/bin" >> "$GITHUB_PATH"
-      - name: Build the pairing fixture
-        run: pnpm e2e:prepare
-      - name: Build the emulator APK
-        run: pnpm --filter @agent-easel/mobile build:android --abi x86_64
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/source.properties" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" < <(yes)
+          fi
+      - name: Identify the emulator build
+        id: signature
+        if: inputs.use-cache && inputs.sha == github.sha
+        run: node scripts/phone-build-cache.mjs android >> "$GITHUB_OUTPUT"
+      - *restore
+      - name: Verify or build the emulator APK
+        id: app
+        env:
+          EXACT_HIT: ${{ steps.restore.outcome == 'success' && steps.restore.outputs.cache-hit == 'true' }}
+        run: |
+          apk="$RUNNER_TEMP/$APP_FILE"
+          if [[ "$EXACT_HIT" == true ]]; then
+            if bash apps/mobile/scripts/verify-android-apk.sh "$apk"; then
+              echo "Reusing the signed emulator APK."
+              exit 0
+            fi
+            echo "::warning::Invalid cached APK. Rebuilding."
+          fi
+          rm -f "$apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" < <(yes)
+          export PATH="$ANDROID_HOME/cmake/$CMAKE_VERSION/bin:$PATH"
+          pnpm --filter @agent-easel/mobile build:android --abi x86_64
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$apk"
+          bash apps/mobile/scripts/verify-android-apk.sh "$apk"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - *save
+      - id: upload
+        name: Upload the emulator APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-android-emulator-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/${{ env.APP_FILE }}
+          if-no-files-found: error
+          retention-days: 1
+
+  android:
+    needs: android-build
+    if: inputs.android
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Download the emulator APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.android-build.outputs.artifact-id }}
+          merge-multiple: true
+          path: apps/mobile/android/app/build/outputs/apk/release
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -163,14 +318,36 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: pnpm exec e2e run --target android tests/mobile-*.e2e.ts --retries 0 --trace retain-on-failure --output .e2e/ci/android
-      - id: passed
-        run: echo "passed=true" >> "$GITHUB_OUTPUT"
+          script: node scripts/phone-journeys.mjs android ${{ matrix.shard }} --retries 0 --trace retain-on-failure --output .e2e/ci/android
       - name: Keep failure evidence
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: phone-journeys-${{ github.run_id }}-${{ github.run_attempt }}-android
+          name: phone-journeys-${{ github.run_id }}-${{ github.run_attempt }}-android-${{ matrix.shard }}
           path: .e2e/ci/
           include-hidden-files: true
           retention-days: 7
+
+  result:
+    needs: [ios, android]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ios-passed: ${{ needs.ios.result == 'success' && 'true' || '' }}
+      android-passed: ${{ needs.android.result == 'success' && 'true' || '' }}
+    steps:
+      - name: Require every selected platform and all its shards
+        env:
+          IOS_RESULT: ${{ needs.ios.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          IOS: ${{ inputs.ios }}
+          ANDROID: ${{ inputs.android }}
+        run: |
+          check() { [[ "$1" == true && "$2" == success ]] || [[ "$1" == false && "$2" == skipped ]]; }
+          if [[ "$IOS" != true && "$ANDROID" != true ]]; then
+            echo "::error::Select at least one phone platform."
+            exit 1
+          fi
+          check "$IOS" "$IOS_RESULT"
+          check "$ANDROID" "$ANDROID_RESULT"

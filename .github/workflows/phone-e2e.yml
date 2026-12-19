@@ -1,0 +1,27 @@
+name: Phone E2E
+run-name: Phone E2E · ${{ github.event.pull_request.html_url || github.ref_name }} · ${{ inputs.platforms || 'both' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to test on the selected branch
+        type: choice
+        options: [both, ios, android]
+        required: true
+        default: both
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-phone-e2e'
+    uses: ./.github/workflows/phone-journeys.yml
+    with:
+      sha: ${{ github.sha }}
+      use-cache: true
+      ios: ${{ github.event_name == 'pull_request' || inputs.platforms == 'both' || inputs.platforms == 'ios' }}
+      android: ${{ github.event_name == 'pull_request' || inputs.platforms == 'both' || inputs.platforms == 'android' }}

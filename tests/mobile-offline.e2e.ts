@@ -1,7 +1,14 @@
 import { expect } from "e2e";
 import type { Screen } from "e2e";
 import type { Device } from "@e2e-dev/mobile";
-import { detailSegment, openRunRow, phoneOnly, revealPhoneText } from "./support/mobile.ts";
+import {
+  detailSegment,
+  openRunRow,
+  phoneBackButton,
+  phoneOnly,
+  phoneTab,
+  revealPhoneText,
+} from "./support/mobile.ts";
 import { offlineWorldTest as test } from "./support/phone-world.ts";
 
 const ASKING = "Agent asked about empty-state wording";
@@ -15,12 +22,7 @@ const journey = { ...phoneOnly, timeout: 420_000 };
 const bannerTitle = (screen: Screen) => screen.getByText("Server unreachable").first();
 
 const backToList = async (device: Device, platform: string, screen: Screen) => {
-  if (platform === "ios")
-    await screen
-      .getByTestId("BackButton")
-      .or(screen.getByRole("button", { name: "Back" }))
-      .first()
-      .tap();
+  if (platform === "ios") await phoneBackButton(screen, "Runs").tap();
   else await device.back();
   await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
 };
@@ -38,7 +40,7 @@ test(
   async ({ app, device, phoneOffline, pairPhone, platform, screen }) => {
     await pairPhone();
     await expect(screen.getByText("NEEDS YOU · 1")).toBeVisible({ timeout: 60_000 });
-    await screen.getByRole("tab", { name: "Runs" }).tap();
+    await phoneTab(screen, "Runs").tap();
     await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
     await openRunRow(screen, SETTLED, "up");
     await detailSegment(platform, screen, "Input").tap();
@@ -60,7 +62,7 @@ test(
       await expect(screen.getByText(REVOKED)).toBeHidden();
       await app.screenshot("offline-library-banner");
 
-      await screen.getByRole("tab", { name: "Runs" }).tap();
+      await phoneTab(screen, "Runs").tap();
       await screen.scrollUntilVisible(bannerTitle(screen), { direction: "up", timeout: 30_000 });
       await expect(await revealPhoneText(screen, ASKING)).toBeVisible();
       await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
@@ -76,7 +78,7 @@ test(
       await expect(screen.getByText("FLOW")).toBeHidden();
       await app.screenshot("offline-inbox-banner-start-disabled");
 
-      await screen.getByRole("tab", { name: "Runs" }).tap();
+      await phoneTab(screen, "Runs").tap();
       await openRunRow(screen, SETTLED, "up");
       await expect(bannerTitle(screen)).toBeVisible();
       await detailSegment(platform, screen, "Input").tap();

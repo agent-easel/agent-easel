@@ -2,15 +2,79 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 import type { RunRow } from "../runner-types.ts";
+import type { WorkerThread } from "../worker-thread.ts";
 import { now } from "../../time.ts";
 import { currentReports } from "./current-report.ts";
 import { guardsHold } from "./guards.ts";
+import { recordExecution } from "./observation.ts";
 import { clearSnooze } from "./presentation.ts";
 import { settleReportRejections } from "./report-diagnostics.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 
 export type SettlementReason = "automatic" | "manual" | "finish";
+
+export function mutateUnsettled(
+  database: RunnerDatabase,
+  runId: string,
+  guards: Parameters<typeof guardsHold>[3],
+  body: (sql: SqlClient.SqlClient) => Effect.Effect<boolean, unknown>,
+) {
+  return database.mutate(runId, (sql) =>
+    Effect.gen(function* () {
+      if (!(yield* guardsHold(sql, database.owner.token, runId, guards))) return false;
+      const [current] = yield* sql<{
+        settled_at: string | null;
+      }>`SELECT settled_at FROM runs WHERE id=${runId}`;
+      if (current?.settled_at) return false;
+      return yield* body(sql);
+    }),
+  );
+}
+
+export type SettledWorker = {
+  readonly blockId: string;
+  readonly threadId: string;
+  readonly latest: WorkerThread["latest"];
+  readonly latestRunId?: string | null;
+  readonly executions: WorkerThread["thread"]["recentRuns"];
+};
+
+export function recordSettledExecutions(
+  sql: SqlClient.SqlClient,
+  runId: string,
+  workers: readonly SettledWorker[],
+  time: string,
+) {
+  return Effect.gen(function* () {
+    for (const worker of workers) {
+      const [binding] = yield* sql<{
+        id: string;
+      }>`SELECT id FROM run_thread_bindings WHERE run_id=${runId} AND thread_id=${worker.threadId}`;
+      for (const execution of worker.executions) {
+        const [owner] = yield* sql<{
+          block_id: string;
+          binding_id: string | null;
+        }>`SELECT block_id,binding_id FROM run_executions WHERE run_id=${runId} AND thread_id=${worker.threadId} AND execution_id=${execution.runId}`;
+        const bindingId = owner?.binding_id ?? binding?.id;
+        if (bindingId)
+          yield* recordExecution(
+            sql,
+            {
+              runId,
+              blockId: owner?.block_id ?? worker.blockId,
+              threadId: worker.threadId,
+              bindingId,
+            },
+            execution,
+            0,
+            "keep",
+            time,
+          );
+      }
+    }
+  });
+}
 
 /** Settled leaves the main navigation and clears Snooze. */
 export function markSettled(
@@ -99,43 +163,43 @@ export function openRunSettlement(database: RunnerDatabase) {
           blocks.every(
             (b) => closedWorkers.has(b.block_id) || current.get(b.block_id) === "finished",
           );
-        return done ? blocks.map((b) => b.thread_id) : null;
+        return done ? blocks : null;
       }),
     );
   }
 
-  function settleAutomatically(run: RunRow) {
+  function settleAutomatically(run: RunRow, workers: readonly SettledWorker[]) {
     const id = run.id;
-    return database.mutate(id, (sql) =>
-      Effect.gen(function* () {
-        const held = yield* guardsHold(sql, ownerToken, id, {
-          owner: true,
-          notArchived: true,
-          liveEnvironment: true,
-          gateOpen: true,
-          generation: run.generation,
-        });
-        if (!held) return false;
-        const [current] = yield* sql<{
-          settled_at: string | null;
-        }>`SELECT settled_at FROM runs WHERE id=${id}`;
-        if (current?.settled_at) return false;
-        // A replaced result's held handoffs are cancelled and owe no delivery, nor do idle-worker
-        // preparations Runs made before Factory stopped preparing them. A rejected launch is
-        // cancelled too, but its Block has no result. An unbound worktree still owes the launches
-        // that join it, and a pending Wait arrival still owes its forwarding.
-        const pending = yield* pendingRunWork(sql, sql`${id}`);
-        if (pending.length) return false;
-        const time = yield* now;
-        yield* markSettled(sql, id, "automatic", time);
-        yield* sql`UPDATE runtime_reports SET completion_eligible_at=COALESCE(completion_eligible_at,${time}) WHERE run_id=${id}`;
-        // Terminal activations have no handoff release to settle their recovery diagnostics.
-        const reports = yield* sql<{
-          block_id: string;
-        }>`SELECT DISTINCT block_id FROM runtime_reports WHERE run_id=${id}`;
-        for (const report of reports) yield* settleReportRejections(sql, id, report.block_id, time);
-        return true;
-      }),
+    return mutateUnsettled(
+      database,
+      id,
+      {
+        owner: true,
+        notArchived: true,
+        liveEnvironment: true,
+        gateOpen: true,
+        generation: run.generation,
+      },
+      (sql) =>
+        Effect.gen(function* () {
+          // A replaced result's held handoffs are cancelled and owe no delivery, nor do idle-worker
+          // preparations Runs made before Factory stopped preparing them. A rejected launch is
+          // cancelled too, but its Block has no result. An unbound worktree still owes the launches
+          // that join it, and a pending Wait arrival still owes its forwarding.
+          const pending = yield* pendingRunWork(sql, sql`${id}`);
+          if (pending.length) return false;
+          const time = yield* now;
+          yield* recordSettledExecutions(sql, id, workers, time);
+          yield* markSettled(sql, id, "automatic", time);
+          yield* sql`UPDATE runtime_reports SET completion_eligible_at=COALESCE(completion_eligible_at,${time}) WHERE run_id=${id}`;
+          // Terminal activations have no handoff release to settle their recovery diagnostics.
+          const reports = yield* sql<{
+            block_id: string;
+          }>`SELECT DISTINCT block_id FROM runtime_reports WHERE run_id=${id}`;
+          for (const report of reports)
+            yield* settleReportRejections(sql, id, report.block_id, time);
+          return true;
+        }),
     );
   }
 
@@ -162,13 +226,28 @@ export function openRunSettlement(database: RunnerDatabase) {
   }
 
   /** The bound worker threads of a Settled Run and the T3 run each was last bound at. */
-  const settledRunThreads = (runId: string) =>
-    database.transaction(
-      (sql) =>
-        sql<{
+  const settledRunThreads = (runId: string, latestByThread?: ReadonlyMap<string, string>) =>
+    database.transaction((sql) =>
+      Effect.gen(function* () {
+        const rows = yield* sql<{
           thread_id: string;
           execution_id: string;
-        }>`SELECT b.thread_id,b.execution_id FROM run_blocks b JOIN run_executions x ON x.run_id=b.run_id AND x.thread_id=b.thread_id AND x.execution_id=b.execution_id WHERE b.run_id=${runId} ORDER BY b.rowid`,
+        }>`SELECT b.thread_id,(SELECT x.execution_id FROM run_executions x WHERE x.run_id=b.run_id AND x.thread_id=b.thread_id ORDER BY x.ordinal DESC,x.rowid DESC LIMIT 1) AS execution_id FROM run_blocks b WHERE b.run_id=${runId} AND b.thread_id IS NOT NULL AND EXISTS(SELECT 1 FROM run_executions x WHERE x.run_id=b.run_id AND x.thread_id=b.thread_id) ORDER BY b.rowid`;
+        const resolved: { readonly thread_id: string; readonly execution_id: string }[] = [];
+        for (const row of rows) {
+          const preferred = latestByThread?.get(row.thread_id);
+          const [recorded] = preferred
+            ? yield* sql<{
+                execution_id: string;
+              }>`SELECT execution_id FROM run_executions WHERE run_id=${runId} AND thread_id=${row.thread_id} AND execution_id=${preferred}`
+            : [];
+          resolved.push({
+            thread_id: row.thread_id,
+            execution_id: recorded?.execution_id ?? row.execution_id,
+          });
+        }
+        return resolved;
+      }),
     );
 
   function claimSettledRunThreadSettlement(run: RunRow, threadId: string, executionId: string) {
