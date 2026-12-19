@@ -764,7 +764,7 @@ it("listing twice and listing after a restart give the same step strips", async 
   expect(reopened.value.map((row) => row.steps)).toStrictEqual(navigation.map((row) => row.steps));
 });
 
-type StartInput = Parameters<AgentEasel["startRun"]>[0];
+type StartInput = Awaited<ReturnType<typeof prepared>>["input"];
 
 const minutesAfter = (start: StartInput, minutes: number) =>
   new Date(Date.parse(start.createdAt) + minutes * 60_000).toISOString();
