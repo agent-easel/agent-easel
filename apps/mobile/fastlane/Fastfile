@@ -34,6 +34,81 @@ platform :ios do
     UI.success("Verified #{name} (automatic distribution: #{group.has_access_to_all_builds})")
   end
 
+  desc "Write App Store Connect build history and AgentEasel Internal availability as JSON"
+  lane :store_history do |options|
+    require "json"
+    require "set"
+    output = File.expand_path(options.fetch(:output))
+    app = testflight_access
+    name = "AgentEasel Internal"
+    group = app.get_beta_groups.find { |candidate| candidate.name == name }
+    UI.user_error!("#{name} does not exist") unless group
+    builds = Spaceship::ConnectAPI.get_builds(
+      filter: { app: app.id },
+      includes: "preReleaseVersion,buildBetaDetail",
+      limit: 200
+    ).all_pages.flat_map(&:to_models)
+    members = group.fetch_builds.map(&:id).to_set
+    automatic = group.has_access_to_all_builds == true
+    history = {
+      schema: "agent-easel/testflight-history",
+      schemaVersion: 1,
+      bundleId: app.bundle_id,
+      group: { id: group.id, name: group.name, internal: group.is_internal_group == true, automatic: automatic },
+      builds: builds.map do |build|
+        internal_state = build.build_beta_detail&.internal_build_state
+        {
+          id: build.id,
+          version: build.app_version,
+          # A non-numeric store build number stays a string, which the release scripts refuse.
+          buildNumber: build.version.match?(/\A[1-9][0-9]{0,9}\z/) ? build.version.to_i : build.version,
+          state: build.processing_state,
+          expired: build.expired == true,
+          internalState: internal_state,
+          inGroup: members.include?(build.id)
+        }
+      end
+    }
+    File.write(output, JSON.generate(history))
+    UI.success("Wrote #{history[:builds].size} App Store Connect builds to #{output}")
+  end
+
+  desc "Archive and export the App Store signed device build"
+  lane :device_ipa do |options|
+    require "shellwords"
+    version = options.fetch(:version).to_s
+    build_number = options.fetch(:build_number).to_s
+    output = File.expand_path(options.fetch(:output))
+    UI.user_error!("Invalid version") unless version.match?(/\A[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z/)
+    UI.user_error!("Invalid build number") unless build_number.match?(/\A[1-9][0-9]{0,9}\z/)
+    signing
+    bundle = "app.agenteasel.mobile"
+    profile = ENV.fetch("sigh_#{bundle}_appstore_profile-name")
+    team = ENV.fetch("sigh_#{bundle}_appstore_team-id")
+    build_app(
+      project: "ios/NitroUI.xcodeproj",
+      scheme: "NitroUI",
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+      clean: true,
+      export_method: "app-store",
+      export_options: { signingStyle: "manual", manageAppVersionAndBuildNumber: false, teamID: team, provisioningProfiles: { bundle => profile } },
+      skip_profile_detection: true,
+      include_symbols: true,
+      output_directory: output,
+      output_name: "AgentEasel.ipa",
+      archive_path: File.join(output, "AgentEasel.xcarchive"),
+      xcargs: [
+        "MARKETING_VERSION=#{version}",
+        "CURRENT_PROJECT_VERSION=#{build_number}",
+        "CODE_SIGN_STYLE=Manual",
+        "DEVELOPMENT_TEAM=#{team}",
+        "CODE_SIGN_IDENTITY=Apple\\ Distribution",
+        "PROVISIONING_PROFILE_SPECIFIER=#{profile.shellescape}"
+      ].join(" ")
+    )
+  end
+
   desc "Upload an already signed AgentEasel IPA for internal testing"
   lane :upload_internal do |options|
     ipa = File.expand_path(options.fetch(:ipa))
@@ -41,6 +116,10 @@ platform :ios do
       UI.user_error!("Unexpected IPA bundle identifier")
     end
     testflight_access
+    ledger = File.join(ENV.fetch("GITHUB_WORKSPACE"), "scripts", "mobile-release-builds.mjs")
+    unless system("node", ledger, "claim")
+      UI.user_error!("Could not claim this TestFlight upload")
+    end
     upload_to_testflight(
       ipa: ipa,
       app_identifier: "app.agenteasel.mobile",

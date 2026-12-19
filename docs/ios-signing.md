@@ -27,4 +27,6 @@ Store the individual key ID as `ASC_KEY_ID` and the Base64-encoded contents of t
 
 By default the workflow only verifies access. Select `create_internal_group` to run `ensure_internal_group` and create AgentEasel Internal with automatic distribution if missing. The lane leaves existing settings unchanged and fails on a matching external group. Add testers separately in App Store Connect.
 
-The separate `upload_internal` lane takes an absolute `ipa:` path to an already signed archive. It checks the bundle ID and account visibility before uploading, waits for processing and skips external distribution. Neither workflow option uploads a build.
+The separate `upload_internal` lane takes an absolute `ipa:` path to an already signed archive. It checks the bundle ID and account visibility, then requires the approved Mobile Release job to claim the upload in the release ledger. It waits for processing and skips external distribution. Neither workflow option uploads a build.
+
+The Mobile Release workflow uses the same environment for its App Store Connect history and TestFlight delivery jobs. `store_history` writes the app's builds and AgentEasel Internal availability as JSON. `device_ipa` installs the read-only Match assets and archives and exports the App Store signed device build. Delivery also needs `MATCH_PASSWORD`, `MATCH_REPO_TOKEN` and `RELEASE_ARCHIVE_PASSPHRASE` in `ios-testflight`; see [TestFlight delivery](release.md#testflight-delivery).

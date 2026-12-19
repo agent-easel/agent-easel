@@ -18,9 +18,12 @@ import {
   STATE_REF,
   allocateBuilds,
   gitStateStore,
+  reconcileDelivery,
   recordReceipt,
   verifyApproval,
 } from "./mobile-release-builds.mjs";
+import { enabled, envFor, runDelivery } from "./testflight-runner.mjs";
+import { HISTORY_SCHEMA, parseStoreHistory } from "./testflight-history.mjs";
 
 const script = fileURLToPath(new URL("mobile-release-builds.mjs", import.meta.url));
 const workflowPath = fileURLToPath(
@@ -93,8 +96,26 @@ function candidate({ runId = 9001, runAttempt = 1, platforms = ["ios", "android"
   };
 }
 
-async function withStore(remote, action) {
-  const store = gitStateStore({ remote });
+function storeHistory(builds = []) {
+  return {
+    schema: HISTORY_SCHEMA,
+    schemaVersion: 1,
+    bundleId: "app.agenteasel.mobile",
+    group: { id: "group-1", name: "AgentEasel Internal", internal: true, automatic: true },
+    builds: builds.map((build) => ({
+      id: `asc-${build.buildNumber}`,
+      version: "1.4.0",
+      state: "VALID",
+      expired: false,
+      inGroup: true,
+      internalState: "IN_BETA_TESTING",
+      ...build,
+    })),
+  };
+}
+
+async function withStore(remote, action, env) {
+  const store = gitStateStore({ remote, env });
   try {
     return await action(store);
   } finally {
@@ -645,7 +666,7 @@ await test("a store mark seen by a later dispatch leaves an accepted platform un
   ]);
   const accepted = stateOf(remote).candidates["9001"].builds.ios;
   await allocate(remote, {
-    candidate: candidate({ runId: 9002 }),
+    candidate: candidate({ runId: 9002, sha: "b".repeat(40) }),
     storeBuildNumbers: { ios: 20, android: 3 },
   });
 
@@ -724,7 +745,9 @@ await test("receipts and allocations racing on the same state all land", async (
       buildNumber: 1,
       artifactSha256: checksum("2"),
     }),
-    ...[9002, 9003, 9004].map((runId) => allocate(remote, { candidate: candidate({ runId }) })),
+    ...[9002, 9003, 9004].map((runId) =>
+      allocate(remote, { candidate: candidate({ runId, sha: String(runId).padEnd(40, "0") }) }),
+    ),
   ]);
 
   // Assert
@@ -753,12 +776,13 @@ function environmentResponse(overrides = {}) {
 }
 
 function approvalResponses({
-  environmentBody = environmentResponse(),
+  name = environment,
+  environmentBody = environmentResponse({ name }),
   policies = { total_count: 1, branch_policies: [{ id: 5, name: "main", type: "branch" }] },
   approvals = [
     {
       state: "approved",
-      environments: [{ id: 77, name: environment }],
+      environments: [{ id: 77, name }],
       user: { login: "reviewer" },
       comment: "",
     },
@@ -767,9 +791,9 @@ function approvalResponses({
 } = {}) {
   const repo = `repos/${repository}`;
   const responses = {};
-  if (environmentBody) responses[`${repo}/environments/${environment}`] = environmentBody;
+  if (environmentBody) responses[`${repo}/environments/${name}`] = environmentBody;
   if (policies) {
-    responses[`${repo}/environments/${environment}/deployment-branch-policies?per_page=100`] =
+    responses[`${repo}/environments/${name}/deployment-branch-policies?per_page=100`] =
       policies === "null" ? null : policies;
   }
   if (approvals) responses[`${repo}/actions/runs/${approvalsRunId}/approvals`] = approvals;
@@ -957,6 +981,23 @@ function fakeGh(dir, responses) {
   return bin;
 }
 
+function runnerEnv(bin, output, summary) {
+  return {
+    PATH: [bin, dirname(process.execPath), process.env.PATH].join(":"),
+    GITHUB_OUTPUT: output,
+    GITHUB_STEP_SUMMARY: summary,
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_SHA: sha,
+    GITHUB_REPOSITORY: repository,
+    GITHUB_SERVER_URL: "https://github.com",
+    GITHUB_RUN_ID: "9001",
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_RUN_NUMBER: "17",
+    GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/mobile-release.yml@refs/heads/main`,
+  };
+}
+
 function runCli(args, { remote, responses = approvalResponses(), env = {} }) {
   const dir = scratchDir();
   const output = join(dir, "output");
@@ -971,22 +1012,12 @@ function runCli(args, { remote, responses = approvalResponses(), env = {} }) {
       [script, ...args.map((arg) => arg.replace("{record}", recordPath))],
       {
         env: {
-          PATH: [bin, dirname(process.execPath), process.env.PATH].join(":"),
-          GITHUB_OUTPUT: output,
-          GITHUB_STEP_SUMMARY: summary,
-          GITHUB_EVENT_NAME: "workflow_dispatch",
-          GITHUB_REF: "refs/heads/main",
-          GITHUB_SHA: sha,
-          GITHUB_REPOSITORY: repository,
-          GITHUB_SERVER_URL: "https://github.com",
-          GITHUB_RUN_ID: "9001",
-          GITHUB_RUN_ATTEMPT: "1",
-          GITHUB_RUN_NUMBER: "17",
-          GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/mobile-release.yml@refs/heads/main`,
+          ...runnerEnv(bin, output, summary),
           MOBILE_VERSION: "1.4.0",
           PLATFORMS: "both",
           SUPPORTED_DESKTOP_VERSIONS: "1.1.0",
           STORE_BUILD_NUMBERS: "",
+          IOS_STORE_HISTORY: JSON.stringify(storeHistory()),
           MOBILE_RELEASE_ENVIRONMENT: environment,
           MOBILE_RELEASE_STATE_REMOTE: remote,
           GH_TOKEN: "test-token",
@@ -1018,7 +1049,7 @@ await test("the allocate command reserves numbers after approval and publishes t
   // Act
   const result = await runCli(["allocate", "{record}"], {
     remote,
-    env: { STORE_BUILD_NUMBERS: "ios=41" },
+    env: { IOS_STORE_HISTORY: JSON.stringify(storeHistory([{ buildNumber: 41 }])) },
   });
 
   // Assert
@@ -1079,6 +1110,22 @@ const refusedAllocations = [
     scenario: { env: { MOBILE_RELEASE_ENVIRONMENT: "" } },
   },
   { label: "the store numbers are malformed", scenario: { env: { STORE_BUILD_NUMBERS: "ios=x" } } },
+  {
+    label: "iOS store numbers are simulated",
+    scenario: { env: { STORE_BUILD_NUMBERS: "ios=41" } },
+  },
+  { label: "the iOS store history is missing", scenario: { env: { IOS_STORE_HISTORY: "" } } },
+  {
+    label: "the iOS store history names another group",
+    scenario: {
+      env: {
+        IOS_STORE_HISTORY: JSON.stringify({
+          ...storeHistory(),
+          group: { id: "g", name: "Testers", internal: true, automatic: true },
+        }),
+      },
+    },
+  },
   {
     label: "the dispatch is not from main",
     scenario: { env: { GITHUB_REF: "refs/heads/feature" } },
@@ -1178,13 +1225,299 @@ for (const { label, env, responses = approvalResponses() } of [
   });
 }
 
+await test("a new dispatch of a delivered commit and version reserves no duplicate build", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await recordAll(remote, [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }]);
+  const before = stateOf(remote);
+
+  // Act
+  const attempt = allocate(remote, { candidate: candidate({ runId: 9002 }) });
+
+  // Assert
+  await assert.rejects(attempt, (error) =>
+    error.problems.some((problem) => /ios build 1 of run 9001 already delivered/.test(problem)),
+  );
+  assert.deepEqual(stateOf(remote), before);
+});
+
+await test("Android keeps allocating for a second dispatch after delivery", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await receipt(remote, {
+    platform: "android",
+    kind: "uploaded",
+    buildNumber: 1,
+    artifactSha256: checksum("1"),
+  });
+
+  // Act
+  const { record } = await allocate(remote, {
+    candidate: candidate({ runId: 9002, platforms: ["android"] }),
+  });
+
+  // Assert
+  assert.deepEqual(buildNumbers(record), { android: 2 });
+});
+
+await test("two preallocated runs cannot both start TestFlight delivery", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await allocate(remote, { candidate: candidate({ runId: 9002 }) });
+
+  // Act
+  await receipt(remote, {
+    runId: 9002,
+    kind: "uploaded",
+    buildNumber: 2,
+    artifactSha256: checksum("2"),
+  });
+
+  // Assert
+  const duplicate = (error) =>
+    error.problems.some((problem) => problem.includes("already delivered"));
+  await assert.rejects(reconcile(remote, []), duplicate);
+  await assert.rejects(
+    receipt(remote, { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }),
+    duplicate,
+  );
+});
+
+await test("an upload started after reconciliation cannot be superseded by allocation", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await reconcile(remote, []);
+  await receipt(remote, { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") });
+
+  // Act
+  const retry = allocate(remote, { runAttempt: 2 });
+
+  // Assert
+  await assert.rejects(retry, (error) => error.problems.some((p) => /unsettled/.test(p)));
+  assert.equal(stateOf(remote).buildNumbers.ios, 1);
+});
+
+await test("only the uploader that advances the ref wins when concurrent claims create the same commit", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  const date = "2026-01-01T00:00:00Z";
+  const env = { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+  const claim = (store) =>
+    recordReceipt({
+      store,
+      runId: 9001,
+      runAttempt: 1,
+      platform: "ios",
+      receipt: { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") },
+    });
+
+  // Act
+  const [winner, delayed] = await withStore(
+    remote,
+    async (slow) => {
+      const race = readThenYield(slow, () => withStore(remote, claim, env));
+      const result = await claim(race.store);
+      return [await race.competitor(), result];
+    },
+    env,
+  );
+
+  // Assert
+  assert.equal(winner.changed, true);
+  assert.equal(delayed.changed, false);
+  assert.equal(history(remote).length, 2);
+});
+
+await test("only one uploader can claim an identical IPA, even with concurrent approval", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  const claim = () =>
+    runCli(["claim"], {
+      remote,
+      responses: approvalResponses({ name: "ios-testflight" }),
+      env: {
+        MOBILE_RELEASE_ENVIRONMENT: "ios-testflight",
+        RECEIPT_BUILD_NUMBER: "1",
+        RECEIPT_ARTIFACT_SHA256: checksum("1"),
+      },
+    });
+
+  // Act
+  const results = await Promise.all([claim(), claim()]);
+
+  // Assert
+  assert.deepEqual(
+    results.map((result) => result.status).sort((a, b) => a - b),
+    [0, 1],
+  );
+  assert.match(results.find((result) => result.status === 1).stdout, /already claimed/);
+  assert.equal(stateOf(remote).candidates["9001"].builds.ios.receipts.length, 1);
+});
+
+function reconcile(remote, builds, runAttempt = 2) {
+  return withStore(remote, (store) =>
+    reconcileDelivery({
+      store,
+      runId: 9001,
+      runAttempt,
+      history: parseStoreHistory(JSON.stringify(storeHistory(builds))),
+    }),
+  );
+}
+
+await test("an upload accepted before its job was cancelled is recorded, not uploaded again", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await receipt(remote, { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") });
+
+  // Act
+  const reconciled = await reconcile(remote, [{ buildNumber: 1 }]);
+  const retry = await allocate(remote, { candidate: candidate({ runAttempt: 2 }), runAttempt: 2 });
+
+  // Assert
+  assert.deepEqual(reconciled.decision, {
+    action: "record",
+    kind: "accepted",
+    storeId: "asc-1",
+    buildNumber: 1,
+  });
+  assert.deepEqual(retry.outcomes.ios, { outcome: "accepted", buildNumber: 1 });
+  assert.deepEqual(stateOf(remote).candidates["9001"].builds.ios.receipts.at(-1), {
+    kind: "accepted",
+    buildNumber: 1,
+    runAttempt: 2,
+    storeId: "asc-1",
+  });
+});
+
+for (const { label, receipts, builds } of [
+  {
+    label: "an upload is not visible yet",
+    receipts: [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }],
+    builds: [],
+  },
+  {
+    label: "the store holds the number without an upload receipt",
+    receipts: [],
+    builds: [{ buildNumber: 1 }],
+  },
+  {
+    label: "the build is still processing",
+    receipts: [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }],
+    builds: [{ buildNumber: 1, state: "PROCESSING", inGroup: false }],
+  },
+  {
+    label: "the processed build has not reached the internal group",
+    receipts: [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }],
+    builds: [{ buildNumber: 1, inGroup: false }],
+  },
+]) {
+  await test(`reconciliation changes nothing when ${label}`, async () => {
+    // Arrange
+    const remote = disposableRemote();
+    await allocate(remote);
+    await recordAll(remote, receipts);
+    const before = stateOf(remote);
+
+    // Act
+    const attempt = reconcile(remote, builds);
+
+    // Assert
+    await assert.rejects(attempt, (error) => error.problems.length > 0);
+    assert.deepEqual(stateOf(remote), before);
+  });
+}
+
+await test("a re-run after a failed processing result reserves a new iOS number", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await receipt(remote, { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") });
+  const failed = [{ buildNumber: 1, state: "FAILED", inGroup: false }];
+  await runCli(["reconcile"], {
+    remote,
+    env: { GITHUB_RUN_ATTEMPT: "2", IOS_STORE_HISTORY: JSON.stringify(storeHistory(failed)) },
+  });
+
+  // Act
+  const result = await runCli(["allocate", "{record}"], {
+    remote,
+    env: { GITHUB_RUN_ATTEMPT: "3", IOS_STORE_HISTORY: JSON.stringify(storeHistory(failed)) },
+  });
+
+  // Assert
+  assert.equal(result.status, 0, result.stdout);
+  assert.equal(result.record.builds.ios.allocation.buildNumber, 2);
+  assert.match(result.summary, /\| ios \| 2 \| reallocated \(rejected, supersedes 1\) \|/);
+  assert.equal(result.record.builds.ios.receipts[1].kind, "rejected");
+});
+
+await test("the reconcile command reports an unused number as ready to upload", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+
+  // Act
+  const result = await runCli(["reconcile"], { remote });
+
+  // Assert
+  assert.equal(result.status, 0, result.stdout);
+  assert.equal(result.outputs, "action=upload\nbuild-number=1\nkind=\n");
+});
+
+await test("the reconcile command records a failed processing result and fails visibly", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await receipt(remote, { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") });
+
+  // Act
+  const result = await runCli(["reconcile"], {
+    remote,
+    env: {
+      IOS_STORE_HISTORY: JSON.stringify(
+        storeHistory([{ buildNumber: 1, state: "FAILED", inGroup: false }]),
+      ),
+    },
+  });
+
+  // Assert
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stdout, /::error::App Store Connect rejected ios build 1/);
+  assert.equal(result.outputs, "action=record\nbuild-number=1\nkind=rejected\n");
+  assert.equal(stateOf(remote).candidates["9001"].builds.ios.receipts.at(-1).kind, "rejected");
+});
+
+await test("re-running delivery of a rejected build still reports rejection", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+  await receipt(remote, { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") });
+  await reconcile(remote, [{ buildNumber: 1, state: "INVALID" }]);
+
+  // Act
+  const result = await runCli(["reconcile"], { remote, env: { GITHUB_RUN_ATTEMPT: "3" } });
+
+  // Assert
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.summary, /iOS build 1.*rejected/i);
+  assert.doesNotMatch(result.summary, /accepted/);
+});
+
 function stepsOf(job) {
   return job.steps ?? [];
 }
 
 await test("allocation is opt-in and runs only after an authorized, successful candidate", () => {
   // Arrange
-  const { on, jobs } = parse(readFileSync(workflowPath, "utf8"));
+  const { on } = parse(readFileSync(workflowPath, "utf8"));
 
   // Act
   const allocateInput = on.workflow_dispatch.inputs.allocate;
@@ -1199,14 +1532,73 @@ await test("allocation is opt-in and runs only after an authorized, successful c
     [storeInput.type, storeInput.default, storeInput.required],
     ["string", "", false],
   );
-  assert.deepEqual(jobs.allocate.needs, ["source", "candidate"]);
-  assert.equal(
-    jobs.allocate.if,
-    "${{ inputs.allocate && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' }}",
-  );
+  assert.equal(on.workflow_dispatch.inputs.testflight.default, false);
 });
 
-await test("only the environment-gated allocation job holds write access, and it verifies its own environment", () => {
+function releaseJobs(
+  jobs,
+  {
+    allocate = true,
+    testflight = true,
+    ios = true,
+    authorized = true,
+    candidateResult = "success",
+    historyResult = "success",
+    allocationResult = "success",
+    cancelled = false,
+  },
+) {
+  const needs = {
+    source: { result: "success", outputs: { ios: String(ios) } },
+    candidate: { result: candidateResult, outputs: { authorized: String(authorized) } },
+  };
+  const selected = [];
+  for (const [id, result] of [
+    ["history", historyResult],
+    ["allocate", allocationResult],
+    ["testflight", "success"],
+  ]) {
+    const job = jobs[id];
+    const dependencies = Object.fromEntries(job.needs.map((name) => [name, needs[name]]));
+    const runs = enabled(
+      job.if,
+      {
+        inputs: { allocate, testflight },
+        needs: dependencies,
+        cancelled: () => cancelled,
+      },
+      Object.values(dependencies).every((dep) => dep.result === "success") && !cancelled,
+    );
+    if (runs) selected.push(id);
+    needs[id] = { result: runs ? result : "skipped" };
+  }
+  return selected;
+}
+
+for (const [scenario, expected] of [
+  [{}, ["history", "allocate", "testflight"]],
+  [{ allocate: false }, []],
+  [{ testflight: false }, ["history", "allocate"]],
+  [{ ios: false }, ["allocate"]],
+  [{ authorized: false }, []],
+  [{ candidateResult: "failure" }, []],
+  [{ historyResult: "failure" }, ["history"]],
+  [{ allocationResult: "failure" }, ["history", "allocate"]],
+  [{ cancelled: true }, []],
+]) {
+  await test(`mobile release selects the approved jobs for ${JSON.stringify(scenario)}`, () => {
+    // Arrange
+    const { jobs } = parse(readFileSync(workflowPath, "utf8"));
+
+    // Act
+    const selected = releaseJobs(jobs, scenario);
+
+    // Assert
+    assert.deepEqual(selected, expected);
+  });
+}
+
+await test("only the environment-gated state jobs hold write access, and each verifies its own environment", () => {
   // Arrange
   const text = readFileSync(workflowPath, "utf8");
   const { jobs } = parse(text);
@@ -1216,28 +1608,143 @@ await test("only the environment-gated allocation job holds write access, and it
     Object.values(job.permissions ?? {}).includes("write"),
   );
   const gated = Object.entries(jobs).filter(([, job]) => job.environment !== undefined);
-  const allocateStep = stepsOf(jobs.allocate).find((step) => step.id === "allocate");
+  const context = {
+    needs: {
+      source: { outputs: { sha } },
+      candidate: { outputs: { record: "candidate" } },
+      history: { outputs: { history: "store" } },
+    },
+    github: { token: "fixture" },
+    inputs: { "simulated-store-build-numbers": "android=10" },
+  };
+  const allocation = envFor(
+    stepsOf(jobs.allocate).find((step) => step.env?.CANDIDATE_RECORD).env,
+    context,
+  );
+  const checkouts = ["history", "allocate", "testflight"].map((id) =>
+    envFor(
+      stepsOf(jobs[id]).find((step) => step.uses?.startsWith("actions/checkout@")).with,
+      context,
+    ),
+  );
+  const secretJobs = Object.entries(jobs).filter(([, job]) =>
+    /secrets\./.test(JSON.stringify(job)),
+  );
 
   // Assert
-  assert.deepEqual(
-    writers.map(([id]) => id),
-    ["allocate"],
-  );
-  assert.deepEqual(
-    gated.map(([id]) => id),
-    ["allocate"],
-  );
-  assert.equal(jobs.allocate.environment, environment);
+  assert.deepEqual(writers.map(([id]) => id).sort(), ["allocate", "testflight"]);
+  assert.deepEqual(Object.fromEntries(gated.map(([id, job]) => [id, job.environment])), {
+    history: "ios-testflight",
+    allocate: environment,
+    testflight: "ios-testflight",
+  });
+  assert.deepEqual(secretJobs.map(([id]) => id).sort(), ["history", "testflight"]);
+  assert.deepEqual(jobs.history.permissions, { contents: "read" });
   assert.deepEqual(jobs.allocate.permissions, { actions: "read", contents: "write" });
+  assert.deepEqual(jobs.testflight.permissions, { actions: "read", contents: "write" });
   assert.deepEqual(jobs.allocate.concurrency, { group: "mobile-release-state", queue: "max" });
-  assert.equal(allocateStep.env.MOBILE_RELEASE_ENVIRONMENT, jobs.allocate.environment);
-  assert.equal(allocateStep.env.CANDIDATE_RECORD, "${{ needs.candidate.outputs.record }}");
-  assert.equal(allocateStep.env.GH_TOKEN, "${{ github.token }}");
-  assert.equal(allocateStep.env.STORE_BUILD_NUMBERS, "${{ inputs.simulated-store-build-numbers }}");
-  assert.equal(allocateStep.env.MOBILE_RELEASE_STATE_REMOTE, undefined);
-  assert.equal(jobs.allocate.steps[0].with.ref, "${{ needs.source.outputs.sha }}");
-  assert.equal(jobs.allocate.steps[0].with["persist-credentials"], false);
-  assert.doesNotMatch(text, /secrets\./);
+  assert.equal(allocation.MOBILE_RELEASE_ENVIRONMENT, jobs.allocate.environment);
+  assert.equal(jobs.testflight.env.MOBILE_RELEASE_ENVIRONMENT, jobs.testflight.environment);
+  assert.equal(allocation.CANDIDATE_RECORD, "candidate");
+  assert.equal(allocation.IOS_STORE_HISTORY, "store");
+  assert.equal(allocation.GH_TOKEN, "fixture");
+  assert.equal(allocation.STORE_BUILD_NUMBERS, "android=10");
+  assert.equal(allocation.MOBILE_RELEASE_STATE_REMOTE, undefined);
+  assert.deepEqual(checkouts, Array(3).fill({ ref: sha, "persist-credentials": false }));
+});
+
+function deliver(remote, interrupt, attempt = 1, builds = []) {
+  const dir = scratchDir();
+  const bin = fakeGh(dir, approvalResponses({ name: "ios-testflight" }));
+  const uploads = join(dir, "uploads");
+  writeFileSync(uploads, "");
+  const job = parse(readFileSync(workflowPath, "utf8")).jobs.testflight;
+  const result = runDelivery(job, bin, dir, {
+    ...runnerEnv(bin, join(dir, "output"), join(dir, "summary")),
+    GITHUB_RUN_ATTEMPT: String(attempt),
+    MOBILE_RELEASE_STATE_REMOTE: remote,
+    STORE_HISTORY: JSON.stringify(storeHistory(builds)),
+    AFTER_UPLOAD: JSON.stringify(storeHistory([{ buildNumber: 1 }])),
+    INTERRUPT: interrupt,
+    UPLOADS: uploads,
+  });
+  return { ...result, uploads: readFileSync(uploads, "utf8") };
+}
+
+for (const [interruption, diagnostic] of [
+  ["before-lane", /Cancelled/],
+  ["bundle", /Unexpected IPA bundle identifier/],
+  ["account", /Account unavailable/],
+  ["signing", /signature does not verify/],
+]) {
+  await test(`TestFlight can retry after ${interruption} failure without duplicating an upload`, async () => {
+    // Arrange
+    const remote = disposableRemote();
+    await allocate(remote);
+
+    // Act
+    const stopped = deliver(remote, interruption);
+    const retry = deliver(remote, "transport", 2);
+
+    // Assert
+    assert.notEqual(stopped.status, 0);
+    assert.match(stopped.log, diagnostic);
+    assert.equal(stopped.uploads, "");
+    assert.equal(retry.uploads, "fixture\n", retry.log);
+    assert.equal(stateOf(remote).candidates["9001"].builds.ios.receipts[0].runAttempt, 2);
+  });
+}
+
+await test("delivery records internal availability on success and a rerun skips upload", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+
+  // Act
+  const first = deliver(remote, "");
+  const retry = deliver(remote, "", 2, [{ buildNumber: 1 }]);
+
+  // Assert
+  assert.equal(first.status, 0, first.log);
+  assert.equal(first.uploads, "fixture\n");
+  assert.equal(retry.status, 0, retry.log);
+  assert.equal(retry.uploads, "");
+  assert.deepEqual(stateOf(remote).candidates["9001"].builds.ios.receipts.at(-1), {
+    kind: "accepted",
+    buildNumber: 1,
+    runAttempt: 1,
+    storeId: "asc-1",
+  });
+});
+
+await test("interrupted transport blocks retries until Apple confirms internal availability", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  await allocate(remote);
+
+  // Act
+  const first = deliver(remote, "transport");
+  const uncertain = deliver(remote, "", 2);
+  const settled = deliver(remote, "", 3, [{ buildNumber: 1 }]);
+
+  // Assert
+  assert.match(first.log, /Transport interrupted/);
+  assert.equal(first.uploads, "fixture\n");
+  assert.notEqual(uncertain.status, 0);
+  assert.match(uncertain.log, /not visible/);
+  assert.equal(uncertain.uploads, "");
+  assert.equal(settled.status, 0, settled.log);
+  assert.equal(settled.uploads, "");
+  const receipts = stateOf(remote).candidates["9001"].builds.ios.receipts;
+  assert.deepEqual(
+    receipts.map((entry) => entry.kind),
+    ["uploaded", "accepted"],
+  );
+  assert.equal(receipts[1].storeId, "asc-1");
+  assert.match(
+    receipts[0].symbols.join(","),
+    /^archive:actions\/123,archive-sha256:[a-f0-9]{64},dsym:1234$/,
+  );
 });
 
 function branchPattern(pattern) {

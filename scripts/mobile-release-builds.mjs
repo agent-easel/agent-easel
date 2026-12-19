@@ -12,6 +12,7 @@ import {
   runAsEntry,
   writeOutputs,
 } from "./mobile-release-candidate.mjs";
+import { deliveryDecision, parseStoreHistory, storeBuildMark } from "./testflight-history.mjs";
 
 export const STATE_REF = "refs/heads/mobile-release-state";
 const STATE_FILE = "mobile-release.json";
@@ -141,14 +142,18 @@ export function gitStateStore({ remote, env = {} }) {
       const parents = tip ? ["-p", tip] : [];
       const commit = await git(["commit-tree", "--no-gpg-sign", tree, ...parents, "-m", message]);
       try {
-        await git([
+        const report = await git([
           "push",
-          "-q",
+          "--porcelain",
           `--force-with-lease=${STATE_REF}:${tip ?? ""}`,
           remote,
           `${commit}:${STATE_REF}`,
         ]);
-        return true;
+        return report.split("\n").some((line) => {
+          const [flag, refs] = line.split("\t");
+          const createdOrFastForwarded = flag === "*" || flag === " ";
+          return createdOrFastForwarded && refs?.endsWith(`:${STATE_REF}`);
+        });
       } catch (error) {
         if ((await remoteTip()) !== tip) return false;
         throw error;
@@ -192,6 +197,24 @@ function candidateIdentity(record) {
   };
 }
 
+function isSameRelease(stored, record) {
+  return stored.sha === record.sha && stored.mobileVersion === record.mobileVersion;
+}
+
+function requireUniqueIosDelivery(state, record) {
+  const runId = String(record.workflowRun.runId);
+  for (const [otherRunId, other] of Object.entries(state.candidates)) {
+    const build = other.builds?.ios;
+    if (otherRunId === runId || !build || !isSameRelease(other, record)) continue;
+    const status = platformStatus(build);
+    if (status === "accepted" || status === "uploaded") {
+      throw new DispatchError([
+        `ios build ${build.allocation.buildNumber} of run ${otherRunId} already delivered commit ${record.sha} as ${record.mobileVersion} (${status}).`,
+      ]);
+    }
+  }
+}
+
 const SUPERSEDE_REASONS = { uploaded: "rebuilt", rejected: "rejected", allocated: "store-ahead" };
 
 function raiseObservedStoreMarks(state, storeBuildNumbers) {
@@ -206,13 +229,21 @@ function raiseObservedStoreMarks(state, storeBuildNumbers) {
   return raised;
 }
 
-function reconcilePlatform(state, build, platform, { runAttempt, approvedBy }) {
+function reconcilePlatform(state, build, platform, { record, runAttempt, approvedBy }) {
   const status = platformStatus(build);
   const current = build.allocation?.buildNumber;
   const storeMark = state.observedStoreBuildNumbers[platform];
   if (status === "accepted") return { outcome: "accepted", buildNumber: current };
   if (status === "allocated" && storeMark < current) {
     return { outcome: "reused", buildNumber: current };
+  }
+  if (platform === "ios") {
+    if (status === "uploaded") {
+      throw new DispatchError([
+        `iOS build ${current} has an unsettled upload. Reconcile before allocating.`,
+      ]);
+    }
+    requireUniqueIosDelivery(state, record);
   }
   const previousBuildNumber = state.buildNumbers[platform];
   const buildNumber = Math.max(previousBuildNumber, storeMark) + 1;
@@ -255,7 +286,11 @@ export function allocateBuilds({ store, candidate, runAttempt, storeBuildNumbers
     const outcomes = Object.fromEntries(
       record.platforms.map((platform) => [
         platform,
-        reconcilePlatform(state, record.builds[platform], platform, { runAttempt, approvedBy }),
+        reconcilePlatform(state, record.builds[platform], platform, {
+          record,
+          runAttempt,
+          approvedBy,
+        }),
       ]),
     );
     const assigned = Object.entries(outcomes)
@@ -335,12 +370,50 @@ export function recordReceipt({ store, runId, runAttempt, platform, receipt }) {
     );
     if (repeated) return { changed: false, state, record };
     checkReceipt(build, entry, label);
+    if (platform === "ios" && entry.kind === "uploaded") requireUniqueIosDelivery(state, record);
     build.receipts.push(entry);
     return {
       changed: true,
       state,
       message: `Record ${entry.kind} receipt for ${platform} build ${entry.buildNumber} of run ${runId} attempt ${runAttempt}`,
       record,
+    };
+  });
+}
+
+function iosDelivery(record, build) {
+  const status = platformStatus(build);
+  const buildNumber = build.allocation?.buildNumber;
+  const uploaded = build.receipts.find(
+    (receipt) => receipt.kind === "uploaded" && receipt.buildNumber === buildNumber,
+  );
+  return {
+    status,
+    buildNumber,
+    mobileVersion: record.mobileVersion,
+    uploadedStoreId: uploaded?.storeId ?? null,
+  };
+}
+
+export function reconcileDelivery({ store, runId, runAttempt, history }) {
+  return updateState(store, (state) => {
+    const record = state.candidates[String(runId)];
+    const build = record?.builds?.ios;
+    if (!build?.allocation) return { changed: false, state, decision: { action: "unallocated" } };
+    const decision = deliveryDecision(iosDelivery(record, build), history);
+    if (decision.action === "upload") requireUniqueIosDelivery(state, record);
+    if (decision.action !== "record") return { changed: false, state, decision };
+    const entry = receiptEntry(
+      { kind: decision.kind, buildNumber: decision.buildNumber, storeId: decision.storeId },
+      runAttempt,
+    );
+    checkReceipt(build, entry, `ios build ${decision.buildNumber} of run ${runId}`);
+    build.receipts.push(entry);
+    return {
+      changed: true,
+      state,
+      decision,
+      message: `Record ${entry.kind} receipt from App Store Connect for ios build ${entry.buildNumber} of run ${runId} attempt ${runAttempt}`,
     };
   });
 }
@@ -519,10 +592,104 @@ function allocationSummary(record, outcomes, approval, runAttempt) {
   ].join("\n");
 }
 
-async function main([command, recordPath]) {
-  const env = process.env;
-  if (!["allocate", "receipt"].includes(command) || (command === "allocate" && !recordPath)) {
-    throw new DispatchError(["Usage: mobile-release-builds.mjs allocate <path> | receipt"]);
+function iosStoreHistory(env, dispatch, command) {
+  const needed = command === "reconcile" || dispatch.platforms.includes("ios");
+  if (command === "receipt" || command === "claim" || !needed) return undefined;
+  if (command === "reconcile" && !dispatch.platforms.includes("ios")) {
+    throw new DispatchError(["Reconciling TestFlight delivery needs ios among the platforms."]);
+  }
+  if (Object.hasOwn(dispatch.storeBuildNumbers, "ios")) {
+    throw new DispatchError([
+      "iOS store build numbers come from App Store Connect; remove ios from simulated-store-build-numbers.",
+    ]);
+  }
+  if (!env.IOS_STORE_HISTORY) {
+    throw new DispatchError(["IOS_STORE_HISTORY is required for an iOS release."]);
+  }
+  return parseStoreHistory(env.IOS_STORE_HISTORY);
+}
+
+function reconcileSummary({ action, kind, buildNumber }) {
+  if (action === "unallocated") return "No iOS build number is allocated yet.\n";
+  if (action === "record")
+    return `Recorded ${kind} receipt for ios build ${buildNumber} from App Store Connect.\n`;
+  const status = {
+    upload: "ready to upload",
+    settled: "already accepted",
+    rejected: "already rejected",
+  };
+  return `iOS build ${buildNumber}: ${status[action]}.\n`;
+}
+
+async function runReceipt({ env, run, receipt }) {
+  const result = await recordReceipt({ ...run, ...receipt });
+  appendFileSync(
+    env.GITHUB_STEP_SUMMARY,
+    `${result.changed ? "Recorded" : "Already recorded"} ${receipt.receipt.kind} receipt for ${receipt.platform} build ${receipt.receipt.buildNumber}.\n`,
+  );
+}
+
+async function runClaim({ env, run, dispatch, approval }) {
+  if (approval.environment !== "ios-testflight") {
+    throw new DispatchError(["An upload requires ios-testflight approval."]);
+  }
+  const claim = parseReceipt(
+    { ...env, RECEIPT_PLATFORM: "ios", RECEIPT_KIND: "uploaded", RECEIPT_STORE_ID: "" },
+    dispatch.platforms,
+  );
+  const result = await recordReceipt({ ...run, ...claim });
+  if (!result.changed) {
+    throw new DispatchError(["This iOS upload was already claimed. Reconcile before retrying."]);
+  }
+}
+
+async function runReconcile({ env, run, history }) {
+  const { decision } = await reconcileDelivery({ ...run, history });
+  writeOutputs({
+    action: decision.action,
+    "build-number": String(decision.buildNumber ?? ""),
+    kind: decision.kind ?? "",
+  });
+  appendFileSync(env.GITHUB_STEP_SUMMARY, reconcileSummary(decision));
+  if (decision.kind === "rejected" || decision.action === "rejected") {
+    throw new DispatchError([
+      `App Store Connect rejected ios build ${decision.buildNumber}; re-run the workflow to allocate a new number.`,
+    ]);
+  }
+}
+
+async function runAllocate({ env, run, history, dispatch, candidate, approval, recordPath }) {
+  if (history) await reconcileDelivery({ ...run, history });
+  const storeBuildNumbers = history
+    ? { ...dispatch.storeBuildNumbers, ios: storeBuildMark(history) }
+    : dispatch.storeBuildNumbers;
+  const { record, outcomes } = await allocateBuilds({
+    store: run.store,
+    candidate,
+    runAttempt: run.runAttempt,
+    storeBuildNumbers,
+    approvedBy: approval.approvers,
+  });
+  writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  writeOutputs({ record: JSON.stringify(record) });
+  appendFileSync(
+    env.GITHUB_STEP_SUMMARY,
+    allocationSummary(record, outcomes, approval, run.runAttempt),
+  );
+}
+
+const HANDLERS = {
+  allocate: runAllocate,
+  receipt: runReceipt,
+  claim: runClaim,
+  reconcile: runReconcile,
+};
+
+function parseCommand(env, command, recordPath) {
+  if (!Object.hasOwn(HANDLERS, command) || (command === "allocate" && !recordPath)) {
+    throw new DispatchError([
+      "Usage: mobile-release-builds.mjs allocate <path> | receipt | claim | reconcile",
+    ]);
   }
   const dispatch = parseDispatch(env);
   const workflowRun = parseWorkflowRun(env);
@@ -530,11 +697,23 @@ async function main([command, recordPath]) {
   if (!ENVIRONMENT_NAME.test(environment)) {
     throw new DispatchError(["MOBILE_RELEASE_ENVIRONMENT is not an environment name."]);
   }
-  const candidate =
-    command === "allocate"
-      ? parseCandidateRecord(env.CANDIDATE_RECORD, dispatch, workflowRun)
-      : undefined;
-  const receipt = command === "receipt" ? parseReceipt(env, dispatch.platforms) : undefined;
+  return {
+    dispatch,
+    workflowRun,
+    environment,
+    candidate:
+      command === "allocate"
+        ? parseCandidateRecord(env.CANDIDATE_RECORD, dispatch, workflowRun)
+        : undefined,
+    receipt: command === "receipt" ? parseReceipt(env, dispatch.platforms) : undefined,
+    history: iosStoreHistory(env, dispatch, command),
+  };
+}
+
+async function main([command, recordPath]) {
+  const env = process.env;
+  const parsed = parseCommand(env, command, recordPath);
+  const { workflowRun } = parsed;
   if (!env.GH_TOKEN) throw new DispatchError(["GH_TOKEN is required to establish approval."]);
   const read = (path) =>
     JSON.parse(
@@ -544,40 +723,16 @@ async function main([command, recordPath]) {
     read,
     repository: workflowRun.repository,
     runId: workflowRun.runId,
-    environment,
+    environment: parsed.environment,
   });
   const store = gitStateStore({
     remote:
       env.MOBILE_RELEASE_STATE_REMOTE || `${env.GITHUB_SERVER_URL}/${workflowRun.repository}.git`,
     env: gitAuthEnv(env.GH_TOKEN),
   });
+  const run = { store, runId: workflowRun.runId, runAttempt: workflowRun.runAttempt };
   try {
-    if (command === "receipt") {
-      const result = await recordReceipt({
-        store,
-        runId: workflowRun.runId,
-        runAttempt: workflowRun.runAttempt,
-        ...receipt,
-      });
-      appendFileSync(
-        env.GITHUB_STEP_SUMMARY,
-        `${result.changed ? "Recorded" : "Already recorded"} ${receipt.receipt.kind} receipt for ${receipt.platform} build ${receipt.receipt.buildNumber}.\n`,
-      );
-      return;
-    }
-    const { record, outcomes } = await allocateBuilds({
-      store,
-      candidate,
-      runAttempt: workflowRun.runAttempt,
-      storeBuildNumbers: dispatch.storeBuildNumbers,
-      approvedBy: approval.approvers,
-    });
-    writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
-    writeOutputs({ record: JSON.stringify(record) });
-    appendFileSync(
-      env.GITHUB_STEP_SUMMARY,
-      allocationSummary(record, outcomes, approval, workflowRun.runAttempt),
-    );
+    await HANDLERS[command]({ ...parsed, env, run, approval, recordPath });
   } catch (error) {
     if (error instanceof GitError) throw new DispatchError([error.message]);
     throw error;
