@@ -1,5 +1,10 @@
 import { expect, it } from "vite-plus/test";
-import type { RunJoinMark, RunStep, RunStepSummary } from "@agent-easel/contracts";
+import type {
+  RunJoinMark,
+  RunStep,
+  RunStepAttentionOwner,
+  RunStepSummary,
+} from "@agent-easel/contracts";
 import { stepLabel, type StepLabelRun } from "../src/step-label.ts";
 
 const step = (name: string, state: RunStep["state"], extra: Partial<RunStep> = {}): RunStep => ({
@@ -21,16 +26,18 @@ const run = (
   items: RunStepSummary["items"],
   options: {
     end?: RunStepSummary["end"];
-    attentionOwner?: number;
+    attentionOwner?: RunStepAttentionOwner;
     lifecycle?: StepLabelRun["lifecycle"];
+    settledReason?: StepLabelRun["settledReason"];
     endingName?: string;
   } = {},
 ): StepLabelRun => ({
   lifecycle: options.lifecycle ?? "active",
+  settledReason: options.settledReason ?? null,
   result: options.endingName === undefined ? null : { endingName: options.endingName },
   steps: {
     items,
-    end: options.end ?? { state: "open" },
+    end: options.end === undefined ? { state: "open" } : options.end,
     ...(options.attentionOwner === undefined ? {} : { attentionOwner: options.attentionOwner }),
   },
 });
@@ -44,7 +51,7 @@ it("the label names the attention step before the current step", () => {
   ];
 
   // Act
-  const label = stepLabel(run(items, { attentionOwner: 1 }));
+  const label = stepLabel(run(items, { attentionOwner: { index: 1, state: "needsInput" } }));
 
   // Assert
   expect(label).toStrictEqual({ text: "Designer", tone: "attention" });
@@ -55,10 +62,21 @@ it("a Problem owner takes the error tone", () => {
   const items = [step("Griller", "finished"), step("Tickets", "problem")];
 
   // Act
-  const label = stepLabel(run(items, { attentionOwner: 1 }));
+  const label = stepLabel(run(items, { attentionOwner: { index: 1, state: "problem" } }));
 
   // Assert
   expect(label).toStrictEqual({ text: "Tickets", tone: "error" });
+});
+
+it("a Problem step owning a Needs input badge is labelled by the inner Block needing input", () => {
+  // Arrange
+  const items = [step("Stage", "problem", { inner: { path: ["Review"] } })];
+
+  // Act
+  const label = stepLabel(run(items, { attentionOwner: { index: 0, state: "needsInput" } }));
+
+  // Assert
+  expect(label).toStrictEqual({ text: "Review", tone: "attention" });
 });
 
 it("the attention owner is the item at its index, with a Join mark counted among the items", () => {
@@ -66,26 +84,24 @@ it("the attention owner is the item at its index, with a Join mark counted among
   const items = [step("Spec", "needsInput"), join("Review", 1, 2), step("Tickets", "needsInput")];
 
   // Act
-  const label = stepLabel(run(items, { attentionOwner: 2 }));
+  const label = stepLabel(run(items, { attentionOwner: { index: 2, state: "needsInput" } }));
 
   // Assert
   expect(label?.text).toBe("Tickets");
 });
 
-it("an owner index that names no step in that state is ignored", () => {
+it("an owner index that names a Join mark or no item is ignored", () => {
   // Arrange
   const items = [step("Spec", "working"), join("Review", 1, 2)];
 
   // Act
   const labels = [
-    stepLabel(run(items, { attentionOwner: 1 })),
-    stepLabel(run(items, { attentionOwner: 0 })),
-    stepLabel(run(items, { attentionOwner: 9 })),
+    stepLabel(run(items, { attentionOwner: { index: 1, state: "needsInput" } })),
+    stepLabel(run(items, { attentionOwner: { index: 9, state: "needsInput" } })),
   ];
 
   // Assert
   expect(labels).toStrictEqual([
-    { text: "Spec", tone: "default" },
     { text: "Spec", tone: "default" },
     { text: "Spec", tone: "default" },
   ]);
@@ -139,7 +155,7 @@ it("the attention step carries its visit number too", () => {
   const items = [step("Designer", "needsInput", { visits: 2 })];
 
   // Act
-  const label = stepLabel(run(items, { attentionOwner: 0 }));
+  const label = stepLabel(run(items, { attentionOwner: { index: 0, state: "needsInput" } }));
 
   // Assert
   expect(label?.text).toBe("Designer 2");
@@ -202,13 +218,33 @@ it("settled Runs show the ending name, Settled manually or No result", () => {
   ]);
 });
 
+it("a settled Run of a Flow without endings still says how it was settled", () => {
+  // Arrange
+  const items = [step("Tickets", "stopped"), step("Spec", "finished")];
+  const manual = run(items, { lifecycle: "settled", end: null, settledReason: "manual" });
+  const automatic = run(items, { lifecycle: "settled", end: null, settledReason: "automatic" });
+
+  // Act
+  const labels = [manual, automatic].map(stepLabel);
+
+  // Assert
+  expect(labels).toStrictEqual([
+    { text: "Settled manually", tone: "default" },
+    { text: "No result", tone: "default" },
+  ]);
+});
+
 it("a settled Run takes its ending text over any step", () => {
   // Arrange
   const items = [step("Tickets", "stopped"), step("Spec", "working")];
 
   // Act
   const label = stepLabel(
-    run(items, { lifecycle: "settled", end: { state: "settledManually" }, attentionOwner: 1 }),
+    run(items, {
+      lifecycle: "settled",
+      end: { state: "settledManually" },
+      attentionOwner: { index: 1, state: "needsInput" },
+    }),
   );
 
   // Assert

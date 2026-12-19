@@ -504,7 +504,12 @@ export type RunStepEnd = "open" | "reached" | "settledManually" | "noResult";
 export interface RunStepSummary {
   readonly items: readonly (RunStep | RunJoinMark)[];
   readonly end: { readonly state: RunStepEnd } | null;
-  readonly attentionOwner?: number;
+  readonly attentionOwner?: RunStepAttentionOwner;
+}
+
+export interface RunStepAttentionOwner {
+  readonly index: number;
+  readonly state: "needsInput" | "problem";
 }
 /** Answers sent from Factory to retired conversation-waiting questions, kept as history. */
 export interface RunCoordinationActions {

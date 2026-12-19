@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { stepStrip } from "../step-strip.ts";
-import { foldStepStrip } from "../step-strip-overflow.ts";
+import { foldStepStrip, markerCapacity } from "../step-strip-overflow.ts";
 import type { StepLabelRun } from "../step-label.ts";
 import { StepMarkerDot } from "./step-marker.tsx";
 import { cn } from "@/lib/utils";
@@ -43,7 +43,7 @@ export function StepStrip({
     return () => observer.disconnect();
   }, [hasMarkers]);
   if (markers.length === 0) return null;
-  const shown = foldStepStrip(markers, capacity - (label ? 6 : 0));
+  const shown = foldStepStrip(markers, markerCapacity(capacity, label !== null));
   return (
     <span
       aria-hidden

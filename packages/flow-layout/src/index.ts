@@ -2,7 +2,7 @@ import type { ELK, ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api.js";
 import type { FlowBlock, FlowGraph } from "@agent-easel/contracts";
 import { CANVAS_COORD_MAX, isCanvasPosition } from "@agent-easel/domain-validation";
 import { exitRows, incomingIndex, wireRouteKey, type IncomingIndex } from "./graph.ts";
-import { layoutBlockOrder } from "./order.ts";
+import { reachableBlocks } from "./order.ts";
 
 export type LayoutBlock = FlowBlock & {
   readonly exits: readonly { readonly id: string; readonly name: string }[];
@@ -46,7 +46,7 @@ const ROOT_LAYOUT = {
   "org.eclipse.elk.spacing.nodeNode": "48",
   "org.eclipse.elk.layered.spacing.nodeNodeBetweenLayers": "80",
   "org.eclipse.elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-  "org.eclipse.elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
+  "org.eclipse.elk.layered.cycleBreaking.strategy": "DFS_NODE_ORDER",
   "org.eclipse.elk.separateConnectedComponents": "false",
   "org.eclipse.elk.portConstraints": "FIXED_POS",
   "org.eclipse.elk.randomSeed": "1",
@@ -129,6 +129,14 @@ function blockPorts<B extends LayoutBlock>(
       layoutOptions: { "org.eclipse.elk.port.side": "EAST" },
     })),
   ];
+}
+
+function layoutOrder<B extends LayoutBlock>(graph: LayoutGraph<B>): B[] {
+  const byId = new Map(graph.blocks.map((block) => [block.id, block]));
+  const reachable = reachableBlocks(graph);
+  const placed = new Set(reachable.map((block) => block.id));
+  const unreached = [...byId.keys()].filter((id) => !placed.has(id)).map((id) => byId.get(id)!);
+  return [...reachable, ...unreached];
 }
 
 function flowInputNode<B extends LayoutBlock>(dims: FlowLayoutDimensions<B>): ElkNode {
@@ -235,7 +243,7 @@ export function buildElkGraph<B extends LayoutBlock>(
     layoutOptions: ROOT_LAYOUT,
     children: [
       flowInputNode(dims),
-      ...layoutBlockOrder(graph).map((block) => blockNode(block, incoming, dims)),
+      ...layoutOrder(graph).map((block) => blockNode(block, incoming, dims)),
       ...(graph.finish ? [finishNode(graph.finish, dims)] : []),
     ],
     edges: buildEdges(graph, incoming, dims),

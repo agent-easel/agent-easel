@@ -124,7 +124,7 @@ async function expectStripOnOneLine(browser: Browser, id: string) {
   expect(fit).toEqual({ overflow: 0, height: 12, aligned: true });
 }
 
-test("the strip yields its label first and folds into +N on one line at narrow container widths", async ({
+test("the strip keeps a visible label and folds into +N on one line at narrow container widths", async ({
   app,
   screen,
   browser,
@@ -132,31 +132,37 @@ test("the strip yields its label first and folds into +N on one line at narrow c
 }) => {
   // Arrange
   const { id } = await fixture.stripOverflow.create();
-  await browser.setViewport({ width: 600, height: 900 });
+  await browser.setViewport({ width: 720, height: 900 });
   await app.open("/runs/new");
   await screen.getByRole("textbox", "Search Runs").fill("Strip overflow 857");
   const root = `#run-row-${id}`;
   const chip = browser.locator(`${root} [data-step-overflow]`);
   const label = browser.locator(`${root} [data-step-label]`);
+  const labelWidth = () =>
+    browser.evaluate<{ visible: number; truncated: boolean }>(
+      `(() => { const label = document.querySelector('${root} [data-step-label]'); return { visible: label.getBoundingClientRect().width, truncated: label.scrollWidth > label.clientWidth }; })()`,
+    );
 
   // Act
-  await stripContainerWidth(browser, 300);
+  await stripContainerWidth(browser, 340);
 
   // Assert
   await expect(chip).toHaveCount(0);
   await expect(browser.locator(`${root} [data-step-marker]`)).toHaveCount(25);
-  await expect
-    .poll(() =>
-      browser.evaluate(
-        `(() => { const label = document.querySelector('${root} [data-step-label]'); return label.scrollWidth > label.clientWidth; })()`,
-      ),
-    )
-    .toBe(true);
+  await expect.poll(async () => (await labelWidth()).truncated).toBe(true);
+  expect((await labelWidth()).visible).toBeGreaterThanOrEqual(24);
+  await expectStripOnOneLine(browser, id);
+  await app.screenshot("sidebar-strip-overflow-340");
+
+  await stripContainerWidth(browser, 300);
+  await expect(chip).toHaveText("+23");
+  expect((await labelWidth()).visible).toBeGreaterThanOrEqual(24);
   await expectStripOnOneLine(browser, id);
   await app.screenshot("sidebar-strip-overflow-300");
 
   await stripContainerWidth(browser, 280);
   await expect(chip).toHaveText("+23");
+  expect((await labelWidth()).visible).toBeGreaterThanOrEqual(24);
   await expectStripOnOneLine(browser, id);
   await app.screenshot("sidebar-strip-overflow-280");
 
@@ -167,6 +173,7 @@ test("the strip yields its label first and folds into +N on one line at narrow c
   await expect(browser.locator(`${root} [data-step-marker="working"]`)).toHaveCount(1);
   await expect(browser.locator(`${root} [data-step-marker="endOpen"]`)).toHaveCount(1);
   await expect(label).toContainText("A deliberately long current step label");
+  expect((await labelWidth()).visible).toBeGreaterThanOrEqual(24);
   expect(
     await browser.evaluate(`(() => {
       const chip = document.querySelector('${root} [data-step-overflow]');
@@ -188,7 +195,7 @@ test("the strip yields its label first and folds into +N on one line at narrow c
   await browser.emulateMedia({ colorScheme: "dark" });
   await app.screenshot("sidebar-strip-overflow-224-dark");
 
-  await stripContainerWidth(browser, 300);
+  await stripContainerWidth(browser, 340);
   await expect(chip).toHaveCount(0);
   await expect(browser.locator(`${root} [data-step-marker]`)).toHaveCount(25);
   await expectStripOnOneLine(browser, id);

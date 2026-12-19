@@ -1,6 +1,6 @@
 import type { RunJoinMark, RunStep, RunStepState } from "@agent-easel/contracts";
 import { currentStep, stepText, type StepLabelRun } from "./step-label.ts";
-import { attentionOwnerId, endMarker, stepMarker, type StepMarker } from "./step-marker.ts";
+import { endMarker, shownSteps, stepMarker, type StepMarker } from "./step-marker.ts";
 
 const PREVIEW_CAP = 8;
 
@@ -67,11 +67,11 @@ function endingEntry({ steps, result }: StepLabelRun): StepPreviewEntry | null {
 }
 
 export function stepPreview(run: StepLabelRun): StepPreview {
-  const ownerId = attentionOwnerId(run.steps);
-  const entries = run.steps.items.map((item) => ({
+  const { items, owner } = shownSteps(run.steps);
+  const entries = items.map((item) => ({
     key: item.blockId,
     marker: stepMarker(item),
-    owned: item.blockId === ownerId,
+    owned: item === owner,
     name: entryName(item),
     state: entryState(item),
   }));
@@ -88,10 +88,8 @@ export function stepPreview(run: StepLabelRun): StepPreview {
 }
 
 function leadText(run: StepLabelRun) {
-  const ownerId = attentionOwnerId(run.steps);
-  const owner = run.steps.items.find((item) => item.blockId === ownerId);
-  if (owner && owner.state !== "joinWaiting")
-    return `${STATE_WORDS[owner.state]}: ${stepText(owner)}`;
+  const { owner } = shownSteps(run.steps);
+  if (owner) return `${STATE_WORDS[owner.state]}: ${stepText(owner)}`;
   const current = currentStep(run);
   if (!current) return null;
   const lead = `${STATE_WORDS[current.state]}: ${current.text}`;
@@ -99,7 +97,9 @@ function leadText(run: StepLabelRun) {
 }
 
 function countsText({ steps }: StepLabelRun) {
-  const counted = steps.items.filter((item): item is RunStep => item.state !== "joinWaiting");
+  const counted = shownSteps(steps).items.filter(
+    (item): item is RunStep => item.state !== "joinWaiting",
+  );
   const count = (state: RunStepState) => counted.filter((step) => step.state === state).length;
   const finished = count("finished");
   const needsInput = count("needsInput");

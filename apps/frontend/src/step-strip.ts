@@ -1,5 +1,5 @@
 import { stepLabel, type StepLabel, type StepLabelRun } from "./step-label.ts";
-import { attentionOwnerId, endMarker, stepMarker, type StepMarker } from "./step-marker.ts";
+import { endMarker, shownSteps, stepMarker, type StepMarker } from "./step-marker.ts";
 
 interface StepStrip {
   readonly markers: readonly {
@@ -11,12 +11,12 @@ interface StepStrip {
 }
 
 export function stepStrip(run: StepLabelRun): StepStrip {
-  const { items, end } = run.steps;
-  const ownerId = attentionOwnerId(run.steps);
+  const { end } = run.steps;
+  const { items, owner } = shownSteps(run.steps);
   const markers = items.map((item) => ({
     key: item.blockId,
     marker: stepMarker(item),
-    owned: item.blockId === ownerId,
+    owned: item === owner,
   }));
   return {
     markers: end

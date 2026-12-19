@@ -28,9 +28,12 @@ export function endMarker(state: RunStepEnd): StepMarker {
   return END_MARKER[state];
 }
 
-export function attentionOwnerId(steps: RunStepSummary): string | null {
-  const owner = steps.attentionOwner === undefined ? undefined : steps.items[steps.attentionOwner];
-  return owner && (owner.state === "needsInput" || owner.state === "problem")
-    ? owner.blockId
-    : null;
+export function shownSteps({ items, attentionOwner }: RunStepSummary): {
+  readonly items: readonly (RunStep | RunJoinMark)[];
+  readonly owner: RunStep | null;
+} {
+  const owning = attentionOwner && items[attentionOwner.index];
+  if (!owning || owning.state === "joinWaiting") return { items, owner: null };
+  const owner: RunStep = { ...owning, state: attentionOwner.state };
+  return { items: items.map((item) => (item === owning ? owner : item)), owner };
 }

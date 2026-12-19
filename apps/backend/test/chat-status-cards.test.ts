@@ -32,6 +32,7 @@ import { nativeRequestShown } from "./support/report-notices.ts";
 import {
   continuationFlow,
   convergingStatusCardFlow,
+  finishIdStatusCardFlow,
   exactLimitCardFlow,
   nearLimitCardFlow,
   humanReviewFlow,
@@ -145,6 +146,22 @@ it("a card lists a Block reached directly before the path that also converges on
   expect(shown.content.split("\n").slice(1)).toEqual([
     expect.stringMatching(/^⚙️ \*\*Entry worker\*\* — working(?: · not observed yet)?$/),
     "○ Merge — not started",
+    "○ Follow-up — not started",
+  ]);
+});
+
+it("a card keeps listing a Block whose id is the Finish id where its ending wire first reached it", async (c) => {
+  // Arrange
+  const world = await startingWorld(c, finishIdStatusCardFlow);
+
+  // Act
+  const { card } = await chatStartedRun(world);
+
+  // Assert
+  const shown = await messageShows(world.discord, card, /⚙️ \*\*Entry worker\*\* — working/);
+  expect(shown.content.split("\n").slice(1)).toEqual([
+    expect.stringMatching(/^⚙️ \*\*Entry worker\*\* — working(?: · not observed yet)?$/),
+    "○ Final check — not started",
     "○ Follow-up — not started",
   ]);
 });

@@ -1,7 +1,7 @@
 import type { RunNavigationEntry, RunStep } from "@agent-easel/contracts";
-import { attentionOwnerId } from "./step-marker.ts";
+import { shownSteps } from "./step-marker.ts";
 
-export type StepLabelRun = Pick<RunNavigationEntry, "lifecycle" | "steps"> & {
+export type StepLabelRun = Pick<RunNavigationEntry, "lifecycle" | "settledReason" | "steps"> & {
   readonly result: Pick<NonNullable<RunNavigationEntry["result"]>, "endingName"> | null;
 };
 
@@ -18,13 +18,12 @@ export function stepText(step: RunStep) {
   return visits > 1 ? `${name} ${visits}` : name;
 }
 
-function settledLabel({ lifecycle, steps, result }: StepLabelRun): StepLabel | null {
-  if (lifecycle !== "settled" || !steps.end) return null;
-  if (steps.end.state === "settledManually") return plain("Settled manually");
-  if (steps.end.state === "noResult") return plain("No result");
-  return steps.end.state === "reached" && result
-    ? { text: result.endingName, tone: "success" }
-    : null;
+function settledLabel({ lifecycle, settledReason, steps, result }: StepLabelRun): StepLabel | null {
+  if (lifecycle !== "settled") return null;
+  const end = steps.end?.state ?? (settledReason === "manual" ? "settledManually" : "noResult");
+  if (end === "settledManually") return plain("Settled manually");
+  if (end === "noResult") return plain("No result");
+  return end === "reached" && result ? { text: result.endingName, tone: "success" } : null;
 }
 
 interface CurrentStep {
@@ -60,9 +59,8 @@ function currentLabel(run: StepLabelRun): StepLabel | null {
 export function stepLabel(run: StepLabelRun): StepLabel | null {
   const settled = settledLabel(run);
   if (settled) return settled;
-  const ownerId = attentionOwnerId(run.steps);
-  const owner = run.steps.items.find((item) => item.blockId === ownerId);
-  if (owner && owner.state !== "joinWaiting")
+  const { owner } = shownSteps(run.steps);
+  if (owner)
     return { text: stepText(owner), tone: owner.state === "problem" ? "error" : "attention" };
   return currentLabel(run);
 }

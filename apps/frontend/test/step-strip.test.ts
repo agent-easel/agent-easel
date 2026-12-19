@@ -1,14 +1,20 @@
 import { expect, it } from "vite-plus/test";
-import type { RunJoinMark, RunStep, RunStepSummary } from "@agent-easel/contracts";
+import type {
+  RunJoinMark,
+  RunStep,
+  RunStepAttentionOwner,
+  RunStepSummary,
+} from "@agent-easel/contracts";
 import type { StepLabelRun } from "../src/step-label.ts";
 import { stepStrip } from "../src/step-strip.ts";
 
 const summary = (
   states: readonly (RunStep["state"] | "joinWaiting")[],
   end: RunStepSummary["end"] = null,
-  attentionOwner?: number,
+  attentionOwner?: RunStepAttentionOwner,
 ): StepLabelRun => ({
   lifecycle: "active",
+  settledReason: null,
   result: null,
   steps: {
     items: states.map((state, index): RunStep | RunJoinMark =>
@@ -50,7 +56,11 @@ it("every step state has its own marker, a Join mark included", () => {
 
 it("only the step that owns the attention is marked as owning it", () => {
   // Arrange
-  const run = summary(["needsInput", "joinWaiting", "needsInput"], { state: "open" }, 2);
+  const run = summary(
+    ["needsInput", "joinWaiting", "needsInput"],
+    { state: "open" },
+    { index: 2, state: "needsInput" },
+  );
 
   // Act
   const owned = stepStrip(run).markers.map(({ owned }) => owned);
@@ -59,9 +69,26 @@ it("only the step that owns the attention is marked as owning it", () => {
   expect(owned).toStrictEqual([false, false, true, false]);
 });
 
+it("a Problem step owning a Needs input badge shows the owned Needs input marker", () => {
+  // Arrange
+  const run = summary(["finished", "problem"], null, { index: 1, state: "needsInput" });
+
+  // Act
+  const markers = stepStrip(run).markers;
+
+  // Assert
+  expect(markers).toStrictEqual([
+    { key: "block-0", marker: "finished", owned: false },
+    { key: "block-1", marker: "needsInput", owned: true },
+  ]);
+});
+
 it("a Join mark in the items does not shift the owner away from its step", () => {
   // Arrange
-  const run = summary(["finished", "joinWaiting", "problem"], null, 2);
+  const run = summary(["finished", "joinWaiting", "problem"], null, {
+    index: 2,
+    state: "problem",
+  });
 
   // Act
   const markers = stepStrip(run).markers;
@@ -74,15 +101,20 @@ it("a Join mark in the items does not shift the owner away from its step", () =>
   ]);
 });
 
-it("an owner index that names a step without attention owns nothing", () => {
+it("an owner index that names a Join mark or no item owns nothing", () => {
   // Arrange
-  const run = summary(["working", "needsInput"], null, 0);
+  const runs = [1, 9].map((index) =>
+    summary(["working", "joinWaiting"], null, { index, state: "needsInput" }),
+  );
 
   // Act
-  const owned = stepStrip(run).markers.map((marker) => marker.owned);
+  const owned = runs.map((run) => stepStrip(run).markers.map((marker) => marker.owned));
 
   // Assert
-  expect(owned).toStrictEqual([false, false]);
+  expect(owned).toStrictEqual([
+    [false, false],
+    [false, false],
+  ]);
 });
 
 it("an ending marker follows the ending state", () => {

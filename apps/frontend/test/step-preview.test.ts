@@ -1,5 +1,10 @@
 import { expect, it } from "vite-plus/test";
-import type { RunJoinMark, RunStep, RunStepSummary } from "@agent-easel/contracts";
+import type {
+  RunJoinMark,
+  RunStep,
+  RunStepAttentionOwner,
+  RunStepSummary,
+} from "@agent-easel/contracts";
 import type { StepLabelRun } from "../src/step-label.ts";
 import { stepPreview, stepSummary } from "../src/step-preview.ts";
 
@@ -22,12 +27,13 @@ const run = (
   items: RunStepSummary["items"],
   options: {
     end?: RunStepSummary["end"];
-    attentionOwner?: number;
+    attentionOwner?: RunStepAttentionOwner;
     lifecycle?: StepLabelRun["lifecycle"];
     endingName?: string;
   } = {},
 ): StepLabelRun => ({
   lifecycle: options.lifecycle ?? "active",
+  settledReason: null,
   result: options.endingName === undefined ? null : { endingName: options.endingName },
   steps: {
     items,
@@ -49,7 +55,7 @@ it("active and attention steps come first, then the others in traversal order, t
   ];
 
   // Act
-  const result = names(run(items, { attentionOwner: 3 }));
+  const result = names(run(items, { attentionOwner: { index: 3, state: "needsInput" } }));
 
   // Assert
   expect(result).toStrictEqual(["Spec", "Tickets", "Griller", "Designer", "Docs", "Ending"]);
@@ -167,10 +173,32 @@ it("the attention owner is marked as owned", () => {
   const items = [step("Designer", "needsInput"), step("Spec", "needsInput")];
 
   // Act
-  const { entries } = stepPreview(run(items, { attentionOwner: 1 }));
+  const { entries } = stepPreview(
+    run(items, { attentionOwner: { index: 1, state: "needsInput" } }),
+  );
 
   // Assert
   expect(entries.filter((entry) => entry.owned).map((entry) => entry.name)).toStrictEqual(["Spec"]);
+});
+
+it("a Problem step owning a Needs input badge is listed and summarized by the input it needs", () => {
+  // Arrange
+  const items = [step("Stage", "problem", { inner: { path: ["Review"] } })];
+  const owned = run(items, { attentionOwner: { index: 0, state: "needsInput" } });
+
+  // Act
+  const { entries } = stepPreview(owned);
+  const summary = stepSummary(owned);
+
+  // Assert
+  expect(entries[0]).toStrictEqual({
+    key: "stage",
+    marker: "needsInput",
+    owned: true,
+    name: "Stage › Review",
+    state: "Needs input",
+  });
+  expect(summary).toBe("Needs input: Review. 1 needs input");
 });
 
 it("the ending shows its name when reached and the settled manually and no result cases", () => {
@@ -234,7 +262,7 @@ it("the summary leads with the attention owner and never prints a step x of y co
   const items = [step("Griller", "finished"), step("Tickets", "problem"), step("Spec", "working")];
 
   // Act
-  const summary = stepSummary(run(items, { attentionOwner: 1 }));
+  const summary = stepSummary(run(items, { attentionOwner: { index: 1, state: "problem" } }));
 
   // Assert
   expect(summary).toBe("Problem: Tickets. 1 finished, 1 problem");

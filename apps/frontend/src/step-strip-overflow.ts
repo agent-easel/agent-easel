@@ -28,7 +28,6 @@ const MARKER_WIDTH: Record<StepMarker, number> = {
   endSettledManually: 6,
 };
 
-const quiet = (item: Marker) => item.marker === "finished" || item.marker === "notReached";
 const width = (item: Marker | Fold) => ("marker" in item ? MARKER_WIDTH[item.marker] : item.width);
 const totalWidth = (items: readonly (Marker | Fold)[]) =>
   items.reduce((sum, item) => sum + width(item), Math.max(0, items.length - 1) * 6);
@@ -49,73 +48,94 @@ function tone(marker: StepMarker): Fold["tone"] {
   return "default";
 }
 
-function fold(items: readonly Marker[], active = false): Fold {
+const ending = (item: Marker) => item.marker.startsWith("end");
+const active = (item: Marker) => URGENCY[tone(item.marker)] > 0;
+const passive = (item: Marker) => !active(item) && !ending(item);
+
+function fold(items: readonly Marker[]): Fold {
   const count = items.length;
+  const allActive = items.every(active);
   return {
-    key: `${active ? "active" : "fold"}:${items[0]!.key}`,
+    key: `${allActive ? "active" : "fold"}:${items[0]!.key}`,
     count,
-    active,
-    tone: active
-      ? items.reduce<Fold["tone"]>(
-          (highest, item) =>
-            URGENCY[tone(item.marker)] > URGENCY[highest] ? tone(item.marker) : highest,
-          "default",
-        )
-      : "default",
-    width: 11 + String(count).length * 5 + (active ? 28 : 0),
+    active: allActive,
+    tone: items.reduce<Fold["tone"]>(
+      (highest, item) =>
+        URGENCY[tone(item.marker)] > URGENCY[highest] ? tone(item.marker) : highest,
+      "default",
+    ),
+    width: 11 + String(count).length * 5 + (allActive ? 28 : 0),
   };
 }
 
-const ending = (item: Marker) => item.marker.startsWith("end");
-const active = (item: Marker) => URGENCY[tone(item.marker)] > 0;
+function runsOf(items: readonly Marker[], same: (a: Marker, b: Marker) => boolean) {
+  const runs: Marker[][] = [];
+  for (const item of items) {
+    const last = runs.at(-1);
+    if (last && same(last.at(-1)!, item)) last.push(item);
+    else runs.push([item]);
+  }
+  return runs;
+}
 
-function summarizeHidden(markers: readonly Marker[], keep: ReadonlySet<Marker>) {
-  const hidden = markers.filter((item) => !keep.has(item));
-  const passiveItems = hidden.filter((item) => !active(item));
-  const activeItems = hidden.filter(active);
-  return markers.flatMap<Marker | Fold>((item) => {
-    if (keep.has(item)) return [item];
-    if (item === passiveItems[0]) return [fold(passiveItems)];
-    if (item === activeItems[0]) return [fold(activeItems, true)];
-    return [];
-  });
+function compose(markers: readonly Marker[], hidden: ReadonlySet<Marker>, split: boolean) {
+  return runsOf(markers, (a, b) => hidden.has(a) === hidden.has(b)).flatMap<Marker | Fold>(
+    (run) => {
+      if (!hidden.has(run[0]!)) return run;
+      return split ? runsOf(run, (a, b) => active(a) === active(b)).map(fold) : [fold(run)];
+    },
+  );
+}
+
+const LABEL_GAP = 6;
+const TRUNCATED_LABEL_WIDTH = 24;
+
+export function markerCapacity(stripWidth: number, labelled: boolean) {
+  return labelled ? stripWidth - LABEL_GAP - TRUNCATED_LABEL_WIDTH : stripWidth;
 }
 
 export function foldStepStrip(
   markers: readonly Marker[],
   capacity: number,
 ): readonly (Marker | Fold)[] {
-  if (totalWidth(markers) <= capacity) return markers;
+  const fits = (items: readonly (Marker | Fold)[]) => totalWidth(items) <= capacity;
+  if (fits(markers)) return markers;
+  const hidden = new Set<Marker>();
+  const saving = (run: readonly Marker[]) => totalWidth(run) - width(fold(run));
+  const passiveRuns = runsOf(markers, (a, b) => passive(a) && passive(b))
+    .filter((run) => passive(run[0]!) && saving(run) > 0)
+    .sort((a, b) => saving(b) - saving(a));
   let shown: readonly (Marker | Fold)[] = markers;
-  const runs: Marker[][] = [];
-  let currentRun: Marker[] | undefined;
-  for (const marker of markers) {
-    if (!quiet(marker)) {
-      currentRun = undefined;
-      continue;
-    }
-    if (!currentRun) runs.push((currentRun = []));
-    currentRun.push(marker);
+  for (const run of passiveRuns) {
+    for (const item of run) hidden.add(item);
+    shown = compose(markers, hidden, true);
+    if (fits(shown)) return shown;
   }
-  const saving = (run: Marker[]) => totalWidth(run) - width(fold(run));
-  runs.sort((a, b) => saving(b) - saving(a));
-  for (const run of runs) {
-    if (totalWidth(shown) <= capacity) break;
-    if (saving(run) <= 0) continue;
-    const members = new Set(run);
-    shown = shown.flatMap((item) =>
-      item === run[0] ? [fold(run)] : "marker" in item && members.has(item) ? [] : [item],
-    );
-  }
-  if (totalWidth(shown) <= capacity) return shown;
 
-  const keep = new Set(markers.filter((item) => !quiet(item)));
-  shown = summarizeHidden(markers, keep);
-  if (totalWidth(shown) <= capacity) return shown;
-
+  const owner = markers.find((item) => item.owned && active(item));
   const current = markers.find((item) => item.marker === "working") ?? markers.find(active);
-  return summarizeHidden(
-    markers,
-    new Set(markers.filter((item) => item === current || ending(item))),
+  const keep = new Set(
+    markers.filter((item) => ending(item) || item === current || item === owner),
   );
+  const hideable = (item: Marker) => active(item) && !keep.has(item);
+  const urgency = (run: readonly Marker[]) => URGENCY[tone(run[0]!.marker)];
+  const activeRuns = runsOf(
+    markers,
+    (a, b) => hideable(a) && hideable(b) && tone(a.marker) === tone(b.marker),
+  )
+    .filter((run) => hideable(run[0]!))
+    .reverse()
+    .sort((a, b) => urgency(a) - urgency(b));
+  for (const run of activeRuns) {
+    for (const item of run) hidden.add(item);
+    shown = compose(markers, hidden, true);
+    if (fits(shown)) return shown;
+  }
+
+  const gaps = (kept: ReadonlySet<Marker>) =>
+    compose(markers, new Set(markers.filter((item) => !kept.has(item))), false);
+  shown = gaps(keep);
+  if (fits(shown)) return shown;
+  const last = owner ?? current;
+  return gaps(new Set(markers.filter((item) => ending(item) || item === last)));
 }

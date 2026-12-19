@@ -1,10 +1,12 @@
 import type { RunDetail, RunStepSummary } from "@agent-easel/contracts";
 import type { AgentEasel } from "../../src/index.ts";
+import { T3Failure } from "../../src/t3/connection.ts";
 import {
   agentBlock,
   blockExit,
   connection,
   flowInput,
+  humanStep,
   joinBlock,
   JOIN_OUTPUT,
   nextSend,
@@ -97,6 +99,36 @@ export function skippableEndingFlow(f: Factory, agentId: string) {
   );
 }
 
+export async function refusedBesideFlow(f: Factory, agentId: string, beside: "review" | "later") {
+  const besideBlock =
+    beside === "review" ? humanStep("review", "Review") : agentBlock("later", "Later", agentId);
+  const child = await savedFlow(f, {
+    name: "Refused beside",
+    graph: {
+      flowInput: flowInput("draft"),
+      blocks: [
+        agentBlock("draft", "Draft", agentId),
+        agentBlock("broken", "Broken", agentId),
+        besideBlock,
+      ],
+      connections: [
+        connection("draft", "done", "broken"),
+        connection("draft", "done", beside),
+        toEnding("broken", "done", "done"),
+      ],
+      finish: { position: { x: 600, y: 0 }, endings: [ending("done", "Done")] },
+    },
+  });
+  return doneFlow(f, "Placed refused beside", subflowBlock("stage", "Stage", child.id));
+}
+
+export function launchRefusedFor(world: ScenarioWorld, name: string) {
+  world.t3.threads.beforeLaunch = async ({ title }) => {
+    if (title.includes(` ${name} · `))
+      throw new T3Failure("refused", "T3 Code rejected the worker launch");
+  };
+}
+
 const launchedNamed = (run: RunDetail, name: string) =>
   run.blocks.find((block) => block.name === name && block.threadId && block.executionId);
 
@@ -181,6 +213,6 @@ export function denseStepSummary(listed: RunStepSummary): RunStepSummary {
   return {
     items: [...steps.slice(0, 8), join, ...steps.slice(8)],
     end: { state: "settledManually" },
-    attentionOwner: 4,
+    attentionOwner: { index: 4, state: "needsInput" },
   };
 }

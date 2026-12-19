@@ -63,8 +63,17 @@ function groupBy<T, Key>(items: readonly T[], keyOf: (item: T) => Key) {
   return groups;
 }
 
+const historicalReportWires = (graph: FlowGraph): FlowGraph => ({
+  ...graph,
+  connections: graph.connections.map(({ sourceBlockId, exitId, targetBlockId }) => ({
+    sourceBlockId,
+    exitId,
+    targetBlockId,
+  })),
+});
+
 function orderedBlocks(graph: FlowGraph) {
-  const reachable = reachableBlocks(graph);
+  const reachable = reachableBlocks(historicalReportWires(graph));
   const placed = new Set(reachable.map((block) => block.id));
   return reachable.concat(
     graph.blocks

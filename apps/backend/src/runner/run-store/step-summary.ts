@@ -6,6 +6,7 @@ import type {
   RunJoinMark,
   RunLifecycle,
   RunStep,
+  RunStepAttentionOwner,
   RunStepEnd,
   RunStepSummary,
   SubflowInvocationState,
@@ -259,36 +260,45 @@ function stepItem(
   run: StepRun,
   rows: RunRows,
   item: { readonly blockId: string; readonly name: string; readonly first: boolean },
-  open: Open | undefined,
+  open: { readonly urgent: Open | undefined; readonly named: Open | undefined },
 ): RunStep {
   const placed = rows.invocations.filter(
     (invocation) => invocation.parent_id === null && invocation.placement_block_id === item.blockId,
   );
   const visits = rows.visits.get(item.blockId) ?? 0;
-  const innerVisits = open?.blockId ? (rows.visits.get(open.blockId) ?? 0) : 0;
+  const { urgent, named } = open;
+  const innerVisits = named?.blockId ? (rows.visits.get(named.blockId) ?? 0) : 0;
   const queued = placed.filter((invocation) => invocation.state === "queued").length;
   return {
     blockId: item.blockId,
     name: item.name,
-    state: open?.state ?? closedStepState(run, rows, item, placed),
+    state: urgent?.state ?? closedStepState(run, rows, item, placed),
     ...(visits > 1 ? { visits } : {}),
-    ...(open?.path.length
-      ? { inner: { path: open.path, ...(innerVisits > 1 ? { visits: innerVisits } : {}) } }
+    ...(named?.path.length
+      ? { inner: { path: named.path, ...(innerVisits > 1 ? { visits: innerVisits } : {}) } }
       : {}),
     ...(queued ? { queued } : {}),
   };
 }
 
+type Owner = {
+  readonly blockId: string;
+  readonly state: RunStepAttentionOwner["state"];
+  readonly open: Open;
+};
+
 function attentionOwner(
   run: StepRun,
-  items: readonly (RunStep | RunJoinMark)[],
+  plan: StepPlan,
   opens: ReadonlyMap<string, readonly Placed[]>,
-) {
-  const owns = (blockId: string, state: OpenState) =>
-    (opens.get(blockId) ?? []).some(({ open }) => open.owned && open.state === state);
-  const owner = (state: "problem" | "needsInput") => {
-    const index = items.findIndex((item) => item.state === state && owns(item.blockId, state));
-    return index < 0 ? undefined : index;
+): Owner | undefined {
+  const owner = (state: RunStepAttentionOwner["state"]) => {
+    for (const item of plan) {
+      if (item.kind !== "step") continue;
+      const owned = opens.get(item.blockId)?.find(({ open }) => open.owned && open.state === state);
+      if (owned) return { blockId: item.blockId, state, open: owned.open };
+    }
+    return undefined;
   };
   return (
     (run.attention.problem ? owner("problem") : undefined) ??
@@ -298,24 +308,19 @@ function attentionOwner(
 
 function summarize(run: StepRun, plan: StepPlan, rows: RunRows): RunStepSummary {
   const opens = openSteps(run, rows);
+  const owner = attentionOwner(run, plan, opens);
   const firstStep = plan.find((item) => item.kind === "step")?.blockId;
-  const items = plan.flatMap((item): (RunStep | RunJoinMark)[] =>
-    item.kind === "join"
-      ? joinMark(item, rows.arrivals.get(item.blockId))
-      : [
-          stepItem(
-            run,
-            rows,
-            { ...item, first: item.blockId === firstStep },
-            mostUrgent((opens.get(item.blockId) ?? []).map((placed) => placed.open)),
-          ),
-        ],
-  );
-  const owner = attentionOwner(run, items, opens);
+  const items = plan.flatMap((item): (RunStep | RunJoinMark)[] => {
+    if (item.kind === "join") return joinMark(item, rows.arrivals.get(item.blockId));
+    const urgent = mostUrgent((opens.get(item.blockId) ?? []).map((placed) => placed.open));
+    const named = owner?.blockId === item.blockId ? owner.open : urgent;
+    return [stepItem(run, rows, { ...item, first: item.blockId === firstStep }, { urgent, named })];
+  });
+  const index = owner ? items.findIndex((item) => item.blockId === owner.blockId) : -1;
   return {
     items,
     end: run.flowHasEndings ? { state: endState(run) } : null,
-    ...(owner === undefined ? {} : { attentionOwner: owner }),
+    ...(owner && index >= 0 ? { attentionOwner: { index, state: owner.state } } : {}),
   };
 }
 

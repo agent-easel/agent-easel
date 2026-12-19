@@ -10,8 +10,10 @@ import {
   handedOnThrough,
   ideaToMergeFlow,
   joinInsideSubflowFlow,
+  launchRefusedFor,
   namedWorkerLaunched,
   nestedSubflowFlow,
+  refusedBesideFlow,
   revisitedTimes,
   skippableEndingFlow,
 } from "./support/step-strip.ts";
@@ -817,7 +819,7 @@ it("a pending Human review is needs input and owns the Run's attention", async (
       { blockId: "parallel-block", name: "Parallel work", state: "notReached" },
     ],
     end: null,
-    attentionOwner: 1,
+    attentionOwner: { index: 1, state: "needsInput" },
   });
 });
 
@@ -838,7 +840,7 @@ it("a failed worker's step is a Problem and owns the Run's attention", async (c)
       { blockId: "parallel-block", name: "Parallel work", state: "notReached" },
     ],
     end: null,
-    attentionOwner: 0,
+    attentionOwner: { index: 0, state: "problem" },
   });
 });
 
@@ -861,7 +863,10 @@ it("a step with an older pending Human occurrence stays needs input after a newe
     state: "needsInput",
     visits: 2,
   });
-  expect(navigation.value[0]?.steps.attentionOwner).toBe(2);
+  expect(navigation.value[0]?.steps.attentionOwner).toStrictEqual({
+    index: 2,
+    state: "needsInput",
+  });
 });
 
 it("a Wait with an older pending arrival stays waiting after a newer one is continued", async (c) => {
@@ -1046,7 +1051,53 @@ it("a Subflow aggregates its invocations: a failed inner worker makes it a Probl
     inner: { path: ["Security reviewer"] },
     queued: 1,
   });
-  expect(navigation.value[0]?.steps.attentionOwner).toBe(2);
+  expect(navigation.value[0]?.steps.attentionOwner).toStrictEqual({ index: 2, state: "problem" });
+});
+
+it("a Subflow step keeps its inner error as its state while a pending inner Human owns the Run's attention", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const flow = await refusedBesideFlow(f, agent.id, "review");
+  launchRefusedFor(world, "Broken");
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  await resultReported(world, await namedWorkerLaunched(world, runId, "Draft"));
+  await observeFor("observe the refused launch beside the pending review", world, runId, (run) =>
+    run.attention.some((matter) => matter.kind === "human"),
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.attention).toMatchObject({ needsInput: true, problem: false });
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "stage", name: "Stage", state: "problem", inner: { path: ["Review"] } }],
+    end: { state: "open" },
+    attentionOwner: { index: 0, state: "needsInput" },
+  });
+});
+
+it("a Subflow step's failed inner worker names the Problem it owns, not an earlier inner error", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const flow = await refusedBesideFlow(f, agent.id, "later");
+  launchRefusedFor(world, "Broken");
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  await resultReported(world, await namedWorkerLaunched(world, runId, "Draft"));
+  await executionFailed(world, await namedWorkerLaunched(world, runId, "Later"));
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.attention.problem).toBe(true);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "stage", name: "Stage", state: "problem", inner: { path: ["Later"] } }],
+    end: { state: "open" },
+    attentionOwner: { index: 0, state: "problem" },
+  });
 });
 
 it("a nested Subflow's inner path names each placement down to the working Block", async (c) => {

@@ -1,12 +1,13 @@
 import { expect, it } from "vite-plus/test";
 import { stepStrip } from "../src/step-strip.ts";
 import type { StepLabelRun } from "../src/step-label.ts";
-import { foldStepStrip } from "../src/step-strip-overflow.ts";
+import { foldStepStrip, markerCapacity } from "../src/step-strip-overflow.ts";
 
 it("a 14-step Flow at 224 px folds quiet runs but keeps original current, attention and ending identities", () => {
   // Arrange
   const run: StepLabelRun = {
     lifecycle: "active",
+    settledReason: null,
     result: null,
     steps: {
       items: (
@@ -31,7 +32,7 @@ it("a 14-step Flow at 224 px folds quiet runs but keeps original current, attent
         name: `Step ${index}`,
         state,
       })),
-      attentionOwner: 8,
+      attentionOwner: { index: 8, state: "problem" },
       end: { state: "open" },
     },
   };
@@ -111,7 +112,7 @@ it("different pixel capacities show more dots without a fixed step cap or mutati
   expect(markers).toEqual(before);
 });
 
-it("parallel active steps fold into a summary with the most urgent hidden state", () => {
+it("parallel active steps fold into a summary with the most urgent hidden state, beside the owner", () => {
   // Arrange
   const markers = [
     { key: "current", marker: "working", owned: false },
@@ -126,14 +127,147 @@ it("parallel active steps fold into a summary with the most urgent hidden state"
   ] as const;
 
   // Act
-  const folded = foldStepStrip(markers, 80);
+  const roomy = foldStepStrip(markers, 95);
+  const tight = foldStepStrip(markers, 80);
+
+  // Assert
+  expect(roomy).toEqual([
+    markers[0],
+    { key: "active:parallel-0", count: 8, active: true, tone: "attention", width: 44 },
+    markers[9],
+    markers.at(-1),
+  ]);
+  expect(tight).toEqual([
+    { key: "active:current", count: 9, active: true, tone: "attention", width: 44 },
+    markers[9],
+    markers.at(-1),
+  ]);
+});
+
+it("the attention owner stays visible when it fits beside the current step and the folded waits", () => {
+  // Arrange
+  const markers = [
+    { key: "current", marker: "working", owned: false } as const,
+    ...Array.from({ length: 10 }, (_, index) => ({
+      key: `wait-${index}`,
+      marker: "waiting" as const,
+      owned: false,
+    })),
+    { key: "human", marker: "needsInput", owned: true } as const,
+    { key: "end", marker: "endOpen", owned: false } as const,
+  ];
+
+  // Act
+  const folded = foldStepStrip(markers, 100);
 
   // Assert
   expect(folded).toEqual([
     markers[0],
-    { key: "active:parallel-0", count: 9, active: true, tone: "error", width: 44 },
+    { key: "active:wait-0", count: 10, active: true, tone: "waiting", width: 49 },
+    markers[11],
     markers.at(-1),
   ]);
+});
+
+it("stopped steps fold like other passive steps, leaving every attention marker visible", () => {
+  // Arrange
+  const markers = [
+    ...Array.from({ length: 15 }, (_, index) => ({
+      key: `stopped-${index}`,
+      marker: "stopped" as const,
+      owned: false,
+    })),
+    { key: "current", marker: "working", owned: false } as const,
+    { key: "human", marker: "needsInput", owned: false } as const,
+    { key: "failure", marker: "problem", owned: true } as const,
+    { key: "end", marker: "endOpen", owned: false } as const,
+  ];
+
+  // Act
+  const folded = foldStepStrip(markers, 180);
+
+  // Assert
+  expect(folded).toEqual([
+    { key: "fold:stopped-0", count: 15, active: false, tone: "default", width: 21 },
+    ...markers.slice(15),
+  ]);
+});
+
+it("folding keeps each passive run where it is, so future steps never move before the current step", () => {
+  // Arrange
+  const markers = [
+    ...Array.from({ length: 5 }, (_, index) => ({
+      key: `done-${index}`,
+      marker: "finished" as const,
+      owned: false,
+    })),
+    { key: "current", marker: "working", owned: false } as const,
+    ...Array.from({ length: 10 }, (_, index) => ({
+      key: `wait-${index}`,
+      marker: "waiting" as const,
+      owned: false,
+    })),
+    ...Array.from({ length: 5 }, (_, index) => ({
+      key: `future-${index}`,
+      marker: "notReached" as const,
+      owned: false,
+    })),
+    { key: "end", marker: "endOpen", owned: false } as const,
+  ];
+
+  // Act
+  const folded = foldStepStrip(markers, 120);
+
+  // Assert
+  expect(folded).toEqual([
+    { key: "fold:done-0", count: 5, active: false, tone: "default", width: 16 },
+    markers[5],
+    { key: "active:wait-0", count: 10, active: true, tone: "waiting", width: 49 },
+    { key: "fold:future-0", count: 5, active: false, tone: "default", width: 16 },
+    markers.at(-1),
+  ]);
+});
+
+it("a strip too narrow for its active steps folds each gap into one chip in place", () => {
+  // Arrange
+  const markers = [
+    ...Array.from({ length: 5 }, (_, index) => ({
+      key: `done-${index}`,
+      marker: "finished" as const,
+      owned: false,
+    })),
+    { key: "current", marker: "working", owned: false } as const,
+    ...Array.from({ length: 10 }, (_, index) => ({
+      key: `wait-${index}`,
+      marker: "waiting" as const,
+      owned: false,
+    })),
+    ...Array.from({ length: 5 }, (_, index) => ({
+      key: `future-${index}`,
+      marker: "notReached" as const,
+      owned: false,
+    })),
+    { key: "end", marker: "endOpen", owned: false } as const,
+  ];
+
+  // Act
+  const folded = foldStepStrip(markers, 80);
+
+  // Assert
+  expect(folded).toEqual([
+    { key: "fold:done-0", count: 5, active: false, tone: "default", width: 16 },
+    markers[5],
+    { key: "fold:wait-0", count: 15, active: false, tone: "waiting", width: 21 },
+    markers.at(-1),
+  ]);
+});
+
+it("a labelled strip keeps room for a visible truncated label before folding its markers", () => {
+  // Act
+  const capacities = [markerCapacity(256, true), markerCapacity(256, false)];
+
+  // Assert
+  expect(capacities).toEqual([226, 256]);
 });
 
 it("folding a Block named end does not replace the ending marker with the same display key", () => {

@@ -1,6 +1,13 @@
 import { expect, it } from "vite-plus/test";
 import type { FlowGraph } from "@agent-easel/contracts";
-import { reachableBlocks } from "@agent-easel/flow-layout";
+import {
+  AUTHORING_DIMENSIONS,
+  arrangeFlow,
+  buildElkGraph,
+  canvasGraph,
+  createFlowLayoutDimensions,
+  reachableBlocks,
+} from "@agent-easel/flow-layout";
 
 type Wire = readonly [source: string, target: string, ending?: string];
 
@@ -187,13 +194,143 @@ it("skips wires and Flow input targets that name no Block", () => {
   expect(order).toStrictEqual(["start"]);
 });
 
-it("follows a wire to an ending into a Block whose id is the Finish id, as Run reports always have", () => {
+it("stops at a wire to an ending, even when a Block's id is the Finish id", () => {
   // Arrange
-  const flow = graph(["start"], [["start", "finish", "done"]], [["start"], ["finish"]]);
+  const flow = graph(
+    ["start"],
+    [
+      ["start", "finish", "done"],
+      ["finish", "after"],
+    ],
+    [["start"], ["finish"], ["after"]],
+  );
 
   // Act
   const order = ids(flow);
 
   // Assert
-  expect(order).toStrictEqual(["start", "finish"]);
+  expect(order).toStrictEqual(["start"]);
+});
+
+it("does not bring a reachable Block whose id is the Finish id forward through an ending wire", () => {
+  // Arrange
+  const flow = graph(
+    ["start"],
+    [
+      ["start", "finish", "done"],
+      ["start", "review"],
+      ["review", "finish"],
+    ],
+    [["finish"], ["review"], ["start"]],
+  );
+
+  // Act
+  const order = ids(flow);
+
+  // Assert
+  expect(order).toStrictEqual(["start", "review", "finish"]);
+});
+
+function layoutGraph(inputs: readonly string[], wires: readonly Wire[], blocks: readonly string[]) {
+  const flow = graph(
+    inputs,
+    wires,
+    blocks.map((id) => [id]),
+  );
+  return canvasGraph(
+    {
+      ...flow,
+      blocks: flow.blocks.map((block) => ({
+        ...block,
+        localExits: flow.connections
+          .filter((wire) => wire.sourceBlockId === block.id)
+          .map((wire) => ({
+            id: wire.exitId,
+            name: wire.exitId,
+            description: "",
+            messageRequired: false,
+          })),
+      })),
+    },
+    [],
+  );
+}
+
+it("auto-arrange orders Blocks as the Flow input reaches them, then the Blocks it cannot reach", () => {
+  // Arrange
+  const flow = layoutGraph(
+    ["plan"],
+    [
+      ["plan", "code"],
+      ["plan", "docs"],
+      ["code", "test"],
+      ["docs", "publish"],
+      ["island", "test"],
+    ],
+    ["publish", "island", "test", "docs", "code", "plan"],
+  );
+
+  // Act
+  const children = buildElkGraph(
+    flow,
+    createFlowLayoutDimensions(flow, AUTHORING_DIMENSIONS),
+  ).children!.map((node) => node.id);
+
+  // Assert
+  expect(children).toStrictEqual([
+    "flow-input",
+    "block:plan",
+    "block:code",
+    "block:docs",
+    "block:test",
+    "block:publish",
+    "block:island",
+  ]);
+});
+
+it("auto-arrange keeps a converging wire pointing forward and draws only the loop wire back", async () => {
+  // Arrange
+  const flow = layoutGraph(
+    ["route"],
+    [
+      ["route", "merge"],
+      ["route", "review"],
+      ["review", "merge"],
+      ["merge", "route"],
+    ],
+    ["merge", "review", "route"],
+  );
+
+  // Act
+  const { blocks } = await arrangeFlow(
+    flow,
+    createFlowLayoutDimensions(flow, AUTHORING_DIMENSIONS),
+  );
+
+  // Assert
+  const x = (id: string) => blocks.get(id)!.x;
+  expect(x("route")).toBeLessThan(x("review"));
+  expect(x("review")).toBeLessThan(x("merge"));
+});
+
+it("auto-arrange places a Block the Flow input cannot reach before the reachable Block it feeds", async () => {
+  // Arrange
+  const flow = layoutGraph(
+    ["start"],
+    [
+      ["start", "end"],
+      ["island", "end"],
+    ],
+    ["end", "island", "start"],
+  );
+
+  // Act
+  const { blocks } = await arrangeFlow(
+    flow,
+    createFlowLayoutDimensions(flow, AUTHORING_DIMENSIONS),
+  );
+
+  // Assert
+  expect(blocks.get("island")!.x).toBeLessThan(blocks.get("end")!.x);
+  expect(blocks.get("start")!.x).toBeLessThan(blocks.get("end")!.x);
 });
