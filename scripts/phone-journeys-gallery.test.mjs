@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
 import { pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
 
@@ -183,7 +184,10 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   const install = runJob.steps.findIndex((step) => step.run === "pnpm install --frozen-lockfile");
   const boot = runStepNames.indexOf("Boot the iOS simulator");
   const setup = runJob.steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"));
-  assert.ok(setup >= 0 && setup < boot && boot < install && install < booted);
+  const download = runJob.steps.indexOf(downloadStep);
+  assert.ok(
+    setup >= 0 && setup < install && install < boot && boot < download && download < booted,
+  );
   assert.ok(prepareIndex > booted);
   assert.match(runJob.steps[booted].run, /simctl bootstatus/);
   assert.ok(warmupIndex > prepareIndex, "the simulator warm-up runs after runner preparation");
@@ -241,6 +245,65 @@ function fakeLocator(visible) {
     isVisible: async () => visible,
   };
   return locator;
+}
+
+function photoPicker({ opensAfter, picker = true, photo = true, code = "LOCATOR_NOT_FOUND" }) {
+  let taps = 0;
+  const thumbnail = fakeLocator(photo);
+  thumbnail.tap = async () => {
+    taps += 1;
+  };
+  const sheet = fakeLocator(false);
+  sheet.waitFor = async () => {
+    if (taps < opensAfter) throw Object.assign(new Error("Cannot see New Run"), { code });
+  };
+  return {
+    taps: () => taps,
+    screen: {
+      getByRole: () => thumbnail,
+      getByTestId: (id) => fakeLocator(id === "Photos" && picker),
+      getByText: (text) => {
+        assert.equal(text, "New Run");
+        return sheet;
+      },
+    },
+  };
+}
+
+for (const opensAfter of [1, 2]) {
+  await test(`iOS stops selecting the photo once New Run returns after ${opensAfter} tap(s)`, async () => {
+    // Arrange
+    const { screen, taps } = photoPicker({ opensAfter });
+
+    // Act
+    await selectIosPhoto(screen);
+
+    // Assert
+    assert.equal(taps(), opensAfter);
+  });
+}
+
+for (const { scenario, state, expectedTaps } of [
+  { scenario: "the picker never closes", state: {}, expectedTaps: 2 },
+  {
+    scenario: "the picker closed without returning to New Run",
+    state: { picker: false },
+    expectedTaps: 1,
+  },
+  { scenario: "the photo disappeared", state: { photo: false }, expectedTaps: 1 },
+  { scenario: "the automation engine failed", state: { code: "ENGINE_FAILURE" }, expectedTaps: 1 },
+]) {
+  await test(`iOS photo selection fails when ${scenario}`, async () => {
+    // Arrange
+    const { screen, taps } = photoPicker({ opensAfter: 3, ...state });
+
+    // Act
+    const result = selectIosPhoto(screen);
+
+    // Assert
+    await assert.rejects(result, { code: state.code ?? "LOCATOR_NOT_FOUND" });
+    assert.equal(taps(), expectedTaps);
+  });
 }
 
 async function startFakePhoneHost(t) {
