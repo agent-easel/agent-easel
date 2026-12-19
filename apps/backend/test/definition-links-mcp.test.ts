@@ -1,5 +1,150 @@
 import { expect, it } from "@effect/vitest";
 import { authoringMcpClient, clonesMcpClient, toolReply } from "./support/factory-mcp.ts";
+import { parseDefinitionLink } from "@agent-easel/contracts";
+
+async function deepSavedPlacement(
+  client: Awaited<ReturnType<typeof authoringMcpClient>>["client"],
+) {
+  let flow = toolReply(
+    await client.callTool({
+      name: "factory_create_flow",
+      arguments: {
+        name: "Deep leaf",
+        graph: {
+          flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+          blocks: [{ id: "review", name: "Review", kind: "human", position: { x: 400, y: 0 } }],
+          connections: [],
+        },
+      },
+    }),
+  );
+  const placementPath: string[] = [];
+  const placementFlowIds: string[] = [];
+  for (let index = 32; index >= 0; index--) {
+    const blockId = String(index).padEnd(200, "p");
+    placementPath.unshift(blockId);
+    placementFlowIds.unshift(flow.id);
+    flow = toolReply(
+      await client.callTool({
+        name: "factory_create_flow",
+        arguments: {
+          name: `Deep parent ${index}`,
+          graph: {
+            flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [blockId] },
+            blocks: [
+              {
+                id: blockId,
+                name: "Placement",
+                kind: "subflow",
+                flowId: flow.id,
+                position: { x: 400, y: 0 },
+              },
+            ],
+            connections: [],
+          },
+        },
+      }),
+    );
+  }
+  return { flow, placementPath, placementFlowIds };
+}
+
+it("MCP emits a complete link through 33 saved placements with 200-character Block IDs", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
+  const { flow, placementPath, placementFlowIds } = await deepSavedPlacement(client);
+  // Act
+  const inspected = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: flow.id, placementPath },
+    }),
+  );
+  // Assert
+  const link = inspected.blockInspection.blocks[0].link;
+  expect(link).toBeDefined();
+  expect(link.url.length).toBeGreaterThan(8192);
+  expect(parseDefinitionLink(link.url)).toEqual(link.target);
+  expect(link.target.placementPath).toEqual(placementPath);
+  expect(link.target.placementFlowIds).toEqual(placementFlowIds);
+});
+
+it("saved control-bearing Block names retain inspection links with readable fallback labels", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
+  const names = [
+    "Review\nchanges",
+    "Review\r\nchanges",
+    "Review\tchanges",
+    "\u0000",
+    "Review 👩‍👩‍👧‍👦",
+    "Review\ud800changes",
+    "Review\u2028changes",
+    "",
+  ];
+  const created = toolReply(
+    await client.callTool({
+      name: "factory_create_flow",
+      arguments: {
+        name: "Readable saved labels",
+        graph: {
+          flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+          blocks: names.map((name, index) => ({
+            id: `block-${index}`,
+            name,
+            kind: "human",
+            position: { x: 400, y: index * 200 },
+          })),
+          connections: [],
+        },
+      },
+    }),
+  );
+  // Act
+  const inspected = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: created.id, placementPath: [] },
+    }),
+  );
+  // Assert
+  expect(inspected.graph.blocks.map((block: { name: string }) => block.name)).toEqual([
+    ...names.slice(0, 5),
+    "Review\uFFFDchanges",
+    "Review\u2028changes",
+    "",
+  ]);
+  expect(inspected.blockInspection.blocks.map((block: { link?: unknown }) => !!block.link)).toEqual(
+    [true, true, true, true, true, true, true, true],
+  );
+  expect(
+    inspected.blockInspection.blocks.map(
+      (block: { link: { target: { blockName: string } } }) => block.link.target.blockName,
+    ),
+  ).toEqual([
+    "Review changes",
+    "Review changes",
+    "Review changes",
+    "block-3",
+    "Review 👩‍👩‍👧‍👦",
+    "Review\uFFFDchanges",
+    "Review changes",
+    "block-7",
+  ]);
+  const link = inspected.blockInspection.blocks[0].link;
+  expect(
+    inspected.blockInspection.blocks.map((block: { link: { url: string } }) =>
+      parseDefinitionLink(block.link.url),
+    ),
+  ).toEqual(
+    inspected.blockInspection.blocks.map(
+      (block: { link: { target: unknown } }) => block.link.target,
+    ),
+  );
+  expect(parseDefinitionLink(link.url)).toEqual(link.target);
+  expect(link.target.blockId).toBe("block-0");
+  expect(link.label).toBe("Review changes · Block · Readable saved labels · Flow · Global");
+});
 
 it("Flow inspection returns Block links scoped to the exact repeated Subflow placement", async (c) => {
   // Arrange

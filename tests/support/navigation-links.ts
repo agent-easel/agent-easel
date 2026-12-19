@@ -1,5 +1,23 @@
 import type { Browser } from "@e2e-dev/web";
 import type { RunDetail } from "../../packages/contracts/src/index.ts";
+import { expect } from "e2e";
+
+export async function rememberCanvasView(
+  browser: Browser,
+  label: "Flow canvas" | "Execution canvas",
+) {
+  const layer = browser.locator(`[aria-label="${label}"] > div[style]`);
+  const style = await layer.getAttribute("style");
+  return async () => {
+    await browser.evaluate(
+      () =>
+        new Promise<null>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))),
+        ),
+    );
+    await expect(layer).toHaveAttribute("style", style!);
+  };
+}
 
 export const runDomainState = (run: RunDetail) => ({
   id: run.id,

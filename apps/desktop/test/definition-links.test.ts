@@ -1,11 +1,85 @@
 import { expect, it } from "vite-plus/test";
 import {
   definitionLink,
+  desktopLinkMaxLength,
   flowBlockLink,
   parseDefinitionLink,
   SUBFLOW_EXPANDED_BLOCKS_LIMIT,
 } from "@agent-easel/contracts";
 import { definitionActivityRoute } from "../src/definition-links.ts";
+
+it.each([
+  [33, "p"],
+  [SUBFLOW_EXPANDED_BLOCKS_LIMIT, "p"],
+  [SUBFLOW_EXPANDED_BLOCKS_LIMIT, "界"],
+] as const)(
+  "depth %i retains full-size %s placement IDs and every Flow UUID through native delivery",
+  (depth, character) => {
+    // Arrange
+    const placementFlowIds = Array.from(
+      { length: depth },
+      (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    );
+    const target = {
+      kind: "flow-block",
+      id: "root",
+      serverId: "server",
+      projectId: null,
+      blockId: "review",
+      blockFlowId: placementFlowIds.at(-1)!,
+      placementPath: Array.from({ length: depth }, () => character.repeat(200)),
+      placementFlowIds,
+      blockName: "Review",
+    } as const;
+    // Act
+    const link = flowBlockLink(target, "Root", []);
+    const delivered = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", {
+      webpageURL: link.url,
+    });
+    // Assert
+    expect(link.url.length).toBeGreaterThan(8192);
+    expect(link.url.length).toBeLessThanOrEqual(desktopLinkMaxLength);
+    expect(delivered).toEqual({ kind: "link", url: link.url });
+    expect(parseDefinitionLink(link.url)).toEqual(target);
+  },
+);
+
+it("native intake and parser enforce the same finite wire ceiling without retaining an oversized payload", () => {
+  // Arrange
+  const prefix = "https://agenteasel.app/open#";
+  const atLimit = prefix + "x".repeat(desktopLinkMaxLength - prefix.length);
+  const overLimit = atLimit + "x";
+  // Act
+  const admitted = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", {
+    webpageURL: atLimit,
+  });
+  const rejected = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", {
+    webpageURL: overLimit,
+  });
+  // Assert
+  expect(admitted).toEqual({ kind: "link", url: atLimit });
+  expect(parseDefinitionLink(atLimit)).toBeNull();
+  expect(rejected).toEqual({ kind: "link", url: "" });
+  expect(parseDefinitionLink(overLimit)).toBeNull();
+  expect(
+    definitionActivityRoute("NSUserActivityTypeBrowsingWeb", {
+      webpageURL: `https://other.invalid/#${overLimit}`,
+    }),
+  ).toBeNull();
+});
+
+it("native intake also bounds a raw Unicode URL that expands beyond the encoded ceiling", () => {
+  // Arrange
+  const url =
+    "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=&name=" + "界".repeat(500_000);
+  // Act
+  const route = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", { webpageURL: url });
+  // Assert
+  expect(url.length).toBeLessThan(desktopLinkMaxLength);
+  expect(new URL(url).href.length).toBeGreaterThan(desktopLinkMaxLength);
+  expect(route).toEqual({ kind: "link", url: "" });
+  expect(parseDefinitionLink(url)).toBeNull();
+});
 
 it.each(["new", "flow-input", ".", "..", "review/👩‍👩‍👧‍👦", "a\u0000b", "x".repeat(200)])(
   "saved Block identity %s survives the navigation contract",
@@ -256,7 +330,7 @@ it("native browsing activity preserves the HTTPS fragment verbatim and leaves ma
 
 it("an oversized owned activity yields bounded failure feedback instead of retaining the payload", () => {
   // Arrange
-  const url = "https://agenteasel.app/open#" + "x".repeat(9000);
+  const url = "https://agenteasel.app/open#" + "x".repeat(desktopLinkMaxLength);
   // Act
   const route = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", { webpageURL: url });
   // Assert

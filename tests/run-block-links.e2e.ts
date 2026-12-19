@@ -9,6 +9,7 @@ import {
   changedLinkContext,
   runDomainState,
   recheckLinkRead,
+  rememberCanvasView,
 } from "./support/navigation-links.ts";
 import { fixtureHandles } from "./support/fixture/handle.ts";
 
@@ -66,6 +67,37 @@ async function panRunPastViewport(browser: Browser) {
   );
 }
 
+async function expectArrivalViewReleased(
+  screen: Screen,
+  browser: Browser,
+  url: string,
+  block: ReturnType<Screen["getByRole"]>,
+) {
+  const expectSettled = await rememberCanvasView(browser, "Execution canvas");
+  await expectSettled();
+  await browser.setViewport({ width: 1280, height: 1000 });
+  await expectSettled();
+  await routeWindow(browser, { kind: "link", url });
+  await expectRevealed(screen, block);
+  await panRunPastViewport(browser);
+  const expectPanned = await rememberCanvasView(browser, "Execution canvas");
+  await browser.setViewport({ width: 1600, height: 1000 });
+  await expectPanned();
+  await screen.getByRole("button", "Toggle inspector").tap();
+  await expectPanned();
+  await screen.getByRole("button", "Toggle inspector").tap();
+  await expectPanned();
+  await routeWindow(browser, { kind: "link", url });
+  await expectRevealed(screen, block);
+  await block.tap();
+  await panRunPastViewport(browser);
+  const expectSelected = await rememberCanvasView(browser, "Execution canvas");
+  await browser.setViewport({ width: 1440, height: 1100 });
+  await expectSelected();
+  await routeWindow(browser, { kind: "link", url });
+  await expectRevealed(screen, block);
+}
+
 async function expectInvocationMismatch(screen: Screen, browser: Browser, url: string) {
   await routeWindow(browser, { kind: "link", url });
   await expect(screen.getByRole("status", "Link can't be opened")).toContainText(
@@ -113,6 +145,14 @@ test("MCP historical Block links select the exact older nested invocation and re
   );
   expect(await browser.evaluate(() => localStorage.getItem("factory.runInspectorOpen"))).toBe(
     "false",
+  );
+  await expectArrivalViewReleased(
+    screen,
+    browser,
+    inspected.link.url,
+    browser
+      .locator('[data-canvas-scope="/panel/checks"]')
+      .getByRole("button", /^Agent Code reviewer,/),
   );
   expect((await readHistoryRun(app.baseUrl, id)).definitions).toEqual(before.definitions);
   await routeWindow(browser, {
@@ -265,6 +305,15 @@ test("a root-only Run Block link restores selection and reveal after the inspect
   await expectRevealed(screen, screen.getByRole("button", /^Agent Implement change,/));
   expect(await browser.evaluate(() => localStorage.getItem("factory.runInspectorOpen"))).toBe(
     "false",
+  );
+  await expectArrivalViewReleased(
+    screen,
+    browser,
+    read.link.url,
+    screen.getByRole("button", /^Agent Implement change,/),
+  );
+  expect(await browser.evaluate(() => localStorage.getItem("factory.runInspectorOpen"))).toBe(
+    "true",
   );
   await app.screenshot("historical-block-root-reopened");
   expect(runDomainState(await readHistoryRun(app.baseUrl, id))).toEqual(runDomainState(before));

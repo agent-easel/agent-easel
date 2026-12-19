@@ -34,14 +34,23 @@ export interface FlowBlockLinkTarget {
   readonly blockName: string;
 }
 
+const readableName = (value: string, fallback: string) =>
+  value.replace(/[\p{Cc}\s]+/gu, " ").trim() || fallback;
+
 export function flowBlockLink(
   target: FlowBlockLinkTarget,
   flowName: string,
   placementNames: readonly string[],
   projectTitle?: string,
 ) {
+  const namedTarget = {
+    ...target,
+    blockName: readableName(target.blockName, readableName(target.blockId, "Block")),
+  };
   const owner =
-    target.projectId === null ? "Global" : `Project ${projectTitle ?? target.projectId}`;
+    target.projectId === null
+      ? "Global"
+      : `Project ${readableName(projectTitle ?? target.projectId, "Project")}`;
   const query = new URLSearchParams({
     serverId: target.serverId,
     projectId: target.projectId ?? "",
@@ -49,16 +58,17 @@ export function flowBlockLink(
     blockFlowId: target.blockFlowId,
     placementPath: JSON.stringify(target.placementPath),
     placementFlowIds: JSON.stringify(target.placementFlowIds),
-    blockName: target.blockName,
+    blockName: namedTarget.blockName,
   });
   return {
-    target,
-    label: `${target.blockName} · Block · ${[flowName, ...placementNames].join(" / ")} · Flow · ${owner}`,
+    target: namedTarget,
+    label: `${namedTarget.blockName} · Block · ${[readableName(flowName, "Flow"), ...placementNames.map((name) => readableName(name, "Subflow"))].join(" / ")} · Flow · ${owner}`,
     url: `${desktopLinkUrl}#v1/flow-block/${encodeURIComponent(target.id)}?${query.toString()}`,
   };
 }
 
 export const desktopLinkUrl = "https://agenteasel.app/open";
+export const desktopLinkMaxLength = 4 * 1024 * 1024;
 
 export function definitionLink(
   target: DefinitionLinkTarget,
@@ -102,12 +112,13 @@ const validBlockName = (value: string | null): value is string =>
 function navigationUrl(value: string): URL | null {
   if (
     !value.startsWith(`${desktopLinkUrl}#`) ||
-    value.length > 8192 ||
+    value.length > desktopLinkMaxLength ||
     value !== value.trim() ||
     /\p{C}|%(?![\da-f]{2})/iu.test(value)
   )
     return null;
   const url = new URL(value);
+  if (url.href.length > desktopLinkMaxLength) return null;
   if (url.origin + url.pathname !== desktopLinkUrl || url.search || url.username || url.password)
     return null;
   return url;

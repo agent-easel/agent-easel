@@ -1,7 +1,7 @@
 import { expect } from "e2e";
 import { test } from "./support/test.ts";
 import { openDesktopWindow, routeWindow } from "./support/sidebar.ts";
-import { changedLinkContext, mcp } from "./support/navigation-links.ts";
+import { changedLinkContext, mcp, rememberCanvasView } from "./support/navigation-links.ts";
 import type { Browser } from "@e2e-dev/web";
 
 async function flowBlockBoxes(browser: Browser, selector: string) {
@@ -68,6 +68,79 @@ async function panPastBlock(browser: Browser, selector: string) {
     .toBe(true);
 }
 
+async function viewportLink(base: string | undefined, nested: boolean) {
+  const leaf = await mcp(base, "factory_create_flow", {
+    name: "Viewport inspection",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+      blocks: [
+        { id: "linked", name: "Linked review", kind: "human", position: { x: 400, y: 0 } },
+        { id: "sibling", name: "Sibling review", kind: "human", position: { x: 400, y: 250 } },
+      ],
+      connections: [],
+    },
+  });
+  const parent = nested
+    ? await mcp(base, "factory_create_flow", {
+        name: "Viewport parent",
+        graph: {
+          flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["panel"] },
+          blocks: [
+            {
+              id: "panel",
+              name: "Panel",
+              kind: "subflow",
+              flowId: leaf.id,
+              position: { x: 400, y: 0 },
+            },
+          ],
+          connections: [],
+        },
+      })
+    : leaf;
+  const read = await mcp(base, "factory_get_flow", {
+    flowId: parent.id,
+    placementPath: nested ? ["panel"] : [],
+  });
+  return {
+    link: read.blockInspection.blocks[0].link,
+    scope: nested ? '[data-canvas-scope="/panel"] ' : "",
+  };
+}
+
+for (const nested of [false, true]) {
+  test(`a ${nested ? "nested" : "root"} Studio link does not replay after manual pan or selection and resize`, async ({
+    app,
+    screen,
+    browser,
+  }) => {
+    const { link, scope } = await viewportLink(app.baseUrl, nested);
+    await openDesktopWindow({ app, screen, browser });
+    await routeWindow(browser, { kind: "link", url: link.url });
+    await expectRevealed(browser, `${scope}article[data-block-id="linked"]`);
+    const expectSettled = await rememberCanvasView(browser, "Flow canvas");
+    await expectSettled();
+    await browser.setViewport({ width: 1280, height: 1000 });
+    await expectSettled();
+    await routeWindow(browser, { kind: "link", url: link.url });
+    await expectRevealed(browser, `${scope}article[data-block-id="linked"]`);
+    await panPastBlock(browser, `${scope}article[data-block-id="linked"]`);
+    const expectPanned = await rememberCanvasView(browser, "Flow canvas");
+    await browser.setViewport({ width: 1600, height: 1000 });
+    await expectPanned();
+    await routeWindow(browser, { kind: "link", url: link.url });
+    await expectRevealed(browser, `${scope}article[data-block-id="linked"]`);
+    await browser.locator(`${scope}button[aria-label="Human step Sibling review"]`).tap();
+    await expect(screen.getByLabel("Name", { exact: true })).toHaveValue("Sibling review");
+    await panPastBlock(browser, `${scope}article[data-block-id="sibling"]`);
+    const expectSelected = await rememberCanvasView(browser, "Flow canvas");
+    await browser.setViewport({ width: 1440, height: 1100 });
+    await expectSelected();
+    await routeWindow(browser, { kind: "link", url: link.url });
+    await expectRevealed(browser, `${scope}article[data-block-id="linked"]`);
+  });
+}
+
 for (const [direction, position] of [
   ["left", { x: 9000, y: 0 }],
   ["above", { x: 0, y: 9000 }],
@@ -117,6 +190,7 @@ test("a saved Block named flow-input opens its own inspector and retains a Unico
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
       blocks: [
         { id: "flow-input", name: "Family 👩‍👩‍👧‍👦 review", kind: "human", position: { x: 9000, y: 0 } },
+        { id: "newline", name: "Review\nchanges", kind: "human", position: { x: 9000, y: 250 } },
       ],
       connections: [],
     },
@@ -131,6 +205,15 @@ test("a saved Block named flow-input opens its own inspector and retains a Unico
     "true",
   );
   await expectRevealed(browser, 'article[data-block-id="flow-input"]');
+  await routeWindow(browser, { kind: "link", url: read.blockInspection.blocks[1].link.url });
+  await expect(screen.getByRole("button", "Human step Review changes")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expectRevealed(browser, 'article[data-block-id="newline"]');
+  expect(
+    (await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id })).graph.blocks[1].name,
+  ).toBe("Review\nchanges");
 });
 
 test("MCP Flow Block link selects and reveals an off-screen Block, restores focus on repeat, and falls back when removed", async ({

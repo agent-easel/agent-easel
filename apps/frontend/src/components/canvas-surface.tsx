@@ -1503,6 +1503,34 @@ function useSurfaceFocus(
   return { nestedBoxes, focusBounds, getEntryView };
 }
 
+function usePendingReveal(request: number | undefined) {
+  const pending = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (!request) return;
+    let frame: number | undefined;
+    const cancel = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      if (pending.current === settle) pending.current = null;
+      window.removeEventListener("pointerdown", cancel, true);
+      window.removeEventListener("wheel", cancel, true);
+      window.removeEventListener("keydown", cancel, true);
+    };
+    const settle = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(cancel);
+      });
+    };
+    pending.current = settle;
+    window.addEventListener("pointerdown", cancel, true);
+    window.addEventListener("wheel", cancel, { capture: true, passive: true });
+    window.addEventListener("keydown", cancel, true);
+    return cancel;
+  }, [request]);
+  return pending;
+}
+
 function useRevealBounds({
   nestedReveal,
   nestedBoxes,
@@ -1530,9 +1558,13 @@ function useRevealBounds({
       : null;
   const revealKey = revealBounds && JSON.stringify(revealBounds);
   const revealRequest = nestedReveal?.request ?? request;
-  const requestedSize = revealRequest ? size : null;
+  const pending = usePendingReveal(revealRequest);
+  const previous = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!revealKey) return;
+    const signature = `${revealRequest}:${top}:${revealKey}`;
+    const changed = signature !== previous.current;
+    previous.current = signature;
+    if (!revealKey || (!changed && !pending.current)) return;
     const bounds = JSON.parse(revealKey) as GraphBounds;
     // Keeps a margin, and the covered top, around the revealed Blocks.
     reveal({
@@ -1541,7 +1573,8 @@ function useRevealBounds({
       width: bounds.width + REVEAL_MARGIN * 2,
       height: bounds.height + top + REVEAL_MARGIN,
     });
-  }, [revealKey, revealRequest, reveal, top, requestedSize?.width, requestedSize?.height]);
+    pending.current?.();
+  }, [revealKey, revealRequest, reveal, top, size?.width, size?.height, pending]);
 }
 
 /**
