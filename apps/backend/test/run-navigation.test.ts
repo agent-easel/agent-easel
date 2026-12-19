@@ -3,15 +3,59 @@ import * as TestClock from "effect/testing/TestClock";
 import { assert, expect, it } from "@effect/vitest";
 import { prepared, preparedService } from "./support/prepared-runner.ts";
 import { unnumberedRun } from "./support/navigation.ts";
+import { promptSent, responseForwarded } from "./support/continuation.ts";
+import { assertOk } from "./support/domain-setup.ts";
 import {
+  denseStepSummary,
+  handedOnThrough,
+  ideaToMergeFlow,
+  joinInsideSubflowFlow,
+  launchRefusedFor,
+  namedWorkerLaunched,
+  nestedSubflowFlow,
+  refusedBesideFlow,
+  revisitedTimes,
+  skippableEndingFlow,
+} from "./support/step-strip.ts";
+import { placingGraph, resave, reviewPanelGraph, savedFlow, toEnding } from "./support/subflow.ts";
+import type { AgentEasel } from "../src/index.ts";
+import {
+  agentBlock,
   allTurnsEnd,
+  blockWorkerLaunched,
+  conditionFlow,
+  connection,
+  continuationLoopFlow,
+  executionFailed,
+  flowInput,
+  humanReviewFlow,
+  launchedWorkers,
+  loopWaitFlow,
+  parallelReviewsFlow,
+  parallelWaitFlow,
+  racingEndingsFlow,
+  resultReleasedToWait,
+  resultsReleasedToHumanReviews,
+  resultsReleasedToWait,
+  waitContinuedNow,
   endingFlow,
   endingReached,
+  fanOutFlow,
+  handoffFlow,
+  historyStarted,
+  imageDispatchHeld,
   observeFor,
+  parallelJoinFlow,
+  representativeStepFlow,
+  REPRESENTATIVE_STEP_NAMES,
   repositoryFactsObserved,
   resultReleasedToHumanReview,
+  resultReleasedToSecondWorker,
   resultReported,
   reviewedEndingFlow,
+  settled,
+  twoExitFlow,
+  twoWorkersStarted,
   twoRunsOfOneFlow,
   workerAtWork,
   workerLaunched,
@@ -555,4 +599,727 @@ it("navigation has no bound branch for a checkout Run", async (c) => {
 
   // Assert
   expect(navigation).toMatchObject({ ok: true, value: [{ boundBranch: null }] });
+});
+
+it("a just-started Run's step strip has its first step working, the rest not reached and no ending without endings", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, conditionFlow);
+  await workerAtWork(world, input);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [
+      { blockId: "worker", name: "Entry worker", state: "working" },
+      { blockId: "follow-up", name: "Follow-up", state: "notReached" },
+    ],
+    end: null,
+  });
+});
+
+it("before its first worker launches a new Run's step strip has only its first step working", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, fanOutFlow);
+  const { release } = await imageDispatchHeld(world, input);
+  c.onTestFinished(release);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(
+    navigation.value[0]?.steps.items.map(({ blockId, state }) => [blockId, state]),
+  ).toStrictEqual([
+    ["worker", "working"],
+    ["second", "notReached"],
+    ["follow-up", "notReached"],
+  ]);
+});
+
+it("a Run settled before any worker launched leaves every step not reached", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, fanOutFlow);
+  const { runId, release } = await imageDispatchHeld(world, input);
+  c.onTestFinished(release);
+  assert((await f.settleRun(runId, {})).ok);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.lifecycle).toBe("settled");
+  expect(navigation.value[0]?.steps.items.map(({ state }) => state)).toStrictEqual([
+    "notReached",
+    "notReached",
+    "notReached",
+  ]);
+});
+
+it("the step strip follows the reachable connection order through a Join and leaves the Join and Condition out", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, parallelJoinFlow);
+  await twoWorkersStarted(world, input);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items).toStrictEqual([
+    { blockId: "worker", name: "Entry worker", state: "working" },
+    { blockId: "second", name: "Second entry", state: "working" },
+    { blockId: "review", name: "Review", state: "notReached" },
+    { blockId: "follow-up", name: "Follow-up", state: "notReached" },
+  ]);
+});
+
+it("a step whose result was handed on is finished and the step it went to is working", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, handoffFlow);
+  const worker = await resultReported(world, await workerAtWork(world, input));
+  await resultReleasedToSecondWorker(world, worker);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(
+    navigation.value[0]?.steps.items.map(({ blockId, state }) => [blockId, state]),
+  ).toStrictEqual([
+    ["worker", "finished"],
+    ["parallel-block", "working"],
+  ]);
+});
+
+it("the ending dot is open while the Run works and reached once the Run result is recorded", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, endingFlow("optional"));
+  const worker = await workerAtWork(world, input);
+  const working = await f.listRunNavigation();
+  await resultReported(world, worker, { message: "https://example.test/pull/42" });
+  await endingReached(world, worker.runId);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(working.ok && navigation.ok);
+  expect(working.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "worker", name: "Entry worker", state: "working" }],
+    end: { state: "open" },
+  });
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "worker", name: "Entry worker", state: "finished" }],
+    end: { state: "reached" },
+  });
+});
+
+it("a step the Run never used stays not reached after the Run settles", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, twoExitFlow);
+  const worker = await resultReported(world, await workerAtWork(world, input));
+  const next = await resultReleasedToSecondWorker(world, worker);
+  await settled(world, await resultReported(world, next));
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.lifecycle).toBe("settled");
+  expect(
+    navigation.value[0]?.steps.items.map(({ blockId, state }) => [blockId, state]),
+  ).toStrictEqual([
+    ["worker", "finished"],
+    ["parallel-block", "finished"],
+    ["follow-up", "notReached"],
+  ]);
+});
+
+it("listing twice and listing after a restart give the same step strips", async (c) => {
+  // Arrange
+  const { h, t3, world, input, f } = await prepared(c, handoffFlow);
+  const worker = await resultReported(world, await workerAtWork(world, input));
+  await resultReleasedToSecondWorker(world, worker);
+  const listed = await f.listRunNavigation();
+  assert(listed.ok);
+  const navigation = listed.value;
+
+  // Act
+  const again = await f.listRunNavigation();
+  await f.close();
+  const restarted = await h.open({ t3, connectionRetryMs: 60_000 });
+  c.onTestFinished(() => restarted.close());
+  const reopened = await restarted.listRunNavigation();
+
+  // Assert
+  expect(again).toStrictEqual({ ok: true, value: navigation });
+  assert(reopened.ok);
+  expect(reopened.value.map((row) => row.steps)).toStrictEqual(navigation.map((row) => row.steps));
+});
+
+type StartInput = Awaited<ReturnType<typeof prepared>>["input"];
+
+const minutesAfter = (start: StartInput, minutes: number) =>
+  new Date(Date.parse(start.createdAt) + minutes * 60_000).toISOString();
+
+const stepNames = (
+  rows: readonly { id: string; steps: { items: readonly { name: string }[] } }[],
+) => rows.map((row) => ({ id: row.id, names: row.steps.items.map((step) => step.name) }));
+
+async function startedOnRevision(f: AgentEasel, input: StartInput, index: number) {
+  const flow = assertOk(await f.getFlow(input.flowId));
+  const [first, ...rest] = flow.graph.blocks;
+  assertOk(
+    await resave(f, input.flowId, {
+      ...flow.graph,
+      blocks: [{ ...first!, name: `Revision ${index}` }, ...rest],
+    }),
+  );
+  return assertOk(
+    await f.startRun({
+      ...input,
+      requestId: `revision-${index}`,
+      createdAt: minutesAfter(input, index + 1),
+    }),
+  );
+}
+
+async function archivedRevisionCycles(f: AgentEasel, input: StartInput, count: number) {
+  const listings: unknown[] = [];
+  for (let index = 0; index < count; index++) {
+    const run = await startedOnRevision(f, input, index);
+    listings.push(stepNames(assertOk(await f.listRunNavigation())));
+    assertOk(await f.archiveRun(run.id));
+  }
+  return listings;
+}
+
+it("repeated start, list and archive cycles over new revisions keep every strip on its own frozen revision", async (c) => {
+  // Arrange
+  const { f, input } = await prepared(c);
+  const active = assertOk(await f.startRun(input));
+  assertOk(await f.snoozeRun(active.id));
+  const before = assertOk(await f.listRunNavigation());
+
+  // Act
+  const listings = await archivedRevisionCycles(f, input, 6);
+  assertOk(await f.restoreRun(active.id));
+  const after = assertOk(await f.listRunNavigation());
+
+  // Assert
+  const activeNames = { id: active.id, names: ["Entry worker"] };
+  expect(stepNames(before)).toStrictEqual([activeNames]);
+  expect(listings).toStrictEqual(
+    Array.from({ length: 6 }, (_, index) => [
+      { id: expect.any(String), names: [`Revision ${index}`] },
+      activeNames,
+    ]),
+  );
+  expect(stepNames(after)).toStrictEqual([activeNames]);
+  expect(after.map((row) => row.presentation)).toStrictEqual([{ snoozed: false, woke: false }]);
+});
+
+it("Runs sharing a revision keep one strip, and a revision whose Runs were all archived lists the same strip when started again", async (c) => {
+  // Arrange
+  const { f, input } = await prepared(c);
+  const first = await startedOnRevision(f, input, 0);
+  const second = assertOk(
+    await f.startRun({ ...input, requestId: "shared", createdAt: minutesAfter(input, 2) }),
+  );
+  const shared = assertOk(await f.listRunNavigation());
+  assertOk(await f.archiveRun(first.id));
+  const remaining = assertOk(await f.listRunNavigation());
+  assertOk(await f.archiveRun(second.id));
+
+  // Act
+  const empty = assertOk(await f.listRunNavigation());
+  const third = assertOk(
+    await f.startRun({ ...input, requestId: "again", createdAt: minutesAfter(input, 3) }),
+  );
+  const again = assertOk(await f.listRunNavigation());
+
+  // Assert
+  expect(stepNames(shared)).toStrictEqual([
+    { id: second.id, names: ["Revision 0"] },
+    { id: first.id, names: ["Revision 0"] },
+  ]);
+  expect(remaining.map((row) => row.steps)).toStrictEqual([shared[0]!.steps]);
+  expect(empty).toStrictEqual([]);
+  expect(stepNames(again)).toStrictEqual([{ id: third.id, names: ["Revision 0"] }]);
+});
+
+const HISTORY_RUNS = 100;
+const STEPS_BYTES_PER_ROW_BUDGET = 2_048;
+const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+it("the step strips of a large history stay within the navigation payload budget", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, representativeStepFlow);
+  await historyStarted(world, input, HISTORY_RUNS);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value).toHaveLength(HISTORY_RUNS);
+  const steps = navigation.value.map((row) => row.steps);
+  expect(steps[0]?.items.map((step) => step.name)).toStrictEqual([...REPRESENTATIVE_STEP_NAMES]);
+  expect(Math.max(...steps.map(bytes))).toBeLessThanOrEqual(STEPS_BYTES_PER_ROW_BUDGET);
+});
+
+it("a dense state-matrix strip of the representative Flow stays within the navigation payload budget", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, representativeStepFlow);
+  await historyStarted(world, input, 1);
+  const listed = await f.listRunNavigation();
+  assert(listed.ok);
+
+  // Act
+  const dense = denseStepSummary(listed.value[0]!.steps);
+
+  // Assert
+  expect(dense.items).toHaveLength(REPRESENTATIVE_STEP_NAMES.length + 1);
+  expect(bytes(dense)).toBeLessThanOrEqual(STEPS_BYTES_PER_ROW_BUDGET);
+});
+
+it("a pending Human review is needs input and owns the Run's attention", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, humanReviewFlow);
+  await resultReleasedToHumanReview(
+    world,
+    await resultReported(world, await workerAtWork(world, input)),
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.attention.needsInput).toBe(true);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [
+      { blockId: "worker", name: "Entry worker", state: "finished" },
+      { blockId: "review", name: "Review", state: "needsInput" },
+      { blockId: "parallel-block", name: "Parallel work", state: "notReached" },
+    ],
+    end: null,
+    attentionOwner: { index: 1, state: "needsInput" },
+  });
+});
+
+it("a failed worker's step is a Problem and owns the Run's attention", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, handoffFlow);
+  await executionFailed(world, await workerAtWork(world, input));
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.attention.problem).toBe(true);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [
+      { blockId: "worker", name: "Entry worker", state: "problem" },
+      { blockId: "parallel-block", name: "Parallel work", state: "notReached" },
+    ],
+    end: null,
+    attentionOwner: { index: 0, state: "problem" },
+  });
+});
+
+it("a step with an older pending Human occurrence stays needs input after a newer one is answered", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, parallelReviewsFlow(2));
+  const workers = await twoWorkersStarted(world, input);
+  const run = await resultsReleasedToHumanReviews(world, workers, "Ready for review.");
+  const newer = run.humanOccurrences.at(-1)!;
+  assert((await f.answerHumanOccurrence(newer.id, { exitId: "approve" })).ok);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items.at(-1)).toStrictEqual({
+    blockId: "review",
+    name: "Review",
+    state: "needsInput",
+    visits: 2,
+  });
+  expect(navigation.value[0]?.steps.attentionOwner).toStrictEqual({
+    index: 2,
+    state: "needsInput",
+  });
+});
+
+it("a Wait with an older pending arrival stays waiting after a newer one is continued", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, parallelWaitFlow);
+  const workers = await twoWorkersStarted(world, input);
+  await resultsReleasedToWait(world, workers, [{ message: "First." }, { message: "Second." }]);
+  const run = assertOk(await f.getRun(workers[0].runId));
+  assert((await f.continueWaitArrival(run.waitArrivals.at(-1)!.id)).ok);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items.at(-1)).toStrictEqual({
+    blockId: "cool-down",
+    name: "Cool down",
+    state: "waiting",
+    visits: 2,
+  });
+  expect(navigation.value[0]?.steps.attentionOwner).toBeUndefined();
+});
+
+it("a loop adds no steps: the revisited step works again with its visit count and the Wait it passed is finished", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, loopWaitFlow);
+  const worker = await workerAtWork(world, input);
+  world.t3.threads.busyAgainOnSend(worker.threadId);
+  await resultReported(world, worker);
+  await waitContinuedNow(world, await resultReleasedToWait(world, worker));
+  await observeFor("observe the revisit", world, worker.runId, (run) =>
+    run.blocks.some((block) => block.blockId === "worker" && block.state === "working"),
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items).toStrictEqual([
+    { blockId: "worker", name: "Entry worker", state: "working", visits: 2 },
+    { blockId: "cool-down", name: "Cool down", state: "finished" },
+  ]);
+});
+
+it("a Continuation's pass-through counts as reached and not as a visit", async (c) => {
+  // Arrange
+  const { world, input, f, t3 } = await prepared(c, continuationLoopFlow);
+  const worker = await resultReported(world, await workerAtWork(world, input));
+  await responseForwarded(world, worker, await promptSent(world, worker));
+  const followUp = await blockWorkerLaunched(world, worker.runId, "follow-up");
+  t3.threads.busyAgainOnSend(followUp.threadId);
+  await resultReported(world, followUp, { message: "Reviewed the spec." });
+  await observeFor("observe the pass-through", world, worker.runId, () =>
+    [...t3.threads.sends.values()].some((send) => send.payload.threadId === followUp.threadId),
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items).toStrictEqual([
+    { blockId: "worker", name: "Entry worker", state: "finished" },
+    { blockId: "spec", name: "Spec", state: "finished" },
+    { blockId: "follow-up", name: "Follow-up", state: "working", visits: 2 },
+  ]);
+});
+
+it("a top-level Join waiting at 1 of 2 is a mark in traversal position", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, parallelJoinFlow);
+  const [first] = await twoWorkersStarted(world, input);
+  await resultReported(world, first);
+  await observeFor("observe the arrival", world, first.runId, (run) =>
+    run.joins.some((join) => join.arrived === 1),
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items).toStrictEqual([
+    { blockId: "worker", name: "Entry worker", state: "finished" },
+    { blockId: "second", name: "Second entry", state: "working" },
+    { blockId: "merge", name: "Merge", state: "joinWaiting", arrived: 1, expected: 2 },
+    { blockId: "review", name: "Review", state: "notReached" },
+    { blockId: "follow-up", name: "Follow-up", state: "notReached" },
+  ]);
+});
+
+it("an Idea to merge Run in Code Reviewer's third visit shows Spec to merge working with its inner path", async (c) => {
+  // Arrange
+  const { world, input, f, agent } = await prepared(c);
+  const flow = await ideaToMergeFlow(f, agent.id);
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  const reviewer = await handedOnThrough(world, runId, [
+    "Griller",
+    "Spec",
+    "Tickets",
+    "Code Reviewer",
+  ]);
+  await revisitedTimes(world, reviewer, 2);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [
+      { blockId: "griller", name: "Griller", state: "finished" },
+      { blockId: "designer", name: "Designer", state: "notReached" },
+      { blockId: "spec", name: "Spec", state: "finished" },
+      { blockId: "tickets", name: "Tickets", state: "finished" },
+      {
+        blockId: "spec-to-merge",
+        name: "Spec to merge",
+        state: "working",
+        inner: { path: ["Code Reviewer"], visits: 3 },
+      },
+    ],
+    end: { state: "open" },
+  });
+});
+
+it("a Subflow aggregates its invocations: a failed inner worker makes it a Problem that owns the attention, with its queued count", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const child = await savedFlow(f, { name: "Review", graph: reviewPanelGraph(agent.id) });
+  const base = placingGraph(child.id);
+  const parent = await savedFlow(f, {
+    name: "Queue",
+    graph: {
+      ...base,
+      flowInput: flowInput("first", "second"),
+      blocks: [
+        agentBlock("first", "First", agent.id),
+        agentBlock("second", "Second", agent.id),
+        ...base.blocks,
+      ],
+      connections: [
+        connection("first", "done", "inner-0"),
+        connection("second", "done", "inner-0"),
+        toEnding("inner-0", "needs-changes", "done"),
+      ],
+    },
+  });
+  const runId = assertOk(await f.startRun({ ...input, flowId: parent.id })).id;
+  const {
+    workers: [first, second],
+  } = await launchedWorkers(world, runId);
+  await resultReported(world, first!, { message: "One" });
+  const security = await namedWorkerLaunched(world, runId, "Security reviewer");
+  await resultReported(world, second!, { message: "Two" });
+  await observeFor("observe the queued invocation", world, runId, (run) =>
+    Boolean(run.subflows?.some((placement) => placement.queued === 1)),
+  );
+  const queued = await f.listRunNavigation();
+  await executionFailed(world, security);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(queued.ok && navigation.ok);
+  expect(queued.value[0]?.steps.items.at(-1)).toStrictEqual({
+    blockId: "inner-0",
+    name: "Inner 0",
+    state: "working",
+    visits: 2,
+    inner: { path: ["Security reviewer"] },
+    queued: 1,
+  });
+  expect(navigation.value[0]?.steps.items.at(-1)).toStrictEqual({
+    blockId: "inner-0",
+    name: "Inner 0",
+    state: "problem",
+    visits: 2,
+    inner: { path: ["Security reviewer"] },
+    queued: 1,
+  });
+  expect(navigation.value[0]?.steps.attentionOwner).toStrictEqual({ index: 2, state: "problem" });
+});
+
+it("a Subflow step keeps its inner error as its state while a pending inner Human owns the Run's attention", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const flow = await refusedBesideFlow(f, agent.id, "review");
+  launchRefusedFor(world, "Broken");
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  await resultReported(world, await namedWorkerLaunched(world, runId, "Draft"));
+  await observeFor("observe the refused launch beside the pending review", world, runId, (run) =>
+    run.attention.some((matter) => matter.kind === "human"),
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.attention).toMatchObject({ needsInput: true, problem: false });
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "stage", name: "Stage", state: "problem", inner: { path: ["Review"] } }],
+    end: { state: "open" },
+    attentionOwner: { index: 0, state: "needsInput" },
+  });
+});
+
+it("a Subflow step's failed inner worker names the Problem it owns, not an earlier inner error", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const flow = await refusedBesideFlow(f, agent.id, "later");
+  launchRefusedFor(world, "Broken");
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  await resultReported(world, await namedWorkerLaunched(world, runId, "Draft"));
+  await executionFailed(world, await namedWorkerLaunched(world, runId, "Later"));
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.attention.problem).toBe(true);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "stage", name: "Stage", state: "problem", inner: { path: ["Later"] } }],
+    end: { state: "open" },
+    attentionOwner: { index: 0, state: "problem" },
+  });
+});
+
+it("a nested Subflow's inner path names each placement down to the working Block", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const flow = await nestedSubflowFlow(f, agent.id);
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  await namedWorkerLaunched(world, runId, "Work");
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items).toStrictEqual([
+    {
+      blockId: "outer",
+      name: "Outer stage",
+      state: "working",
+      inner: { path: ["Review stage", "Work"] },
+    },
+  ]);
+});
+
+it("a Join waiting inside a Subflow shows as waiting on that Subflow", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const flow = await joinInsideSubflowFlow(f, agent.id);
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  const builder = await namedWorkerLaunched(world, runId, "Builder");
+  const checker = await namedWorkerLaunched(world, runId, "Checker");
+  await resultReported(world, builder);
+  await resultReported(world, checker, { exit: "skip" });
+  await observeFor("observe the inner Join waiting", world, runId, (run) =>
+    run.blocks.every((block) => block.name !== "Checker" || block.state === "finished"),
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps.items).toStrictEqual([
+    { blockId: "stage", name: "Stage", state: "waiting", inner: { path: ["Merge"] } },
+  ]);
+});
+
+it("a Subflow whose invocation returned nothing is finished and the Run without a result has no result", async (c) => {
+  // Arrange
+  const { f, world, input, agent } = await prepared(c);
+  const child = await skippableEndingFlow(f, agent.id);
+  const parent = await savedFlow(f, { name: "Optional stage", graph: placingGraph(child.id) });
+  const runId = assertOk(await f.startRun({ ...input, flowId: parent.id })).id;
+  const worker = await namedWorkerLaunched(world, runId, "Entry worker");
+  await resultReported(world, worker, { exit: "skip" });
+  await observeFor("observe the Run settle", world, runId, (run) => run.lifecycle === "settled");
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "inner-0", name: "Inner 0", state: "finished" }],
+    end: { state: "noResult" },
+  });
+});
+
+it("the ending is reached as soon as the Run result is recorded, while the workers are still stopping", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, racingEndingsFlow);
+  const [first] = await twoWorkersStarted(world, input);
+  await resultReported(world, first, { message: "https://example.test/pull/42" });
+  await endingReached(world, first.runId);
+  assert((await f.reconcileRuns()).ok);
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]).toMatchObject({ lifecycle: "active", settlement: "stopping" });
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [
+      { blockId: "worker", name: "Entry worker", state: "working" },
+      { blockId: "second", name: "Second entry", state: "working" },
+    ],
+    end: { state: "reached" },
+  });
+});
+
+it("a Run settled manually without a result has its stopped step and a settled-manually ending", async (c) => {
+  // Arrange
+  const { world, input, f } = await prepared(c, endingFlow("optional"));
+  const worker = await workerAtWork(world, input);
+  assert((await f.settleRun(worker.runId, { stopWorkers: true })).ok);
+  allTurnsEnd(world, worker, "interrupted");
+  await observeFor(
+    "observe the settlement",
+    world,
+    worker.runId,
+    (run) => run.lifecycle === "settled",
+  );
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "worker", name: "Entry worker", state: "stopped" }],
+    end: { state: "settledManually" },
+  });
+});
+
+it("a Run settled automatically without reaching an ending has no result", async (c) => {
+  // Arrange
+  const { world, input, f, agent } = await prepared(c);
+  const flow = await skippableEndingFlow(f, agent.id);
+  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
+  const worker = await namedWorkerLaunched(world, runId, "Entry worker");
+  await settled(world, await resultReported(world, worker, { exit: "skip" }));
+
+  // Act
+  const navigation = await f.listRunNavigation();
+
+  // Assert
+  assert(navigation.ok);
+  expect(navigation.value[0]?.steps).toStrictEqual({
+    items: [{ blockId: "worker", name: "Entry worker", state: "finished" }],
+    end: { state: "noResult" },
+  });
 });

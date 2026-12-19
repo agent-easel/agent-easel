@@ -30,7 +30,7 @@ async function changePresentation(
 }
 
 /** Remove state left by earlier journeys and establish the named Run's presentation. */
-async function prepareSidebarRun(
+export async function prepareSidebarRun(
   baseUrl: string | undefined,
   title: string,
   action: "restore" | "snooze",

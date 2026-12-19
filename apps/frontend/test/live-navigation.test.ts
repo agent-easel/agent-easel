@@ -34,6 +34,7 @@ it("navigation changes replace rows, remove archived Runs and retain backend cre
     blocks: [],
     presentation: { snoozed: false, woke: false },
     attention: { needsInput: false, problem: false, matters: [] },
+    steps: { items: [], end: null },
   };
   const removed = { ...older, id: "archived" };
   const renamed = { ...older, title: "Renamed Run", lifecycle: "settled" as const };

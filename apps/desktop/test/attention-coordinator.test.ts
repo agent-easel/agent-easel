@@ -168,6 +168,7 @@ function run(
       matters,
     },
     presentation: { snoozed: false, woke: false },
+    steps: { items: [], end: null },
     ...fields,
   };
 }

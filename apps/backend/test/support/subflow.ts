@@ -172,6 +172,21 @@ export async function savedFlow(factory: Pick<AgentEasel, "createFlow">, input: 
   return assertOk(await factory.createFlow(input));
 }
 
+export const doneFlow = (
+  factory: Pick<AgentEasel, "createFlow">,
+  name: string,
+  block: FlowGraphInput["blocks"][number],
+) =>
+  savedFlow(factory, {
+    name,
+    graph: {
+      flowInput: flowInput(block.id),
+      blocks: [block],
+      connections: [toEnding(block.id, "done", "done")],
+      finish: { position: { x: 400, y: 0 }, endings: [ending("done", "Done")] },
+    },
+  });
+
 export async function resave(factory: AgentEasel, flowId: string, graph: FlowGraphInput) {
   const flow = assertOk(await factory.getFlow(flowId));
   return factory.updateFlow(flowId, {

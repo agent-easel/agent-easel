@@ -228,6 +228,7 @@ it("navigation and the open Run share one view and apply one commit together", (
     blocks: [],
     presentation: { snoozed: false, woke: false },
     attention: { needsInput: false, problem: false, matters: [] },
+    steps: { items: [], end: null },
   };
   const detail = runScope(run.id);
   live.owner.acquire(navigationScope);
