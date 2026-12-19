@@ -16,6 +16,7 @@ import { FACTORY_BLOCK_SKILL } from "../src/factory-block-skill.ts";
 import { FACTORY_START_RUN_SKILL } from "../src/factory-start-run-skill.ts";
 import { FACTORY_CONFIGURE_SKILL } from "../src/factory-configure-skill.ts";
 import { SETUP_FACTORY_SKILL } from "../src/setup-factory-skill.ts";
+import { AGENTEASEL_RUN_REVIEW_SKILL } from "../src/agenteasel-run-review-skill.ts";
 import { AGENTEASEL_RUNS_SKILL } from "../src/agenteasel-runs-skill.ts";
 import { isolatedUserHome } from "./support/reporting-home.ts";
 
@@ -114,6 +115,13 @@ it.for([
     const metadata = installedRunsSkill.split("---")[1];
     expect(metadata).toMatch(/^description: .*EASEL-N/m);
     expect(metadata).not.toContain("disable-model-invocation");
+    const installedReviewSkill = await readFile(
+      join(home, skills, "agenteasel-run-review", "SKILL.md"),
+      "utf8",
+    );
+    expect(installedReviewSkill).toBe(AGENTEASEL_RUN_REVIEW_SKILL);
+    const reviewMetadata = installedReviewSkill.split("---")[1];
+    expect(reviewMetadata).toContain("disable-model-invocation: true");
     expect(await readFile(join(canonicalSkills, "factory-block", "SKILL.md"), "utf8")).toBe(
       FACTORY_BLOCK_SKILL,
     );
@@ -128,6 +136,9 @@ it.for([
     );
     expect(await readFile(join(canonicalSkills, "agenteasel-runs", "SKILL.md"), "utf8")).toBe(
       AGENTEASEL_RUNS_SKILL,
+    );
+    expect(await readFile(join(canonicalSkills, "agenteasel-run-review", "SKILL.md"), "utf8")).toBe(
+      AGENTEASEL_RUN_REVIEW_SKILL,
     );
   },
 );
@@ -1079,6 +1090,7 @@ it("a missing agenteasel-runs copy is named per skill while reporting stays inst
       { name: "setup-factory", state: "outdated" },
       { name: "factory-configure", state: "current" },
       { name: "agenteasel-runs", state: "missing" },
+      { name: "agenteasel-run-review", state: "current" },
     ],
   });
 });

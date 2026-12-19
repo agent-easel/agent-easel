@@ -245,18 +245,20 @@ function SkillsGroup({
           title={<code className="font-mono">{row.name}</code>}
           description={`Optional · ${row.scope} · never blocks Start`}
           control={
-            <StatusBadge
-              role="status"
-              kind={
-                row.status === "Current"
-                  ? "success"
-                  : row.status === "Outdated"
-                    ? "attention"
-                    : "neutral"
-              }
-            >
-              {row.status}
-            </StatusBadge>
+            row.showBadge ? (
+              <StatusBadge
+                role="status"
+                kind={
+                  row.status === "Current"
+                    ? "success"
+                    : row.status === "Outdated"
+                      ? "attention"
+                      : "neutral"
+                }
+              >
+                {row.status}
+              </StatusBadge>
+            ) : undefined
           }
         />
       ))}

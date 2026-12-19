@@ -252,7 +252,7 @@ function InstallStepHeader({
         detail={
           // Reporting is installed without the optional skills when their copies are missing or old.
           listed.every((target) => target.launchSkill === "current")
-            ? "factory-runtime MCP · $factory-block · factory-start-run · setup-factory · factory-configure · agenteasel-runs"
+            ? "factory-runtime MCP · $factory-block · factory-start-run · setup-factory · factory-configure · agenteasel-runs · agenteasel-run-review"
             : "factory-runtime MCP · $factory-block"
         }
       />
@@ -542,6 +542,11 @@ function HarnessInstall({
                 <code className="font-mono text-label">agenteasel-runs</code> skill · optional:
                 explains EASEL-N Run references. Claude Code can load it when a message mentions
                 one.
+              </li>
+              <li>
+                <code className="font-mono text-label">agenteasel-run-review</code> skill ·
+                optional: reviews a Run with its worker sessions and earlier Runs, and fixes it when
+                you ask.
               </li>
             </ul>
           </Disclosure>

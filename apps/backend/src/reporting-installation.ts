@@ -40,6 +40,7 @@ import { FACTORY_BLOCK_SKILL } from "./factory-block-skill.ts";
 import { FACTORY_CONFIGURE_SKILL } from "./factory-configure-skill.ts";
 import { FACTORY_START_RUN_SKILL } from "./factory-start-run-skill.ts";
 import { SETUP_FACTORY_SKILL } from "./setup-factory-skill.ts";
+import { AGENTEASEL_RUN_REVIEW_SKILL } from "./agenteasel-run-review-skill.ts";
 import { AGENTEASEL_RUNS_SKILL } from "./agenteasel-runs-skill.ts";
 import { discoverReporting, record } from "./reporting-discovery.ts";
 import { isReportingDriver } from "./reporting-drivers.ts";
@@ -164,6 +165,7 @@ const optionalSkillText: Record<OptionalSkillName, string> = {
   "setup-factory": SETUP_FACTORY_SKILL,
   "factory-configure": FACTORY_CONFIGURE_SKILL,
   "agenteasel-runs": AGENTEASEL_RUNS_SKILL,
+  "agenteasel-run-review": AGENTEASEL_RUN_REVIEW_SKILL,
 };
 const OPTIONAL_SKILLS = OPTIONAL_SKILL_NAMES.map((name) => ({
   name,

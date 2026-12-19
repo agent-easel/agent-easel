@@ -24,6 +24,7 @@ const installSkills = [
   "setup-factory",
   "factory-configure",
   "agenteasel-runs",
+  "agenteasel-run-review",
 ];
 const FIXED_PATH_NAMES_AGENTEASEL_CHOOSES: ReadonlySet<string> = new Set([
   ".agenteasel",
