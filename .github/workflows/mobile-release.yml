@@ -4,6 +4,8 @@ run-name: Mobile release candidate ${{ inputs.mobile-version }} (${{ inputs.plat
 # Validates a phone app release candidate at the main commit that received the dispatch and
 # records it. Validation uses no store, signing or write access. With `allocate`, an
 # approval-gated job then reserves per-platform build numbers on the mobile-only `mobile-release-state` branch.
+# iOS numbers start above the App Store Connect history. With `testflight`, a second approval-gated
+# job delivers the exact iOS allocation to AgentEasel Internal. See docs/release.md.
 on:
   workflow_dispatch:
     inputs:
@@ -27,10 +29,15 @@ on:
         type: boolean
         default: false
       simulated-store-build-numbers:
-        description: Simulated highest build number each store already holds, e.g. ios=41,android=1203 (no store access)
+        description: Simulated highest Google Play build number, e.g. android=1203 (iOS reads App Store Connect)
         required: false
         type: string
         default: ""
+      testflight:
+        description: After approval in ios-testflight, build, upload and settle the allocated iOS build for AgentEasel Internal
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -156,13 +163,52 @@ jobs:
           echo "::error::Quality and every selected phone journey must succeed before this candidate can be distributed."
           exit 1
 
-  # The only job with write access. The environment gate pauses it for a reviewer, and the script
-  # also requires this run's approval and the environment's reviewer and main-only rules, so an
-  # absent or unprotected environment fails closed. See docs/release.md for the repository setup.
+  # Reads App Store Connect so iOS numbers start above every build the store holds. It has the
+  # individual TestFlight key and no write access.
+  history:
+    name: Read App Store Connect history
+    needs: [source, candidate]
+    if: ${{ inputs.allocate && needs.source.outputs.ios == 'true' && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ios-testflight
+    permissions:
+      contents: read
+    outputs:
+      history: ${{ steps.history.outputs.history }}
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - &ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: "4.0"
+          working-directory: apps/mobile
+      - run: bundle install --jobs 4
+        env:
+          BUNDLE_FROZEN: "true"
+      - name: Write the store history
+        id: history
+        env: &asc
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          FASTLANE_OPT_OUT: "1"
+        run: |
+          bundle exec fastlane ios store_history output:"$RUNNER_TEMP/testflight-history.json"
+          echo "history=$(cat "$RUNNER_TEMP/testflight-history.json")" >> "$GITHUB_OUTPUT"
+
+  # The environment gate pauses this job for a reviewer, and the script also requires this run's
+  # approval and the environment's reviewer and main-only rules, so an absent or unprotected
+  # environment fails closed. See docs/release.md for the repository setup.
   allocate:
     name: Allocate build numbers
-    needs: [source, candidate]
-    if: ${{ inputs.allocate && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' }}
+    needs: [source, candidate, history]
+    if: ${{ !cancelled() && inputs.allocate && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' && (needs.history.result == 'success' || needs.source.outputs.ios != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: mobile-release
@@ -190,6 +236,7 @@ jobs:
           SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
           STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
           CANDIDATE_RECORD: ${{ needs.candidate.outputs.record }}
+          IOS_STORE_HISTORY: ${{ needs.history.outputs.history }}
           MOBILE_RELEASE_ENVIRONMENT: mobile-release
           GH_TOKEN: ${{ github.token }}
         run: node scripts/mobile-release-builds.mjs allocate "$RUNNER_TEMP/mobile-release-allocation.json"
@@ -199,3 +246,129 @@ jobs:
           path: ${{ runner.temp }}/mobile-release-allocation.json
           if-no-files-found: error
           retention-days: 90
+
+  # Delivers this run's current iOS allocation. Every step that could duplicate or misreport a
+  # build first reconciles the state with a fresh App Store Connect history, and the uploaded
+  # receipt is written before the upload so a cancelled attempt is never uploaded twice.
+  testflight:
+    name: Deliver to TestFlight
+    needs: [source, allocate]
+    if: ${{ !cancelled() && inputs.testflight && needs.source.outputs.ios == 'true' && needs.allocate.result == 'success' }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    environment: ios-testflight
+    concurrency:
+      group: ios-testflight-delivery
+      queue: max
+    permissions:
+      actions: read
+      contents: write
+    env:
+      MOBILE_VERSION: ${{ inputs.mobile-version }}
+      PLATFORMS: ${{ inputs.platforms }}
+      SUPPORTED_DESKTOP_VERSIONS: ${{ inputs.supported-desktop-versions }}
+      STORE_BUILD_NUMBERS: ${{ inputs.simulated-store-build-numbers }}
+      MOBILE_RELEASE_ENVIRONMENT: ios-testflight
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: pnpm install --frozen-lockfile
+      - *ruby
+      - run: bundle install --jobs 4
+        working-directory: apps/mobile
+        env:
+          BUNDLE_FROZEN: "true"
+      - name: Reconcile with App Store Connect
+        id: plan
+        env: *asc
+        run: |
+          (cd apps/mobile && bundle exec fastlane ios store_history output:"$RUNNER_TEMP/testflight-history.json")
+          IOS_STORE_HISTORY="$(cat "$RUNNER_TEMP/testflight-history.json")" node scripts/mobile-release-builds.mjs reconcile
+      - name: Archive and export the device build
+        if: steps.plan.outputs.action == 'upload'
+        working-directory: apps/mobile
+        env:
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_REPO_TOKEN: ${{ secrets.MATCH_REPO_TOKEN }}
+          FASTLANE_OPT_OUT: "1"
+          GIT_TERMINAL_PROMPT: "0"
+          BUILD_NUMBER: ${{ steps.plan.outputs.build-number }}
+        run: |
+          set -eu
+          : "${MATCH_PASSWORD:?Missing MATCH_PASSWORD}" "${MATCH_REPO_TOKEN:?Missing MATCH_REPO_TOKEN}"
+          export GIT_ASKPASS="$RUNNER_TEMP/match-askpass"
+          trap 'rm -f "$GIT_ASKPASS"' EXIT
+          cat >"$GIT_ASKPASS" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            Username*https://github.com*) echo x-access-token ;;
+            Password*https://x-access-token@github.com*) printf '%s\n' "$MATCH_REPO_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$GIT_ASKPASS"
+          pnpm native:prepare
+          bundle exec fastlane ios device_ipa version:"$MOBILE_VERSION" build_number:"$BUILD_NUMBER" output:"$RUNNER_TEMP/testflight-build"
+      - name: Verify the exported device build
+        if: steps.plan.outputs.action == 'upload'
+        env:
+          EXPECTED_VERSION: ${{ inputs.mobile-version }}
+          EXPECTED_BUILD_NUMBER: ${{ steps.plan.outputs.build-number }}
+        run: node scripts/ios-device-ipa.mjs "$RUNNER_TEMP/testflight-build/AgentEasel.ipa"
+      # The archive holds the dSYMs. This repository is public, so it is retained only encrypted.
+      - name: Encrypt the archive and symbols
+        id: archive
+        if: steps.plan.outputs.action == 'upload'
+        env:
+          RELEASE_ARCHIVE_PASSPHRASE: ${{ secrets.RELEASE_ARCHIVE_PASSPHRASE }}
+        run: |
+          set -eu
+          : "${RELEASE_ARCHIVE_PASSPHRASE:?Missing RELEASE_ARCHIVE_PASSPHRASE}"
+          cd "$RUNNER_TEMP/testflight-build"
+          tar -czf - AgentEasel.xcarchive |
+            openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:RELEASE_ARCHIVE_PASSPHRASE -out AgentEasel.xcarchive.tar.gz.enc
+          symbols="archive-sha256:$(shasum -a 256 AgentEasel.xcarchive.tar.gz.enc | cut -d' ' -f1)"
+          for dsym in AgentEasel.xcarchive/dSYMs/*.dSYM; do
+            for uuid in $(dwarfdump --uuid "$dsym" | awk '{print $2}'); do symbols="$symbols,dsym:$uuid"; done
+          done
+          echo "ipa-sha256=$(shasum -a 256 AgentEasel.ipa | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "symbols=$symbols" >> "$GITHUB_OUTPUT"
+      - name: Retain the encrypted archive
+        id: retain
+        if: steps.plan.outputs.action == 'upload'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-archive-${{ steps.plan.outputs.build-number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/testflight-build/AgentEasel.xcarchive.tar.gz.enc
+          if-no-files-found: error
+          retention-days: 90
+      - name: Record the upload before it starts
+        if: steps.plan.outputs.action == 'upload'
+        env:
+          RECEIPT_PLATFORM: ios
+          RECEIPT_KIND: uploaded
+          RECEIPT_BUILD_NUMBER: ${{ steps.plan.outputs.build-number }}
+          RECEIPT_ARTIFACT_SHA256: ${{ steps.archive.outputs.ipa-sha256 }}
+          RECEIPT_SYMBOLS: archive:actions/${{ steps.retain.outputs.artifact-id }},${{ steps.archive.outputs.symbols }}
+          RECEIPT_STORE_ID: ""
+        run: node scripts/mobile-release-builds.mjs receipt
+      - name: Upload to TestFlight and wait for processing
+        if: steps.plan.outputs.action == 'upload'
+        working-directory: apps/mobile
+        env: *asc
+        run: bundle exec fastlane ios upload_internal ipa:"$RUNNER_TEMP/testflight-build/AgentEasel.ipa"
+      - name: Settle processing and AgentEasel Internal availability
+        if: steps.plan.outputs.action == 'upload'
+        env: *asc
+        run: |
+          (cd apps/mobile && bundle exec fastlane ios store_history output:"$RUNNER_TEMP/testflight-history.json")
+          IOS_STORE_HISTORY="$(cat "$RUNNER_TEMP/testflight-history.json")" node scripts/mobile-release-builds.mjs reconcile

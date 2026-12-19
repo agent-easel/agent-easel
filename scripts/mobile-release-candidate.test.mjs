@@ -398,6 +398,7 @@ await test("Mobile Release runs only on manual dispatch with validated inputs", 
     "platforms",
     "simulated-store-build-numbers",
     "supported-desktop-versions",
+    "testflight",
   ]);
   assert.deepEqual(mobile.on.workflow_dispatch.inputs.platforms.options, [
     "both",
@@ -424,7 +425,7 @@ function stepsOf(jobs) {
 await test("Mobile Release validation is credential-free and reads inputs only through env", () => {
   // Arrange
   const mobile = workflow("mobile-release.yml");
-  const { allocate, ...validation } = mobile.jobs;
+  const { allocate, history, testflight, ...validation } = mobile.jobs;
   const steps = stepsOf(mobile.jobs);
 
   // Act
@@ -449,8 +450,11 @@ await test("Mobile Release validation is credential-free and reads inputs only t
   assert.deepEqual(unpinned, []);
   assert.deepEqual(credentialedCheckouts, []);
   assert.deepEqual(gated, []);
-  assert.notEqual(allocate, undefined);
-  assert.doesNotMatch(workflowText("mobile-release.yml"), /secrets\./);
+  assert.deepEqual(
+    [allocate, history, testflight].map((job) => job?.environment),
+    ["mobile-release", "ios-testflight", "ios-testflight"],
+  );
+  assert.doesNotMatch(JSON.stringify(validation), /secrets\./);
 });
 
 await test("candidate Quality installs Bun the way Quality does before installing and checking", () => {

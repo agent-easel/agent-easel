@@ -84,11 +84,12 @@ The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release*
 - `platforms`: `both` (default), `ios` or `android`.
 - `supported-desktop-versions`: the comma-separated desktop versions this phone build supports, each `X.Y.Z` or `X.Y.Z-beta.N`. The repository keeps no compatibility list, so the maintainer states it on every dispatch.
 - `allocate`: `false` (default) for a dry run that only validates and records the candidate. `true` also reserves build numbers after approval (see below).
-- `simulated-store-build-numbers`: optional `ios=N,android=N`, the highest build number each store already holds. It stands in for store history until store integration exists; nothing reads a store.
+- `simulated-store-build-numbers`: optional `android=N`, the highest build number Google Play already holds. It stands in for Play history until Play integration exists. iOS history is read from App Store Connect, and an allocation that names `ios=` here is refused.
+- `testflight`: `false` (default). `true` also delivers the allocated iOS build to AgentEasel Internal after a second approval (see **TestFlight delivery**).
 
 The candidate is the commit that received the dispatch (`github.sha`). There is no ref or SHA input. A dispatch from any other ref, or with an invalid version, platform selection or desktop list, fails before any check runs. Quality runs `pnpm check` as Beta does. For each selected platform, `phone-journeys.yml` builds the exact candidate from source without reusing a cached app. Every shard tests the same artifact on a separate runner. The workflow reports `ios-passed` or `android-passed` as `true` only when all shards for that platform pass. A selected platform that was skipped fails the check.
 
-Validation is credential-free: every validation job has only `contents: read`, and the workflow uses no secrets, signing or store access. Only the opt-in allocation job below has an environment or write access. The **Record candidate** job publishes a step summary and a versioned JSON record, as the `record` job output and the `mobile-release-candidate-<attempt>` artifact:
+Validation is credential-free: every validation job has only `contents: read`, and no validation job uses secrets, signing or store access. Only the opt-in jobs below have an environment, store credentials or write access. The **Record candidate** job publishes a step summary and a versioned JSON record, as the `record` job output and the `mobile-release-candidate-<attempt>` artifact:
 
 | Field | Meaning |
 | --- | --- |
@@ -104,7 +105,9 @@ A record that is not authorized still uploads, then the job fails. A later appro
 
 ## Mobile build numbers
 
-A dispatch with `allocate: true` adds the **Allocate build numbers** job. It runs only when the candidate job succeeded with `authorized == 'true'`, and it is the workflow's only job with write access (`contents: write` to update the state branch, `actions: read` to read the approval evidence) or an environment. A dry run (`allocate: false`) skips it, so dry runs need no environment, approval or credentials. The job holds no store credentials, and it signs, stamps and uploads nothing.
+A dispatch with `allocate: true` adds the **Allocate build numbers** job. It runs only when the candidate job succeeded with `authorized == 'true'`. It has `contents: write` to update the state branch and `actions: read` to read the approval evidence. A dry run (`allocate: false`) skips it, so dry runs need no environment, approval or credentials. The job holds no store credentials, and it signs, stamps and uploads nothing.
+
+When iOS is selected, the **Read App Store Connect history** job runs first in the `ios-testflight` environment with the individual TestFlight key and `contents: read`. The `store_history` lane writes every AgentEasel build App Store Connect holds (store ID, version, build number, processing state, expiry and availability in AgentEasel Internal) as `agent-easel/testflight-history` schemaVersion 1. Allocation refuses a history for another app, or one whose AgentEasel Internal is not an internal group with automatic distribution. The highest iOS build number becomes the iOS store mark, and the history reconciles this run's existing iOS allocation before any number changes (see **TestFlight delivery**). A non-numeric store build number fails closed.
 
 ### Repository setup
 
@@ -128,7 +131,7 @@ The state keeps, per platform, the highest number ever reserved (`buildNumbers`)
 
 The job also publishes the updated record as its `record` output, the `mobile-release-allocation-<attempt>` artifact and a step summary.
 
-Each allocation first raises a platform's observed store mark to the dispatch's `simulated-store-build-numbers` value when that is higher; the mark never falls. A state written before the mark existed recovers it from the store builds recorded in its current and superseded allocations.
+Each allocation first raises a platform's observed store mark to the App Store Connect mark for iOS, or the dispatch's simulated Android value, when that is higher; the mark never falls. A state written before the mark existed recovers it from the store builds recorded in its current and superseded allocations.
 
 ### Retries and receipts
 
@@ -143,7 +146,46 @@ A re-run repeats its dispatch's inputs, including the simulated store numbers, b
 | Rejected | Supersede it (`rejected`) and reserve a new number. |
 | Accepted | Leave the platform unchanged. |
 
-A re-run whose candidate differs from the stored one (commit, version, platforms or desktop versions) is refused. A different dispatch is a new run with its own numbers.
+A re-run whose candidate differs from the stored one (commit, version, platforms or desktop versions) is refused. A different dispatch is a new run with its own numbers, except that a platform whose build another run already uploaded or accepted for the same commit and version gets no new number: the allocation fails instead of putting a duplicate build in front of testers.
 
 Later uploader jobs record receipts with `node scripts/mobile-release-builds.mjs receipt`, from a job in the same run that is gated by the same environment and has the same permissions. They pass `RECEIPT_PLATFORM`, `RECEIPT_KIND` (`uploaded`, `accepted` or `rejected`), `RECEIPT_BUILD_NUMBER`, and as the kind requires `RECEIPT_ARTIFACT_SHA256`, `RECEIPT_SYMBOLS` (comma-separated) and `RECEIPT_STORE_ID`. The command checks approval the same way, then accepts a receipt only for the platform's current build number. An identical repeat is a no-op. It refuses a second, different artifact under one number (a rebuilt artifact needs a new number), acceptance or rejection without an upload, acceptance or rejection that names a store ID other than the upload's, and any change to an accepted or rejected build. A refused rejection leaves the upload open for its acceptance under the upload's store ID.
 
+## TestFlight delivery
+
+A dispatch with `platforms` `both` or `ios`, `allocate: true` and `testflight: true` adds the **Deliver to TestFlight** job after allocation. It runs on the Xcode 27 runner in the `ios-testflight` environment, so the owner approves every upload separately from allocation. It has the same state permissions as allocation and checks this run's `ios-testflight` approval the same way before each state change. Uploads are serialized across runs.
+
+1. **Reconcile.** `node scripts/mobile-release-builds.mjs reconcile` reads a fresh App Store Connect history and decides from the state and the store alone. Only a number with no upload receipt that the store does not hold is uploaded. An accepted build is left alone.
+2. **Build.** `fastlane ios device_ipa` archives `NitroUI` for `generic/platform=iOS` with the allocated version and build number, signs it manually with the read-only Match App Store profile and exports an App Store Connect IPA with symbols. The simulator build and its ad hoc signature are unchanged.
+3. **Verify.** `node scripts/ios-device-ipa.mjs` refuses the IPA unless it holds one `app.agenteasel.mobile` app for `iphoneos`, arm64 only, with the expected version and build number, bundled `main.hbc` (so a tester needs no development server), `Assets.car` and the declared AppIcon. Its signature must verify under an Apple Distribution certificate, with `beta-reports-active`, no `get-task-allow` and the team's application identifier, and its profile must be an unexpired App Store profile of the same team. A failure stops the job before anything is uploaded.
+4. **Retain.** The `.xcarchive` with its dSYMs is encrypted with `RELEASE_ARCHIVE_PASSPHRASE` (AES-256, PBKDF2), because artifacts of this public repository are readable by anyone. The encrypted file is kept for 90 days as `ios-archive-<build>-<attempt>`.
+5. **Record, then upload.** The `uploaded` receipt is written before the upload starts. It holds the IPA SHA-256 and the symbol references `archive:actions/<artifact ID>`, `archive-sha256:<encrypted archive SHA-256>` and `dsym:<UUID>` for each dSYM. `fastlane ios upload_internal` then uploads and waits for processing.
+6. **Settle.** A second reconcile records `accepted` with the store ID once the build is processed and available in AgentEasel Internal, or `rejected` once processing failed, the binary is invalid or the build expired, and then fails the job visibly.
+
+To restore symbols: download the artifact named by the receipt, check its SHA-256, then run `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:RELEASE_ARCHIVE_PASSPHRASE -in AgentEasel.xcarchive.tar.gz.enc | tar -xzf -`. Keep a private copy before the artifact expires.
+
+### Interrupted and ambiguous deliveries
+
+Reconciliation, in allocation and in delivery, settles only on store evidence and otherwise fails closed without changing the state:
+
+| State and App Store Connect | Result |
+| --- | --- |
+| No upload receipt, store lacks the number | Upload. |
+| No upload receipt, store holds the number | Fail: an attempt may have been cancelled after Apple accepted it. Reconcile by hand. |
+| Uploaded, store lacks the number | Fail: the upload may still become visible. Re-run later. |
+| Uploaded, still processing | Fail: re-run later. |
+| Uploaded, processed but not yet in AgentEasel Internal (including missing export compliance) | Fail: re-run later. |
+| Uploaded, processed and in AgentEasel Internal | Record `accepted`; nothing is uploaded again. |
+| Uploaded, failed, invalid or expired | Record `rejected`; a re-run allocates a new number. |
+| Store number under another version, or held twice | Fail: reconcile by hand. |
+
+Re-running only the failed delivery job reconciles and settles without rebuilding. Re-running the whole run reconciles in allocation first, so an upload cancelled after Apple accepted it is recorded as accepted instead of receiving a new number. A new dispatch for the same commit and version gets no new iOS number while another run's build is uploaded or accepted.
+
+### Owner gates
+
+Only the owner performs or approves these steps; no workflow does them:
+
+- Add `MATCH_PASSWORD`, `MATCH_REPO_TOKEN` and a new random `RELEASE_ARCHIVE_PASSPHRASE` to the `ios-testflight` environment, keep the passphrase in the password manager, and approve each `ios-testflight` deployment.
+- Decide the export compliance answer in App Store Connect. Until it is answered, processed builds are not available to testers and delivery fails closed.
+- Add internal testers to AgentEasel Internal and keep its automatic distribution.
+- Confirm on the first live run that `store_history` reports group availability and processing states as expected; no live call has been made from this repository.
+- Record actual tester evidence for each release: an internal tester installs the build named by the `accepted` receipt from TestFlight on a physical iPhone and launches it with no development server. The workflow cannot observe installs.
