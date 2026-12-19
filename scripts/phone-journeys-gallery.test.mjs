@@ -23,7 +23,15 @@ function recordingXcrunOnPath(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const calls = join(dir, "xcrun-calls");
   writeFileSync(calls, "");
-  writeFileSync(join(dir, "xcrun"), `#!/bin/sh\necho "$*" >> "${calls}"\n`);
+  writeFileSync(
+    join(dir, "xcrun"),
+    `#!/bin/sh
+echo "$*" >> "${calls}"
+if [ "$*" = "simctl list devices available --json" ]; then
+  printf '%s\\n' "$SIMULATOR_LIST"
+fi
+`,
+  );
   chmodSync(join(dir, "xcrun"), 0o755);
   return {
     dir,
@@ -49,11 +57,9 @@ function photoAsPhoneDetailHostWritesIt(dir) {
   return path;
 }
 
-function runGalleryStepAndReadExportedEnv(xcrun) {
-  const step = iosSteps().find(
-    (candidate) => candidate.name === "Put the New Run photo in the iOS gallery",
-  );
-  assert.ok(step, "the iOS job has a step that puts the New Run photo in the gallery");
+function runIosStep(xcrun, name, env) {
+  const step = iosSteps().find((candidate) => candidate.name === name);
+  assert.ok(step, `the iOS job has a step named ${name}`);
   const githubEnv = join(xcrun.dir, "github-env");
   writeFileSync(githubEnv, "");
   const result = spawnSync("bash", ["-e", "-c", step.run], {
@@ -62,7 +68,7 @@ function runGalleryStepAndReadExportedEnv(xcrun) {
     env: {
       ...process.env,
       PATH: xcrun.path,
-      E2E_IOS_DEVICE: SIMULATOR,
+      ...env,
       GITHUB_ENV: githubEnv,
       RUNNER_TEMP: xcrun.dir,
     },
@@ -75,6 +81,33 @@ function runGalleryStepAndReadExportedEnv(xcrun) {
       .map((line) => line.split(/=(.*)/s).slice(0, 2)),
   );
 }
+
+const runGalleryStepAndReadExportedEnv = (xcrun) =>
+  runIosStep(xcrun, "Put the New Run photo in the iOS gallery", { E2E_IOS_DEVICE: SIMULATOR });
+
+await test("the iOS job boots and exports the iPhone 16 Pro on iOS 18.5 even when newer runtimes are installed", (t) => {
+  // Arrange
+  const xcrun = recordingXcrunOnPath(t);
+  const devices = {
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [{ name: "iPhone 16 Pro", udid: "NEWER" }],
+    "com.apple.CoreSimulator.SimRuntime.iOS-18-5": [
+      { name: "iPhone 16", udid: "OTHER" },
+      { name: "iPhone 16 Pro", udid: SIMULATOR },
+    ],
+  };
+
+  // Act
+  const exported = runIosStep(xcrun, "Boot the iOS simulator", {
+    SIMULATOR_LIST: JSON.stringify({ devices }),
+  });
+
+  // Assert
+  assert.deepEqual(xcrun.calls(), [
+    "simctl list devices available --json",
+    `simctl bootstatus ${SIMULATOR} -b`,
+  ]);
+  assert.equal(exported.E2E_IOS_DEVICE, SIMULATOR);
+});
 
 await test("the iOS journey reuses the photo the job put in its simulator's gallery instead of importing it again", async (t) => {
   // Arrange
@@ -99,16 +132,16 @@ await test("the gallery step runs between the simulator boot and the iOS journey
   const names = iosSteps().map((step) => step.name);
 
   // Act
-  const boot = names.indexOf("Boot the iPhone 17 Pro simulator");
+  const boot = names.indexOf("Boot the iOS simulator");
   const gallery = names.indexOf("Put the New Run photo in the iOS gallery");
 
   // Assert
-  assert.ok(boot >= 0, "the ios job boots the iPhone 17 Pro simulator");
+  assert.ok(boot >= 0, "the ios job boots the simulator");
   assert.ok(gallery > boot);
   assert.ok(gallery < names.indexOf("Check phone journeys on iOS"));
 });
 
-await test("the iOS build stays on xcode-27 without booting a simulator and the iOS journeys run on macos-26", () => {
+await test("the iOS build stays on xcode-27 without booting a simulator and the iOS journeys run on macos-15", () => {
   // Arrange
   const { jobs } = phoneJourneysWorkflow();
   const buildJob = jobs["ios-build"];
@@ -119,7 +152,6 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   const uploadStep = buildJob?.steps.find((step) => step.name === "Upload the simulator app");
   const downloadStep = runJob.steps.find((step) => step.name === "Download the simulator app");
   const runStepNames = runJob.steps.map((step) => step.name);
-  const bootStep = runJob.steps.find((step) => step.name === "Boot the iPhone 17 Pro simulator");
 
   // Assert
   assert.ok(buildJob, "phone-journeys.yml defines an ios-build job");
@@ -131,14 +163,12 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   assert.equal(buildJob.outputs?.["artifact-id"], "${{ steps.upload.outputs.artifact-id }}");
 
   assert.equal(runJob.needs, "ios-build");
-  assert.equal(runJob["runs-on"], "macos-26");
+  assert.equal(runJob["runs-on"], "macos-15");
   assert.ok(downloadStep, "the ios job downloads the simulator app");
   assert.equal(downloadStep.with?.["artifact-ids"], "${{ needs.ios-build.outputs.artifact-id }}");
   assert.equal(downloadStep.with?.name, undefined);
   assert.doesNotMatch(JSON.stringify(downloadStep.with ?? {}), /github\.run_attempt/);
   assert.ok(runStepNames.includes("Unpack the simulator app"));
-  assert.ok(bootStep, "the ios job boots the iPhone 17 Pro simulator");
-  assert.match(bootStep.run, /com\.apple\.CoreSimulator\.SimRuntime\.iOS-26-5/);
 
   const prepareIndex = runStepNames.indexOf("Prepare the iOS automation runner");
   const warmupIndex = runStepNames.indexOf("Warm up the iOS simulator app");
