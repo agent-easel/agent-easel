@@ -67,6 +67,13 @@ export function runRow(overrides: Partial<RunNavigationEntry> = {}): RunNavigati
     blocks: blocksWith("working", null),
     presentation: { snoozed: false, woke: false },
     attention: { needsInput: false, problem: false, matters: [] },
+    steps: {
+      items: [
+        { blockId: "spec", name: "Spec", state: "finished" },
+        { blockId: "ship", name: "Ship", state: "working" },
+      ],
+      end: { state: "open" },
+    },
     ...overrides,
   };
 }

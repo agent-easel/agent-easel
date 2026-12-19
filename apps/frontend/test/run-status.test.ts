@@ -1,8 +1,10 @@
 import { expect, it } from "vite-plus/test";
 import {
+  isQuietRun,
   lifecycleAt,
   runActivity,
   runFreshness,
+  pulsesWorking,
   runResultState,
   waitsForWorkerConfirmation,
 } from "../src/run-status.ts";
@@ -157,4 +159,37 @@ it("a Run whose gate closed without a result ended without one", () => {
 
   // Assert
   expect(state).toBe("not-reached");
+});
+
+it("the working marker pulses only while the Run's activity is working and its row is not quiet", () => {
+  // Arrange
+  const working = { ...runEntry(), blocks: [{ ...block("worker"), state: "working" as const }] };
+  const stale = {
+    ...working,
+    blocks: [{ ...block("worker"), state: "working" as const, freshness: "stale" as const }],
+  };
+  const snoozed = { ...working, presentation: { snoozed: true, woke: false } };
+  const settled = { ...working, lifecycle: "settled" as const };
+  const waiting = { ...working, blocks: [{ ...block("worker"), state: "waiting" as const }] };
+
+  // Act
+  const pulses = [working, stale, snoozed, settled, waiting].map(pulsesWorking);
+
+  // Assert
+  expect(pulses).toStrictEqual([true, false, false, false, false]);
+});
+
+it("Snoozed and Settled Runs are quiet", () => {
+  // Arrange
+  const open = runEntry();
+
+  // Act
+  const quiet = [
+    open,
+    { ...open, presentation: { snoozed: true, woke: false } },
+    { ...open, lifecycle: "settled" as const },
+  ].map(isQuietRun);
+
+  // Assert
+  expect(quiet).toStrictEqual([false, true, true]);
 });

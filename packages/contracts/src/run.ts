@@ -470,6 +470,46 @@ export interface RunNavigationEntry {
   /** Pending attention only. Reading this summary does not settle any matter. */
   readonly attention: RunAttentionSummary;
   readonly presentation: RunPresentation;
+  readonly steps: RunStepSummary;
+}
+
+export type RunStepState =
+  | "finished"
+  | "notReached"
+  | "working"
+  | "waiting"
+  | "needsInput"
+  | "problem"
+  | "stopped";
+
+export interface RunStep {
+  readonly blockId: string;
+  readonly name: string;
+  readonly state: RunStepState;
+  readonly visits?: number;
+  readonly inner?: { readonly path: readonly string[]; readonly visits?: number };
+  readonly queued?: number;
+}
+
+export interface RunJoinMark {
+  readonly blockId: string;
+  readonly name: string;
+  readonly state: "joinWaiting";
+  readonly arrived: number;
+  readonly expected: number;
+}
+
+export type RunStepEnd = "open" | "reached" | "settledManually" | "noResult";
+
+export interface RunStepSummary {
+  readonly items: readonly (RunStep | RunJoinMark)[];
+  readonly end: { readonly state: RunStepEnd } | null;
+  readonly attentionOwner?: RunStepAttentionOwner;
+}
+
+export interface RunStepAttentionOwner {
+  readonly index: number;
+  readonly state: "needsInput" | "problem";
 }
 /** Answers sent from Factory to retired conversation-waiting questions, kept as history. */
 export interface RunCoordinationActions {

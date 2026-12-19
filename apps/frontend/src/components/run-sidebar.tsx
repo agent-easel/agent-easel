@@ -14,7 +14,7 @@ import {
 } from "../run-list-view.ts";
 import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
 import { parseRunReference } from "../run-reference.ts";
-import { runActivity } from "../run-status.ts";
+import { isQuietRun, pulsesWorking, runActivity } from "../run-status.ts";
 import {
   ChevronDown,
   ChevronRight,
@@ -59,6 +59,9 @@ import { ActivityAge, SidebarRow, SidebarRowsProvider } from "./sidebar-row.tsx"
 import { ProjectIcon } from "./project-icon.tsx";
 import { RunNumber } from "./run-number.tsx";
 import { GeneratingTitle } from "./run-title-generation.tsx";
+import { stepSummary } from "../step-preview.ts";
+import { StepPreviewList } from "./step-preview.tsx";
+import { StepStrip } from "./step-strip.tsx";
 import { RunOriginPreview } from "./run-origin.tsx";
 import {
   BranchName,
@@ -271,11 +274,6 @@ function DraftRenameDialog({ draft, onClose }: { draft: SavedRunDraft; onClose: 
   );
 }
 
-/** Active Runs are open or Snoozed and offer Snooze or Restore and Settle; the rest are Settled. */
-function isActive(run: RunNavigationEntry) {
-  return run.lifecycle === "active";
-}
-
 /** The active Needs you filter; choosing it again shows the whole Run list. */
 function NeedsYouFilter({ count }: { count: number }) {
   return (
@@ -297,11 +295,6 @@ function NeedsYouFilter({ count }: { count: number }) {
       </Tooltip>
     </div>
   );
-}
-
-/** Snoozed and Settled matches are shown at reduced contrast in search results only. */
-function mutedInSearch(run: RunNavigationEntry) {
-  return run.presentation.snoozed || !isActive(run);
 }
 
 function ProjectFilter({
@@ -515,12 +508,12 @@ function RunGroups({
   onExpandSnoozed: () => void;
   onRenameDraft: (draft: SavedRunDraft) => void;
 }) {
-  const row = (run: RunNavigationEntry, muted = false) => (
-    <RunRow key={run.id} run={run} selected={path === `/runs/${run.id}`} searchMuted={muted} />
+  const row = (run: RunNavigationEntry) => (
+    <RunRow key={run.id} run={run} selected={path === `/runs/${run.id}`} />
   );
   const entryRow = (entry: RunNavigationEntry | SavedRunDraft) =>
     "presentation" in entry ? (
-      row(entry, !!search && mutedInSearch(entry))
+      row(entry)
     ) : (
       <DraftRow
         key={entry.id}
@@ -654,21 +647,17 @@ function DraftRow({
   );
 }
 
-function RunRow({
-  run,
-  selected,
-  searchMuted,
-}: {
-  run: RunNavigationEntry;
-  selected: boolean;
-  searchMuted?: boolean;
-}) {
+function RunRow({ run, selected }: { run: RunNavigationEntry; selected: boolean }) {
   const { busy } = useRunActions({ entry: run });
   const ending = run.lifecycle === "settled" ? run.result : null;
-  const muted = !selected && (searchMuted || run.lifecycle === "settled");
+  const muted = !selected && isQuietRun(run);
   const unavailable = run.project.availability !== "available";
-  const actionsBelowMeta =
+  const actionsOverTitle =
     run.lifecycle === "settled" ? (unavailable ? "wide" : "compact") : undefined;
+  const clearOfActions = cn(
+    actionsOverTitle === "compact" && "[@media(any-pointer:coarse)]:@max-[309px]/sidebar:pr-7",
+    actionsOverTitle === "wide" && "[@media(any-pointer:coarse)]:@max-[389px]/sidebar:pr-7",
+  );
   return (
     <SidebarRow
       id={run.id}
@@ -676,7 +665,7 @@ function RunRow({
       kind="run"
       selected={selected}
       disabled={busy}
-      actionsBelowMeta={actionsBelowMeta}
+      actionsOverTitle={actionsOverTitle}
       preview={<RunPreview run={run} />}
       {...(run.result?.outputMissing ? { description: "Output missing" } : {})}
       actions={
@@ -687,25 +676,19 @@ function RunRow({
         />
       }
     >
-      <RunRowMeta run={run} ending={ending} />
-      <span
-        className={cn(
-          "flex min-w-0 items-center gap-2",
-          actionsBelowMeta === "compact" &&
-            "[@media(any-pointer:coarse)]:@max-[309px]/sidebar:pr-7",
-          actionsBelowMeta === "wide" && "[@media(any-pointer:coarse)]:@max-[389px]/sidebar:pr-7",
-        )}
-      >
+      <span className={cn("flex min-w-0 items-center gap-2", clearOfActions)}>
         <span
           className={cn(
             "block min-w-0 truncate text-sm leading-tight font-medium",
-            muted ? "text-muted-foreground" : "text-foreground",
+            muted ? "text-foreground/70" : "text-foreground",
           )}
         >
           {run.title}
         </span>
         <GeneratingTitle generation={run.titleGeneration} />
       </span>
+      <StepStrip run={run} muted={muted} pulse={pulsesWorking(run)} className={clearOfActions} />
+      <RunRowMeta run={run} />
       <RunRowDetails run={run} />
       <RunRowAnnouncement run={run} ending={ending} />
     </SidebarRow>
@@ -720,14 +703,15 @@ const notInT3Narrow = {
   srOnly: "@max-[359px]/sidebar:sr-only [@media(any-pointer:coarse)]:@max-[389px]/sidebar:sr-only",
 };
 
-function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEnding }) {
+function RunRowMeta({ run }: { run: RunNavigationEntry }) {
   const state = execution(run);
   const notInT3 = run.lifecycle === "settled" && run.project.availability !== "available";
   return (
     <span
+      data-run-row-meta
       className={cn(
         "flex min-w-0 items-center gap-2 text-2xs text-muted-foreground",
-        (ending || notInT3) && "@max-[259px]/sidebar:gap-1",
+        notInT3 && "@max-[259px]/sidebar:gap-1",
         notInT3 && notInT3Narrow.gap,
       )}
     >
@@ -738,7 +722,6 @@ function RunRowMeta({ run, ending }: { run: RunNavigationEntry; ending: RunEndin
         {run.project.title}
       </span>
       <RunNumber number={run.number} aria-hidden />
-      {ending && <EndingBadge name={ending.endingName} notInT3={notInT3} />}
       {notInT3 && (
         <StatusBadge
           kind="neutral"
@@ -798,32 +781,15 @@ function RunRowDetails({ run }: { run: RunNavigationEntry }) {
 }
 
 function RunRowAnnouncement({ run, ending }: { run: RunNavigationEntry; ending: RunEnding }) {
+  const summary = stepSummary(run);
   return (
     <span className="sr-only">
-      , {execution(run).label}
+      {summary && `, ${summary}`}, {execution(run).label}
       {ending && `, ended ${ending.endingName}`}
       {run.lifecycle === "settled" &&
         run.project.availability !== "available" &&
         ", not in T3 Code"}
     </span>
-  );
-}
-
-function EndingBadge({ name, notInT3 }: { name: string; notInT3: boolean }) {
-  return (
-    <StatusBadge
-      kind="neutral"
-      icon={Flag}
-      aria-hidden
-      className={cn(
-        "max-w-22 min-w-0 shrink @max-[259px]/sidebar:shrink-0 @max-[259px]/sidebar:gap-0",
-        notInT3 && "@max-[259px]/sidebar:pr-1 @max-[259px]/sidebar:pl-1",
-      )}
-    >
-      <span className={cn("@max-[259px]/sidebar:hidden", notInT3 && "@max-[279px]/sidebar:hidden")}>
-        {name}
-      </span>
-    </StatusBadge>
   );
 }
 
@@ -866,6 +832,7 @@ function RunPreview({ run }: { run: RunNavigationEntry }) {
         <RunRowIndicators run={run} />
       </div>
       <RunPreviewResult run={run} />
+      <StepPreviewList run={run} />
       {run.blocks
         .filter((block) => block.workingMessage)
         .map((block, index) => (

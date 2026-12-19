@@ -23,6 +23,7 @@ import { queueWorkerTitleSync } from "./worker-titles.ts";
 import { runWordMatches } from "./run-word-matches.ts";
 import { parseRunReference } from "../run-reference.ts";
 import { readStatusBlocks, reviewsInT3 } from "./runner-attention.ts";
+import { stepSummaries } from "./step-summary.ts";
 
 export interface ArchivedRunRow {
   readonly id: string;
@@ -45,6 +46,7 @@ export interface RunListExtras {
 }
 
 export function openRunNavigation(database: RunnerDatabase) {
+  const readSteps = stepSummaries();
   return {
     listRunListExtras(words: readonly string[]): Effect.Effect<Result<RunListExtras>, unknown> {
       return database.transaction((sql) =>
@@ -106,6 +108,7 @@ export function openRunNavigation(database: RunnerDatabase) {
             created_at: string;
             last_activity_at: string;
             flow_name: string;
+            flow_revision_id: string;
             project_icon_json: string | null;
             favicon_path: string | null;
             creation_key: string;
@@ -132,7 +135,7 @@ export function openRunNavigation(database: RunnerDatabase) {
           EXISTS(SELECT 1 FROM flow_revision_endings e WHERE e.flow_revision_id=r.flow_revision_id) AS flow_has_endings,
           COALESCE((SELECT MAX(e.observed_at) FROM run_events e WHERE e.run_id=r.id AND e.kind IN ('execution-observed','report-accepted','working-reported','human-answered','attention-appeared','handoff-released','continuation-passed','run-settled','run-activated')),r.started_at) AS last_activity_at,
           CASE WHEN r.settled_at IS NULL THEN EXISTS(${pendingRunWork(sql, sql`r.id`)}) ELSE 0 END AS pending_work,
-          f.name AS flow_name,p.project_icon_json,p.favicon_path,
+          f.name AS flow_name,r.flow_revision_id,p.project_icon_json,p.favicon_path,
           p.id AS project_id,p.title AS project_title,p.workspace_root,p.availability
           FROM runs r JOIN tasks t ON t.id=r.task_id JOIN projects p ON p.id=t.project_id
           JOIN flow_revisions f ON f.id=r.flow_revision_id
@@ -150,16 +153,15 @@ export function openRunNavigation(database: RunnerDatabase) {
             (yield* currentProgress(sql)).map((row) => [`${row.runId}/${row.blockId}`, row]),
           );
           const byRun = new Map<string, RunNavigationEntry["blocks"][number][]>();
-          const reviewInT3 = new Set(
-            blocks
-              .filter((block) =>
-                reviewsInT3(
-                  block,
-                  working.get(`${block.run_id}/${block.block_id}`)?.overdue ?? false,
-                ),
-              )
-              .map((block) => block.run_id),
-          );
+          const reviews = new Map<string, Set<string>>();
+          for (const block of blocks)
+            if (
+              reviewsInT3(block, working.get(`${block.run_id}/${block.block_id}`)?.overdue ?? false)
+            )
+              reviews.set(
+                block.run_id,
+                (reviews.get(block.run_id) ?? new Set()).add(block.block_id),
+              );
           const repositories = new Map<string, RunNavigationEntry["repositories"][number][]>();
           for (const { runId, ...worker } of yield* readWorkerRepositories(sql)) {
             const entries = repositories.get(runId) ?? [];
@@ -209,13 +211,40 @@ export function openRunNavigation(database: RunnerDatabase) {
             });
             mattersByRun.set(matter.run_id, matters);
           }
+          const runs = rows.map((row) => {
+            const matters = mattersByRun.get(row.id) ?? [];
+            const lifecycle = runLifecycle(row);
+            const settlement = settlements.get(row.id) ?? null;
+            const attention = runAttentionFlags(
+              {
+                lifecycle,
+                settling: settlement !== null,
+                workspaceFailed: row.workspace_state === "failed",
+                reviewInT3: reviews.has(row.id),
+              },
+              matters,
+            );
+            return { row, matters, lifecycle, settlement, attention };
+          });
+          const steps = yield* readSteps(
+            sql,
+            runs.map(({ row, matters, lifecycle, settlement, attention }) => ({
+              id: row.id,
+              flowRevisionId: row.flow_revision_id,
+              flowHasEndings: !!row.flow_has_endings,
+              resultRecorded: row.ending_name !== null,
+              lifecycle,
+              settling: settlement !== null,
+              settledReason: row.settled_reason,
+              attention,
+              matters,
+              reviews: reviews.get(row.id) ?? new Set(),
+            })),
+          );
           return {
             ok: true as const,
-            value: rows.map((row) => {
-              const matters = mattersByRun.get(row.id) ?? [];
-              const lifecycle = runLifecycle(row);
+            value: runs.map(({ row, matters, lifecycle, settlement, attention }) => {
               const active = lifecycle === "active";
-              const settlement = settlements.get(row.id) ?? null;
               return {
                 id: row.id,
                 number: row.number,
@@ -256,18 +285,8 @@ export function openRunNavigation(database: RunnerDatabase) {
                   woke: active && !!row.woke,
                 },
                 pendingWork: !!row.pending_work,
-                attention: {
-                  ...runAttentionFlags(
-                    {
-                      lifecycle,
-                      settling: settlement !== null,
-                      workspaceFailed: row.workspace_state === "failed",
-                      reviewInT3: reviewInT3.has(row.id),
-                    },
-                    matters,
-                  ),
-                  matters,
-                },
+                attention: { ...attention, matters },
+                steps: steps.get(row.id)!,
               };
             }),
           };

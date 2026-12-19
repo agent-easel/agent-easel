@@ -1,5 +1,5 @@
 import type { OwningProject } from "@agent-easel/domain-validation";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import type {
   AgentExecutionSettings,
@@ -1398,6 +1398,37 @@ const singleEndingFlow =
       finish: finishWith(ending("delivered", "Delivered", output)),
     }));
 export const optionalEndingFlow = singleEndingFlow("optional");
+
+export const REPRESENTATIVE_STEP_NAMES = [
+  "Griller",
+  "Designer",
+  "Spec",
+  "Tickets",
+  "Spec to merge",
+  "Code Reviewer",
+  "Security Reviewer",
+  "Resolve PR blocker",
+  "Release approval",
+  "Wait for CI",
+  "Release notes",
+  "Merge",
+  "Deploy",
+  "Announce",
+] as const;
+
+export const representativeStepFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Idea to merge", (agentId) => {
+    const blocks = REPRESENTATIVE_STEP_NAMES.map((name) => agentBlock(randomUUID(), name, agentId));
+    return {
+      flowInput: flowInput(blocks[0]!.id),
+      blocks,
+      connections: [
+        ...blocks.slice(1).map((block, index) => connection(blocks[index]!.id, "done", block.id)),
+        endingConnection(blocks.at(-1)!.id, "done", "merged"),
+      ],
+      finish: finishWith(ending("merged", "Merged", "optional")),
+    };
+  });
 export const silentEndingFlow = singleEndingFlow("none");
 
 export const racingEndingsFlow: ReadyFlowShape = (world) =>
@@ -1523,6 +1554,37 @@ export const statusCardFlow: ReadyFlowShape = (world) =>
       connection("worker", "done", "follow-up"),
       connection("last", "done", "worker"),
     ],
+  }));
+
+export const convergingStatusCardFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Converging status card Flow", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [
+      agentBlock("merge", "Merge", agentId),
+      followUp(agentId),
+      entryWorker(agentId, [blockExit("revise", "Revise", "Needs another pass")]),
+    ],
+    connections: [
+      connection("worker", "done", "merge"),
+      connection("worker", "revise", "follow-up"),
+      connection("follow-up", "done", "merge"),
+    ],
+  }));
+
+export const finishIdStatusCardFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Finish id status card Flow", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [
+      agentBlock(FINISH_BLOCK_ID, "Final check", agentId),
+      followUp(agentId),
+      entryWorker(agentId, [blockExit("revise", "Revise", "Needs another pass")]),
+    ],
+    connections: [
+      endingConnection("worker", "done", "delivered"),
+      connection("worker", "revise", "follow-up"),
+      connection("follow-up", "done", FINISH_BLOCK_ID),
+    ],
+    finish: finishWith(ending("delivered", "Delivered", "optional")),
   }));
 
 export const largeStatusCardFlow: ReadyFlowShape = (world) =>
@@ -2439,6 +2501,24 @@ export function resultReplacedBeforeRelease(
 
 /** Factory launched both workers the Flow input starts from one prompt and observed both Blocks
  * working; their handles are returned in Block order. */
+export function historyStarted(
+  world: ScenarioWorld,
+  start: { readonly createdAt: string },
+  count: number,
+) {
+  return reach("history started", async () => {
+    for (let index = 0; index < count; index++)
+      stepResult(
+        `start Run ${index + 1}`,
+        await world.factory.startRun({
+          ...start,
+          requestId: `history-${index}`,
+          createdAt: new Date(Date.parse(start.createdAt) + index * 60_000).toISOString(),
+        }),
+      );
+  });
+}
+
 export function twoWorkersStarted(world: ScenarioWorld, start: unknown) {
   return reach("two workers started from one prompt", async () => {
     const { workers } = await startRun(world, start);
