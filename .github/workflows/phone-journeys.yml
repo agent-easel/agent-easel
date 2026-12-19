@@ -36,10 +36,10 @@ permissions:
 # Each platform builds the phone app's Release build (apps/mobile) and runs tests/mobile-*.e2e.ts
 # against it on its own simulator or emulator. The NitroUI CLI runs on Bun.
 #
-# iOS splits build and simulator execution across runners: nitro-ui requires Swift 6.4 (Xcode 27),
-# while xcode-27-arm64 20261216.0451 pins at load 400+ once an iOS simulator boots
-# (actions/runner-images#15553). Building on xcode-27 without booting a simulator and running the
-# iOS 16+ simulator bundle on macos-26 (iOS 26.5) avoids the runner hang.
+# NitroUI needs Swift 6.4 (Xcode 27) to build the iOS 16+ app. Run it on the preinstalled
+# iOS 18.5 simulator on macos-15. Hosted iOS 27 simulators can saturate the runner
+# (actions/runner-images#15553), and on iOS 26.5 XCTest stalled even after a successful boot
+# and health check (both attempts of Actions run 50502720052).
 jobs:
   ios-build:
     if: inputs.ios
@@ -125,7 +125,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 100
     env:
       AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: 5400000
@@ -134,15 +134,15 @@ jobs:
         with:
           ref: ${{ inputs.sha }}
           persist-credentials: false
-      - name: Boot the iPhone 17 Pro simulator
+      - name: Boot the iOS simulator
         run: |
           echo "IOS_SETUP_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           udid=$(xcrun simctl list devices available --json |
             node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-              const phone = devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"]?.find(
-                (device) => device.name === "iPhone 17 Pro",
+              const phone = devices["com.apple.CoreSimulator.SimRuntime.iOS-18-5"]?.find(
+                (device) => device.name === "iPhone 16 Pro",
               );
-              if (!phone) throw new Error("The macOS 26 runner has no iPhone 17 Pro on iOS 26.5.");
+              if (!phone) throw new Error("The macOS 15 runner has no iPhone 16 Pro on iOS 18.5.");
               console.log(phone.udid);')
           if ! xcrun simctl boot "$udid"; then
             xcrun simctl bootstatus "$udid" -b
@@ -175,7 +175,9 @@ jobs:
           echo "AGENT_DEVICE_CLI=$agent_device" >> "$GITHUB_ENV"
       - name: Wait for simulator boot
         timeout-minutes: 10
-        run: xcrun simctl bootstatus "$E2E_IOS_DEVICE" -b
+        run: |
+          xcrun simctl bootstatus "$E2E_IOS_DEVICE" -b
+          uptime
       - name: Prepare the iOS automation runner
         # Both attempts retain the full Xcode discovery and runner startup budgets.
         timeout-minutes: 30
@@ -196,6 +198,7 @@ jobs:
           # Let first-launch initialization and post-boot simulator daemons settle before Test 1.
           sleep 15
           xcrun simctl terminate "$E2E_IOS_DEVICE" app.agenteasel.mobile || true
+          uptime
           echo "iOS setup from boot request to test command took $(( $(date +%s) - IOS_SETUP_STARTED ))s." >> "$GITHUB_STEP_SUMMARY"
       - name: Check phone journeys on iOS
         timeout-minutes: 40

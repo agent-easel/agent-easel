@@ -48,12 +48,14 @@ await test("journeys, phone tests, Android, backend and simulator execution reus
   write("apps/mobile/android/app/build.gradle.kts", "android");
   write("apps/mobile/Modules/DeviceAccess/android/build.gradle", "module");
   write("apps/backend/src/server.ts", "backend");
-  write(workflowPath, workflow.replace("runs-on: macos-26", "runs-on: macos-next"));
+  const updated = workflow.replace("runs-on: macos-15", "runs-on: macos-next");
+  write(workflowPath, updated);
 
   // Act
   const after = key();
 
   // Assert
+  assert.notEqual(updated, workflow);
   assert.equal(after, before);
 });
 
