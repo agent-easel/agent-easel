@@ -345,7 +345,8 @@ export function markTitleLaunchSent(
     const time = yield* now;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const rows = yield* sql`UPDATE run_title_generations SET launch_sent_at=${time}
+        const rows =
+          yield* sql`UPDATE run_title_generations SET launch_sent_at=${time},title_naming='full'
             WHERE id=${generation.id} AND state='pending' AND launch_sent_at IS NULL
             AND EXISTS(SELECT 1 FROM t3_connection WHERE singleton=1 AND context_id=${contextId}) RETURNING id`;
         if (rows.length) yield* titleEvent(sql, generation.run_id, "started", time);
@@ -372,7 +373,9 @@ export function bindTitleThread(
   thread: { readonly threadId: string; readonly link: string },
 ) {
   return Effect.map(
-    sql`UPDATE run_title_generations SET thread_id=${thread.threadId},thread_link=${thread.link} WHERE id=${generationId} AND thread_id IS NULL RETURNING id`,
+    sql`UPDATE run_title_generations SET thread_id=${thread.threadId},thread_link=${thread.link},
+      title_acknowledged=CASE WHEN title_naming!='legacy' THEN json_extract(launch_payload_json,'$.title') END
+      WHERE id=${generationId} AND thread_id IS NULL RETURNING id`,
     (rows) => rows.length > 0,
   );
 }

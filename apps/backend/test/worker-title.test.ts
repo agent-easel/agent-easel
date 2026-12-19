@@ -1,7 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import {
   compactSubflowWorkerThreadTitle,
+  compactTitleThreadTitle,
   compactWorkerThreadTitle,
+  titleThreadLaunchTitle,
   workerThreadTitle,
 } from "../src/runner/worker-title.ts";
 
@@ -270,3 +272,24 @@ it("a blank Subflow Block label leaves the marker alone", () => {
   // Assert
   expect(title).toBe("Reviewer · EASEL-7 · #4");
 });
+
+it.for([
+  {
+    number: 7,
+    launch: "AgentEasel title · EASEL-7 · run-uuid",
+    compact: "AgentEasel title · EASEL-7",
+  },
+  { number: null, launch: "AgentEasel title · run-uuid", compact: "AgentEasel title" },
+])(
+  "the title thread's launch and compact titles for a Run numbered $number",
+  ({ number, launch, compact }) => {
+    // Arrange
+    const run = { id: "run-uuid", number };
+
+    // Act
+    const titles = [titleThreadLaunchTitle(run), compactTitleThreadTitle(run)];
+
+    // Assert
+    expect(titles).toStrictEqual([launch, compact]);
+  },
+);

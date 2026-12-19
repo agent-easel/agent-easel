@@ -36,6 +36,7 @@ import { verifiedLaunchedThread } from "./runner/launched-thread.ts";
 import { openOwnedThreads } from "./runner/owned-thread.ts";
 import { recoverOperation } from "./runner/runner-effects.ts";
 import { readWorkerThread } from "./runner/worker-thread.ts";
+import { titleThreadLaunchTitle } from "./runner/worker-title.ts";
 import { fingerprint } from "./fingerprint.ts";
 import { scopedThreadHref } from "./thread-link.ts";
 import type { GitHubAdapter } from "./adapters/github.ts";
@@ -286,7 +287,7 @@ export const makeRunTitles = (
           threadId,
           link: scopedThreadHref(generation.environment_id, threadId),
         });
-        if (bound) changes.runChanged(generation.run_id);
+        if (bound) changes.runChanged(generation.run_id, true);
       });
 
     const titleTarget = (generation: LaunchedTitleGeneration) => ({
@@ -630,7 +631,7 @@ function titleLaunchPayload(
     environmentId: run.project.environmentId,
     projectId: run.project.projectId,
     clientRequestId: `factory-title:${run.id}`,
-    title: `AgentEasel title · ${run.number === null ? "" : `EASEL-${run.number} · `}${run.id}`,
+    title: titleThreadLaunchTitle(run),
     workspaceStrategy: { type: "root" },
     interactionMode: "default",
     modelSelection: {

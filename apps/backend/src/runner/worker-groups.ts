@@ -103,12 +103,23 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
         );
       yield* Effect.forEach(
         members,
-        ({ threadId }) =>
+        ({ threadId, unassigned }) =>
           Effect.gen(function* () {
             const pending = assigning.get(threadId);
             if (pending) yield* Effect.promise(() => pending);
             if (!(yield* supported())) return;
             const current = yield* Effect.tryPromise(() => t3.readGroup(target, threadId));
+            if (unassigned && current === null) {
+              if (!(yield* store.groupWritesAllowed(id))) return;
+              yield* Effect.tryPromise(() => t3.setGroup(target, threadId, { id, name }));
+              yield* store.markWorkerGroupAssigned(id, threadId);
+              return yield* compactWhen(
+                id,
+                target,
+                threadId,
+                readMembership(t3, target, threadId, id),
+              );
+            }
             if (current?.id !== id) return yield* store.leaveWorkerGroup(id, threadId);
             yield* compactWhen(id, target, threadId, Effect.succeed("member"));
             if (current.name === name || !(yield* supported())) return;
@@ -121,8 +132,13 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
   }
   const resumeInterruptedConfirmations = Effect.gen(function* () {
     const unconfirmed = yield* store.unconfirmedWorkerGroups();
-    if (!unconfirmed.length) return true;
+    const unassigned = yield* store.runsWithUnassignedTitleThreads();
+    if (!unconfirmed.length && !unassigned.length) return true;
     if (!(yield* snapshots.fresh()).answered) return false;
+    yield* Effect.forEach(unassigned, ({ runId }) => sync(runId), {
+      concurrency: 4,
+      discard: true,
+    });
     yield* Effect.forEach(
       unconfirmed,
       (member) =>

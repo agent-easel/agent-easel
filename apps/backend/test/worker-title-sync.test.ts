@@ -15,6 +15,7 @@ import {
   resultReported,
   settled,
   titleGenerationLaunched,
+  titleThreadReference,
   workerAtWork,
 } from "./support/scenarios.ts";
 
@@ -73,21 +74,23 @@ it("a manual title chosen before Start launches the worker and does not rename i
   expect(t3.threads.renames).toStrictEqual([]);
 });
 
-it("an applied generated title renames only the compact worker's group and leaves the title thread on its technical label", async (c) => {
+it("an applied generated title renames the Run group of the compact worker and of the compact title thread", async (c) => {
   // Arrange
   const fixture = await prepared(c);
-  fixture.t3.contract.support.threadGroups = true;
+  const { t3 } = fixture;
+  t3.contract.support.threadGroups = true;
   await enableRunTitles(fixture.f);
   const started = await fixture.f.startRun(fixture.input);
   assert(started.ok);
   const launch = await titleGenerationLaunched(fixture.world, started.value.id);
-  const worker = [...fixture.t3.threads.launches.values()].find((entry) =>
+  const worker = [...t3.threads.launches.values()].find((entry) =>
     entry.payload.title.startsWith("EASEL-1 "),
   );
   assert(worker);
+  const members = [worker.reference.threadId, titleThreadReference(t3).threadId];
   await expect
-    .poll(() => fixture.t3.threads.threadTitle(worker.reference.threadId))
-    .toBe("Entry worker · EASEL-1");
+    .poll(() => members.map((id) => t3.threads.threadTitle(id)))
+    .toEqual(["Entry worker · EASEL-1", "AgentEasel title · EASEL-1"]);
 
   // Act
   const applied = await fixture.f.runtime.title({
@@ -99,12 +102,12 @@ it("an applied generated title renames only the compact worker's group and leave
 
   // Assert
   expect(applied.code).toBe("TITLE_APPLIED");
-  expect([...fixture.t3.threads.groups.keys()]).toEqual([worker.reference.threadId]);
   await expect
-    .poll(() => fixture.t3.threads.groups.get(worker.reference.threadId)?.name)
-    .toBe("EASEL-1 · Search ranking");
+    .poll(() => members.map((id) => t3.threads.groups.get(id)))
+    .toEqual(members.map(() => ({ id: started.value.id, name: "EASEL-1 · Search ranking" })));
   await fixture.f.awaitWorkerTitles();
-  expect(fixture.t3.threads.renames.map((rename) => rename.title)).toEqual([
+  expect(t3.threads.renames.map((rename) => rename.title).sort()).toEqual([
+    "AgentEasel title · EASEL-1",
     "Entry worker · EASEL-1",
   ]);
   expect(launch.title).toBe(`AgentEasel title · EASEL-1 · ${started.value.id}`);

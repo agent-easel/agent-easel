@@ -106,6 +106,17 @@ export function compactWorkerThreadTitle(
   return [capturedLabel(blocks, blockId), runNumber(run.number)].filter(Boolean).join(separator);
 }
 
+export function titleThreadLaunchTitle(run: {
+  readonly id: string;
+  readonly number: number | null;
+}): string {
+  return ["AgentEasel title", runNumber(run.number), run.id].filter(Boolean).join(separator);
+}
+
+export function compactTitleThreadTitle(run: { readonly number: number | null }): string {
+  return ["AgentEasel title", runNumber(run.number)].filter(Boolean).join(separator);
+}
+
 export function compactSubflowWorkerThreadTitle(
   run: { readonly number: number | null },
   blocks: readonly TitleBlock[],

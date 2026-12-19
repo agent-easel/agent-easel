@@ -959,7 +959,8 @@ it("keeps compact Worker titles of nested Subflows unique across the Run", async
   );
 
   // Assert
-  const titles = () => subflowWorkers(run).map((block) => t3.threads.threadTitle(block.threadId!));
+  const titles = () =>
+    subflowWorkers(run).map((block) => t3.threads.threadTitle(block.threadId!) ?? "");
   await expect
     .poll(() => titles().sort((a, b) => a.localeCompare(b)))
     .toEqual(["Prep · EASEL-1 · Inner 0 #1", "Reviewer · EASEL-1 · Inner 0 #2"]);
@@ -1032,4 +1033,52 @@ it("a Subflow Worker the user moved out of its Run group keeps its title and loc
   expect(t3.threads.renames).toEqual([]);
   expect(t3.threads.groups.get(worker.threadId)).toEqual({ id: "personal", name: "Mine" });
   expect(writes).toHaveLength(1);
+});
+
+it("compacts a Worker whose compact rename was never sent once grouping returns after it disappeared", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const assign = heldAssignment(t3.threads);
+  const reads = countedGroupReads(t3.threads);
+  const worker = await workerAtWork(world, input);
+  const { release } = await heldWorkerRename(world, worker.runId, "Full rename");
+  assign();
+  await expect.poll(reads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Flat list"));
+  t3.contract.support.threadGroups = true;
+  assertOk(await f.recheckConnection());
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Grouped again" }));
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+});
+
+it("leaves a compact Subflow Worker title alone when grouping disappears and the Run is renamed", async (c) => {
+  // Arrange
+  const fixture = await placedReviewer(c, true);
+  const { f, t3 } = fixture;
+  const worker = await launchedReviewer(fixture);
+  const compact = "Reviewer · EASEL-1 · Inner 0 #1";
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compact);
+  await f.awaitWorkerTitles();
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(compact);
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compact]);
 });

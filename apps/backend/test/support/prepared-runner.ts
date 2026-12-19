@@ -108,6 +108,11 @@ export async function prepared(
       await result.f.close();
       await reopen();
     },
+    async reopenWithDatabase(change: (databasePath: string) => void) {
+      await result.f.close();
+      change(h.databasePath);
+      await reopen();
+    },
   };
   async function reopen() {
     const reopened = await h.open(options);

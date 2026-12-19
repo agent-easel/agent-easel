@@ -12,7 +12,7 @@ import type { ContractSnapshots } from "../connection.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 import type { T3Threads } from "../t3/threads.ts";
 import { sameT3Environment } from "../t3/connection.ts";
-import type { RunStore } from "./run-store/run-store.ts";
+import type { RunStore, TitleKind } from "./run-store/run-store.ts";
 
 function canRename(snapshot: T3ContractSnapshot, contextId: string) {
   return snapshot.answered && snapshot.contextId === contextId && snapshot.support.rename.supported;
@@ -25,11 +25,11 @@ function syncWorkerTitle(
   t3: T3Threads,
   snapshots: ContractSnapshots,
   runId: string,
-  bindingId: string,
+  record: { readonly id: string; readonly kind: TitleKind },
   capability: RenameCapability,
 ) {
   return Effect.gen(function* () {
-    const claimed = yield* store.claimWorkerTitleSync(runId, bindingId, capability.contextId);
+    const claimed = yield* store.claimWorkerTitleSync(runId, record, capability.contextId);
     if (!claimed) return false;
     if (claimed.compact || claimed.groupAssigned) {
       const latest = yield* snapshots.latest();
@@ -90,7 +90,10 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
   changes: LiveChanges,
 ) {
   const dirty = new Set<string>();
-  const pending = new Map<string, { capability: RenameCapability; bindings: Set<string> }>();
+  const pending = new Map<
+    string,
+    { capability: RenameCapability; bindings: Map<string, TitleKind> }
+  >();
   const active = new Map<string, string>();
   const slots = (id: string) =>
     Math.min(4 - [...active.values()].filter((runId) => runId === id).length, 8 - active.size);
@@ -167,7 +170,7 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
                     contextId: snapshot.contextId,
                     includeEnvironmentId: snapshot.support.rename.includeEnvironmentId,
                   },
-                  bindings: new Set(due.map((item) => item.id)),
+                  bindings: new Map(due.map((item) => [item.id, item.kind])),
                 });
               }),
               warn,
@@ -177,18 +180,18 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
           const work = pending.get(id);
           if (!work) continue;
           const batch = [...work.bindings]
-            .filter((binding) => !active.has(binding))
+            .filter(([record]) => !active.has(record))
             .slice(0, slots(id));
-          for (const binding of batch) {
-            work.bindings.delete(binding);
-            active.set(binding, id);
+          for (const [record, kind] of batch) {
+            work.bindings.delete(record);
+            active.set(record, id);
             yield* recoverOperation(
-              syncWorkerTitle(store, t3, snapshots, id, binding, work.capability),
+              syncWorkerTitle(store, t3, snapshots, id, { id: record, kind }, work.capability),
               () => warn().pipe(Effect.as(false)),
             ).pipe(
               Effect.onExit((exit) =>
                 Effect.sync(() => {
-                  active.delete(binding);
+                  active.delete(record);
                   if (exit._tag === "Success" && exit.value) queue(id);
                   else wake.openUnsafe();
                 }),
