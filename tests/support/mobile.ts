@@ -94,12 +94,15 @@ export const openRunRow = async (
 export const detailSegment = (platform: string, screen: Screen, name: string) =>
   screen.getByRole(platform === "ios" ? "tab" : "radio", { name });
 
-export const backFromDetail = async (screen: Screen) => {
-  const control = screen
+export const phoneBackButton = (screen: Screen, destination: "Run" | "Runs") =>
+  screen
     .getByTestId("BackButton")
     .or(screen.getByRole("button", { name: "Back" }))
+    .or(screen.getByRole("navigation").getByRole("button", { name: destination, exact: true }))
     .first();
-  await control.tap();
+
+export const backFromDetail = async (screen: Screen) => {
+  await phoneBackButton(screen, "Run").tap();
   await expect(detailProgressSegment(screen)).toBeVisible({ timeout: 30_000 });
 };
 
@@ -136,14 +139,34 @@ export const openNewRunSheet = async (platform: string, screen: Screen) => {
   await expect(screen.getByText("FLOW")).toBeVisible({ timeout: 15_000 });
 };
 
+export const selectIosPhoto = async (screen: Screen) => {
+  const photo = screen.getByRole("image", { name: /^Photo, / }).first();
+  const sheet = screen.getByText("New Run", { exact: true }).first();
+  await photo.tap();
+  try {
+    await sheet.waitFor({ timeout: 10_000 });
+  } catch (error) {
+    if (
+      !(error instanceof Error && "code" in error && error.code === "LOCATOR_NOT_FOUND") ||
+      !(await screen.getByTestId("Photos").isVisible()) ||
+      !(await photo.isVisible())
+    ) {
+      throw error;
+    }
+    await photo.tap();
+    await sheet.waitFor({ timeout: 30_000 });
+  }
+};
+
 export const addPhotoToNewRunSheet = async (platform: string, screen: Screen) => {
   await (await revealPhoneText(screen, /^Add image/)).tap();
-  const photo =
-    platform === "ios"
-      ? screen.getByRole("image", { name: /^Photo, / }).first()
-      : screen.getByText(/Photo taken on/).first();
-  await photo.tap();
-  if (platform === "android") {
+  if (platform === "ios") {
+    await selectIosPhoto(screen);
+  } else {
+    await screen
+      .getByText(/Photo taken on/)
+      .first()
+      .tap();
     const done = screen.getByRole("button", { name: "Done" }).or(screen.getByText("Done")).first();
     await done
       .or(screen.getByText("New Run", { exact: true }))

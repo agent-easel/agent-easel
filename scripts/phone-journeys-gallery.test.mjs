@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
 import { pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
 
@@ -85,14 +86,15 @@ function runIosStep(xcrun, name, env) {
 const runGalleryStepAndReadExportedEnv = (xcrun) =>
   runIosStep(xcrun, "Put the New Run photo in the iOS gallery", { E2E_IOS_DEVICE: SIMULATOR });
 
-await test("the iOS job boots and exports the iPhone 16 Pro on iOS 18.5 even when newer runtimes are installed", (t) => {
+await test("the iOS job boots and exports the iPhone 17 Pro on iOS 26.2 among multiple runtimes", (t) => {
   // Arrange
   const xcrun = recordingXcrunOnPath(t);
   const devices = {
-    "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [{ name: "iPhone 16 Pro", udid: "NEWER" }],
-    "com.apple.CoreSimulator.SimRuntime.iOS-18-5": [
-      { name: "iPhone 16", udid: "OTHER" },
-      { name: "iPhone 16 Pro", udid: SIMULATOR },
+    "com.apple.CoreSimulator.SimRuntime.iOS-18-5": [{ name: "iPhone 16 Pro", udid: "DEFAULT" }],
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [{ name: "iPhone 17 Pro", udid: "NEWER" }],
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [
+      { name: "iPhone 17", udid: "OTHER" },
+      { name: "iPhone 17 Pro", udid: SIMULATOR },
     ],
   };
 
@@ -164,6 +166,8 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
 
   assert.equal(runJob.needs, "ios-build");
   assert.equal(runJob["runs-on"], "macos-15");
+  assert.equal(runJob.env.DEVELOPER_DIR, "/Applications/Xcode_26.3.app/Contents/Developer");
+  assert.equal(buildJob.env?.DEVELOPER_DIR, undefined);
   assert.ok(downloadStep, "the ios job downloads the simulator app");
   assert.equal(downloadStep.with?.["artifact-ids"], "${{ needs.ios-build.outputs.artifact-id }}");
   assert.equal(downloadStep.with?.name, undefined);
@@ -228,6 +232,65 @@ function fakeLocator(visible) {
     isVisible: async () => visible,
   };
   return locator;
+}
+
+function photoPicker({ opensAfter, picker = true, photo = true, code = "LOCATOR_NOT_FOUND" }) {
+  let taps = 0;
+  const thumbnail = fakeLocator(photo);
+  thumbnail.tap = async () => {
+    taps += 1;
+  };
+  const sheet = fakeLocator(false);
+  sheet.waitFor = async () => {
+    if (taps < opensAfter) throw Object.assign(new Error("Cannot see New Run"), { code });
+  };
+  return {
+    taps: () => taps,
+    screen: {
+      getByRole: () => thumbnail,
+      getByTestId: (id) => fakeLocator(id === "Photos" && picker),
+      getByText: (text) => {
+        assert.equal(text, "New Run");
+        return sheet;
+      },
+    },
+  };
+}
+
+for (const opensAfter of [1, 2]) {
+  await test(`iOS stops selecting the photo once New Run returns after ${opensAfter} tap(s)`, async () => {
+    // Arrange
+    const { screen, taps } = photoPicker({ opensAfter });
+
+    // Act
+    await selectIosPhoto(screen);
+
+    // Assert
+    assert.equal(taps(), opensAfter);
+  });
+}
+
+for (const { scenario, state, expectedTaps } of [
+  { scenario: "the picker never closes", state: {}, expectedTaps: 2 },
+  {
+    scenario: "the picker closed without returning to New Run",
+    state: { picker: false },
+    expectedTaps: 1,
+  },
+  { scenario: "the photo disappeared", state: { photo: false }, expectedTaps: 1 },
+  { scenario: "the automation engine failed", state: { code: "ENGINE_FAILURE" }, expectedTaps: 1 },
+]) {
+  await test(`iOS photo selection fails when ${scenario}`, async () => {
+    // Arrange
+    const { screen, taps } = photoPicker({ opensAfter: 3, ...state });
+
+    // Act
+    const result = selectIosPhoto(screen);
+
+    // Assert
+    await assert.rejects(result, { code: state.code ?? "LOCATOR_NOT_FOUND" });
+    assert.equal(taps(), expectedTaps);
+  });
 }
 
 async function startFakePhoneHost(t) {

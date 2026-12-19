@@ -4,6 +4,7 @@ import type { Device } from "@e2e-dev/mobile";
 import {
   detailSegment,
   openRunRow,
+  phoneBackButton,
   phoneOnly,
   phoneTab,
   revealPhoneText,
@@ -21,12 +22,7 @@ const journey = { ...phoneOnly, timeout: 420_000 };
 const bannerTitle = (screen: Screen) => screen.getByText("Server unreachable").first();
 
 const backToList = async (device: Device, platform: string, screen: Screen) => {
-  if (platform === "ios")
-    await screen
-      .getByTestId("BackButton")
-      .or(screen.getByRole("button", { name: "Back" }))
-      .first()
-      .tap();
+  if (platform === "ios") await phoneBackButton(screen, "Runs").tap();
   else await device.back();
   await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
 };
