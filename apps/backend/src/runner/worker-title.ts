@@ -105,3 +105,16 @@ export function compactWorkerThreadTitle(
 ): string {
   return [capturedLabel(blocks, blockId), runNumber(run.number)].filter(Boolean).join(separator);
 }
+
+export function compactSubflowWorkerThreadTitle(
+  run: { readonly number: number | null },
+  blocks: readonly TitleBlock[],
+  blockId: string,
+  placement: { readonly name: string; readonly ordinal: number },
+): string {
+  const label = clip(singleLine(placement.name), blockLabelLimit);
+  const marker = [label, `#${placement.ordinal}`].filter(Boolean).join(" ");
+  return [capturedLabel(blocks, blockId), runNumber(run.number), marker]
+    .filter(Boolean)
+    .join(separator);
+}

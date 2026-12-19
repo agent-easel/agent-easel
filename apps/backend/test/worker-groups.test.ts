@@ -4,9 +4,14 @@ import * as TestClock from "effect/testing/TestClock";
 import { assertOk } from "./support/domain-setup.ts";
 import { prepared, preparedService } from "./support/prepared-runner.ts";
 import {
+  agentBlock,
   allTurnsEnd,
+  blockExit,
+  connection,
+  flowInput,
   handoffFlow,
   heldWorkerRename,
+  launchedWorkers,
   resultReleasedToSecondWorker,
   collidingEntryFlow,
   loopConditionFlow,
@@ -15,8 +20,9 @@ import {
   resultReleasedToSameWorker,
   settled,
   workerAtWork,
+  workerHandle,
 } from "./support/scenarios.ts";
-import { placingGraph, reviewPanelGraph, savedFlow, toEnding } from "./support/subflow.ts";
+import { ending, placingGraph, reviewPanelGraph, savedFlow, toEnding } from "./support/subflow.ts";
 
 it("groups parallel Subflow Workers by Run even when simultaneous Runs share a title", async (c) => {
   // Arrange
@@ -728,4 +734,187 @@ it("a Run renamed back before its full title is sent goes straight to the compac
   await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
   await f.awaitWorkerTitles();
   expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+});
+
+const skippableReviewer = (agentId: string) => ({
+  flowInput: flowInput("reviewer"),
+  blocks: [
+    agentBlock(
+      "reviewer",
+      "Reviewer",
+      agentId,
+      { x: 200, y: 0 },
+      [],
+      [blockExit("skip", "Skip", "Finish without a return")],
+    ),
+  ],
+  connections: [toEnding("reviewer", "done", "done")],
+  finish: { position: { x: 400, y: 0 }, endings: [ending("done", "Done")] },
+});
+
+const subflowWorkers = (run: {
+  blocks: readonly { invocationId?: string | null; threadId?: string | null; blockId: string }[];
+}) => run.blocks.filter((block) => block.invocationId && block.threadId);
+
+it("numbers two invocations of one Subflow placement in their compact Worker titles", async (c) => {
+  // Arrange
+  const { f, t3, world, input, agent } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const child = await savedFlow(f, { name: "Review", graph: skippableReviewer(agent.id) });
+  const graph = placingGraph(child.id);
+  const parent = await savedFlow(f, {
+    name: "Serial",
+    graph: {
+      ...graph,
+      flowInput: flowInput("first", "second"),
+      blocks: [
+        agentBlock("first", "First", agent.id),
+        agentBlock("second", "Second", agent.id),
+        ...graph.blocks,
+      ],
+      connections: [
+        connection("first", "done", "inner-0"),
+        connection("second", "done", "inner-0"),
+        toEnding("inner-0", "done", "done"),
+      ],
+    },
+  });
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const {
+    workers: [first, second],
+  } = await launchedWorkers(world, started.id);
+  await resultReported(world, first!, { message: "One" });
+  const active = await observeFor(
+    "first invocation worker",
+    world,
+    started.id,
+    (run) => subflowWorkers(run).length === 1,
+  );
+  const firstReviewer = workerHandle(world, active, subflowWorkers(active)[0]!.blockId);
+  await world.t3.threads.recordLaunchedThread(firstReviewer.threadId);
+  await resultReported(world, second!, { message: "Two" });
+
+  // Act
+  await resultReported(world, firstReviewer, { exit: "Skip" });
+  const next = await observeFor(
+    "second invocation worker",
+    world,
+    started.id,
+    (run) =>
+      run.subflows?.[0]?.defaultInvocation?.number === 2 &&
+      subflowWorkers(run).some((block) => block.threadId !== firstReviewer.threadId),
+  );
+
+  // Assert
+  const secondReviewer = subflowWorkers(next).find(
+    (block) => block.threadId !== firstReviewer.threadId,
+  )!;
+  await expect
+    .poll(() => t3.threads.threadTitle(firstReviewer.threadId))
+    .toBe("Reviewer · EASEL-1 · Inner 0 #1");
+  await expect
+    .poll(() => t3.threads.threadTitle(secondReviewer.threadId!))
+    .toBe("Reviewer · EASEL-1 · Inner 0 #2");
+});
+
+it("keeps compact Worker titles of nested Subflows unique across the Run", async (c) => {
+  // Arrange
+  const { f, t3, world, input, agent } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const leaf = await savedFlow(f, { name: "Leaf", graph: skippableReviewer(agent.id) });
+  const middle = placingGraph(leaf.id);
+  const outer = await savedFlow(f, {
+    name: "Outer",
+    graph: {
+      ...middle,
+      flowInput: flowInput("prep", "inner-0"),
+      blocks: [agentBlock("prep", "Prep", agent.id), ...middle.blocks],
+      connections: [toEnding("prep", "done", "done"), toEnding("inner-0", "done", "done")],
+    },
+  });
+  const parent = await savedFlow(f, { name: "Nested", graph: placingGraph(outer.id) });
+
+  // Act
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const run = await observeFor(
+    "nested workers",
+    world,
+    started.id,
+    (detail) => subflowWorkers(detail).length === 2,
+  );
+
+  // Assert
+  const titles = () => subflowWorkers(run).map((block) => t3.threads.threadTitle(block.threadId!));
+  await expect
+    .poll(() => titles().sort((a, b) => a.localeCompare(b)))
+    .toEqual(["Prep · EASEL-1 · Inner 0 #1", "Reviewer · EASEL-1 · Inner 0 #2"]);
+});
+
+async function placedReviewer(c: TestContext, grouped: boolean) {
+  const fixture = await prepared(c);
+  fixture.t3.contract.support.threadGroups = grouped;
+  const child = await savedFlow(fixture.f, {
+    name: "Review",
+    graph: skippableReviewer(fixture.agent.id),
+  });
+  const parent = await savedFlow(fixture.f, { name: "Placed", graph: placingGraph(child.id) });
+  return { ...fixture, parent };
+}
+
+async function launchedReviewer({
+  f,
+  world,
+  input,
+  parent,
+  t3,
+}: Awaited<ReturnType<typeof placedReviewer>>) {
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const run = await observeFor(
+    "placed Worker",
+    world,
+    started.id,
+    (detail) => subflowWorkers(detail).length === 1,
+  );
+  const threadId = subflowWorkers(run)[0]!.threadId!;
+  await f.awaitWorkerTitles();
+  return { runId: started.id, threadId, launchTitle: t3.threads.threadTitle(threadId) };
+}
+
+it("an ungrouped Subflow Worker keeps its launch title and ignores Run renames", async (c) => {
+  // Arrange
+  const fixture = await placedReviewer(c, false);
+  const { f, t3 } = fixture;
+  const worker = await launchedReviewer(fixture);
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Renamed" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(worker.launchTitle).toMatch(/^EASEL-1 Reviewer · Improve search · [0-9a-f-]{36}$/u);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(worker.launchTitle);
+  expect(t3.threads.renames).toEqual([]);
+});
+
+it("a Subflow Worker the user moved out of its Run group keeps its title and location", async (c) => {
+  // Arrange
+  const fixture = await placedReviewer(c, true);
+  const { f, t3 } = fixture;
+  const read = t3.threads.readGroup.bind(t3.threads);
+  t3.threads.readGroup = async (target, id) => {
+    t3.threads.groups.set(id, { id: "personal", name: "Mine" });
+    return read(target, id);
+  };
+  const writes = recordedGroupWrites(t3.threads);
+  const worker = await launchedReviewer(fixture);
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Renamed" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(worker.launchTitle);
+  expect(t3.threads.renames).toEqual([]);
+  expect(t3.threads.groups.get(worker.threadId)).toEqual({ id: "personal", name: "Mine" });
+  expect(writes).toHaveLength(1);
 });

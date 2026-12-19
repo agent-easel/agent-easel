@@ -1,5 +1,9 @@
 import { expect, it } from "@effect/vitest";
-import { compactWorkerThreadTitle, workerThreadTitle } from "../src/runner/worker-title.ts";
+import {
+  compactSubflowWorkerThreadTitle,
+  compactWorkerThreadTitle,
+  workerThreadTitle,
+} from "../src/runner/worker-title.ts";
 
 const run = { number: 42, title: "Ship search" };
 
@@ -193,4 +197,76 @@ it("a numberless compact title is the label alone", () => {
 
   // Assert
   expect(title).toBe("Reviewer");
+});
+
+it("a Subflow Worker compact title names the Block, the Run and the numbered Subflow Block", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: 195 }, blocks, "reviewer", {
+    name: "Check",
+    ordinal: 2,
+  });
+
+  // Assert
+  expect(title).toBe("Reviewer · EASEL-195 · Check #2");
+});
+
+it("a numberless Run's Subflow Worker title drops the Run number", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: null }, blocks, "reviewer", {
+    name: "Check",
+    ordinal: 12,
+  });
+
+  // Assert
+  expect(title).toBe("Reviewer · Check #12");
+});
+
+it("a Subflow Block label is one line and clipped to 24 characters without splitting a grapheme", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+  const placement = { name: "  Deep\n review " + "e\u0301".repeat(30), ordinal: 3 };
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: 7 }, blocks, "reviewer", placement);
+
+  // Assert
+  expect(title).toBe(`Reviewer · EASEL-7 · Deep review ${"e\u0301".repeat(5)}… #3`);
+  expect(Array.from(title.split(" · ")[2]!.replace(/ #3$/u, ""))).toHaveLength(23);
+});
+
+it("Subflow Worker titles keep Block label collision ordinals within the Subflow's own Blocks", () => {
+  // Arrange
+  const blocks = [agent("first", "Review"), agent("second", "Review")];
+  const placement = { name: "Check", ordinal: 1 };
+
+  // Act
+  const titles = blocks.map(({ id }) =>
+    compactSubflowWorkerThreadTitle(run, blocks, id, placement),
+  );
+
+  // Assert
+  expect(titles).toStrictEqual([
+    "Review (1) · EASEL-42 · Check #1",
+    "Review (2) · EASEL-42 · Check #1",
+  ]);
+});
+
+it("a blank Subflow Block label leaves the marker alone", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: 7 }, blocks, "reviewer", {
+    name: " \u2003",
+    ordinal: 4,
+  });
+
+  // Assert
+  expect(title).toBe("Reviewer · EASEL-7 · #4");
 });

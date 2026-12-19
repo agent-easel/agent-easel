@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: worker_compact_title_state
+-- Newest applied migration: subflow_display_ordinal
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -1469,11 +1469,14 @@ CREATE TABLE subflow_invocations (
   entry_input INTEGER NOT NULL CHECK (entry_input IN (0, 1)),
   state TEXT NOT NULL CHECK (state IN ('queued', 'active', 'stopping', 'returned', 'nothing-returned', 'cancelled')),
   arrived_at TEXT NOT NULL,
-  completed_at TEXT, stop_attempt INTEGER NOT NULL DEFAULT 1,
+  completed_at TEXT, stop_attempt INTEGER NOT NULL DEFAULT 1, display_ordinal INTEGER CHECK (display_ordinal IS NULL OR display_ordinal >= 1),
   FOREIGN KEY (run_id, placement_block_id) REFERENCES run_blocks(run_id, block_id),
   FOREIGN KEY (run_id, flow_id) REFERENCES run_subflow_revisions(run_id, flow_id),
   UNIQUE (run_id, placement_block_id, number)
 );
+
+CREATE UNIQUE INDEX subflow_invocations_display_ordinal ON subflow_invocations(run_id, display_ordinal)
+;
 
 CREATE INDEX subflow_invocations_run_state ON subflow_invocations(run_id, state)
 ;

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { now } from "../../time.ts";
 import {
+  compactSubflowWorkerThreadTitle,
   compactWorkerThreadTitle,
   workerThreadTitle,
   workerTitleRequestId,
@@ -112,11 +113,30 @@ function queueBinding(
   });
 }
 
+type SubflowTitleContext = {
+  readonly blocks: TitleBlocks;
+  readonly templateBlockId: string;
+  readonly name: string;
+  readonly ordinal: number;
+};
+
 type TitleSubject = {
   readonly run: TitleRun;
   readonly blocks: TitleBlocks;
   readonly binding: TitleBinding;
+  readonly subflow?: SubflowTitleContext | undefined;
 };
+
+function compactTitleOf({ run, blocks, binding, subflow }: TitleSubject) {
+  return subflow
+    ? compactSubflowWorkerThreadTitle(run, subflow.blocks, subflow.templateBlockId, subflow)
+    : compactWorkerThreadTitle(run, blocks, binding.block_id);
+}
+
+function compactEligible({ blocks, binding, subflow }: TitleSubject) {
+  if (!subflow) return rootAgent(blocks, binding.block_id);
+  return rootAgent(subflow.blocks, subflow.templateBlockId);
+}
 
 function targetFullTitleBeforeCompact(
   sql: SqlClient.SqlClient,
@@ -127,8 +147,9 @@ function targetFullTitleBeforeCompact(
   return targetTitleUnderNewRevision(sql, binding, state, title, { compactFollows: true });
 }
 
-function targetCompactTitle(sql: SqlClient.SqlClient, { run, blocks, binding }: TitleSubject) {
-  const compact = compactWorkerThreadTitle(run, blocks, binding.block_id);
+function targetCompactTitle(sql: SqlClient.SqlClient, subject: TitleSubject) {
+  const { binding } = subject;
+  const compact = compactTitleOf(subject);
   if (
     binding.title_sync_state === null &&
     binding.title_disposition === null &&
@@ -274,7 +295,37 @@ function titleSubject(
     const [binding] = yield* bindingWhere;
     if (!binding) return undefined;
     const flow = yield* readFlowRevision(sql, run.flow_revision_id);
-    return { run, binding, blocks: flow.graph.blocks };
+    const blocks = flow.graph.blocks;
+    if (blocks.some((block) => block.id === binding.block_id)) return { run, binding, blocks };
+    return { run, binding, blocks, subflow: yield* subflowTitleContext(sql, runId, binding) };
+  });
+}
+
+function subflowTitleContext(
+  sql: SqlClient.SqlClient,
+  runId: string,
+  binding: Pick<TitleBinding, "block_id">,
+): Effect.Effect<SubflowTitleContext | undefined, unknown> {
+  return Effect.gen(function* () {
+    const [placed] = yield* sql<{
+      template_block_id: string;
+      flow_revision_id: string;
+      name: string;
+      display_ordinal: number;
+    }>`SELECT b.template_block_id,c.flow_revision_id,p.name,i.display_ordinal
+      FROM run_blocks b JOIN subflow_invocations i ON i.id=b.invocation_id
+      JOIN run_subflow_revisions c ON c.run_id=i.run_id AND c.flow_id=i.flow_id
+      JOIN run_blocks p ON p.run_id=i.run_id AND p.block_id=i.placement_block_id
+      WHERE b.run_id=${runId} AND b.block_id=${binding.block_id}
+        AND b.template_block_id IS NOT NULL AND i.display_ordinal IS NOT NULL`;
+    if (!placed) return undefined;
+    const flow = yield* readFlowRevision(sql, placed.flow_revision_id);
+    return {
+      blocks: flow.graph.blocks,
+      templateBlockId: placed.template_block_id,
+      name: placed.name,
+      ordinal: placed.display_ordinal,
+    };
   });
 }
 
@@ -296,8 +347,7 @@ function compactCandidate(sql: SqlClient.SqlClient, runId: string, threadId: str
         AND title_sync_state IS NOT 'retired'`,
       runId,
     ),
-    (subject) =>
-      subject && rootAgent(subject.blocks, subject.binding.block_id) ? subject : undefined,
+    (subject) => (subject && compactEligible(subject) ? subject : undefined),
   );
 }
 
