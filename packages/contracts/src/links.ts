@@ -1,11 +1,20 @@
 import { SUBFLOW_EXPANDED_BLOCKS_LIMIT } from "./flow.ts";
 
-export interface DefinitionLinkTarget {
-  readonly kind: "flow" | "agent" | "run";
+interface LinkIdentity {
   readonly id: string;
   readonly serverId: string;
   readonly projectId: string | null;
 }
+
+export type DefinitionLinkTarget = LinkIdentity &
+  (
+    | { readonly kind: "flow" | "agent" | "run" }
+    | {
+        readonly kind: "run-block";
+        readonly blockId: string;
+        readonly invocationId: string | null;
+      }
+  );
 
 export interface DefinitionLink {
   readonly url: string;
@@ -58,9 +67,20 @@ export function definitionLink(
     serverId: target.serverId,
     projectId: target.projectId ?? "",
   });
+  if (target.kind === "run-block") {
+    query.set("blockId", target.blockId);
+    query.set("invocationId", target.invocationId ?? "");
+  }
   const scope =
     target.projectId === null ? "Global" : `Project ${projectTitle ?? target.projectId}`;
-  const kind = target.kind === "flow" ? "Flow" : target.kind === "run" ? "Run" : "Agent";
+  const kind =
+    target.kind === "flow"
+      ? "Flow"
+      : target.kind === "run"
+        ? "Run"
+        : target.kind === "run-block"
+          ? "Run Block"
+          : "Agent";
   return {
     target,
     label: `${name} · ${kind} · ${scope}`,
@@ -80,28 +100,55 @@ function navigationUrl(value: string): URL | null {
   return url;
 }
 
+function runBlockTarget(
+  identity: LinkIdentity,
+  query: URLSearchParams,
+): DefinitionLinkTarget | null {
+  const blockId = query.get("blockId");
+  const invocationId = query.get("invocationId");
+  if (!validIdentity(blockId) || blockId === "new") return null;
+  if (invocationId !== "" && !validIdentity(invocationId)) return null;
+  if (invocationId === "new") return null;
+  return {
+    ...identity,
+    kind: "run-block",
+    blockId,
+    invocationId: invocationId === "" ? null : invocationId,
+  };
+}
+
+function targetQuery(kind: string, query: URLSearchParams): Omit<LinkIdentity, "id"> | null {
+  const keys = [...query.keys()];
+  const required =
+    kind === "run-block"
+      ? ["serverId", "projectId", "blockId", "invocationId"]
+      : ["serverId", "projectId"];
+  if (keys.length !== required.length || required.some((key) => !keys.includes(key))) return null;
+  const serverId = query.get("serverId");
+  const projectId = query.get("projectId");
+  if (!validIdentity(serverId) || (projectId !== "" && !validIdentity(projectId))) return null;
+  if ((kind === "run" || kind === "run-block") && projectId === "") return null;
+  return { serverId, projectId: projectId === "" ? null : projectId };
+}
+
 function definitionTarget(url: URL): DefinitionLinkTarget | null {
   const parts = url.pathname.split("/");
   const [, version, kind, encodedId] = parts;
   if (
     parts.length !== 4 ||
     version !== "v1" ||
-    (kind !== "flow" && kind !== "agent" && kind !== "run")
+    (kind !== "flow" && kind !== "agent" && kind !== "run" && kind !== "run-block")
   )
     return null;
   const id = decodeURIComponent(encodedId!);
   if (!validIdentity(id) || id === "new") return null;
-  const keys = [...url.searchParams.keys()];
-  if (keys.length !== 2 || !keys.includes("serverId") || !keys.includes("projectId")) return null;
-  const serverId = url.searchParams.get("serverId");
-  const projectId = url.searchParams.get("projectId");
-  if (!validIdentity(serverId) || (projectId !== "" && !validIdentity(projectId))) return null;
-  if (kind === "run" && projectId === "") return null;
-  return { kind, id, serverId, projectId: projectId === "" ? null : projectId };
+  const context = targetQuery(kind, url.searchParams);
+  if (!context) return null;
+  const identity = { ...context, id };
+  return kind === "run-block" ? runBlockTarget(identity, url.searchParams) : { ...identity, kind };
 }
 
 function flowBlockTarget(url: URL): FlowBlockLinkTarget | null {
-  decodeURIComponent(url.search.slice(1).replaceAll("+", " "));
   const parts = url.pathname.split("/");
   if (parts.length !== 4 || parts[1] !== "v1" || parts[2] !== "flow-block") return null;
   const id = decodeURIComponent(parts[3]!);
@@ -153,6 +200,7 @@ export function parseDefinitionLink(
     const url = navigationUrl(value);
     if (!url || !url.hash.startsWith("#v1/") || url.hash.slice(1).includes("#")) return null;
     const fragment = new URL(`/${url.hash.slice(1)}`, "https://navigation.invalid");
+    decodeURIComponent(fragment.search.slice(1).replaceAll("+", " "));
     return definitionTarget(fragment) ?? flowBlockTarget(fragment);
   } catch {
     return null;

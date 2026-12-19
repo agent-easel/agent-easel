@@ -30,6 +30,7 @@ it("normal MCP Run lookup and worker reads return the same stable EASEL link wit
   const byId = await call("factory_read_run", { run: run.id });
   const listed = await call("factory_list_runs", {});
   const worker = await call("factory_get_run", { blockId: workerRun.blockId });
+  const block = await call("factory_get_block", { blockId: workerRun.blockId });
   // Assert
   expect(read.run.link).toMatchObject({
     label: `EASEL-${run.number} · Same title · Run · Project ${fixture.project.title}`,
@@ -45,6 +46,17 @@ it("normal MCP Run lookup and worker reads return the same stable EASEL link wit
     read.run.link.url,
   );
   expect(worker.link).toEqual(read.run.link);
+  expect(block.link).toMatchObject({
+    label: expect.stringContaining(`EASEL-${run.number}`),
+    target: {
+      kind: "run-block",
+      id: run.id,
+      blockId: run.blocks[0]!.blockId,
+      invocationId: null,
+      projectId: fixture.project.id,
+    },
+  });
+  expect(parseDefinitionLink(block.link.url)).toEqual(block.link.target);
   expect(await fixture.f.getRun(run.id)).toEqual(before);
   assert((await fixture.f.renameRun(run.id, { title: "Renamed execution" })).ok);
   assert((await fixture.f.archiveRun(run.id)).ok);
@@ -71,6 +83,10 @@ it("failed Run references never receive a navigation link and tool discovery exp
     name: "factory_read_run",
     arguments: { run: "missing" },
   });
+  const missingBlock = await client.callTool({
+    name: "factory_get_block",
+    arguments: { blockId: "missing" },
+  });
   const mismatch = await client.callTool({
     name: "factory_get_run",
     arguments: { blockId: worker.blockId, run: other.id },
@@ -79,16 +95,21 @@ it("failed Run references never receive a navigation link and tool discovery exp
   // Assert
   expect(missing.isError).toBe(true);
   expect(toolReply(missing).link).toBeUndefined();
+  expect(missingBlock.isError).toBe(true);
+  expect(toolReply(missingBlock).link).toBeUndefined();
   expect(mismatch.isError).toBe(true);
   expect(toolReply(mismatch).code).toBe("RUN_REFERENCE_MISMATCH");
   expect(toolReply(mismatch).link).toBeUndefined();
   expect(
     discovery.tools
       .filter((tool) =>
-        ["factory_list_runs", "factory_read_run", "factory_get_run"].includes(tool.name),
+        ["factory_list_runs", "factory_read_run", "factory_get_run", "factory_get_block"].includes(
+          tool.name,
+        ),
       )
       .map((tool) => tool.description),
   ).toEqual([
+    expect.stringContaining("link.label"),
     expect.stringContaining("link.label"),
     expect.stringContaining("link.label"),
     expect.stringContaining("link.label"),

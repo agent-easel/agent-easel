@@ -678,6 +678,13 @@ function executionFinish(
 /** Space the top-left badges cover above the graph. */
 const BADGES_HEIGHT = 64;
 
+function rootReveal(composed: boolean, reveal: { path: string; request: number } | null) {
+  return {
+    ...(!composed && reveal ? { reveal: [reveal.path] } : {}),
+    revealRequest: reveal?.request,
+  };
+}
+
 /**
  * Read-only canvas of a captured Flow revision. The viewport is local UI state: live updates
  * replace block facts in place and move the view only while it follows the active Blocks.
@@ -881,6 +888,7 @@ export function ExecutionCanvas({
       covered={{ top: BADGES_HEIGHT }}
       emptyGraphSize={EMPTY_GRAPH_SIZE}
       focusTargets={targets}
+      {...rootReveal(composed, reveal)}
       entryTargets={visiblePaths(selectEntryTargets(run, rawTargets))}
       shown={shown}
       onTap={() => onSelect(null)}

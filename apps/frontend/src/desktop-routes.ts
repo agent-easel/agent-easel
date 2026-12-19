@@ -3,6 +3,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { desktopBridge } from "./desktop-bridge.ts";
 import { runListView } from "./run-list-view.ts";
 import { useDefinitionLink } from "./use-definition-link.ts";
+import type { SubflowInvocationPath } from "@agent-easel/contracts";
 
 /**
  * Applies notification and Dock click routes from the desktop shell. Mounted in the app shell, so
@@ -52,5 +53,6 @@ declare module "@tanstack/react-router" {
     routedActivation?: number;
     routedAttentionId?: string;
     routedOverview?: true;
+    routedInvocation?: SubflowInvocationPath | undefined;
   }
 }

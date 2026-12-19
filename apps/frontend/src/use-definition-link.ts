@@ -6,6 +6,7 @@ import { useServerId } from "./client-scope.ts";
 import { useTransport, OfflineError } from "./transport.ts";
 import { studioMask, type StudioSelection } from "./settings-navigation.ts";
 import type { LinkWarningState } from "./components/link-warning.tsx";
+import { resolveRunBlockLink } from "./run-block-link.ts";
 
 let requested: { url: string; from: string } | null = null;
 let blockFocusRequest = 0;
@@ -65,7 +66,7 @@ export function useDefinitionLink() {
       fail("the link target", "The link is malformed or uses an unsupported target.");
       return;
     }
-    const label = `${target.kind === "agent" ? "Agent" : target.kind === "run" ? "Run" : "Flow"} ${target.id}`;
+    const label = `${target.kind === "agent" ? "Agent" : target.kind === "run" || target.kind === "run-block" ? "Run" : "Flow"} ${target.id}`;
     if (serverId !== target.serverId) {
       fail(label, "The link belongs to a different server. The selected server hasn't changed.");
       return;
@@ -74,37 +75,71 @@ export function useDefinitionLink() {
       fail(label, "Waiting for the selected server to reconnect.", true);
       return;
     }
-    if (target.kind === "run") {
-      void api.getRun(target.id).then(
-        (run) => {
-          if (!current()) return;
-          if (run.id !== target.id || run.task.projectId !== target.projectId) {
-            fail(label, "The link's identity or owning Project doesn't match the saved Run.");
-            return;
-          }
-          requests.clear();
-          setWarning(null);
-          void router.navigate({
-            to: "/runs/$runId",
-            params: { runId: run.id },
-            search: {},
-            state: {
-              routedActivation: (router.latestLocation.state.routedActivation ?? 0) + 1,
-              routedBlock: null,
-              routedOverview: true,
-            },
-          });
-        },
-        (cause: unknown) => {
+    if (target.kind === "run" || target.kind === "run-block") {
+      void api
+        .getRun(target.id)
+        .then(
+          async (run) => {
+            if (!current()) return;
+            if (run.id !== target.id || run.task.projectId !== target.projectId) {
+              fail(label, "The link's identity or owning Project doesn't match the saved Run.");
+              return;
+            }
+            const selection =
+              target.kind === "run-block"
+                ? await resolveRunBlockLink(run, target)
+                : { blockId: null };
+            if (!current()) return;
+            const activation = (router.latestLocation.state.routedActivation ?? 0) + 1;
+            requests.clear();
+            setWarning(null);
+            await router.navigate({
+              to: "/runs/$runId",
+              params: { runId: run.id },
+              search: {},
+              state: {
+                routedActivation: activation,
+                routedBlock: selection.blockId,
+                routedInvocation: selection.invocation,
+                routedOverview: true,
+              },
+            });
+            if (
+              target.kind === "run-block" &&
+              selection.blockId === null &&
+              router.state.location.pathname === `/runs/${run.id}` &&
+              !router.state.location.search.studio &&
+              router.state.location.state.routedActivation === activation
+            ) {
+              setWarning({
+                target: `Block ${target.blockId}`,
+                message: `Block '${target.blockId}' isn't in this recorded Run invocation. Showing the recorded Run instead.`,
+                reason:
+                  "The linked Block or invocation is missing from this Run's frozen definitions.",
+              });
+            }
+          },
+          (cause: unknown) => {
+            fail(
+              label,
+              cause instanceof OfflineError
+                ? "Waiting for the selected server to reconnect."
+                : "The Run is missing or can't be read with this connection.",
+              cause instanceof OfflineError,
+            );
+          },
+        )
+        .catch((cause: unknown) => {
           fail(
             label,
             cause instanceof OfflineError
               ? "Waiting for the selected server to reconnect."
-              : "The Run is missing or can't be read with this connection.",
+              : cause instanceof Error
+                ? cause.message
+                : "The recorded Block can't be read.",
             cause instanceof OfflineError,
           );
-        },
-      );
+        });
       return () => {
         active = false;
       };

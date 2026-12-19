@@ -10,14 +10,43 @@ type LinkedRun = {
   title: string;
   project: { id: string; name: string };
 };
-const runTools = new Set(["factory_list_runs", "factory_read_run", "factory_get_run"]);
+const runTools = new Set([
+  "factory_list_runs",
+  "factory_read_run",
+  "factory_get_run",
+  "factory_get_block",
+]);
 
 export function runLinkTool(tool: Tool): Tool {
   if (!runTools.has(tool.name)) return tool;
   return {
     ...tool,
-    description: `${tool.description} Resolved Runs include additive link {url, label, target} metadata (on each list row, on run for factory_read_run, or at the top level for factory_get_run). Present link.label as a Markdown link to link.url, retaining EASEL-N when available. Use the returned URL unchanged; it opens this exact Run for inspection without performing an action.`,
+    description: `${tool.description} Resolved Runs and inspected Blocks include additive link {url, label, target} metadata (on each list row, on run for factory_read_run, or at the top level for factory_get_run and factory_get_block). Present link.label as a Markdown link to link.url, retaining EASEL-N when available. Use the returned URL unchanged; it opens this exact Run and, for Block inspection, its recorded Block and invocation without performing an action.`,
   };
+}
+
+function blockLink(
+  serverId: string,
+  run: LinkedRun,
+  value: {
+    blockId: string;
+    blockName: string;
+    invocationId: string | null;
+    invocationNumber?: number;
+  },
+) {
+  return definitionLink(
+    {
+      kind: "run-block",
+      id: run.id,
+      blockId: value.blockId,
+      invocationId: value.invocationId,
+      projectId: run.project.id,
+      serverId,
+    },
+    `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title} · ${value.blockName}${value.invocationId ? ` · Invocation ${value.invocationNumber ?? value.invocationId}` : ""}`,
+    run.project.name,
+  );
 }
 
 export async function withRunLinks(
@@ -45,10 +74,17 @@ export async function withRunLinks(
       });
     if (name === "factory_read_run")
       return textResult(false, { ...value, run: { ...value.run, link: link(value.run) } });
-    if (value.code !== "RUN" || typeof value.id !== "string") return result;
-    const found = await factory.readRunByReference({ id: value.id });
-    if (!found.ok || !found.value || found.value.identity.id !== value.id) return result;
-    return textResult(false, { ...value, link: link(found.value.identity) });
+    const block = name === "factory_get_block";
+    const runId = block ? value.runId : value.id;
+    if (value.code !== (block ? "BLOCK" : "RUN") || typeof runId !== "string") return result;
+    const found = await factory.readRunByReference({ id: runId });
+    if (!found.ok || !found.value || found.value.identity.id !== runId) return result;
+    return textResult(false, {
+      ...value,
+      link: block
+        ? blockLink(server.value, found.value.identity, value)
+        : link(found.value.identity),
+    });
   } catch {
     return result;
   }

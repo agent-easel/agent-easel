@@ -1,4 +1,17 @@
 import type { Browser } from "@e2e-dev/web";
+import type { RunDetail } from "../../packages/contracts/src/index.ts";
+
+export const runDomainState = (run: RunDetail) => ({
+  id: run.id,
+  lifecycle: run.lifecycle,
+  definitions: run.definitions,
+  reports: run.reports,
+  result: run.result,
+  settlement: run.settlement,
+  humanOccurrences: run.humanOccurrences,
+  waitArrivals: run.waitArrivals,
+  blocks: run.blocks.map(({ blockId, state, reportStatus }) => ({ blockId, state, reportStatus })),
+});
 
 export async function mcp(base: string | undefined, name: string, args: Record<string, unknown>) {
   const response = await fetch(new URL("/mcp", base), {
