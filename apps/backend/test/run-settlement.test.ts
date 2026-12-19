@@ -355,6 +355,52 @@ it("automatic Run settlement records and settles a newer turn first seen during 
   );
 });
 
+it("automatic Run settlement settles a previously observed turn when a partial final read omits it from recentRuns and backfills an older turn's ordinal", async (c) => {
+  // Arrange
+  const setup = await prepared(c, handoffFlow);
+  const atWork = await workerAtWork(setup.world, setup.input);
+  const worker = await resultReported(setup.world, atWork);
+  const second = await resultReleasedToSecondWorker(setup.world, worker);
+  const initial = setup.t3.threads.executionObservations.get(worker.threadId)!;
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...initial,
+    activeRunId: null,
+    latestRunId: worker.executionId,
+    recentRuns: [{ runId: worker.executionId, status: "completed" }],
+  });
+  await setup.f.reconcileRuns();
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...initial,
+    activeRunId: null,
+    latestRunId: "observed-newer",
+    recentRuns: [
+      { runId: worker.executionId, status: "completed" },
+      { runId: "observed-newer", status: "completed" },
+    ],
+  });
+  setup.t3.threads.answerDelegatedWait(worker.threadId, "observed-newer", "settled", "completed");
+  await setup.f.reconcileRuns();
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...initial,
+    activeRunId: null,
+    latestRunId: "observed-newer",
+    recentRuns: [{ runId: worker.executionId, status: "completed", ordinal: 1 }],
+  });
+  await resultReported(setup.world, second);
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
+  expect(
+    setup.t3.threads.settlements.filter((entry) => entry.threadId === "thread-1"),
+  ).toStrictEqual([{ threadId: "thread-1" }, { threadId: "thread-1" }]);
+});
+
 it("a finished Block on a snoozed Run still settles its worker thread", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);

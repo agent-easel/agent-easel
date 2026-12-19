@@ -28,6 +28,7 @@ export type SettlementRead =
   | {
       readonly finished: true;
       readonly latest: WorkerThread["latest"];
+      readonly latestRunId: string | null;
       readonly recentRuns: WorkerThread["thread"]["recentRuns"];
     }
   | {
@@ -113,11 +114,10 @@ export function openRunnerSettle(
 ) {
   function latestExecutions(workers: readonly SettledWorker[]) {
     return new Map(
-      workers.flatMap((worker) =>
-        worker.latest && worker.executions.some((entry) => entry.runId === worker.latest?.runId)
-          ? ([[worker.threadId, worker.latest.runId]] as const)
-          : [],
-      ),
+      workers.flatMap((worker) => {
+        const latestId = worker.latestRunId ?? worker.latest?.runId ?? null;
+        return latestId ? ([[worker.threadId, latestId]] as const) : [];
+      }),
     );
   }
 
@@ -136,6 +136,7 @@ export function openRunnerSettle(
             blockId: block.block_id,
             threadId: block.thread_id,
             latest: worker.latest,
+            latestRunId: worker.latest?.runId ?? worker.thread.latestRunId ?? null,
             executions: worker.thread.recentRuns,
           });
         }
@@ -201,16 +202,15 @@ export function openRunnerSettle(
     latestByThread: ReadonlyMap<string, string>,
   ) {
     return Effect.gen(function* () {
-      const threads = yield* store.settledRunThreads(run.id);
+      const threads = yield* store.settledRunThreads(run.id, latestByThread);
       if (!threads.length) return;
       const settle = ownedThreads.settler(runTarget(run), yield* snapshot);
       if (!settle) return;
       for (const thread of threads) {
-        const executionId = latestByThread.get(thread.thread_id) ?? thread.execution_id;
         yield* settle({
           threadId: thread.thread_id,
-          claim: store.claimSettledRunThreadSettlement(run, thread.thread_id, executionId),
-          release: store.releaseThreadSettlement(run.id, thread.thread_id, executionId),
+          claim: store.claimSettledRunThreadSettlement(run, thread.thread_id, thread.execution_id),
+          release: store.releaseThreadSettlement(run.id, thread.thread_id, thread.execution_id),
         });
       }
     });
@@ -241,7 +241,12 @@ export function openRunnerSettle(
           const worker = await readWorkerThread(t3, run, threadId);
           const queued = worker.thread.recentRuns.some((entry) => entry.status === "queued");
           if (worker.finished && !queued)
-            return { finished: true, latest: worker.latest, recentRuns: worker.thread.recentRuns };
+            return {
+              finished: true,
+              latest: worker.latest,
+              latestRunId: worker.latest?.runId ?? worker.thread.latestRunId ?? null,
+              recentRuns: worker.thread.recentRuns,
+            };
           const judged = judgedRun(worker);
           const stoppable =
             judged === worker.latest
@@ -361,6 +366,7 @@ export function openRunnerSettle(
           blockId: worker.block_id,
           threadId: worker.thread_id,
           latest: read.latest,
+          latestRunId: read.finished ? read.latestRunId : null,
           executions: read.finished ? read.recentRuns : [],
         };
       });
