@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -23,9 +23,15 @@ const missingDestination = {
   },
 };
 
-function runPreparation(t, { devices = [[device]], errors = [] } = {}) {
+function runPreparation(t, { devices = [[device]], errors = [], stageExit = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "phone runner-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "scripts"));
+  copyFileSync(
+    new URL("./phone-ios-runner.sh", import.meta.url),
+    join(dir, "scripts/phone-ios-runner.sh"),
+  );
+  writeFileSync(join(dir, "scripts/phone-ios-stage.sh"), `exit ${stageExit}\n`);
   writeFileSync(join(dir, "calls"), "");
   writeFileSync(join(dir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const stub = `#!/usr/bin/env node
@@ -63,6 +69,14 @@ function runPreparation(t, { devices = [[device]], errors = [] } = {}) {
     JSON.parse(readFileSync(join(dir, ".e2e/ci", `ios-prepare-${attempt}.json`), "utf8"));
   return { ...result, calls, report };
 }
+
+await test("a failed simulator install or photo import fails preparation", (t) => {
+  // Act
+  const result = runPreparation(t, { stageExit: 12 });
+
+  // Assert
+  assert.equal(result.status, 12);
+});
 
 await test("the iOS job allows both preparation attempts and the full journey suite", () => {
   // Arrange

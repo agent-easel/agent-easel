@@ -7,17 +7,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { openPhoneSubflow, selectIosPhoto } from "../tests/support/mobile.ts";
+import { openPhoneSettings, openPhoneSubflow, selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
-import { pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
+import { openPhonePairingLink, pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const SIMULATOR = "SIM-UNDER-TEST";
 
 const phoneJourneysWorkflow = () =>
   parse(readFileSync(join(root, ".github/workflows/phone-journeys.yml"), "utf8"));
-
-const iosSteps = () => phoneJourneysWorkflow().jobs.ios.steps;
 
 function recordingXcrunOnPath(t) {
   const dir = mkdtempSync(join(tmpdir(), "phone gallery-"));
@@ -58,12 +56,10 @@ function photoAsPhoneDetailHostWritesIt(dir) {
   return path;
 }
 
-function runIosStep(xcrun, name, env) {
-  const step = iosSteps().find((candidate) => candidate.name === name);
-  assert.ok(step, `the iOS job has a step named ${name}`);
+function runIosStep(xcrun, command, env) {
   const githubEnv = join(xcrun.dir, "github-env");
   writeFileSync(githubEnv, "");
-  const result = spawnSync("bash", ["-e", "-c", step.run], {
+  const result = spawnSync("bash", ["-e", "-c", command], {
     cwd: root,
     encoding: "utf8",
     env: {
@@ -83,8 +79,11 @@ function runIosStep(xcrun, name, env) {
   );
 }
 
-const runGalleryStepAndReadExportedEnv = (xcrun) =>
-  runIosStep(xcrun, "Put the New Run photo in the iOS gallery", { E2E_IOS_DEVICE: SIMULATOR });
+const runGalleryStepAndReadExportedEnv = (xcrun, importPhoto = true) =>
+  runIosStep(xcrun, "bash scripts/phone-ios-stage.sh", {
+    IMPORT_PHOTO: String(importPhoto),
+    E2E_IOS_DEVICE: SIMULATOR,
+  });
 
 await test("the iOS job boots and exports the iPhone 17 Pro on iOS 26.2 among multiple runtimes", (t) => {
   // Arrange
@@ -98,14 +97,18 @@ await test("the iOS job boots and exports the iPhone 17 Pro on iOS 26.2 among mu
     ],
   };
 
+  const { steps } = phoneJourneysWorkflow().jobs.ios;
+  const boot = steps.find((step) => step.name === "Boot the iOS simulator");
+  const ready = steps.find((step) => step.name === "Wait for simulator boot");
+
   // Act
-  const exported = runIosStep(xcrun, "Boot the iOS simulator", {
-    SIMULATOR_LIST: JSON.stringify({ devices }),
-  });
+  const exported = runIosStep(xcrun, boot.run, { SIMULATOR_LIST: JSON.stringify({ devices }) });
+  runIosStep(xcrun, ready.run, exported);
 
   // Assert
   assert.deepEqual(xcrun.calls(), [
     "simctl list devices available --json",
+    `simctl boot ${SIMULATOR}`,
     `simctl bootstatus ${SIMULATOR} -b`,
   ]);
   assert.equal(exported.E2E_IOS_DEVICE, SIMULATOR);
@@ -123,24 +126,23 @@ await test("the iOS journey reuses the photo the job put in its simulator's gall
 
   // Assert
   assert.deepEqual(
-    xcrun.calls(),
+    xcrun.calls().filter((call) => call.startsWith("simctl addmedia")),
     [`simctl addmedia ${SIMULATOR} ${photo}`],
     "only the job's step imported the expected photo",
   );
 });
 
-await test("the gallery step runs between the simulator boot and the iOS journeys", () => {
+await test("shards without New Run install the app without importing media", (t) => {
   // Arrange
-  const names = iosSteps().map((step) => step.name);
+  const xcrun = recordingXcrunOnPath(t);
 
   // Act
-  const boot = names.indexOf("Boot the iOS simulator");
-  const gallery = names.indexOf("Put the New Run photo in the iOS gallery");
+  const exported = runGalleryStepAndReadExportedEnv(xcrun, false);
 
   // Assert
-  assert.ok(boot >= 0, "the ios job boots the simulator");
-  assert.ok(gallery > boot);
-  assert.ok(gallery < names.indexOf("Check phone journeys on iOS"));
+  assert.deepEqual(exported, {});
+  assert.equal(xcrun.calls().length, 1);
+  assert.match(xcrun.calls()[0], /^simctl install SIM-UNDER-TEST /);
 });
 
 await test("the iOS build stays on xcode-27 without booting a simulator and the iOS journeys run on macos-15", () => {
@@ -162,12 +164,13 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   assert.doesNotMatch(buildCommands, /\bsimctl\b/);
   assert.match(buildCommands, /COPYFILE_DISABLE=1 tar -czf/);
   assert.equal(uploadStep?.id, "upload");
+  assert.equal(uploadStep.if, undefined);
   assert.equal(buildJob.outputs?.["artifact-id"], "${{ steps.upload.outputs.artifact-id }}");
 
   assert.equal(runJob.needs, "ios-build");
   assert.equal(runJob["runs-on"], "macos-15");
   assert.equal(runJob.env.DEVELOPER_DIR, "/Applications/Xcode_26.3.app/Contents/Developer");
-  assert.equal(buildJob.env?.DEVELOPER_DIR, undefined);
+  assert.equal(buildJob.env.DEVELOPER_DIR, undefined);
   assert.ok(downloadStep, "the ios job downloads the simulator app");
   assert.equal(downloadStep.with?.["artifact-ids"], "${{ needs.ios-build.outputs.artifact-id }}");
   assert.equal(downloadStep.with?.name, undefined);
@@ -177,7 +180,16 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   const prepareIndex = runStepNames.indexOf("Prepare the iOS automation runner");
   const warmupIndex = runStepNames.indexOf("Warm up the iOS simulator app");
   const journeysIndex = runStepNames.indexOf("Check phone journeys on iOS");
-  assert.ok(prepareIndex > runStepNames.indexOf("Put the New Run photo in the iOS gallery"));
+  const booted = runStepNames.indexOf("Wait for simulator boot");
+  const install = runJob.steps.findIndex((step) => step.run === "pnpm install --frozen-lockfile");
+  const boot = runStepNames.indexOf("Boot the iOS simulator");
+  const setup = runJob.steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"));
+  const download = runJob.steps.indexOf(downloadStep);
+  assert.ok(
+    setup >= 0 && setup < install && install < boot && boot < download && download < booted,
+  );
+  assert.ok(prepareIndex > booted);
+  assert.match(runJob.steps[booted].run, /simctl bootstatus/);
   assert.ok(warmupIndex > prepareIndex, "the simulator warm-up runs after runner preparation");
   assert.ok(warmupIndex < journeysIndex, "the simulator warm-up runs before the iOS journeys");
 });
@@ -186,9 +198,10 @@ async function importsWhenCiExported(t, describeExport) {
   const xcrun = recordingXcrunOnPath(t);
   const photo = photoAsPhoneDetailHostWritesIt(xcrun.dir);
   const { E2E_IOS_GALLERY_PHOTO: exported } = runGalleryStepAndReadExportedEnv(xcrun);
+  const before = xcrun.calls().length;
   withEnv(t, { PATH: xcrun.path, E2E_IOS_GALLERY_PHOTO: describeExport(exported) });
   await putPhotoInPhoneGallery("ios", SIMULATOR, photo);
-  return { calls: xcrun.calls(), photo };
+  return { calls: xcrun.calls().slice(before), photo };
 }
 
 await test("the iOS journey imports the photo when the job put it in another simulator", async (t) => {
@@ -199,7 +212,7 @@ await test("the iOS journey imports the photo when the job put it in another sim
   const { calls, photo } = await importsWhenCiExported(t, otherSimulator);
 
   // Assert
-  assert.deepEqual(calls.slice(1), [`simctl addmedia ${SIMULATOR} ${photo}`]);
+  assert.deepEqual(calls, [`simctl addmedia ${SIMULATOR} ${photo}`]);
 });
 
 await test("the iOS journey imports the photo when the job put another photo in its simulator", async (t) => {
@@ -210,7 +223,7 @@ await test("the iOS journey imports the photo when the job put another photo in 
   const { calls, photo } = await importsWhenCiExported(t, otherPhoto);
 
   // Assert
-  assert.deepEqual(calls.slice(1), [`simctl addmedia ${SIMULATOR} ${photo}`]);
+  assert.deepEqual(calls, [`simctl addmedia ${SIMULATOR} ${photo}`]);
 });
 
 await test("the iOS journey imports the photo when no job put it in the gallery", async (t) => {
@@ -221,7 +234,7 @@ await test("the iOS journey imports the photo when no job put it in the gallery"
   const { calls, photo } = await importsWhenCiExported(t, nothingExported);
 
   // Assert
-  assert.deepEqual(calls.slice(1), [`simctl addmedia ${SIMULATOR} ${photo}`]);
+  assert.deepEqual(calls, [`simctl addmedia ${SIMULATOR} ${photo}`]);
 });
 
 function fakeLocator(visible) {
@@ -300,6 +313,17 @@ for (const { scenario, state, expectedTaps } of [
   });
 }
 
+await test("iOS can tap Settings again while still on the Inbox", async () => {
+  // Arrange
+  const { screen, taps } = iosTransition({ from: "Inbox", to: "Address", opensAfter: 2 });
+
+  // Act
+  await openPhoneSettings("ios", screen);
+
+  // Assert
+  assert.equal(taps(), 2);
+});
+
 await test("iOS opens the Subflow after a tap leaves the Run and its row unchanged", async () => {
   // Arrange
   const { screen, taps } = iosTransition({ from: "Run", to: "SUBFLOW", opensAfter: 2 });
@@ -358,6 +382,162 @@ async function startFakePhoneHost(t) {
     world: new PhoneHostWorld({ hostPort: address.port, controlPort: 0 }),
   };
 }
+
+function pairingScreen(visible, tap) {
+  const locator = (...queries) => {
+    const isVisible = () => queries.includes(visible());
+    return {
+      queries,
+      first: () => locator(...queries),
+      or: (other) => locator(...queries, ...other.queries),
+      isVisible: async () => isVisible(),
+      tap,
+      waitFor: async ({ state } = {}) => {
+        if (isVisible() === (state === "hidden"))
+          throw Object.assign(new Error("not visible"), { code: "LOCATOR_NOT_FOUND" });
+      },
+    };
+  };
+  return { getByText: (text) => locator(text), getByRole: (_, { name }) => locator(name) };
+}
+
+async function confirmPairing(t, { afterOpen, pending = false, delivered = false }) {
+  const { clients, world } = await startFakePhoneHost(t);
+  const links = [];
+  let visible = "Connect to AgentEasel";
+  const request = () => clients.push({ id: "phone", kind: "phone", status: "pending" });
+  const screen = pairingScreen(
+    () => (clients[0]?.status === "approved" ? "Inbox" : visible),
+    async () => {
+      visible = afterOpen;
+      if (pending) request();
+    },
+  );
+  const device = {
+    openLink: async (link) => {
+      links.push(link);
+      visible = "Open";
+      if (links.length === 2 && delivered) {
+        request();
+        visible = "Waiting for approval…";
+      }
+    },
+  };
+  const pair = () =>
+    pairPhoneTo(world, { open: async () => {} }, "ios", screen, (link) =>
+      openPhonePairingLink(device, "ios", screen, link),
+    );
+  return { pair, links, clients };
+}
+
+await test("a dismissed iOS Open prompt can leave Connect idle without delivering the link", async (t) => {
+  // Arrange
+  const { pair, links, clients } = await confirmPairing(t, {
+    afterOpen: "Connect to AgentEasel",
+    delivered: true,
+  });
+
+  // Act
+  await pair();
+
+  // Assert
+  assert.deepEqual(links, [links[0], links[0]]);
+  assert.deepEqual(
+    clients.map((client) => client.status),
+    ["approved"],
+  );
+});
+
+for (const { scenario, state, opens, statuses } of [
+  {
+    scenario: "the phone is checking the server",
+    state: { afterOpen: "Checking the server…" },
+    opens: 1,
+    statuses: [],
+  },
+  {
+    scenario: "the server has a pending request",
+    state: { afterOpen: "Connect to AgentEasel", pending: true },
+    opens: 1,
+    statuses: ["denied"],
+  },
+  {
+    scenario: "the second link was also lost",
+    state: { afterOpen: "Connect to AgentEasel" },
+    opens: 2,
+    statuses: [],
+  },
+]) {
+  await test(`iOS stops opening links when ${scenario}`, async (t) => {
+    // Arrange
+    const { pair, links, clients } = await confirmPairing(t, state);
+
+    // Act
+    const result = pair();
+
+    // Assert
+    await assert.rejects(result, { code: "LOCATOR_NOT_FOUND" });
+    assert.equal(links.length, opens);
+    assert.deepEqual(
+      clients.map((client) => client.status),
+      statuses,
+    );
+  });
+}
+
+function slowSimulator() {
+  let count = 0;
+  const openLink = async () => {
+    count += 1;
+    throw Object.assign(
+      new Error("device.openLink failed: xcrun simctl openurl did not answer within 20000ms."),
+      { code: "ENGINE_FAILURE" },
+    );
+  };
+  return { device: { openLink }, opens: () => count };
+}
+
+await test("an iOS openurl timeout can still deliver the pairing link exactly once", async () => {
+  // Arrange
+  const { device, opens } = slowSimulator();
+  const screen = pairingScreen(() => "Waiting for approval…");
+
+  // Act
+  await openPhonePairingLink(device, "ios", screen, "test");
+
+  // Assert
+  assert.equal(opens(), 1);
+});
+
+await test("an iOS openurl timeout without delivery still fails", async () => {
+  // Arrange
+  const { device, opens } = slowSimulator();
+  const screen = pairingScreen(() => "Connect to AgentEasel");
+
+  // Act
+  const result = openPhonePairingLink(device, "ios", screen, "test");
+
+  // Assert
+  await assert.rejects(result, { code: "LOCATOR_NOT_FOUND" });
+  assert.equal(opens(), 1);
+});
+
+await test("an iOS link engine failure outside the openurl timeout still fails", async () => {
+  // Arrange
+  const error = Object.assign(new Error("device selection failed"), { code: "ENGINE_FAILURE" });
+  const device = {
+    openLink: async () => {
+      throw error;
+    },
+  };
+  const screen = pairingScreen(() => "Waiting for approval…");
+
+  // Act
+  const result = openPhonePairingLink(device, "ios", screen, "test");
+
+  // Assert
+  await assert.rejects(result, (cause) => cause === error);
+});
 
 await test("a failing openPairingLink that created a pending phone cleans up so the next pairing sees one pending phone", async (t) => {
   // Arrange

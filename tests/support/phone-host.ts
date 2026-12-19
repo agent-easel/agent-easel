@@ -1,9 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
+import type { Device } from "@e2e-dev/mobile";
 import type { App, Screen } from "e2e";
 import type { FactoryClient, PhonePairing, Result } from "../../packages/contracts/src/index.ts";
-import { openPhoneApp, retryIosXcrunTimeout, test as phone } from "./mobile.ts";
+import { isLocatorTimeout, openPhoneApp, retryIosXcrunTimeout, test as phone } from "./mobile.ts";
 
 export async function startPhoneHost<A>(
   scriptPath: string,
@@ -68,14 +69,16 @@ export async function withAndroidReverse(
   }
 }
 
+async function pendingPhones(host: string) {
+  const clients = await phoneHostCall<readonly FactoryClient[]>(host, "/api/host/clients");
+  return clients.filter((client) => client.kind === "phone" && client.status === "pending");
+}
+
 export async function decidePendingPhone(
   host: string,
   decision: "approve" | "deny",
 ): Promise<FactoryClient> {
-  const clients = await phoneHostCall<readonly FactoryClient[]>(host, "/api/host/clients");
-  const pending = clients.filter(
-    (client) => client.kind === "phone" && client.status === "pending",
-  );
+  const pending = await pendingPhones(host);
   if (pending.length !== 1)
     throw new Error(`Expected one pending phone, found ${String(pending.length)}.`);
   return phoneHostCall<FactoryClient>(
@@ -113,12 +116,13 @@ export class PhoneHostWorld {
     return decidePendingPhone(this.host, "approve");
   }
 
+  async hasPendingPhone(): Promise<boolean> {
+    return (await pendingPhones(this.host)).length > 0;
+  }
+
   async denyPendingPhones(): Promise<void> {
-    const clients = await this.call<readonly FactoryClient[]>("/api/host/clients");
-    for (const client of clients) {
-      if (client.kind === "phone" && client.status === "pending") {
-        await this.call<FactoryClient>(`/api/host/clients/${client.id}/deny`, "POST");
-      }
+    for (const client of await pendingPhones(this.host)) {
+      await this.call<FactoryClient>(`/api/host/clients/${client.id}/deny`, "POST");
     }
   }
 
@@ -147,30 +151,51 @@ export async function revokeNewestPhone(host: string): Promise<FactoryClient> {
 }
 
 const PAIRING_WAIT_MS = 60_000;
+const LINK_DELIVERY_MS = 10_000;
 const waitingForApproval = (screen: Screen) => screen.getByText("Waiting for approval…");
 const rateLimited = (screen: Screen) => screen.getByText(/Too many access requests/);
+type LinkDelivery = "confirmed" | "direct";
+type OpenPairingLink = (link: string) => Promise<LinkDelivery>;
 
-export const pairingLinkTest = phone.extend<{ openPairingLink: (link: string) => Promise<void> }>({
+const isOpenUrlAcknowledgementTimeout = (error: unknown) =>
+  error instanceof Error &&
+  "code" in error &&
+  error.code === "ENGINE_FAILURE" &&
+  /xcrun simctl openurl did not answer within \d+ms/.test(error.message);
+
+export async function openPhonePairingLink(
+  device: Device,
+  platform: string,
+  screen: Screen,
+  link: string,
+): Promise<LinkDelivery> {
+  try {
+    await retryIosXcrunTimeout(platform, () => device.openLink(link));
+  } catch (error) {
+    if (platform !== "ios" || !isOpenUrlAcknowledgementTimeout(error)) throw error;
+  }
+  if (platform !== "ios") return "direct";
+  const confirm = screen.getByRole("button", { name: "Open", exact: true });
+  await confirm
+    .or(waitingForApproval(screen))
+    .or(rateLimited(screen))
+    .or(screen.getByText(/certificate does not match the pairing code/))
+    .first()
+    .waitFor({ timeout: PAIRING_WAIT_MS });
+  for (let attempt = 0; attempt < 3 && (await confirm.isVisible()); attempt += 1) {
+    await confirm.tap();
+    const dismissed = await confirm.waitFor({ state: "hidden", timeout: 10_000 }).then(
+      () => true,
+      () => false,
+    );
+    if (dismissed) return "confirmed";
+  }
+  return "direct";
+}
+
+export const pairingLinkTest = phone.extend<{ openPairingLink: OpenPairingLink }>({
   openPairingLink: async ({ device, platform, screen }, use) => {
-    await use(async (link) => {
-      await retryIosXcrunTimeout(platform, () => device.openLink(link));
-      if (platform !== "ios") return;
-      const confirm = screen.getByRole("button", { name: "Open", exact: true });
-      await confirm
-        .or(waitingForApproval(screen))
-        .or(rateLimited(screen))
-        .or(screen.getByText(/certificate does not match the pairing code/))
-        .first()
-        .waitFor({ timeout: PAIRING_WAIT_MS });
-      for (let attempt = 0; attempt < 3 && (await confirm.isVisible()); attempt += 1) {
-        await confirm.tap();
-        const dismissed = await confirm.waitFor({ state: "hidden", timeout: 10_000 }).then(
-          () => true,
-          () => false,
-        );
-        if (dismissed) break;
-      }
-    });
+    await use((link) => openPhonePairingLink(device, platform, screen, link));
   },
 });
 
@@ -182,21 +207,46 @@ const phoneIsUnpaired = async (screen: Screen) => {
   return connect.isVisible();
 };
 
+async function requestPhoneAccess(
+  world: PhoneHostWorld,
+  screen: Screen,
+  openPairingLink: OpenPairingLink,
+) {
+  const link = await world.pairingCode();
+  const delivery = await openPairingLink(link);
+  const response = waitingForApproval(screen).or(rateLimited(screen)).first();
+  if (delivery !== "confirmed") {
+    await response.waitFor({ timeout: PAIRING_WAIT_MS });
+    return;
+  }
+
+  try {
+    await response.waitFor({ timeout: LINK_DELIVERY_MS });
+  } catch (error) {
+    if (!isLocatorTimeout(error)) throw error;
+    if (
+      (await screen.getByText("Connect to AgentEasel").isVisible()) &&
+      !(await world.hasPendingPhone())
+    ) {
+      await openPairingLink(link);
+    }
+    await response.waitFor({ timeout: PAIRING_WAIT_MS - LINK_DELIVERY_MS });
+  }
+}
+
 export async function pairPhoneTo(
   world: PhoneHostWorld,
   app: App,
   platform: string,
   screen: Screen,
-  openPairingLink: (link: string) => Promise<void>,
+  openPairingLink: OpenPairingLink,
 ): Promise<void> {
   await openPhoneApp(app, platform);
   if (!(await phoneIsUnpaired(screen))) return;
-  const limited = rateLimited(screen);
   const waiting = waitingForApproval(screen);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      await openPairingLink(await world.pairingCode());
-      await waiting.or(limited).first().waitFor({ timeout: PAIRING_WAIT_MS });
+      await requestPhoneAccess(world, screen, openPairingLink);
     } catch (error) {
       await world.denyPendingPhones().catch(() => undefined);
       throw error;

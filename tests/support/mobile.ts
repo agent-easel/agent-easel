@@ -146,7 +146,7 @@ export const openNewRunSheet = async (platform: string, screen: Screen) => {
   await expect(screen.getByText("FLOW")).toBeVisible({ timeout: 15_000 });
 };
 
-const isLocatorTimeout = (error: unknown) =>
+export const isLocatorTimeout = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "LOCATOR_NOT_FOUND";
 
 async function tapIosControl(control: Locator, source: Locator, destination: Locator) {
@@ -159,6 +159,16 @@ async function tapIosControl(control: Locator, source: Locator, destination: Loc
     await destination.waitFor({ timeout: 30_000 });
   }
 }
+
+export const openPhoneSettings = async (platform: string, screen: Screen) => {
+  const settings = screen.getByRole("button", { name: "Settings" });
+  if (platform !== "ios") return settings.tap();
+  await tapIosControl(
+    settings,
+    screen.getByTestId("Inbox"),
+    screen.getByText("Address", { exact: true }).first(),
+  );
+};
 
 export const selectIosPhoto = (screen: Screen) =>
   tapIosControl(
