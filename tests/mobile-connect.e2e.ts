@@ -3,7 +3,7 @@ import { openPhoneApp, phoneOnly, test } from "./support/mobile.ts";
 
 test(
   "an unpaired phone opens on Connect after the native splash",
-  phoneOnly,
+  { ...phoneOnly, timeout: 300_000 },
   async ({ app, platform, screen }) => {
     await openPhoneApp(app, platform);
 

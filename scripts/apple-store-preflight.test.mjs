@@ -202,7 +202,12 @@ await test("Apple workflow gates secrets on approved main dispatch at its immuta
   assert.deepEqual(interpolated, []);
 });
 
-for (const name of ["phone-journeys.yml", "mobile-release.yml", "ui-journeys.yml"]) {
+for (const name of [
+  "phone-journeys.yml",
+  "mobile-release.yml",
+  "phone-e2e.yml",
+  "ui-journeys.yml",
+]) {
   await test(`${name} stays independent of Apple store credentials`, () => {
     // Arrange
     const url = new URL(`../.github/workflows/${name}`, import.meta.url);

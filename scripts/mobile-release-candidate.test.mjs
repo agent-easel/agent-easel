@@ -522,31 +522,103 @@ for (const platform of ["ios", "android"]) {
     const job = phone.jobs[platform];
 
     // Act
-    const lastPassingStep = job.steps.filter((step) => !step.if?.includes("failure()")).at(-1);
+    const result = phone.jobs.result;
 
     // Assert
-    assert.deepEqual(
-      [
-        phone.on.workflow_call.inputs[platform].type,
-        phone.on.workflow_call.inputs[platform].default,
-      ],
-      ["boolean", true],
-    );
-    assert.equal(phone.on.workflow_call.inputs[platform].required, false);
+    const input = phone.on.workflow_call.inputs[platform];
+    assert.deepEqual([input.type, input.default, input.required], ["boolean", true, false]);
     assert.equal(
       phone.on.workflow_call.outputs[`${platform}-passed`].value,
-      `\${{ jobs.${platform}.outputs.passed }}`,
+      `\${{ jobs.result.outputs.${platform}-passed }}`,
     );
     assert.equal(job.if, `inputs.${platform}`);
-    assert.equal(job.outputs.passed, "${{ steps.passed.outputs.passed }}");
-    assert.equal(lastPassingStep.id, "passed");
+    assert.deepEqual(result.needs, ["ios", "android"]);
+    assert.equal(
+      result.outputs[`${platform}-passed`],
+      `\${{ needs.${platform}.result == 'success' && 'true' || '' }}`,
+    );
   });
 }
 
-await test("the PR caller keeps two-platform phone journeys by leaving the defaults alone", () => {
+await test("PR checks require only selection and the selected Chromium suite", () => {
   // Act
   const { jobs } = workflow("ui-journeys.yml");
 
   // Assert
-  assert.deepEqual(jobs.phone.with, { sha: "${{ github.sha }}" });
+  assert.deepEqual(Object.keys(jobs), ["select", "journeys", "result"]);
+  assert.deepEqual(jobs.select.outputs, { run: "${{ steps.select.outputs.run }}" });
+  assert.equal(jobs.journeys.uses, "./.github/workflows/run-ui-journeys.yml");
+  assert.equal(jobs.journeys.if, "needs.select.outputs.run == 'true'");
+  assert.equal(jobs.result.name, "Controlled UI journeys");
+  assert.deepEqual(jobs.result.needs, ["select", "journeys"]);
+  assert.equal(jobs.result.if, "always()");
+  assert.equal(jobs.result.steps.at(-1).if, "needs.journeys.result == 'success'");
+});
+
+await test("the PR quality gate runs mobile unit tests without a device", () => {
+  // Arrange
+  const { jobs } = workflow("quality.yml");
+
+  // Act
+  const commands = jobs["build-and-unit"].steps.map((step) => step.run).join("\n");
+
+  // Assert
+  assert.match(commands, /--filter @agent-easel\/mobile\b.* test\b/);
+  assert.doesNotMatch(commands, /test:e2e|phone-journeys/);
+});
+
+for (const [select, run, result, passes] of [
+  ["success", "false", "skipped", true],
+  ["success", "true", "success", true],
+  ["success", "true", "failure", false],
+  ["success", "true", "cancelled", false],
+  ["success", "true", "skipped", false],
+  ["success", "false", "success", false],
+  ["success", "", "skipped", false],
+  ["failure", "false", "skipped", false],
+]) {
+  await test(`the PR Chromium gate handles ${select}/${run}/${result}`, () => {
+    // Arrange
+    const step = workflow("ui-journeys.yml").jobs.result.steps[0];
+
+    // Act
+    const check = spawnSync("bash", ["-e", "-c", step.run], {
+      env: { SELECT_RESULT: select, RUN_JOURNEYS: run, JOURNEYS_RESULT: result },
+    });
+
+    // Assert
+    assert.equal(check.status, Number(!passes), check.stderr.toString());
+  });
+}
+
+await test("manual Phone E2E tests only the event SHA on dispatch or when its PR label is added", () => {
+  // Arrange
+  const manual = workflow("phone-e2e.yml");
+
+  // Act
+  const job = manual.jobs.phone;
+
+  // Assert
+  assert.deepEqual(Object.keys(manual.on).sort(), ["pull_request", "workflow_dispatch"]);
+  assert.deepEqual(manual.on.pull_request, { types: ["labeled"] });
+  assert.deepEqual(manual.on.workflow_dispatch.inputs.platforms.options, [
+    "both",
+    "ios",
+    "android",
+  ]);
+  assert.equal(manual.on.workflow_dispatch.inputs.platforms.default, "both");
+  assert.equal(
+    job.if,
+    "github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-phone-e2e'",
+  );
+  assert.deepEqual(manual.permissions, { contents: "read" });
+  assert.equal(job.secrets, undefined);
+  assert.equal(job.uses, "./.github/workflows/phone-journeys.yml");
+  assert.deepEqual(job.with, {
+    sha: "${{ github.sha }}",
+    "use-cache": true,
+    ios: "${{ github.event_name == 'pull_request' || inputs.platforms == 'both' || inputs.platforms == 'ios' }}",
+    android:
+      "${{ github.event_name == 'pull_request' || inputs.platforms == 'both' || inputs.platforms == 'android' }}",
+  });
 });
