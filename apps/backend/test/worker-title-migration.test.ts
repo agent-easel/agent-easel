@@ -85,3 +85,34 @@ it("upgrade renames an unbound F-number launch on recovery but leaves title-sync
   expect(t3.threads.threadTitle("thread-2")).toBe("F#1 Second entry · Parallel review");
   expect(t3.threads.threadTitle("thread-3")).toBe("F#1 Follow-up · Parallel review");
 });
+
+it("upgrade retries a saved pending worker rename with its request id and gives the next title its own", async (c) => {
+  // Arrange
+  const h = await factoryHarness(c);
+  const capture = await loadMigrationData<{
+    runId: string;
+    threadId: string;
+    sent: { threadId: string; title: string; clientRequestId: string };
+    t3: Record<string, unknown>;
+  }>(h.databasePath, "worker-title-revision-upgrade-data.json");
+  const t3 = await restoreCapturedAdapter(capture.t3, h.processHome);
+  const retried = t3.threads.nextRename();
+  const factory = await h.open({ t3 });
+  expect(await retried).toStrictEqual(capture.sent);
+  await factory.awaitWorkerTitles();
+  const renamed = t3.threads.nextRename();
+
+  // Act
+  assert((await factory.renameRun(capture.runId, { title: "After upgrade" })).ok);
+
+  // Assert
+  const next = await renamed;
+  expect(next).toMatchObject({
+    threadId: capture.threadId,
+    title: "EASEL-1 Entry worker · After upgrade",
+  });
+  expect(next.clientRequestId).not.toBe(capture.sent.clientRequestId);
+  await factory.awaitWorkerTitles();
+  expect(t3.threads.renames).toStrictEqual([capture.sent, next]);
+  expect(t3.threads.threadTitle(capture.threadId)).toBe("EASEL-1 Entry worker · After upgrade");
+});

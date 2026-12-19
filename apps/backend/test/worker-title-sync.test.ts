@@ -490,3 +490,29 @@ it("restart after an expired session refusal preserves the manual title when the
   expect(t3.threads.renames).toStrictEqual([]);
   expect(t3.threads.threadTitle(worker.threadId)).toBe("Chosen in T3 Code");
 });
+
+it("a delayed acknowledgement of an older rename leaves the newer title pending under its own request id", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  const worker = await workerAtWork(world, input);
+  const { sent, release } = await heldWorkerRename(world, worker.runId, "Older");
+  assert((await f.renameRun(worker.runId, { title: "Newer" })).ok);
+  const newer = nextRename(world);
+
+  // Act
+  release();
+
+  // Assert
+  expect(await newer).toMatchObject({
+    threadId: worker.threadId,
+    title: "EASEL-1 Entry worker · Newer",
+  });
+  await f.awaitWorkerTitles();
+  expect(t3.threads.threadTitle(worker.threadId)).toBe("EASEL-1 Entry worker · Newer");
+  const back = nextRename(world);
+  assert((await f.renameRun(worker.runId, { title: "Older" })).ok);
+  expect(await back).toMatchObject({ title: sent.title });
+  await f.awaitWorkerTitles();
+  expect(new Set(t3.threads.renames.map((rename) => rename.clientRequestId)).size).toBe(3);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(sent.title);
+});

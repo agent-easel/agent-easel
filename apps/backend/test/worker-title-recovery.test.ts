@@ -261,6 +261,35 @@ it.effect("an acknowledgement satisfies a newer revision with the same rendered 
   }),
 );
 
+it.effect(
+  "a Run rename that keeps a backed-off worker title retries the same revision with its request id",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      const prefix = "a".repeat(299);
+      f.t3.threads.loseRenameReply = true;
+      const dispatched = f.t3.threads.nextRename();
+      assert((yield* f.factory.renameRun(worker.runId, { title: prefix + "b" })).ok);
+      const sent = yield* Effect.promise(() => dispatched);
+      yield* f.factory.awaitWorkerTitles();
+      f.t3.threads.loseRenameReply = false;
+      assert((yield* f.factory.renameRun(worker.runId, { title: prefix + "c" })).ok);
+      yield* f.factory.awaitWorkerTitles();
+      expect(f.t3.threads.renames).toStrictEqual([sent]);
+      yield* TestClock.adjust(1000);
+
+      // Act
+      yield* f.factory.reconcileRuns();
+
+      // Assert
+      yield* f.factory.awaitWorkerTitles();
+      expect(f.t3.threads.renames).toStrictEqual([sent, sent]);
+      expect(f.t3.threads.threadTitle(worker.threadId)).toBe(sent.title);
+    }),
+);
+
 it.effect("a later Run renames its worker while an earlier Run still has blocked workers", (c) =>
   Effect.gen(function* () {
     // Arrange

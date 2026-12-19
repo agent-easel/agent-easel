@@ -69,8 +69,8 @@ function blockLabels(blocks: readonly TitleBlock[]) {
   return labels;
 }
 
-export function workerTitleRequestId(runId: string, threadId: string, revision: number) {
-  return fingerprint(JSON.stringify(["worker-title-rename", runId, threadId, revision]));
+export function workerTitleRequestId(bindingId: string, renameRevision: number) {
+  return fingerprint(JSON.stringify(["worker-title-rename-revision", bindingId, renameRevision]));
 }
 
 export function workerThreadTitle(

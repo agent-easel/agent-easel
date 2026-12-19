@@ -11,18 +11,18 @@ type TitleRun = {
   readonly id: string;
   readonly number: number | null;
   readonly title: string;
-  readonly title_revision: number;
   readonly flow_revision_id: string;
   readonly archived_at: string | null;
 };
 type TitleBinding = {
   readonly id: string;
   readonly block_id: string;
-  readonly thread_id: string;
   readonly title_acknowledged: string | null;
   readonly title_disposition: string | null;
   readonly title_inflight_request_id: string | null;
   readonly title_sync_state: string | null;
+  readonly title_target: string | null;
+  readonly title_rename_revision: number;
 };
 export type WorkerTitleSyncClaim = {
   readonly bindingId: string;
@@ -48,6 +48,20 @@ function renderedTitle(
   return workerThreadTitle(run, blocks, blockId);
 }
 
+function targetTitleUnderNewRevision(
+  sql: SqlClient.SqlClient,
+  binding: Pick<TitleBinding, "id" | "title_rename_revision">,
+  state: string,
+  title: string,
+) {
+  const revision = binding.title_rename_revision + 1;
+  return sql`UPDATE run_thread_bindings SET title_sync_state=${state},title_target=${title},
+    title_target_revision=${revision},title_rename_revision=${revision},
+    title_request_id=${workerTitleRequestId(binding.id, revision)},title_not_before=NULL,title_attempt=0,
+    title_inflight_revision=CASE WHEN title_inflight_request_id IS NOT NULL THEN title_inflight_revision END
+    WHERE id=${binding.id}`;
+}
+
 function queueBinding(
   sql: SqlClient.SqlClient,
   run: TitleRun,
@@ -58,30 +72,32 @@ function queueBinding(
     if (binding.title_sync_state === "retired") return;
     const desired = renderedTitle(blocks, run, binding.block_id);
     if (desired === undefined) return;
-    const requestId = workerTitleRequestId(run.id, binding.thread_id, run.title_revision);
-    const unchanged = binding.title_disposition === null && desired === binding.title_acknowledged;
-    const state =
+    const retryingSameRevision =
+      binding.title_sync_state !== null && desired === binding.title_target;
+    if (retryingSameRevision) return;
+    const kept =
       binding.title_sync_state === "paused" || binding.title_inflight_request_id !== null
         ? binding.title_sync_state
-        : unchanged
-          ? null
-          : "pending";
-    yield* sql`UPDATE run_thread_bindings SET title_sync_state=${state},
-      title_target=${state ? desired : null},title_target_revision=${state ? run.title_revision : null},
-      title_request_id=${state ? requestId : null},title_not_before=NULL,title_attempt=0,
-      title_inflight_revision=CASE WHEN title_inflight_request_id IS NOT NULL THEN title_inflight_revision END
-      WHERE id=${binding.id}`;
+        : null;
+    const unchanged = binding.title_disposition === null && desired === binding.title_acknowledged;
+    if (kept || !unchanged) {
+      yield* targetTitleUnderNewRevision(sql, binding, kept ?? "pending", desired);
+      return;
+    }
+    yield* sql`UPDATE run_thread_bindings SET title_sync_state=NULL,title_target=NULL,
+      title_target_revision=NULL,title_request_id=NULL,title_not_before=NULL,title_attempt=0,
+      title_inflight_revision=NULL WHERE id=${binding.id}`;
   });
 }
 
 export function queueWorkerTitleSync(sql: SqlClient.SqlClient, runId: string) {
   return Effect.gen(function* () {
     const [run] =
-      yield* sql<TitleRun>`UPDATE runs SET title_revision=title_revision+1 WHERE id=${runId} RETURNING id,number,title,title_revision,flow_revision_id,archived_at`;
+      yield* sql<TitleRun>`SELECT id,number,title,flow_revision_id,archived_at FROM runs WHERE id=${runId}`;
     if (!run || run.archived_at) return;
     const flow = yield* readFlowRevision(sql, run.flow_revision_id);
     const bindings =
-      yield* sql<TitleBinding>`SELECT id,block_id,thread_id,title_acknowledged,title_disposition,title_sync_state,title_inflight_request_id FROM run_thread_bindings WHERE run_id=${runId} AND role='worker'`;
+      yield* sql<TitleBinding>`SELECT id,block_id,title_acknowledged,title_disposition,title_sync_state,title_inflight_request_id,title_target,title_rename_revision FROM run_thread_bindings WHERE run_id=${runId} AND role='worker'`;
     for (const binding of bindings) yield* queueBinding(sql, run, flow.graph.blocks, binding);
   });
 }
@@ -91,18 +107,23 @@ export function baselineWorkerTitle(
   runId: string,
   bindingId: string,
   blockId: string,
-  threadId: string,
   launchTitle: string,
 ) {
   return Effect.gen(function* () {
     const [run] =
-      yield* sql<TitleRun>`SELECT id,number,title,title_revision,flow_revision_id,archived_at FROM runs WHERE id=${runId}`;
+      yield* sql<TitleRun>`SELECT id,number,title,flow_revision_id,archived_at FROM runs WHERE id=${runId}`;
     if (!run || run.archived_at) return;
     const flow = yield* readFlowRevision(sql, run.flow_revision_id);
     const desired = renderedTitle(flow.graph.blocks, run, blockId);
     if (desired === undefined) return;
     const pending = desired !== launchTitle;
-    yield* sql`UPDATE run_thread_bindings SET title_acknowledged=${launchTitle},title_synced_revision=${pending ? null : run.title_revision},title_sync_state=${pending ? "pending" : null},title_target=${pending ? desired : null},title_target_revision=${pending ? run.title_revision : null},title_request_id=${pending ? workerTitleRequestId(runId, threadId, run.title_revision) : null},title_not_before=NULL,title_disposition=NULL,title_attempt=0 WHERE id=${bindingId} AND role='worker' AND title_synced_revision IS NULL AND title_sync_state IS NULL AND title_acknowledged IS NULL`;
+    const [binding] = yield* sql<Pick<TitleBinding, "id" | "title_rename_revision">>`
+      UPDATE run_thread_bindings SET title_acknowledged=${launchTitle},title_disposition=NULL,
+        title_synced_revision=CASE WHEN ${Number(pending)} THEN NULL ELSE title_rename_revision END
+      WHERE id=${bindingId} AND role='worker' AND title_synced_revision IS NULL
+        AND title_sync_state IS NULL AND title_acknowledged IS NULL
+      RETURNING id,title_rename_revision`;
+    if (binding && pending) yield* targetTitleUnderNewRevision(sql, binding, "pending", desired);
   });
 }
 
