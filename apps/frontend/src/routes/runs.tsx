@@ -158,7 +158,7 @@ function useRoutedInspection(setInspected: (inspected: Inspected) => void) {
   const routedOverview = useLocation({ select: ({ state }) => state.routedOverview === true });
   const [appliedKey, setAppliedKey] = useState<string>();
   useEffect(() => {
-    if (routedKey !== undefined && routedOverview) openRunInspector();
+    if (routedKey !== undefined && routedOverview) openRunInspector(true);
   }, [routedKey, routedOverview]);
   if (routedKey !== undefined && routedKey !== appliedKey) {
     setAppliedKey(routedKey);
@@ -283,7 +283,7 @@ function useRoutedCanvasSelection(
     if (path) revealPath(path);
   }
   useEffect(() => {
-    if (routedSelection) openRunInspector();
+    if (routedSelection) openRunInspector(true);
   }, [routedSelection]);
 }
 

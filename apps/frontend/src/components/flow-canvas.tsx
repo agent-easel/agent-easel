@@ -24,7 +24,8 @@ import {
   addWire,
   canvasGraph,
   FINISH_SELECTION,
-  type CanvasBlockSelection,
+  FLOW_INPUT,
+  type FlowCanvasSelection as CanvasBlockSelection,
   canConnect,
   exitRecipients,
   type BlockPosition,
@@ -63,9 +64,6 @@ import type { NestedFlowBlock } from "../use-flow-block-focus.ts";
 
 /** Places a block dragged by `grab` at viewport point x/y, or null when x/y is outside the canvas. */
 export type DropAt = (x: number, y: number, grab: GrabOffset) => Placement | null;
-
-/** The selection id of the Flow input, whose settings hold its targets. */
-export const FLOW_INPUT = "flow-input";
 
 /** Space the floating readiness summary covers above the graph. */
 const READINESS_HEIGHT = 64;
@@ -126,7 +124,13 @@ function useConnectDrag(
   function targetAt(x: number, y: number, source: WireSource) {
     const hit = document.elementFromPoint(x, y);
     // Releasing over the source port itself is a no-op, not a self-connection.
-    if (!hit || !surface.current?.contains(hit) || port.current?.contains(hit)) return null;
+    if (
+      !hit ||
+      !surface.current?.contains(hit) ||
+      port.current?.contains(hit) ||
+      hit.closest("[data-canvas-scope]")
+    )
+      return null;
     const targetBlockId = hit.closest<HTMLElement>("[data-block-id]")?.dataset.blockId;
     const targetEndingId = hit.closest<HTMLElement>("[data-ending-id]")?.dataset.endingId;
     const target: WireTarget | null = targetEndingId
@@ -790,6 +794,7 @@ function inspectedBlock(
   onSelect: FlowCanvasProps["onSelectNested"],
   agents: readonly AgentDefinition[],
   flows: ReadonlyMap<string, FlowDraft>,
+  onExpand: (path: string) => void,
 ): CanvasBlockContent {
   const path = scope.split("/").slice(1).map(decodeURIComponent);
   let graph = root;
@@ -844,7 +849,14 @@ function inspectedBlock(
     ),
     exitPort: () => incomingPort(false)(false),
     incomingPort: incomingPort(false),
-    footers: [],
+    footers:
+      block.kind === "subflow"
+        ? [
+            subflowCollapsedFooter(block, flows, undefined, () =>
+              onExpand(placementKey(scope, block.id)),
+            ),
+          ]
+        : [],
   };
 }
 
@@ -876,7 +888,7 @@ function useSubflowPreviews({
               (path) => path !== focusPath && !focusPath.startsWith(`${path}/`),
             ),
           )
-        : collapsed,
+        : new Set([...collapsed].filter((path) => path.split("/").length === 2)),
     });
   }
   const flowMap = useMemo(() => new Map(flows.map((flow) => [flow.id, flow])), [flows]);
@@ -920,21 +932,22 @@ function useSubflowPreviews({
     (blockId: string) => toggleCollapse(blockId, true),
     [toggleCollapse],
   );
-  return { flowMap, blocked, subflowPreviews, expandSubflow, collapseSubflow };
+  return { flowMap, blocked, subflowPreviews, expandSubflow, collapseSubflow, toggleCollapse };
 }
 
 /** The editable Flow graph on the canvas surface: moving, connecting and selecting. */
 export function FlowCanvas({ ref, placementRef, ...rest }: FlowCanvasProps) {
   const studio = useStudio();
   const settings = useSettings();
-  const { flowMap, blocked, subflowPreviews, expandSubflow, collapseSubflow } = useSubflowPreviews({
-    flowId: rest.flowId,
-    graph: rest.graph,
-    agents: rest.agents,
-    flows: rest.flows,
-    readiness: rest.readiness,
-    nestedSelection: rest.nestedSelection,
-  });
+  const { flowMap, blocked, subflowPreviews, expandSubflow, collapseSubflow, toggleCollapse } =
+    useSubflowPreviews({
+      flowId: rest.flowId,
+      graph: rest.graph,
+      agents: rest.agents,
+      flows: rest.flows,
+      readiness: rest.readiness,
+      nestedSelection: rest.nestedSelection,
+    });
   const gestures = useAuthoringGestures({
     ref,
     placementRef,
@@ -979,6 +992,7 @@ export function FlowCanvas({ ref, placementRef, ...rest }: FlowCanvasProps) {
                   rest.onSelectNested,
                   rest.agents,
                   flowMap,
+                  (path) => toggleCollapse(path, false),
                 ),
               header: () => null,
               input: () => ({

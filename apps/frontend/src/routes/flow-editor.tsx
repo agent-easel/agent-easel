@@ -60,7 +60,7 @@ import { BlockConfiguration, type BlockAgents } from "../components/block-inspec
 import type { BlockFlows } from "../components/subflow-inspector.tsx";
 import { PanelHeading, TargetSelect } from "../components/block-exit-configuration.tsx";
 import { BlockLibrary, NewAgentLink } from "../components/block-library.tsx";
-import { FlowCanvas, FLOW_INPUT, type DropAt } from "../components/flow-canvas.tsx";
+import { FlowCanvas, type DropAt } from "../components/flow-canvas.tsx";
 import { FinishSettings } from "../components/finish-settings.tsx";
 import {
   IssueLink,
@@ -88,7 +88,8 @@ import {
   addFinish,
   addWire,
   FINISH_SELECTION,
-  type CanvasBlockSelection,
+  FLOW_INPUT,
+  type FlowCanvasSelection as CanvasBlockSelection,
   hasWire,
   newBlock,
   removeBlock,
@@ -381,6 +382,7 @@ function useCanvasSelection(
   });
   /** Removes a block with its wires and closes its settings. */
   function deleteBlock(blockId: CanvasBlockSelection) {
+    if (blockId === FLOW_INPUT) return;
     draft.remove(blockId === FINISH_SELECTION ? removeFinish(graph) : removeBlock(graph, blockId));
     select(null);
   }
@@ -543,9 +545,11 @@ function revealed(
   graph: FlowGraph,
   selected: CanvasBlockSelection | null,
   missingBlock = false,
+  linkedId?: string,
 ): readonly CanvasBlockSelection[] {
   if (missingBlock) return [FLOW_INPUT];
   if (selected === null || selected === FLOW_INPUT) return [];
+  if (selected === linkedId) return [selected];
   if (selected === FINISH_SELECTION) return [FINISH_SELECTION];
   const connection = graph.connections.find((c) => c.sourceBlockId === selected);
   const next =
@@ -702,7 +706,12 @@ export function FlowDetail({
             marks={marks}
             selected={selected}
             selectedWire={wire}
-            reveal={revealed(graph, selected, linkedBlock.missingName !== undefined)}
+            reveal={revealed(
+              graph,
+              selected,
+              linkedBlock.missingName !== undefined,
+              opening.blockFocus?.blockId,
+            )}
             revealRequest={linkedBlock.request}
             nestedSelection={linkedBlock.nested}
             onSelectNested={linkedBlock.selectNested}

@@ -1,4 +1,5 @@
 import { expect, type Screen } from "e2e";
+import type { Browser } from "@e2e-dev/web";
 import { test } from "./support/test.ts";
 import { prepareScenario } from "./support/scenarios.ts";
 import { readHistoryRun, readInvocationHistory } from "./support/run-history.ts";
@@ -57,6 +58,24 @@ async function expectRevealed(screen: Screen, block: ReturnType<Screen["getByRol
     .toBe(true);
 }
 
+async function panRunPastViewport(browser: Browser) {
+  await browser.evaluate(() =>
+    document
+      .querySelector('[aria-label="Execution canvas"]')!
+      .dispatchEvent(new WheelEvent("wheel", { deltaX: -5000, bubbles: true, cancelable: true })),
+  );
+}
+
+async function expectInvocationMismatch(screen: Screen, browser: Browser, url: string) {
+  await routeWindow(browser, { kind: "link", url });
+  await expect(screen.getByRole("status", "Link can't be opened")).toContainText(
+    "different invocation",
+  );
+  await expect(screen.getByRole("dialog", "Discard unsaved changes?")).toHaveCount(0);
+  await expect(screen.getByLabel("Flow name")).toHaveValue("Kept historical link draft");
+  await screen.getByRole("button", "Dismiss link warning").tap();
+}
+
 test("MCP historical Block links select the exact older nested invocation and reopen its frozen inspector", async ({
   app,
   screen,
@@ -83,6 +102,7 @@ test("MCP historical Block links select the exact older nested invocation and re
   await screen.getByRole("button", "Fit Flow", { exact: true }).tap();
   await screen.getByRole("button", "Collapse Review panel", { exact: true }).tap();
   await screen.getByRole("button", "Toggle inspector", { exact: true }).tap();
+  await panRunPastViewport(browser);
   await routeWindow(browser, { kind: "link", url: inspected.link.url });
   await expect(inspector.getByRole("heading", "Code reviewer", { exact: true })).toBeVisible();
   await expectRevealed(
@@ -90,6 +110,9 @@ test("MCP historical Block links select the exact older nested invocation and re
     browser
       .locator('[data-canvas-scope="/panel/checks"]')
       .getByRole("button", /^Agent Code reviewer,/),
+  );
+  expect(await browser.evaluate(() => localStorage.getItem("factory.runInspectorOpen"))).toBe(
+    "false",
   );
   expect((await readHistoryRun(app.baseUrl, id)).definitions).toEqual(before.definitions);
   await routeWindow(browser, {
@@ -121,6 +144,9 @@ test("historical Block links distinguish repeated placements and Runs after curr
   const { id } = await prepareScenario(app, "run-link-placements");
   const first = await nestedInspection(app, id, "panel", 1);
   const second = await nestedInspection(app, id, "panel-other", 1);
+  expect(first.inspected.link.label).not.toBe(second.inspected.link.label);
+  expect(first.inspected.link.label).toContain("Review panel");
+  expect(second.inspected.link.label).toContain("Other review panel");
   const current = await nestedInspection(app, id, "panel", 2);
   const { id: otherId } = await fixtureHandles(app).scenarios.repeatRun({ id });
   const other = await nestedInspection(app, otherId, "panel-other", 1);
@@ -193,14 +219,21 @@ test("historical Block links respect dirty drafts, invocation mismatches, and th
   await expect(screen.getByRole("dialog", "Discard unsaved changes?")).toBeVisible();
   await screen.getByRole("button", "Keep editing", { exact: true }).tap();
   await expect(screen.getByLabel("Flow name")).toHaveValue("Kept historical link draft");
-  await routeWindow(browser, {
-    kind: "link",
-    url: changedLinkContext(current.inspected.link.url, "invocationId", ""),
-  });
-  await expect(screen.getByRole("status", "Link can't be opened")).toContainText(
-    "different invocation",
+  await expectInvocationMismatch(
+    screen,
+    browser,
+    changedLinkContext(current.inspected.link.url, "invocationId", ""),
   );
-  await expect(screen.getByLabel("Flow name")).toHaveValue("Kept historical link draft");
+  await expectInvocationMismatch(
+    screen,
+    browser,
+    changedLinkContext(inspected.link.url, "invocationId", ""),
+  );
+  await expectInvocationMismatch(
+    screen,
+    browser,
+    changedLinkContext(inspected.link.url, "invocationId", current.child.id),
+  );
   await recheckLinkRead(browser, `**/api/runs/${id}/invocations/*`);
   await routeWindow(browser, { kind: "link", url: inspected.link.url });
   await screen.getByRole("button", "Discard changes", { exact: true }).tap();
@@ -226,9 +259,13 @@ test("a root-only Run Block link restores selection and reveal after the inspect
   await expect(inspector.getByRole("heading", "Implement change", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Toggle inspector").tap();
   await screen.getByRole("button", "Fit Flow", { exact: true }).tap();
+  await panRunPastViewport(browser);
   await routeWindow(browser, { kind: "link", url: read.link.url });
   await expect(inspector.getByRole("heading", "Implement change", { exact: true })).toBeVisible();
   await expectRevealed(screen, screen.getByRole("button", /^Agent Implement change,/));
+  expect(await browser.evaluate(() => localStorage.getItem("factory.runInspectorOpen"))).toBe(
+    "false",
+  );
   await app.screenshot("historical-block-root-reopened");
   expect(runDomainState(await readHistoryRun(app.baseUrl, id))).toEqual(runDomainState(before));
 });

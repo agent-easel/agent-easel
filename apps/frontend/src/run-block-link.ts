@@ -30,6 +30,10 @@ export async function resolveRunBlockLink(
   run: RunDetail,
   target: BlockTarget,
 ): Promise<{ blockId: string | null; invocation?: SubflowInvocationPath }> {
+  const location = await api.getRunBlockLocation(run.id, target.blockId);
+  if (!location) return { blockId: null };
+  if (location.blockId !== target.blockId || location.invocationId !== target.invocationId)
+    throw new Error("The Block belongs to a different invocation.");
   if (target.invocationId === null) {
     const block = run.blocks.find((item) => item.blockId === target.blockId);
     if (block?.invocationId) throw new Error("The Block belongs to a different invocation.");

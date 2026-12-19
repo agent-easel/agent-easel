@@ -27,7 +27,7 @@ import {
   STAGE_REQUEST_LIMIT_BYTES,
   type LaunchOperations,
 } from "./launch-tools.ts";
-import { callRunReadTool, runReadTools, type RunReadOperations } from "./run-read-tools.ts";
+import { callRunReadTool, runReadTools } from "./run-read-tools.ts";
 import { callRunActionTool, runActionTools, type RunActionOperations } from "./run-action-tools.ts";
 import {
   callRunLifecycleTool,
@@ -51,7 +51,7 @@ import {
   withDefinitionLinks,
   type DefinitionLinkOperations,
 } from "./definition-links.ts";
-import { runLinkTool, withRunLinks } from "./run-links.ts";
+import { runLinkTool, withRunLinks, type RunLinkOperations } from "./run-links.ts";
 
 const blockIdProperty = {
   type: "string",
@@ -283,7 +283,7 @@ export function runtimeMcpHandler(
   runtime: RuntimeTools,
   definitions: AuthoringOperations &
     LaunchOperations &
-    RunReadOperations &
+    RunLinkOperations &
     RunLifecycleOperations &
     StartDiagnosisOperations &
     RunActionOperations &

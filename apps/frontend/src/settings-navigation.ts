@@ -31,6 +31,7 @@ export type FlowBlockFocus = {
   blockFlowId: string;
   blockName: string;
   placementPath: readonly string[];
+  placementFlowIds: readonly string[];
   request: number;
   revision: number;
 };
@@ -85,6 +86,9 @@ function flowBlockFocus(value: unknown): FlowBlockFocus | undefined {
     !Array.isArray(focus.placementPath) ||
     focus.placementPath.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
     !focus.placementPath.every((part) => typeof part === "string") ||
+    !Array.isArray(focus.placementFlowIds) ||
+    focus.placementFlowIds.length !== focus.placementPath.length ||
+    !focus.placementFlowIds.every((part) => typeof part === "string") ||
     typeof focus.request !== "number" ||
     !Number.isSafeInteger(focus.request) ||
     typeof focus.revision !== "number" ||
@@ -96,6 +100,7 @@ function flowBlockFocus(value: unknown): FlowBlockFocus | undefined {
     blockFlowId: focus.blockFlowId,
     blockName: focus.blockName,
     placementPath: focus.placementPath,
+    placementFlowIds: focus.placementFlowIds,
     request: focus.request,
     revision: focus.revision,
   };

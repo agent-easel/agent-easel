@@ -30,6 +30,7 @@ export interface FlowBlockLinkTarget {
   readonly blockId: string;
   readonly blockFlowId: string;
   readonly placementPath: readonly string[];
+  readonly placementFlowIds: readonly string[];
   readonly blockName: string;
 }
 
@@ -47,6 +48,7 @@ export function flowBlockLink(
     blockId: target.blockId,
     blockFlowId: target.blockFlowId,
     placementPath: JSON.stringify(target.placementPath),
+    placementFlowIds: JSON.stringify(target.placementFlowIds),
     blockName: target.blockName,
   });
   return {
@@ -91,8 +93,19 @@ export function definitionLink(
 const validIdentity = (value: string | null): value is string =>
   value !== null && value.length > 0 && value.length <= 2048 && !/\p{C}/u.test(value);
 
+const validBlockIdentity = (value: string | null): value is string =>
+  value !== null && value.trim().length > 0 && value.length <= 2048;
+
+const validBlockName = (value: string | null): value is string =>
+  value !== null && value.length > 0 && value.length <= 2048 && !/\p{Cc}/u.test(value);
+
 function navigationUrl(value: string): URL | null {
-  if (value.length > 8192 || value !== value.trim() || /\p{C}|%(?![\da-f]{2})/iu.test(value))
+  if (
+    !value.startsWith(`${desktopLinkUrl}#`) ||
+    value.length > 8192 ||
+    value !== value.trim() ||
+    /\p{C}|%(?![\da-f]{2})/iu.test(value)
+  )
     return null;
   const url = new URL(value);
   if (url.origin + url.pathname !== desktopLinkUrl || url.search || url.username || url.password)
@@ -106,7 +119,7 @@ function runBlockTarget(
 ): DefinitionLinkTarget | null {
   const blockId = query.get("blockId");
   const invocationId = query.get("invocationId");
-  if (!validIdentity(blockId) || blockId === "new") return null;
+  if (!validBlockIdentity(blockId)) return null;
   if (invocationId !== "" && !validIdentity(invocationId)) return null;
   if (invocationId === "new") return null;
   return {
@@ -148,6 +161,21 @@ function definitionTarget(url: URL): DefinitionLinkTarget | null {
   return kind === "run-block" ? runBlockTarget(identity, url.searchParams) : { ...identity, kind };
 }
 
+function flowPlacements(query: URLSearchParams) {
+  const placementPath: unknown = JSON.parse(query.get("placementPath")!);
+  const placementFlowIds: unknown = JSON.parse(query.get("placementFlowIds")!);
+  if (
+    !Array.isArray(placementPath) ||
+    placementPath.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
+    !placementPath.every((part) => typeof part === "string" && validBlockIdentity(part)) ||
+    !Array.isArray(placementFlowIds) ||
+    placementFlowIds.length !== placementPath.length ||
+    !placementFlowIds.every((part) => typeof part === "string" && validIdentity(part))
+  )
+    return null;
+  return { placementPath, placementFlowIds };
+}
+
 function flowBlockTarget(url: URL): FlowBlockLinkTarget | null {
   const parts = url.pathname.split("/");
   if (parts.length !== 4 || parts[1] !== "v1" || parts[2] !== "flow-block") return null;
@@ -159,6 +187,7 @@ function flowBlockTarget(url: URL): FlowBlockLinkTarget | null {
     "blockId",
     "blockFlowId",
     "placementPath",
+    "placementFlowIds",
     "blockName",
   ];
   if (keys.length !== required.length || !required.every((key) => keys.includes(key))) return null;
@@ -167,18 +196,17 @@ function flowBlockTarget(url: URL): FlowBlockLinkTarget | null {
   const blockId = url.searchParams.get("blockId");
   const blockFlowId = url.searchParams.get("blockFlowId");
   const blockName = url.searchParams.get("blockName");
-  const placementPath: unknown = JSON.parse(url.searchParams.get("placementPath")!);
+  const placements = flowPlacements(url.searchParams);
   if (
     !validIdentity(id) ||
     id === "new" ||
     !validIdentity(serverId) ||
     (projectId !== "" && !validIdentity(projectId)) ||
-    !validIdentity(blockId) ||
+    !validBlockIdentity(blockId) ||
     !validIdentity(blockFlowId) ||
-    !validIdentity(blockName) ||
-    !Array.isArray(placementPath) ||
-    placementPath.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
-    !placementPath.every((part) => typeof part === "string" && validIdentity(part))
+    !validBlockName(blockName) ||
+    !placements ||
+    (placements.placementFlowIds.at(-1) ?? id) !== blockFlowId
   )
     return null;
   return {
@@ -189,7 +217,7 @@ function flowBlockTarget(url: URL): FlowBlockLinkTarget | null {
     blockId,
     blockFlowId,
     blockName,
-    placementPath,
+    ...placements,
   };
 }
 
@@ -200,6 +228,7 @@ export function parseDefinitionLink(
     const url = navigationUrl(value);
     if (!url || !url.hash.startsWith("#v1/") || url.hash.slice(1).includes("#")) return null;
     const fragment = new URL(`/${url.hash.slice(1)}`, "https://navigation.invalid");
+    if (fragment.pathname !== `/${url.hash.slice(1).split("?")[0]}`) return null;
     decodeURIComponent(fragment.search.slice(1).replaceAll("+", " "));
     return definitionTarget(fragment) ?? flowBlockTarget(fragment);
   } catch {

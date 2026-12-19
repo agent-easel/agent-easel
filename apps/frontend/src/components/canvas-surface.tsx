@@ -31,7 +31,7 @@ import {
   addWire,
   canvasGraph,
   sameNode,
-  type CanvasBlockSelection,
+  type FlowCanvasSelection as CanvasBlockSelection,
   type BlockPosition,
   type CanvasBlock,
   type CanvasGraph,
@@ -1511,6 +1511,7 @@ function useRevealBounds({
   reveal,
   top,
   request,
+  size,
 }: {
   nestedReveal: NestedCanvas["reveal"] | undefined;
   nestedBoxes: ReadonlyMap<string, Rect> | null;
@@ -1519,6 +1520,7 @@ function useRevealBounds({
   reveal: ReturnType<typeof useCanvasViewport>["reveal"];
   top: number;
   request: number | undefined;
+  size: ReturnType<typeof useSurfaceSize>;
 }) {
   const revealBox = nestedReveal ? nestedBoxes?.get(nestedReveal.path) : undefined;
   const revealBounds = revealBox
@@ -1528,6 +1530,7 @@ function useRevealBounds({
       : null;
   const revealKey = revealBounds && JSON.stringify(revealBounds);
   const revealRequest = nestedReveal?.request ?? request;
+  const requestedSize = revealRequest ? size : null;
   useLayoutEffect(() => {
     if (!revealKey) return;
     const bounds = JSON.parse(revealKey) as GraphBounds;
@@ -1538,7 +1541,7 @@ function useRevealBounds({
       width: bounds.width + REVEAL_MARGIN * 2,
       height: bounds.height + top + REVEAL_MARGIN,
     });
-  }, [revealKey, revealRequest, reveal, top]);
+  }, [revealKey, revealRequest, reveal, top, requestedSize?.width, requestedSize?.height]);
 }
 
 /**
@@ -1588,6 +1591,7 @@ export function CanvasSurface(props: CanvasSurfaceProps) {
     reveal,
     top: covered.top,
     request: props.revealRequest,
+    size,
   });
   return (
     <section

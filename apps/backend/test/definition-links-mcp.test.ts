@@ -44,6 +44,7 @@ it("Flow inspection returns Block links scoped to the exact repeated Subflow pla
       id: root.id,
       blockId: "review",
       placementPath: ["second"],
+      placementFlowIds: [child.id],
       blockName: "Review",
       projectId: null,
     },

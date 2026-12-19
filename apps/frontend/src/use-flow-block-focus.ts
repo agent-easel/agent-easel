@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FlowBlock, FlowDraft, FlowGraph } from "@agent-easel/contracts";
 import type { FlowBlockFocus } from "./settings-navigation.ts";
-import type { CanvasBlockSelection } from "./flow-graph.ts";
+import type { FlowCanvasSelection as CanvasBlockSelection } from "./flow-graph.ts";
 
 type Placement = {
   flow: FlowDraft;
   names: readonly string[];
+  flowIds: readonly string[];
 };
 
 function placement(
@@ -16,6 +17,7 @@ function placement(
 ): Placement | null {
   let flow = { ...root, graph };
   const names: string[] = [];
+  const flowIds: string[] = [];
   for (const id of path) {
     const block = flow.graph.blocks.find((block) => block.id === id);
     if (block?.kind !== "subflow") return null;
@@ -23,8 +25,9 @@ function placement(
     if (!child || (child.projectId !== null && child.projectId !== root.projectId)) return null;
     names.push(block.name || child.name);
     flow = child;
+    flowIds.push(flow.id);
   }
-  return { flow, names };
+  return { flow, names, flowIds };
 }
 
 export type NestedFlowBlock = Placement & {
@@ -58,7 +61,13 @@ const emptyFocus: FocusState = {
 function inspected(source: FocusSource, focus: FlowBlockFocus | undefined): NestedFlowBlock | null {
   if (!source.saved || !focus) return null;
   const at = placement(source.saved, source.graph, source.flows, focus.placementPath);
-  if (!at || at.flow.id !== focus.blockFlowId) return null;
+  if (
+    !at ||
+    at.flow.id !== focus.blockFlowId ||
+    at.flowIds.length !== focus.placementFlowIds.length ||
+    at.flowIds.some((id, index) => id !== focus.placementFlowIds[index])
+  )
+    return null;
   const block = at.flow.graph.blocks.find((block) => block.id === focus.blockId);
   return block ? { ...at, block, path: focus.placementPath, request: focus.request } : null;
 }
@@ -97,6 +106,7 @@ function clickedFocus(
     blockFlowId: at.flow.id,
     blockName: blockId,
     placementPath: path,
+    placementFlowIds: at.flowIds,
     request,
     revision: source.saved.revision,
   };

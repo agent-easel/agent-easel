@@ -17,6 +17,30 @@ async function comparisonRuns(base: string | undefined) {
   return { first, second, read, before };
 }
 
+test("external Run arrivals open the inspector temporarily without changing its saved preference", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const { first, second, read } = await comparisonRuns(app.baseUrl);
+  await openDesktopWindow({ app, screen, browser });
+  await browser.evaluate(() => {
+    localStorage.setItem("factory.runInspectorOpen", "false");
+    return null;
+  });
+  await browser.reload();
+  await routeWindow(browser, { kind: "link", url: read.run.link.url });
+  await expect(screen.getByRole("heading", first.title, { exact: true })).toBeVisible();
+  await expect(screen.getByRole("complementary", "Run inspector")).toBeVisible();
+  expect(await browser.evaluate(() => localStorage.getItem("factory.runInspectorOpen"))).toBe(
+    "false",
+  );
+  await screen.getByRole("button", /^Snoozed \d+$/).tap();
+  await screen.getByRole("link").filter({ hasText: second.title }).tap();
+  await expect(screen.getByRole("heading", second.title, { exact: true })).toBeVisible();
+  await expect(screen.getByRole("complementary", "Run inspector")).toHaveCount(0);
+});
+
 async function expectRunLinkFailure(
   { app, screen, browser }: Parameters<typeof openDesktopWindow>[0],
   url: string,

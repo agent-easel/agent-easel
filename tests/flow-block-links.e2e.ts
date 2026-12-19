@@ -68,6 +68,71 @@ async function panPastBlock(browser: Browser, selector: string) {
     .toBe(true);
 }
 
+for (const [direction, position] of [
+  ["left", { x: 9000, y: 0 }],
+  ["above", { x: 0, y: 9000 }],
+] as const) {
+  test(`a linked Block stays visible with a distant successor ${direction}`, async ({
+    app,
+    screen,
+    browser,
+  }) => {
+    const flow = await mcp(app.baseUrl, "factory_create_flow", {
+      name: `Distant successor ${direction}`,
+      graph: {
+        flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+        blocks: [
+          { id: "target", name: "Linked review", kind: "human", position },
+          {
+            id: "next",
+            name: "Distant successor",
+            kind: "wait",
+            duration: null,
+            position: { x: 400, y: 0 },
+          },
+        ],
+        connections: [{ sourceBlockId: "target", exitId: "approve", targetBlockId: "next" }],
+      },
+    });
+    const read = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id, placementPath: [] });
+    const link = read.blockInspection.blocks[0].link;
+    await openDesktopWindow({ app, screen, browser });
+    await routeWindow(browser, { kind: "link", url: link.url });
+    await expect(screen.getByLabel("Name", { exact: true })).toHaveValue("Linked review");
+    await expectRevealed(browser, 'article[data-block-id="target"]');
+    await panPastBlock(browser, 'article[data-block-id="target"]');
+    await routeWindow(browser, { kind: "link", url: link.url });
+    await expectRevealed(browser, 'article[data-block-id="target"]');
+  });
+}
+
+test("a saved Block named flow-input opens its own inspector and retains a Unicode-joiner name", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const flow = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Stored Block identities",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+      blocks: [
+        { id: "flow-input", name: "Family 👩‍👩‍👧‍👦 review", kind: "human", position: { x: 9000, y: 0 } },
+      ],
+      connections: [],
+    },
+  });
+  const read = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id, placementPath: [] });
+  expect(read.blockInspection.blocks[0].link).toBeDefined();
+  await openDesktopWindow({ app, screen, browser });
+  await routeWindow(browser, { kind: "link", url: read.blockInspection.blocks[0].link.url });
+  await expect(screen.getByLabel("Name", { exact: true })).toHaveValue("Family 👩‍👩‍👧‍👦 review");
+  await expect(screen.getByRole("button", "Human step Family 👩‍👩‍👧‍👦 review")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expectRevealed(browser, 'article[data-block-id="flow-input"]');
+});
+
 test("MCP Flow Block link selects and reveals an off-screen Block, restores focus on repeat, and falls back when removed", async ({
   app,
   screen,
@@ -288,4 +353,170 @@ test("MCP nested Flow Block inspection selects the exact repeated placement with
   await expect(screen.getByRole("complementary", "Block settings")).toHaveCount(0);
   await expect(screen.getByLabel("Flow name")).toHaveValue("Repeated parent");
   await app.screenshot("flow-block-link-repointed-fallback");
+});
+
+test("nested Studio inspection can expand a collapsed Subflow and restores ordinary previews on leaving", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const leaf = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Leaf",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+      blocks: [{ id: "leaf", name: "Leaf task", kind: "human", position: { x: 400, y: 0 } }],
+      connections: [],
+    },
+  });
+  const middle = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Middle",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+      blocks: [
+        { id: "anchor", name: "Middle task", kind: "human", position: { x: 400, y: 0 } },
+        {
+          id: "inner",
+          name: "Inner",
+          kind: "subflow",
+          flowId: leaf.id,
+          position: { x: 800, y: 300 },
+        },
+      ],
+      connections: [],
+    },
+  });
+  const root = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Collapse parent",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["outer"] },
+      blocks: [
+        {
+          id: "outer",
+          name: "Outer",
+          kind: "subflow",
+          flowId: middle.id,
+          position: { x: 400, y: 0 },
+        },
+      ],
+      connections: [],
+    },
+  });
+  const read = await mcp(app.baseUrl, "factory_get_flow", {
+    flowId: root.id,
+    placementPath: ["outer"],
+  });
+  await openDesktopWindow({ app, screen, browser });
+  await routeWindow(browser, { kind: "link", url: read.blockInspection.blocks[0].link.url });
+  await screen.getByRole("button", "Fit Flow", { exact: true }).tap();
+  await screen.getByRole("button", "Collapse Inner", { exact: true }).tap();
+  await expect(screen.getByRole("button", "Expand Inner", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Expand Inner", { exact: true }).tap();
+  await expect(screen.getByText("Leaf task", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Collapse Inner", { exact: true }).tap();
+  await screen.getByRole("button", "Close block settings").tap();
+  await expect(screen.getByText("Leaf task", { exact: true })).toBeVisible();
+  expect((await mcp(app.baseUrl, "factory_get_flow", { flowId: root.id })).graph).toEqual(
+    root.graph,
+  );
+  const deep = await mcp(app.baseUrl, "factory_get_flow", {
+    flowId: root.id,
+    placementPath: ["outer", "inner"],
+  });
+  const substitute = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Substituted middle",
+    graph: middle.graph,
+  });
+  await mcp(app.baseUrl, "factory_save_flow", {
+    flowId: root.id,
+    expectedRevision: root.revision,
+    expectedProjectId: null,
+    name: root.name,
+    graph: { ...root.graph, blocks: [{ ...root.graph.blocks[0], flowId: substitute.id }] },
+  });
+  await routeWindow(browser, { kind: "link", url: deep.blockInspection.blocks[0].link.url });
+  await expect(screen.getByRole("status", "Block missing from Flow")).toContainText("Leaf task");
+  await expect(screen.getByRole("complementary", "Block settings")).toHaveCount(0);
+});
+
+test("nested preview hit testing cannot connect parent wires to same-ID child Blocks or endings", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const finish = {
+    position: { x: 1000, y: 0 },
+    endings: [{ id: "done", name: "Done", description: "", output: "none", outputDescription: "" }],
+  };
+  const child = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Child targets",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["shared"] },
+      blocks: [
+        {
+          id: "shared",
+          name: "Child target",
+          kind: "wait",
+          duration: null,
+          position: { x: 400, y: 0 },
+        },
+      ],
+      finish,
+      connections: [],
+    },
+  });
+  const root = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Parent wire scope",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["source"] },
+      blocks: [
+        {
+          id: "source",
+          name: "Parent source",
+          kind: "wait",
+          duration: null,
+          position: { x: 400, y: 0 },
+        },
+        {
+          id: "shared",
+          name: "Parent target",
+          kind: "wait",
+          duration: null,
+          position: { x: 400, y: 500 },
+        },
+        {
+          id: "panel",
+          name: "Panel",
+          kind: "subflow",
+          flowId: child.id,
+          position: { x: 900, y: 500 },
+        },
+      ],
+      finish: { ...finish, position: { x: 2400, y: 0 } },
+      connections: [],
+    },
+  });
+  const inspected = await mcp(app.baseUrl, "factory_get_flow", {
+    flowId: root.id,
+    placementPath: ["panel"],
+  });
+  await openDesktopWindow({ app, screen, browser });
+  await routeWindow(browser, { kind: "link", url: inspected.blockInspection.blocks[0].link.url });
+  await screen.getByRole("button", "Fit Flow", { exact: true }).tap();
+  const source = screen.getByRole("button", "Connect output of Parent source", { exact: true });
+  await source.dragTo(
+    browser.locator('[data-canvas-scope="/panel"] article[data-block-id="shared"]'),
+  );
+  await expect(screen.getByRole("button", "Save", { exact: true })).toBeDisabled();
+  await source.dragTo(browser.locator('[data-canvas-scope="/panel"] [data-ending-id="done"]'));
+  await expect(screen.getByRole("button", "Save", { exact: true })).toBeDisabled();
+  await source.dragTo(screen.getByRole("article", "Block Parent target"));
+  await expect(screen.getByRole("button", "Save", { exact: true })).toBeEnabled();
+  await screen.getByRole("button", "Save", { exact: true }).tap();
+  const saved = await mcp(app.baseUrl, "factory_get_flow", { flowId: root.id });
+  expect(saved.graph.connections).toEqual([
+    { sourceBlockId: "source", exitId: "output", targetBlockId: "shared" },
+  ]);
+  expect((await mcp(app.baseUrl, "factory_get_flow", { flowId: child.id })).graph).toEqual(
+    child.graph,
+  );
 });

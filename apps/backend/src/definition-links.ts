@@ -81,6 +81,7 @@ async function linkContext(factory: DefinitionLinkOperations, serverId: string) 
       const path = placementPath as string[];
       let flow = root;
       const names: string[] = [];
+      const placementFlowIds: string[] = [];
       for (const id of path) {
         const placement = flow.graph.blocks.find((block) => block.id === id);
         if (placement?.kind !== "subflow" || placement.flowId === null) return {};
@@ -92,6 +93,7 @@ async function linkContext(factory: DefinitionLinkOperations, serverId: string) 
           return {};
         names.push(placement.name || placement.id);
         flow = child.value;
+        placementFlowIds.push(flow.id);
       }
       return {
         blockInspection: {
@@ -108,6 +110,7 @@ async function linkContext(factory: DefinitionLinkOperations, serverId: string) 
                 blockFlowId: flow.id,
                 blockName: block.name || block.id,
                 placementPath: path,
+                placementFlowIds,
               },
               root.name,
               names,

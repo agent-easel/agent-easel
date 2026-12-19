@@ -145,4 +145,32 @@ await test("desktop packaging consumes the configured profile without requiring 
     inherit: "resources/entitlements.mac.inherit.plist",
     activities: ["NSUserActivityTypeBrowsingWeb"],
   });
+  const entitlements = (path) => readFileSync(new URL(`apps/desktop/${path}`, root), "utf8");
+  const main = entitlements(signed.main);
+  const helper = entitlements(signed.inherit);
+  const developer = entitlements(unsigned.main);
+  assert.match(
+    main,
+    /<key>com\.apple\.application-identifier<\/key>\s*<string>F83XY5TCSS\.app\.agenteasel\.desktop<\/string>/,
+  );
+  assert.match(
+    main,
+    /<key>com\.apple\.developer\.associated-domains<\/key>\s*<array>\s*<string>applinks:agenteasel\.app<\/string>\s*<\/array>/,
+  );
+  assert.doesNotMatch(helper, /com\.apple\.(application-identifier|developer\.associated-domains)/);
+  assert.deepEqual(developer, helper);
+  const signedChannel = (channel) => {
+    writeFileSync(
+      join(work, "stage/package.json"),
+      JSON.stringify({
+        factoryBuild: { version: "1.1.0", baseVersion: "1.1.0", channel },
+      }),
+    );
+    return packagingConfig(work, {
+      CSC_NAME: "fixture-not-a-certificate",
+      FACTORY_MAC_PROVISIONING_PROFILE: "/fixture/profile.provisionprofile",
+    });
+  };
+  assert.deepEqual(signedChannel("beta"), signed);
+  assert.deepEqual(signedChannel("release"), signed);
 });

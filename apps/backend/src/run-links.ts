@@ -1,9 +1,15 @@
-import { definitionLink, type Result } from "@agent-easel/contracts";
+import {
+  definitionLink,
+  type FactoryOperations,
+  type Result,
+  type RunDetail,
+} from "@agent-easel/contracts";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { textResult } from "./authoring-tools.ts";
-import type { RunReadOperations } from "./run-read-tools.ts";
+import { invocationScope, type RunReadOperations } from "./run-read-tools.ts";
 
-type Operations = RunReadOperations & { getServerId(): Promise<Result<string>> };
+export type RunLinkOperations = RunReadOperations &
+  Pick<FactoryOperations, "getSubflowInvocation"> & { getServerId(): Promise<Result<string>> };
 type LinkedRun = {
   id: string;
   number: number | null;
@@ -34,6 +40,7 @@ function blockLink(
     invocationId: string | null;
     invocationNumber?: number;
   },
+  placement: string,
 ) {
   return definitionLink(
     {
@@ -44,13 +51,30 @@ function blockLink(
       projectId: run.project.id,
       serverId,
     },
-    `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title} · ${value.blockName}${value.invocationId ? ` · Invocation ${value.invocationNumber ?? value.invocationId}` : ""}`,
+    `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title} · ${value.blockName}${value.invocationId ? ` · Invocation ${value.invocationNumber ?? value.invocationId}` : ""}${placement ? ` · ${placement}` : ""}`,
     run.project.name,
   );
 }
 
+async function blockPlacement(
+  factory: RunLinkOperations,
+  detail: RunDetail,
+  invocationId: string | null,
+) {
+  if (!invocationId) return "";
+  const result = await factory.getSubflowInvocation(detail.id, invocationId);
+  if (!result.ok) return invocationId;
+  const chain = [...result.value.ancestors, result.value.invocation];
+  return invocationScope(detail, chain)
+    .within.map(
+      (scope) =>
+        `${scope.placement ?? "Subflow"} [${scope.placementRef ?? invocationId}] · Invocation ${scope.number}`,
+    )
+    .join(" / ");
+}
+
 export async function withRunLinks(
-  factory: Operations,
+  factory: RunLinkOperations,
   name: string,
   result: CallToolResult,
 ): Promise<CallToolResult> {
@@ -82,7 +106,12 @@ export async function withRunLinks(
     return textResult(false, {
       ...value,
       link: block
-        ? blockLink(server.value, found.value.identity, value)
+        ? blockLink(
+            server.value,
+            found.value.identity,
+            value,
+            await blockPlacement(factory, found.value.detail, value.invocationId),
+          )
         : link(found.value.identity),
     });
   } catch {

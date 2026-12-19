@@ -205,6 +205,10 @@ function runRoutes(factory: AgentEasel): RouteEntries<typeof runOperations> {
       handle: ({ parameters }) =>
         answer(() => factory.getSubflowInvocation(parameters.runId, parameters.invocationId)),
     },
+    getRunBlockLocation: {
+      handle: ({ parameters }) =>
+        answer(() => factory.getRunBlockLocation(parameters.runId, parameters.blockId)),
+    },
     retrySubflowStop: {
       handle: ({ parameters }) =>
         answer(() => factory.retrySubflowStop(parameters.runId, parameters.invocationId)),

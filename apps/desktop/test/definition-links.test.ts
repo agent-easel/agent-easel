@@ -7,6 +7,61 @@ import {
 } from "@agent-easel/contracts";
 import { definitionActivityRoute } from "../src/definition-links.ts";
 
+it.each(["new", "flow-input", ".", "..", "review/👩‍👩‍👧‍👦", "a\u0000b", "x".repeat(200)])(
+  "saved Block identity %s survives the navigation contract",
+  (blockId) => {
+    // Arrange
+    const target = {
+      kind: "run-block",
+      id: "run",
+      serverId: "s",
+      projectId: "p",
+      blockId,
+      invocationId: null,
+    } as const;
+    // Act
+    const link = definitionLink(target, "Review");
+    // Assert
+    expect(parseDefinitionLink(link.url)).toEqual(target);
+  },
+);
+
+it("a readable Block name can contain Unicode joiners", () => {
+  // Arrange
+  const target = {
+    kind: "flow-block",
+    id: "flow",
+    serverId: "s",
+    projectId: null,
+    blockId: "new",
+    blockFlowId: "flow",
+    placementPath: [],
+    placementFlowIds: [],
+    blockName: "Review 👩‍👩‍👧‍👦",
+  } as const;
+  // Act
+  const link = flowBlockLink(target, "Flow", []);
+  // Assert
+  expect(parseDefinitionLink(link.url)).toEqual(target);
+});
+
+it.each([
+  "v1/unsupported/../flow/f",
+  "v1/unsupported/%2e%2e/flow/f",
+  "v1/./flow/f",
+  "v1/%2e/flow/f",
+  "v1\\flow\\f",
+  "v1/flow/f/../f",
+  "v1/flow/f/%2e%2e/f",
+])("rejects a malformed fragment path before URL normalization: %s", (path) => {
+  // Arrange
+  const url = `https://agenteasel.app/open#${path}?serverId=s&projectId=`;
+  // Act
+  const target = parseDefinitionLink(url);
+  // Assert
+  expect(target).toBeNull();
+});
+
 it.each([null, "invocation/2"])(
   "a historical Block link binds its Run and invocation %s",
   (invocationId) => {
@@ -59,6 +114,7 @@ it("Block links preserve reserved identities and exact nested placement through 
     blockId: "review/1",
     blockFlowId: "leaf",
     placementPath: ["second/placement", "nested"],
+    placementFlowIds: ["intermediate", "leaf"],
     blockName: "Security review",
   } as const;
   const link = flowBlockLink(target, "Parent", ["Second", "Nested"]);
@@ -72,13 +128,21 @@ it("Block links preserve reserved identities and exact nested placement through 
   expect(link.url.split("#")[0]).toBe("https://agenteasel.app/open");
   expect(parseDefinitionLink(link.url.replace("blockId=review%2F1", "blockId=%FF"))).toBeNull();
   expect(parseDefinitionLink(`${link.url}&blockId=other`)).toBeNull();
-  const deep = { ...target, placementPath: Array.from({ length: 33 }, () => "placement") };
+  const deep = {
+    ...target,
+    placementPath: Array.from({ length: 33 }, () => "placement"),
+    placementFlowIds: Array.from({ length: 33 }, () => "leaf"),
+  };
   expect(parseDefinitionLink(flowBlockLink(deep, "Parent", []).url)).toEqual(deep);
 });
 
 it.each([
   ["placementPath", '["ok",4]'],
   ["placementPath", "{}"],
+  ["placementFlowIds", '["unrelated"]'],
+  ["placementFlowIds", "{}"],
+  ["placementFlowIds", "[4]"],
+  ["blockFlowId", "unrelated"],
   [
     "placementPath",
     JSON.stringify(Array.from({ length: SUBFLOW_EXPANDED_BLOCKS_LIMIT + 1 }, () => "x")),
@@ -89,7 +153,7 @@ it.each([
 ])("rejects malformed Block context %s=%s", (key, value) => {
   // Arrange
   const fragment = new URL(
-    "https://fragment.invalid/v1/flow-block/root?serverId=server&projectId=&blockId=block&blockFlowId=root&placementPath=%5B%5D&blockName=Review",
+    "https://fragment.invalid/v1/flow-block/root?serverId=server&projectId=&blockId=block&blockFlowId=root&placementPath=%5B%5D&placementFlowIds=%5B%5D&blockName=Review",
   );
   fragment.searchParams.set(key, value);
   // Act
@@ -134,7 +198,6 @@ it.each([
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=&blockId=b&invocationId=i",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=i&invocationId=j",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=i&start=true",
-  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=new&invocationId=",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=new",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=%00",
   "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=",

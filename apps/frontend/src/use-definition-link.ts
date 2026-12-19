@@ -165,6 +165,7 @@ export function useDefinitionLink() {
                     blockFlowId: target.blockFlowId,
                     revision: definition.revision,
                     placementPath: target.placementPath,
+                    placementFlowIds: target.placementFlowIds,
                     request: requests.focusRequest(),
                   },
                 }),

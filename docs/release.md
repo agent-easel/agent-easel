@@ -43,6 +43,8 @@ Associated Domains is a restricted entitlement: [Apple TN3125](https://developer
 
 The observed notarized AgentEasel release is signed by Developer ID team `F83XY5TCSS` with bundle identifier `app.agenteasel.desktop`. The site association therefore names `F83XY5TCSS.app.agenteasel.desktop`. This is public signing/bundle metadata, not a credential. The new signed application must claim that exact application identifier; the shared build verifies it rather than silently accepting a mismatched prefix or team.
 
+The signed main-app entitlement file explicitly declares `com.apple.application-identifier=F83XY5TCSS.app.agenteasel.desktop`; the non-sandboxed signer does not inject it automatically. Both beta and stable packaging use that file. Helpers and unsigned developer packages use the separate JIT-only entitlement file, without the application identifier or Associated Domains.
+
 For both beta and stable builds:
 
 1. In that team's Apple Developer account, enable Associated Domains for the explicit desktop App ID and create or refresh its **Developer ID** provisioning profile, authorizing the distribution certificate already used by `CSC_LINK`. This task does not create, fetch or inspect that profile.

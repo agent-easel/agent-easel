@@ -57,6 +57,18 @@ it("normal MCP Run lookup and worker reads return the same stable EASEL link wit
     },
   });
   expect(parseDefinitionLink(block.link.url)).toEqual(block.link.target);
+  expect(await fixture.f.getRunBlockLocation(run.id, block.link.target.blockId)).toEqual({
+    ok: true,
+    value: { blockId: run.blocks[0]!.blockId, invocationId: null },
+  });
+  expect(await fixture.f.getRunBlockLocation(other.id, "missing")).toEqual({
+    ok: true,
+    value: null,
+  });
+  expect(await fixture.f.getRunBlockLocation("missing-run", block.link.target.blockId)).toEqual({
+    ok: true,
+    value: null,
+  });
   expect(await fixture.f.getRun(run.id)).toEqual(before);
   assert((await fixture.f.renameRun(run.id, { title: "Renamed execution" })).ok);
   assert((await fixture.f.archiveRun(run.id)).ok);

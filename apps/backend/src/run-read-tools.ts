@@ -383,7 +383,7 @@ function blockDefinitionAt(
   return index === -1 ? null : { name: graph.blocks[index]!.name, number: index + 1 };
 }
 
-function invocationScope(detail: RunDetail, chain: readonly SubflowInvocation[]) {
+export function invocationScope(detail: RunDetail, chain: readonly SubflowInvocation[]) {
   let prefix: string | null = "";
   const within = chain.map((invocation, index) => {
     const placement = blockDefinitionAt(detail, chain[index - 1], invocation.placementBlockId);

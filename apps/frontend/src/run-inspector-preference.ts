@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 const storageKey = "factory.runInspectorOpen";
 const listeners = new Set<() => void>();
 let open: boolean | undefined;
+let temporaryOpen = false;
 let hosts = 0;
 
 /** Until the viewer chooses, the inspector starts open where it fits beside the canvas. */
@@ -18,7 +19,7 @@ function readOpen() {
 
 function getOpen() {
   open ??= readOpen();
-  return open;
+  return temporaryOpen || open;
 }
 
 function subscribe(listener: () => void) {
@@ -29,6 +30,7 @@ function subscribe(listener: () => void) {
 }
 
 function setOpen(next: boolean) {
+  temporaryOpen = false;
   open = next;
   try {
     window.localStorage.setItem(storageKey, String(next));
@@ -39,7 +41,12 @@ function setOpen(next: boolean) {
 }
 
 /** Shows or hides the inspector of the Run open in detail; elsewhere there is nothing to toggle. */
-export function openRunInspector() {
+export function openRunInspector(temporary = false) {
+  if (temporary) {
+    temporaryOpen = true;
+    for (const listener of listeners) listener();
+    return;
+  }
   if (!getOpen()) setOpen(true);
 }
 
@@ -56,6 +63,9 @@ export function useRunInspectorOpen() {
     hosts += 1;
     return () => {
       hosts -= 1;
+      if (hosts === 0) {
+        temporaryOpen = false;
+      }
     };
   }, []);
   return useSyncExternalStore(subscribe, getOpen, () => false);
