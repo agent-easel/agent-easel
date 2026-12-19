@@ -121,6 +121,38 @@ it("a worker thread settles again once its Continuation's response moves the Run
   ]);
 });
 
+it("a worker thread settles after its Continuation's prompt work spans a further provider turn", async (c) => {
+  // Arrange
+  const setup = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(setup.world, setup.input);
+  await resultReported(setup.world, worker);
+  const prompt = await promptSent(setup.world, worker);
+  const promptTurn = sentTurnBegins(setup.world, worker);
+  allTurnsEnd(setup.world, promptTurn);
+  const followUp = turnBegins(setup.world, worker, "provider-follow-up");
+  assert(
+    (
+      await setup.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Spec written." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(setup.world, followUp);
+
+  // Act
+  await setup.f.reconcileRuns();
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("active");
+  expect(setup.t3.threads.settlements).toStrictEqual([
+    { threadId: "thread-1" },
+    { threadId: "thread-1" },
+  ]);
+});
+
 it("a finished Block on a snoozed Run still settles its worker thread", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);

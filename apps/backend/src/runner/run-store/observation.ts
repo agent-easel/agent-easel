@@ -132,25 +132,24 @@ function currentFinishedReport(sql: SqlClient.SqlClient, runId: string, blockId:
 function recordExecutions(
   sql: SqlClient.SqlClient,
   run: RunRow,
-  block: BlockRow,
   bindingId: string,
   { thread }: WorkerThread,
+  ownerOf: (execution: ExecutionRead) => string,
   deciding: ExecutionRead | null,
   noWork: (execution: ExecutionRead) => boolean,
   recordedCancelled: (runId: string) => boolean,
   time: string,
 ) {
   return Effect.gen(function* () {
-    const scope = {
-      runId: run.id,
-      blockId: block.block_id,
-      threadId: thread.threadId,
-      bindingId,
-    };
     for (const execution of thread.recentRuns)
       yield* recordExecution(
         sql,
-        scope,
+        {
+          runId: run.id,
+          blockId: ownerOf(execution),
+          threadId: thread.threadId,
+          bindingId,
+        },
         execution,
         thread.pendingRequestCount,
         executionProblem(
@@ -173,21 +172,34 @@ function workerObservation(worker: WorkerThread, time: string, ownsLatest: boole
   } as const;
 }
 
+function activationBlockState(
+  ownedByOther: boolean,
+  problem: RunAttention["kind"] | null,
+  worker: WorkerThread,
+  current: "finished" | "working" | undefined,
+) {
+  if (!ownedByOther) return blockState(problem, worker, current);
+  if (problem) return "error";
+  return current === "finished" ? "finished" : "working";
+}
+
 function recordActivation(
   sql: SqlClient.SqlClient,
   run: RunRow,
   block: BlockRow,
   worker: WorkerThread,
+  latestOwner: string,
   time: string,
 ) {
   return Effect.gen(function* () {
     const { latest } = worker;
+    const ownedByOther = latest !== null && latestOwner !== block.block_id;
     const activation = (yield* currentReports(sql, run.id)).find(
       (entry) => entry.blockId === block.block_id,
     );
     if (!activation) throw Error("Activation is missing.");
     const current = activation.report?.status;
-    if (latest) {
+    if (latest && !ownedByOther) {
       const missing = missingReport(worker, current);
       yield* observeAttention(sql, run.id, block, latest.runId, "missing-report", missing, time);
       if (missing)
@@ -199,13 +211,18 @@ function recordActivation(
     const problem = pending?.kind ?? null;
     const phase = current === "finished" ? "reported" : "assessing";
     yield* recordActivationPhase(sql, activation.activationId, phase, problem);
+    const executionFields = ownedByOther
+      ? {}
+      : {
+          execution_id: latest?.runId ?? block.execution_id,
+          engine_status: latest?.status ?? null,
+        };
     yield* writeBlockState(
       sql,
       { runId: run.id, blockId: block.block_id },
-      blockState(problem, worker, current),
+      activationBlockState(ownedByOther, problem, worker, current),
       {
-        execution_id: latest?.runId ?? block.execution_id,
-        engine_status: latest?.status ?? null,
+        ...executionFields,
         ...workerObservation(worker, time, latest !== null),
         problem,
       },
@@ -213,24 +230,70 @@ function recordActivation(
   });
 }
 
-/**
- * The Continuations whose prompt runs on this worker thread and is not yet forwarded: a missing
- * report after their run, attention and their `sent` or `error` state. The worker's own Block
- * shows the thread working meanwhile.
- */
+type RecordedExecution = {
+  readonly execution_id: string;
+  readonly block_id: string;
+  readonly activation_id: string | null;
+  readonly engine_status: string;
+  readonly ordinal: number | null;
+  readonly observed_at: string;
+  readonly problem: string | null;
+};
+
+type SentContinuation = {
+  readonly block_id: string;
+  readonly activation_id: string;
+};
+
+function executionOwnerResolver(
+  defaultBlockId: string,
+  recorded: readonly RecordedExecution[],
+  recentRuns: readonly ExecutionRead[],
+  sentContinuations: readonly SentContinuation[],
+) {
+  const byId = new Map(recorded.map((entry) => [entry.execution_id, entry]));
+  const recentOrdinals = new Map(recentRuns.map((run) => [run.runId, run.ordinal]));
+  const activePrompts = sentContinuations
+    .map((visit) => {
+      const ordinals = recorded
+        .filter(
+          (entry) =>
+            entry.activation_id === visit.activation_id || entry.block_id === visit.block_id,
+        )
+        .map((entry) => recentOrdinals.get(entry.execution_id) ?? entry.ordinal)
+        .filter((ordinal): ordinal is number => ordinal !== null && ordinal !== undefined);
+      return ordinals.length > 0
+        ? { blockId: visit.block_id, promptOrdinal: Math.min(...ordinals) }
+        : null;
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+  return (execution: Pick<ExecutionRead, "runId" | "ordinal">): string => {
+    const existing = byId.get(execution.runId);
+    if (existing) return existing.block_id;
+    const ordinal = execution.ordinal ?? recentOrdinals.get(execution.runId);
+    if (ordinal === undefined) return defaultBlockId;
+    let owner = defaultBlockId;
+    let bestPromptOrdinal = -1;
+    for (const prompt of activePrompts) {
+      if (ordinal > prompt.promptOrdinal && prompt.promptOrdinal > bestPromptOrdinal) {
+        bestPromptOrdinal = prompt.promptOrdinal;
+        owner = prompt.blockId;
+      }
+    }
+    return owner;
+  };
+}
+
 function recordContinuations(
   sql: SqlClient.SqlClient,
   run: RunRow,
-  bindingId: string,
+  visits: readonly SentContinuation[],
   worker: WorkerThread,
   latestOwner: string,
   time: string,
 ) {
   return Effect.gen(function* () {
-    const visits = yield* sql<{
-      block_id: string;
-      activation_id: string;
-    }>`SELECT block_id,activation_id FROM continuation_visits WHERE run_id=${run.id} AND binding_id=${bindingId} AND kind='prompt' AND state='sent'`;
     if (!visits.length) return;
     const reports = yield* currentReports(sql, run.id);
     const { latest } = worker;
@@ -348,18 +411,17 @@ function recordWorkerThread(
       yield* sql`SELECT 1 FROM run_blocks b WHERE b.run_id=${run.id} AND b.block_id=${block.block_id}
       AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=b.invocation_id AND i.state<>'active')`;
 
-    // A run queued for a Continuation's prompt belongs to that Continuation, not to the worker's
-    // Block: its failure is the Continuation's. A run not recorded yet is recorded as the Block's.
-    const recorded = yield* sql<{
-      execution_id: string;
-      block_id: string;
-      engine_status: string;
-      ordinal: number | null;
-      observed_at: string;
-      problem: string | null;
-    }>`SELECT execution_id,block_id,engine_status,ordinal,observed_at,problem FROM run_executions WHERE run_id=${run.id} AND thread_id=${thread.threadId}`;
+    const recorded =
+      yield* sql<RecordedExecution>`SELECT execution_id,block_id,activation_id,engine_status,ordinal,observed_at,problem FROM run_executions WHERE run_id=${run.id} AND thread_id=${thread.threadId}`;
+    const sentContinuations =
+      yield* sql<SentContinuation>`SELECT block_id,activation_id FROM continuation_visits WHERE run_id=${run.id} AND binding_id=${binding.id} AND kind='prompt' AND state='sent' ORDER BY rowid`;
     const recordOf = (runId: string) => recorded.find((entry) => entry.execution_id === runId);
-    const ownerOf = (runId: string) => recordOf(runId)?.block_id ?? block.block_id;
+    const ownerOf = executionOwnerResolver(
+      block.block_id,
+      recorded,
+      thread.recentRuns,
+      sentContinuations,
+    );
     const report = yield* currentFinishedReport(sql, run.id, block.block_id);
     const reportingOrdinal = report?.reporting_execution_id
       ? (recordOf(report.reporting_execution_id)?.ordinal ?? null)
@@ -381,7 +443,7 @@ function recordWorkerThread(
     // that judgement. Otherwise it is an execution failure as before.
     const noWork = (execution: ExecutionRead) => {
       if (!report || !cancelledBeforeStart(execution)) return false;
-      if (ownerOf(execution.runId) !== block.block_id) return false;
+      if (ownerOf(execution) !== block.block_id) return false;
       const prior = recordOf(execution.runId);
       if (prior?.engine_status === "cancelled") return prior.problem === null;
       if (prior && prior.observed_at >= report.accepted_at) return true;
@@ -396,15 +458,15 @@ function recordWorkerThread(
     yield* recordExecutions(
       sql,
       run,
-      block,
       binding.id,
       worker,
+      ownerOf,
       deciding,
       noWork,
       (runId) => recordOf(runId)?.engine_status === "cancelled",
       time,
     );
-    const latestOwner = latest ? ownerOf(latest.runId) : block.block_id;
+    const latestOwner = latest ? ownerOf(latest) : block.block_id;
     yield* recordWorkerAttention(
       sql,
       {
@@ -413,14 +475,14 @@ function recordWorkerThread(
         bindingId: binding.id,
         ownsBlock: Boolean(ownedHere),
         latestOwner,
-        decidingOwner: deciding ? ownerOf(deciding.runId) : block.block_id,
+        decidingOwner: deciding ? ownerOf(deciding) : block.block_id,
       },
       worker,
       deciding,
       time,
     );
-    if (ownedHere) yield* recordActivation(sql, run, block, worker, time);
-    yield* recordContinuations(sql, run, binding.id, worker, latestOwner, time);
+    if (ownedHere) yield* recordActivation(sql, run, block, worker, latestOwner, time);
+    yield* recordContinuations(sql, run, sentContinuations, worker, latestOwner, time);
     yield* advanceGeneration(sql, run.id);
   });
 }
