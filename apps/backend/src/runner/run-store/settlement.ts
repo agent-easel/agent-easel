@@ -168,7 +168,7 @@ export function openRunSettlement(database: RunnerDatabase) {
         sql<{
           thread_id: string;
           execution_id: string;
-        }>`SELECT b.thread_id,b.execution_id FROM run_blocks b JOIN run_executions x ON x.run_id=b.run_id AND x.thread_id=b.thread_id AND x.execution_id=b.execution_id WHERE b.run_id=${runId} ORDER BY b.rowid`,
+        }>`SELECT b.thread_id,(SELECT x.execution_id FROM run_executions x WHERE x.run_id=b.run_id AND x.thread_id=b.thread_id ORDER BY x.ordinal DESC,x.rowid DESC LIMIT 1) AS execution_id FROM run_blocks b WHERE b.run_id=${runId} AND b.thread_id IS NOT NULL AND EXISTS(SELECT 1 FROM run_executions x WHERE x.run_id=b.run_id AND x.thread_id=b.thread_id) ORDER BY b.rowid`,
     );
 
   function claimSettledRunThreadSettlement(run: RunRow, threadId: string, executionId: string) {

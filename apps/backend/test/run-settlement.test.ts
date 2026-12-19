@@ -12,6 +12,7 @@ import {
 import {
   allTurnsEnd,
   archived,
+  continuationEndingFlow,
   continuationFlow,
   fanOutFlow,
   finishedReport,
@@ -147,6 +148,36 @@ it("a worker thread settles after its Continuation's prompt work spans a further
   const run = await setup.f.getRun(worker.runId);
   assert(run.ok);
   expect(run.value.lifecycle).toBe("active");
+  expect(setup.t3.threads.settlements).toStrictEqual([
+    { threadId: "thread-1" },
+    { threadId: "thread-1" },
+  ]);
+});
+
+it("whole-Run settlement settles a worker thread for its Continuation's newer execution after the source Agent already settled mid-Run", async (c) => {
+  // Arrange
+  const setup = await prepared(c, continuationEndingFlow);
+  const worker = await workerAtWork(setup.world, setup.input);
+  await resultReported(setup.world, worker);
+  const prompt = await promptSent(setup.world, worker);
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  const promptTurn = sentTurnBegins(setup.world, worker);
+  assert(
+    (
+      await setup.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Shipped." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(setup.world, promptTurn);
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
   expect(setup.t3.threads.settlements).toStrictEqual([
     { threadId: "thread-1" },
     { threadId: "thread-1" },
