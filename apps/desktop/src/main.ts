@@ -27,7 +27,6 @@ import {
 } from "electron";
 import {
   clientAccessOperations,
-  desktopLinkScheme,
   operationPath,
   productPositioning,
   productStatement,
@@ -61,6 +60,7 @@ import {
   type ApiTarget,
 } from "./protocol.ts";
 import { SettingsStore, type DesktopSettings, type RememberedServer } from "./settings-store.ts";
+import { definitionActivityRoute } from "./definition-links.ts";
 import { buildChannel, Updates } from "./updates.ts";
 import { WindowBoundsTracker } from "./window-bounds.ts";
 
@@ -284,15 +284,13 @@ function openRoute(route: DesktopRoute | null) {
 }
 
 function activateLink(url: string) {
-  if (!url.toLowerCase().startsWith(`${desktopLinkScheme}:`)) return;
-  const bounded = url.length <= 8192 ? url : "";
   if (!started) {
-    launchLink = bounded;
+    launchLink = url;
     pendingOpen = true;
     return;
   }
   openWindow();
-  openRoute({ kind: "link", url: bounded });
+  openRoute({ kind: "link", url });
 }
 
 /** A notification click focuses or opens the window, then routes to the Run's current state. */
@@ -725,16 +723,13 @@ function registerUi() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("open-url", (event, url) => {
+  app.on("continue-activity", (event, type, _userInfo, details) => {
+    const route = definitionActivityRoute(type, details);
+    if (!route) return;
     event.preventDefault();
-    activateLink(url);
+    activateLink(route.url);
   });
-  app.on("second-instance", (_event, argv) => {
-    const url = argv.find((argument) => argument.toLowerCase().startsWith(`${desktopLinkScheme}:`));
-    if (url) {
-      activateLink(url);
-      return;
-    }
+  app.on("second-instance", () => {
     if (started) openWindow();
     else pendingOpen = true;
   });
@@ -866,9 +861,7 @@ async function start() {
   applyMenuBarIcon();
   refreshTray();
   started = true;
-  const externalLink =
-    launchLink ??
-    process.argv.find((argument) => argument.toLowerCase().startsWith(`${desktopLinkScheme}:`));
+  const externalLink = launchLink;
   launchLink = null;
   const settings = store.get();
   // Launch at login starts in the background with the remembered role.
@@ -878,9 +871,9 @@ async function start() {
     settings.role !== null &&
     app.getLoginItemSettings().wasOpenedAtLogin;
   if (!background) openWindow();
-  if (externalLink !== undefined && externalLink !== null) {
+  if (externalLink !== null) {
     openWindow();
-    openRoute({ kind: "link", url: externalLink.length <= 8192 ? externalLink : "" });
+    openRoute({ kind: "link", url: externalLink });
   } else if (pendingActivate) void attention.dock(false).then(openRoute);
   if (store.problem) void dialog.showMessageBox({ type: "warning", message: store.problem });
 }

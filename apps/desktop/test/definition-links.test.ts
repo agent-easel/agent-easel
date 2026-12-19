@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { definitionLink, parseDefinitionLink } from "@agent-easel/contracts";
+import { definitionActivityRoute } from "../src/definition-links.ts";
 
 it("the external navigation contract preserves identity and scope, not the readable name", () => {
   // Arrange
@@ -12,22 +13,31 @@ it("the external navigation contract preserves identity and scope, not the reada
   // Act
   const link = definitionLink(target, "Review", "My clone");
   // Assert
+  expect(link.url).toBe(
+    "https://agenteasel.app/open#v1/flow/flow%2Fwith%20space?serverId=server-1&projectId=project%2F2",
+  );
+  expect(link.url.split("#")[0]).toBe("https://agenteasel.app/open");
   expect(parseDefinitionLink(link.url)).toEqual(link.target);
   expect(link.label).toBe("Review · Flow · Project My clone");
 });
 
 it.each([
-  "agenteasel://open/v1/flow/f?serverId=s",
-  "agenteasel://open/v1/flow/f?serverId=s&projectId=&projectId=p",
-  "agenteasel://open/v1/flow/f?serverId=s&projectId=&token=secret",
-  "agenteasel://open/v1/flow/f?serverId=s&projectId=#start",
-  "agenteasel://user@open/v1/flow/f?serverId=s&projectId=",
-  "agenteasel://open:42/v1/flow/f?serverId=s&projectId=",
-  "agenteasel://open/v2/flow/f?serverId=s&projectId=",
-  "agenteasel://open/v1/flow/%ZZ?serverId=s&projectId=",
-  "agenteasel://open/v1/flow/%00?serverId=s&projectId=",
-  "agenteasel://open/v1/flow/new?serverId=s&projectId=",
-  "agenteasel://pair?token=secret",
+  "https://agenteasel.app/open#v1/flow/f?serverId=s",
+  "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=&projectId=p",
+  "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=&token=secret",
+  "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=#start",
+  "https://user@agenteasel.app/open#v1/flow/f?serverId=s&projectId=",
+  "https://agenteasel.app:42/open#v1/flow/f?serverId=s&projectId=",
+  "https://agenteasel.app/open#v2/flow/f?serverId=s&projectId=",
+  "https://agenteasel.app/open#v1/flow/%ZZ?serverId=s&projectId=",
+  "https://agenteasel.app/open#v1/flow/%00?serverId=s&projectId=",
+  "https://agenteasel.app/open#v1/flow/new?serverId=s&projectId=",
+  "https://agenteasel.app/open?token=secret#v1/flow/f?serverId=s&projectId=",
+  "https://agenteasel.app/other#v1/flow/f?serverId=s&projectId=",
+  "https://agenteasel.app.evil.test/open#v1/flow/f?serverId=s&projectId=",
+  "http://agenteasel.app/open#v1/flow/f?serverId=s&projectId=",
+  "https://agenteasel.app/open#//evil.test/v1/flow/f?serverId=s&projectId=",
+  "agenteasel://open/v1/flow/f?serverId=s&projectId=",
   "factory://app/studio/flows/f",
   "https://example.com/",
   "not a link",
@@ -38,4 +48,51 @@ it.each([
   const target = parseDefinitionLink(externalUrl);
   // Assert
   expect(target).toBeNull();
+});
+
+it("native browsing activity preserves the HTTPS fragment verbatim and leaves malformed owned targets for UI feedback", () => {
+  // Arrange
+  const url = "https://agenteasel.app/open#v1/agent/a%2F%E2%98%83?serverId=s&projectId=";
+  // Act
+  const route = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", { webpageURL: url });
+  const malformed = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", {
+    webpageURL: "https://agenteasel.app/open#not-a-target",
+  });
+  // Assert
+  expect(route).toEqual({ kind: "link", url });
+  expect(parseDefinitionLink(url)).toEqual({
+    kind: "agent",
+    id: "a/☃",
+    serverId: "s",
+    projectId: null,
+  });
+  expect(malformed).toEqual({ kind: "link", url: "https://agenteasel.app/open#not-a-target" });
+});
+
+it("an oversized owned activity yields bounded failure feedback instead of retaining the payload", () => {
+  // Arrange
+  const url = "https://agenteasel.app/open#" + "x".repeat(9000);
+  // Act
+  const route = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", { webpageURL: url });
+  // Assert
+  expect(route).toEqual({ kind: "link", url: "" });
+});
+
+it.each([
+  { type: "another-activity", details: { webpageURL: "https://agenteasel.app/open#v1/flow/f" } },
+  { type: "NSUserActivityTypeBrowsingWeb", details: { webpageURL: "https://elsewhere.test/open" } },
+  {
+    type: "NSUserActivityTypeBrowsingWeb",
+    details: { webpageURL: "https://agenteasel.app/other" },
+  },
+  { type: "NSUserActivityTypeBrowsingWeb", details: { webpageURL: "agenteasel://open/v1/flow/f" } },
+  { type: "NSUserActivityTypeBrowsingWeb", details: { webpageURL: 12 } },
+  { type: "NSUserActivityTypeBrowsingWeb", details: null },
+])("ignores an unrelated or invalid native activity: $type $details", ({ type, details }) => {
+  // Arrange
+  const activityType = type;
+  // Act
+  const route = definitionActivityRoute(activityType, details);
+  // Assert
+  expect(route).toBeNull();
 });

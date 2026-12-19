@@ -27,8 +27,9 @@ it("MCP returns a readable stable definition link when creating and reading a re
   expect(created.link).toMatchObject({
     label: "Review · Flow · Global",
     target: { kind: "flow", id: created.id, projectId: null, serverId: expect.any(String) },
-    url: expect.stringMatching(/^agenteasel:\/\/open\/v1\/flow\//),
+    url: expect.stringMatching(/^https:\/\/agenteasel\.app\/open#v1\/flow\//),
   });
+  expect(new URL(created.link.url).search).toBe("");
   expect(read.link).toEqual(saved.link);
   expect(read.link.url).toBe(created.link.url);
   expect(read.link.label).toBe("Renamed review · Flow · Global");

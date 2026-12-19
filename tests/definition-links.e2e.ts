@@ -67,15 +67,25 @@ test("a real MCP definition link opens the renamed Flow, not a same-name Flow, a
 async function expectLinkFailure(
   { app, screen, browser }: Parameters<typeof openDesktopWindow>[0],
   url: string,
+  reason: string,
 ) {
   await routeWindow(browser, { kind: "link", url });
   const warning = screen.getByRole("status", "Link can't be opened");
   await expect(warning).toContainText("You're still on Link failure current Flow");
+  await expect(warning).toContainText(reason);
   await expect(screen.getByLabel("Flow name")).toHaveValue("Kept unsaved changes");
   await expect(screen.getByRole("dialog", "Discard unsaved changes?")).toHaveCount(0);
   await app.screenshot("definition-link-unavailable");
   await screen.getByRole("button", "Dismiss link warning").tap();
   await expect(warning).toHaveCount(0);
+}
+
+function changedLinkContext(value: string, key: string, replacement: string) {
+  const url = new URL(value);
+  const fragment = new URL(`/${url.hash.slice(1)}`, "https://fragment.invalid");
+  fragment.searchParams.set(key, replacement);
+  url.hash = fragment.pathname.slice(1) + fragment.search;
+  return url.href;
 }
 
 test("malformed, mismatched and removed definition links keep the dirty editor with a dismissible warning and no domain write", async ({
@@ -92,15 +102,13 @@ test("malformed, mismatched and removed definition links keep the dirty editor w
   await routeWindow(browser, { kind: "link", url: flow.link.url });
   await expect(screen.getByLabel("Flow name")).toHaveValue("Link failure current Flow");
   await screen.getByLabel("Flow name").fill("Kept unsaved changes");
-  const wrongServer = new URL(flow.link.url);
-  wrongServer.searchParams.set("serverId", "another-server");
-  const wrongOwner = new URL(flow.link.url);
-  wrongOwner.searchParams.set("projectId", "another-project");
+  const wrongServer = changedLinkContext(flow.link.url, "serverId", "another-server");
+  const wrongOwner = changedLinkContext(flow.link.url, "projectId", "another-project");
   const window = { app, screen, browser };
-  await expectLinkFailure(window, "agenteasel://open/not-valid");
-  await expectLinkFailure(window, wrongServer.href);
-  await expectLinkFailure(window, wrongOwner.href);
-  await expectLinkFailure(window, missing.link.url);
+  await expectLinkFailure(window, "https://agenteasel.app/open#not-valid", "malformed");
+  await expectLinkFailure(window, wrongServer, "different server");
+  await expectLinkFailure(window, wrongOwner, "owning Project");
+  await expectLinkFailure(window, missing.link.url, "definition is missing");
   const saved = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id });
   expect(saved.revision).toBe(1);
   expect(saved.name).toBe("Link failure current Flow");
@@ -157,7 +165,7 @@ test("an unopenable definition link explains the failure even when the current R
   await openDesktopWindow({ app, screen, browser });
   await routeWindow(browser, { kind: "run", runId: "removed-run", blockId: null });
   await expect(screen.getByText("This Run does not exist.")).toBeVisible();
-  await routeWindow(browser, { kind: "link", url: "agenteasel://open/not-valid" });
+  await routeWindow(browser, { kind: "link", url: "https://agenteasel.app/open#not-valid" });
   await expect(screen.getByRole("status", "Link can't be opened")).toBeVisible();
   await expect(screen.getByText("This Run does not exist.")).toBeVisible();
 });

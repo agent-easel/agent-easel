@@ -11,7 +11,7 @@ export interface DefinitionLink {
   readonly target: DefinitionLinkTarget;
 }
 
-export const desktopLinkScheme = "agenteasel";
+export const desktopLinkUrl = "https://agenteasel.app/open";
 
 export function definitionLink(
   target: DefinitionLinkTarget,
@@ -28,7 +28,7 @@ export function definitionLink(
   return {
     target,
     label: `${name} · ${kind} · ${scope}`,
-    url: `${desktopLinkScheme}://open/v1/${target.kind}/${encodeURIComponent(target.id)}?${query.toString()}`,
+    url: `${desktopLinkUrl}#v1/${target.kind}/${encodeURIComponent(target.id)}?${query.toString()}`,
   };
 }
 
@@ -36,15 +36,10 @@ const validIdentity = (value: string | null): value is string =>
   value !== null && value.length > 0 && value.length <= 2048 && !/\p{C}/u.test(value);
 
 function navigationUrl(value: string): URL | null {
-  if (value.length > 8192 || value !== value.trim() || /\p{C}|%(?![\da-f]{2})|#/iu.test(value))
+  if (value.length > 8192 || value !== value.trim() || /\p{C}|%(?![\da-f]{2})/iu.test(value))
     return null;
   const url = new URL(value);
-  if (
-    url.protocol !== `${desktopLinkScheme}:` ||
-    url.host !== "open" ||
-    url.username ||
-    url.password
-  )
+  if (url.origin + url.pathname !== desktopLinkUrl || url.search || url.username || url.password)
     return null;
   return url;
 }
@@ -66,7 +61,8 @@ function definitionTarget(url: URL): DefinitionLinkTarget | null {
 export function parseDefinitionLink(value: string): DefinitionLinkTarget | null {
   try {
     const url = navigationUrl(value);
-    return url ? definitionTarget(url) : null;
+    if (!url || !url.hash.startsWith("#v1/") || url.hash.slice(1).includes("#")) return null;
+    return definitionTarget(new URL(`/${url.hash.slice(1)}`, "https://navigation.invalid"));
   } catch {
     return null;
   }

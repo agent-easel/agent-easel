@@ -5,5 +5,9 @@
     <!-- Required by Electron's V8 JIT under the hardened runtime. -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
+    <key>com.apple.developer.associated-domains</key>
+    <array>
+      <string>applinks:agenteasel.app</string>
+    </array>
   </dict>
 </plist>
