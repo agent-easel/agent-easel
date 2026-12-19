@@ -1,6 +1,8 @@
-import { expect, it, type TestContext } from "@effect/vitest";
+import { assert, expect, it, type TestContext } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import { assertOk } from "./support/domain-setup.ts";
-import { prepared } from "./support/prepared-runner.ts";
+import { prepared, preparedService } from "./support/prepared-runner.ts";
 import {
   allTurnsEnd,
   handoffFlow,
@@ -348,61 +350,105 @@ it("compacts a root Worker once its Run group is confirmed and then renames only
 
 type ControlledThreads = Awaited<ReturnType<typeof prepared>>["t3"]["threads"];
 
+function recordedGroupWrites(threads: ControlledThreads) {
+  const names: string[] = [];
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    names.push(group.name);
+    await write(target, id, group);
+  };
+  return names;
+}
+
+function firstGroupReadUnanswered(threads: ControlledThreads) {
+  const read = threads.readGroup.bind(threads);
+  let reads = 0;
+  threads.readGroup = (target, id) => (reads++ ? read(target, id) : new Promise<never>(() => {}));
+  return () => reads;
+}
+
+function heldAssignment(threads: ControlledThreads) {
+  let assign = () => {};
+  const assigned = new Promise<void>((resolve) => {
+    assign = resolve;
+  });
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    await assigned;
+    await write(target, id, group);
+  };
+  return assign;
+}
+
 async function groupChangedBeforeShortening(
   c: TestContext,
   change: (threads: ControlledThreads, threadId: string) => void,
+  { fromRead = 1 } = {},
 ) {
   const { f, t3, world, input } = await prepared(c);
   t3.contract.support.threadGroups = true;
   const read = t3.threads.readGroup.bind(t3.threads);
-  const writes: string[] = [];
-  const write = t3.threads.setGroup.bind(t3.threads);
-  t3.threads.setGroup = async (target, id, group) => {
-    writes.push(group.name);
-    await write(target, id, group);
-  };
+  const writes = recordedGroupWrites(t3.threads);
   let reads = 0;
   t3.threads.readGroup = async (target, id) => {
-    if (reads++) change(t3.threads, id);
+    if (reads++ >= fromRead) change(t3.threads, id);
     return read(target, id);
   };
   const worker = await workerAtWork(world, input);
-  await expect.poll(() => reads).toBeGreaterThan(1);
+  await expect.poll(() => reads).toBeGreaterThan(fromRead);
   await f.awaitWorkerTitles();
-  return { f, t3, worker, writes };
+  return { f, t3, worker, writes, reads: () => reads };
 }
 
+const movedToPersonal = (threads: ControlledThreads, id: string) =>
+  threads.groups.set(id, { id: "personal", name: "Mine" });
+
 it.for([
-  {
-    state: "moved",
-    change: (threads: ControlledThreads, id: string) =>
-      threads.groups.set(id, { id: "personal", name: "Mine" }),
-    group: () => ({ id: "personal", name: "Mine" }),
-  },
-  {
-    state: "unreadable",
-    change: () => {
-      throw Error("Read failed");
-    },
-    group: (runId: string) => ({ id: runId, name: "EASEL-1 · Improve search" }),
-  },
+  { when: "between assignment and confirmation", fromRead: 0 },
+  { when: "between confirmation and shortening", fromRead: 1 },
 ])(
-  "keeps the full title and membership when the group is $state before shortening",
-  async ({ change, group }, c) => {
+  "a Worker moved out of its group $when keeps its title and location through a Run rename",
+  async ({ fromRead }, c) => {
     // Arrange
-    const { f, t3, worker, writes } = await groupChangedBeforeShortening(c, change);
+    const { f, t3, worker, writes, reads } = await groupChangedBeforeShortening(
+      c,
+      movedToPersonal,
+      { fromRead },
+    );
+    const before = reads();
 
     // Act
     assertOk(await f.renameRun(worker.runId, { title: "Later" }));
 
     // Assert
-    await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Later"));
+    await expect.poll(reads).toBeGreaterThan(before);
     await f.awaitWorkerTitles();
-    expect(t3.threads.renames.map((rename) => rename.title)).toEqual([fullTitle("Later")]);
+    expect(t3.threads.renames).toEqual([]);
+    expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
     expect(writes).toEqual(["EASEL-1 · Improve search"]);
-    expect(t3.threads.groups.get(worker.threadId)).toEqual(group(worker.runId));
+    expect(t3.threads.groups.get(worker.threadId)).toEqual({ id: "personal", name: "Mine" });
   },
 );
+
+it("keeps the full title following Run renames when the group is unreadable before shortening", async (c) => {
+  // Arrange
+  const { f, t3, worker, writes } = await groupChangedBeforeShortening(c, () => {
+    throw Error("Read failed");
+  });
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Later"));
+  await f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([fullTitle("Later")]);
+  expect(writes).toEqual(["EASEL-1 · Improve search"]);
+  expect(t3.threads.groups.get(worker.threadId)).toEqual({
+    id: worker.runId,
+    name: "EASEL-1 · Improve search",
+  });
+});
 
 it("keeps the full title while grouping is supported but rename is not", async (c) => {
   // Arrange
@@ -426,15 +472,7 @@ it("a delayed full-title acknowledgement leaves the compact rename pending until
   // Arrange
   const { f, t3, world, input } = await prepared(c);
   t3.contract.support.threadGroups = true;
-  let assign = () => {};
-  const assigned = new Promise<void>((resolve) => {
-    assign = resolve;
-  });
-  const write = t3.threads.setGroup.bind(t3.threads);
-  t3.threads.setGroup = async (target, id, group) => {
-    await assigned;
-    await write(target, id, group);
-  };
+  const assign = heldAssignment(t3.threads);
   const worker = await workerAtWork(world, input);
   const { sent, release } = await heldWorkerRename(world, worker.runId, "Full rename");
   expect(sent.title).toBe(fullTitle("Full rename"));
@@ -506,15 +544,7 @@ it("archiving a Run before its group is confirmed leaves the Worker title alone"
   // Arrange
   const { f, t3, world, input } = await prepared(c);
   t3.contract.support.threadGroups = true;
-  let assign = () => {};
-  const assigned = new Promise<void>((resolve) => {
-    assign = resolve;
-  });
-  const write = t3.threads.setGroup.bind(t3.threads);
-  t3.threads.setGroup = async (target, id, group) => {
-    await assigned;
-    await write(target, id, group);
-  };
+  const assign = heldAssignment(t3.threads);
   const worker = await workerAtWork(world, input);
   assertOk(await f.archiveRun(worker.runId));
 
@@ -526,4 +556,176 @@ it("archiving a Run before its group is confirmed leaves the Worker title alone"
   await f.awaitWorkerTitles();
   expect(t3.threads.renames).toEqual([]);
   expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+});
+
+it.effect(
+  "a refused compact rename lets the full title follow a Run rename and retries the compact title with backoff",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c);
+      const { t3 } = f;
+      t3.contract.support.threadGroups = true;
+      t3.threads.refusedRenameTitles.add(compactTitle);
+      const refused = t3.threads.nextRename();
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      expect(yield* Effect.promise(() => refused)).toMatchObject({ title: compactTitle });
+      yield* f.factory.awaitWorkerTitles();
+
+      // Act
+      assert((yield* f.factory.renameRun(worker.runId, { title: "Later" })).ok);
+
+      // Assert
+      yield* f.factory.awaitWorkerTitles();
+      expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Later"));
+      yield* TestClock.adjust(999);
+      yield* f.factory.reconcileRuns();
+      yield* f.factory.awaitWorkerTitles();
+      const beforeBackoff = t3.threads.renames.length;
+      t3.threads.refusedRenameTitles.clear();
+      yield* TestClock.adjust(1);
+      yield* f.factory.reconcileRuns();
+      yield* f.factory.awaitWorkerTitles();
+      expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+      const [first, full, ...retries] = t3.threads.renames;
+      expect([first?.title, full?.title]).toEqual([compactTitle, fullTitle("Later")]);
+      expect(retries.map((rename) => rename.title)).toEqual([compactTitle, compactTitle]);
+      expect(beforeBackoff).toBe(3);
+      expect(retries[1]?.clientRequestId).toBe(retries[0]?.clientRequestId);
+      expect(new Set([first, full, retries[0]].map((rename) => rename?.clientRequestId)).size).toBe(
+        3,
+      );
+    }),
+);
+
+it.effect(
+  "a Worker moved out of its group while its compact rename is refused gets no rename afterwards",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c);
+      const { t3 } = f;
+      t3.contract.support.threadGroups = true;
+      t3.threads.refusedRenameTitles.add(compactTitle);
+      const refused = t3.threads.nextRename();
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      yield* Effect.promise(() => refused);
+      yield* f.factory.awaitWorkerTitles();
+      movedToPersonal(t3.threads, worker.threadId);
+      t3.threads.refusedRenameTitles.clear();
+
+      // Act
+      assert((yield* f.factory.renameRun(worker.runId, { title: "Later" })).ok);
+
+      // Assert
+      yield* f.factory.awaitWorkerTitles();
+      yield* TestClock.adjust(60_000);
+      yield* f.factory.reconcileRuns();
+      yield* f.factory.awaitWorkerTitles();
+      expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+      expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+      expect(t3.threads.groups.get(worker.threadId)).toEqual({ id: "personal", name: "Mine" });
+    }),
+);
+
+it("a restart between group assignment and its confirming read compacts the Worker without regrouping it", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const { t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  const writes = recordedGroupWrites(t3.threads);
+  const reads = firstGroupReadUnanswered(t3.threads);
+  const worker = await workerAtWork(world, input);
+  await expect.poll(reads).toBe(1);
+
+  // Act
+  await fixture.reopen();
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await fixture.f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+  expect(writes).toEqual(["EASEL-1 · Improve search"]);
+  expect(t3.threads.groups.get(worker.threadId)).toEqual({
+    id: worker.runId,
+    name: "EASEL-1 · Improve search",
+  });
+});
+
+it("a restart while the compact rename waits behind an unacknowledged full title sends both once, in order", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const { t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  const assign = heldAssignment(t3.threads);
+  const worker = await workerAtWork(world, input);
+  const { sent } = await heldWorkerRename(world, worker.runId, "Later");
+  assign();
+  await expect
+    .poll(() => t3.threads.groups.get(worker.threadId))
+    .toEqual({ id: worker.runId, name: "EASEL-1 · Later" });
+
+  // Act
+  await fixture.reopen();
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await fixture.f.awaitWorkerTitles();
+  const [first, retried, compact, ...rest] = t3.threads.renames;
+  expect([first, retried]).toEqual([sent, sent]);
+  expect(compact).toMatchObject({ title: compactTitle });
+  expect(compact?.clientRequestId).not.toBe(sent.clientRequestId);
+  expect(rest).toEqual([]);
+  expect(t3.threads.launchCalls).toBe(1);
+});
+
+it("a compact rename acknowledged after a Run rename keeps the compact title without renaming back", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const release = t3.threads.holdRenameReply();
+  const compact = t3.threads.nextRename();
+  const worker = await workerAtWork(world, input);
+  expect(await compact).toMatchObject({ title: compactTitle });
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await expect.poll(() => t3.threads.groups.get(worker.threadId)?.name).toBe("EASEL-1 · Later");
+
+  // Act
+  release();
+
+  // Assert
+  await f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+});
+
+it("a Run renamed back before its full title is sent goes straight to the compact title", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const assign = heldAssignment(t3.threads);
+  const worker = await workerAtWork(world, input);
+  let send = () => {};
+  const sending = new Promise<void>((resolve) => {
+    send = resolve;
+  });
+  let claimed = false;
+  t3.threads.beforeRename = async () => {
+    claimed = true;
+    await sending;
+  };
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await expect.poll(() => claimed).toBe(true);
+  assign();
+  await expect.poll(() => t3.threads.groups.get(worker.threadId)?.name).toBe("EASEL-1 · Later");
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Improve search" }));
+  delete t3.threads.beforeRename;
+  send();
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
 });

@@ -29,6 +29,8 @@ type TitleBinding = {
   readonly title_rename_revision: number;
   readonly title_naming: string;
   readonly title_target_compact: number;
+  readonly title_compact_queued: number;
+  readonly group_membership: string | null;
 };
 export type WorkerTitleSyncClaim = {
   readonly bindingId: string;
@@ -38,6 +40,7 @@ export type WorkerTitleSyncClaim = {
   readonly title: string;
   readonly requestId: string;
   readonly compact: number;
+  readonly groupAssigned: number;
   readonly attempt: number;
   readonly lastDispatchedKey: string | null;
   readonly contextId: string;
@@ -65,11 +68,15 @@ function targetTitleUnderNewRevision(
   binding: Pick<TitleBinding, "id" | "title_rename_revision">,
   state: string,
   title: string,
-  compact = false,
+  {
+    compact = false,
+    compactFollows,
+  }: { readonly compact?: boolean; readonly compactFollows?: boolean } = {},
 ) {
   const revision = binding.title_rename_revision + 1;
   return sql`UPDATE run_thread_bindings SET title_sync_state=${state},title_target=${title},
     title_target_compact=${Number(compact)},
+    title_compact_queued=${compactFollows === undefined ? sql.literal("title_compact_queued") : Number(compactFollows)},
     title_target_revision=${revision},title_rename_revision=${revision},
     title_request_id=${workerTitleRequestId(binding.id, revision)},title_not_before=NULL,title_attempt=0,
     title_inflight_revision=CASE WHEN title_inflight_request_id IS NOT NULL THEN title_inflight_revision END
@@ -84,15 +91,19 @@ function queueBinding(
 ) {
   return Effect.gen(function* () {
     if (binding.title_sync_state === "retired") return;
-    if (binding.title_naming === "compact") return;
-    if (binding.title_target_compact && binding.title_sync_state !== null) return;
+    if (binding.title_naming === "compact" || movedOutOfGroup(binding)) return;
     const desired = renderedTitle(blocks, run, binding.block_id);
     if (desired === undefined) return;
+    const kept = keptState(binding);
+    const unchanged = binding.title_disposition === null && desired === binding.title_acknowledged;
+    const compactUnacknowledged = binding.title_target_compact && binding.title_sync_state !== null;
+    if (compactUnacknowledged) {
+      if (!unchanged) yield* targetFullTitleBeforeCompact(sql, binding, kept ?? "pending", desired);
+      return;
+    }
     const retryingSameRevision =
       binding.title_sync_state !== null && desired === binding.title_target;
     if (retryingSameRevision) return;
-    const kept = keptState(binding);
-    const unchanged = binding.title_disposition === null && desired === binding.title_acknowledged;
     if (kept || !unchanged) {
       yield* targetTitleUnderNewRevision(sql, binding, kept ?? "pending", desired);
       return;
@@ -101,20 +112,63 @@ function queueBinding(
   });
 }
 
+type TitleSubject = {
+  readonly run: TitleRun;
+  readonly blocks: TitleBlocks;
+  readonly binding: TitleBinding;
+};
+
+function targetFullTitleBeforeCompact(
+  sql: SqlClient.SqlClient,
+  binding: TitleBinding,
+  state: string,
+  title: string,
+) {
+  return targetTitleUnderNewRevision(sql, binding, state, title, { compactFollows: true });
+}
+
+function targetCompactTitle(sql: SqlClient.SqlClient, { run, blocks, binding }: TitleSubject) {
+  const compact = compactWorkerThreadTitle(run, blocks, binding.block_id);
+  if (
+    binding.title_sync_state === null &&
+    binding.title_disposition === null &&
+    binding.title_acknowledged === compact
+  )
+    return sql`UPDATE run_thread_bindings SET title_naming='compact',title_compact_queued=0 WHERE id=${binding.id}`.pipe(
+      Effect.as(false),
+    );
+  return targetTitleUnderNewRevision(sql, binding, "pending", compact, {
+    compact: true,
+    compactFollows: false,
+  }).pipe(Effect.as(true));
+}
+
+function movedOutOfGroup(binding: Pick<TitleBinding, "title_naming" | "group_membership">) {
+  return binding.title_naming !== "legacy" && binding.group_membership === "left";
+}
+
 function keptState(binding: Pick<TitleBinding, "title_sync_state" | "title_inflight_request_id">) {
   return binding.title_sync_state === "paused" || binding.title_inflight_request_id !== null
     ? binding.title_sync_state
     : null;
 }
 
+const clearedTarget = `title_sync_state=NULL,title_target=NULL,title_target_compact=0,
+  title_compact_queued=0,title_target_revision=NULL,title_request_id=NULL,title_not_before=NULL,title_attempt=0,
+  title_inflight_revision=NULL`;
+
+function clearUnsentTarget(sql: SqlClient.SqlClient, bindingId: string, condition = "") {
+  return sql`UPDATE run_thread_bindings SET ${sql.literal(clearedTarget)},title_inflight_request_id=NULL
+    WHERE id=${bindingId} AND title_inflight_request_id IS NULL
+      AND title_sync_state IN ('pending','paused','inflight') ${sql.literal(condition)} RETURNING id`;
+}
+
 function clearTarget(sql: SqlClient.SqlClient, bindingId: string) {
-  return sql`UPDATE run_thread_bindings SET title_sync_state=NULL,title_target=NULL,title_target_compact=0,
-    title_target_revision=NULL,title_request_id=NULL,title_not_before=NULL,title_attempt=0,
-    title_inflight_revision=NULL WHERE id=${bindingId}`;
+  return sql`UPDATE run_thread_bindings SET ${sql.literal(clearedTarget)} WHERE id=${bindingId}`;
 }
 
 const titleBindingColumns =
-  "id,block_id,title_acknowledged,title_disposition,title_sync_state,title_inflight_request_id,title_target,title_rename_revision,title_naming,title_target_compact";
+  "id,block_id,title_acknowledged,title_disposition,title_sync_state,title_inflight_request_id,title_target,title_rename_revision,title_naming,title_target_compact,title_compact_queued,group_membership";
 
 export function queueWorkerTitleSync(sql: SqlClient.SqlClient, runId: string) {
   return Effect.gen(function* () {
@@ -154,7 +208,7 @@ export function baselineWorkerTitle(
 }
 
 export function cancelWorkerTitleSync(sql: SqlClient.SqlClient, runId: string) {
-  return sql`UPDATE run_thread_bindings SET title_sync_state=NULL,title_target=NULL,title_target_compact=0,title_target_revision=NULL,title_request_id=NULL,title_not_before=NULL,title_inflight_request_id=NULL,title_inflight_revision=NULL WHERE run_id=${runId} AND role='worker' AND title_sync_state IN ('pending','paused','inflight')`;
+  return sql`UPDATE run_thread_bindings SET title_sync_state=NULL,title_target=NULL,title_target_compact=0,title_compact_queued=0,title_target_revision=NULL,title_request_id=NULL,title_not_before=NULL,title_inflight_request_id=NULL,title_inflight_revision=NULL WHERE run_id=${runId} AND role='worker' AND title_sync_state IN ('pending','paused','inflight')`;
 }
 
 export function resumeWorkerTitleClaims(sql: SqlClient.SqlClient) {
@@ -166,6 +220,7 @@ export function resumeWorkerTitleClaims(sql: SqlClient.SqlClient) {
 
 type ClaimState = {
   title_target_compact: number;
+  title_compact_queued: number;
   title_inflight_request_id: string | null;
   title_attempt: number;
   title_target_revision: number;
@@ -181,12 +236,15 @@ function finishRename(
   acknowledged: string | null,
 ) {
   const satisfied = row.title_target === acknowledged;
-  const pending = row.title_target_revision > claim.revision && !satisfied;
+  const compacted =
+    (satisfied && row.title_target_compact === 1) ||
+    (claim.compact === 1 && acknowledged === claim.title);
+  const pending = row.title_target_revision > claim.revision && !satisfied && !compacted;
   const syncedRevision = satisfied ? row.title_target_revision : claim.revision;
-  const compacted = satisfied && row.title_target_compact === 1;
-  return sql`UPDATE run_thread_bindings SET
+  const finished = sql`UPDATE run_thread_bindings SET
     title_naming=CASE WHEN ${Number(compacted)} AND title_naming='full' THEN 'compact' ELSE title_naming END,
     title_target_compact=CASE WHEN ${Number(pending)} THEN title_target_compact ELSE 0 END,
+    title_compact_queued=CASE WHEN ${Number(pending)} THEN title_compact_queued ELSE 0 END,
     title_acknowledged=COALESCE(${acknowledged},title_acknowledged),
     title_synced_revision=CASE WHEN ${acknowledged} IS NOT NULL THEN ${syncedRevision} ELSE title_synced_revision END,
     title_sync_state=${pending ? "pending" : null},
@@ -195,14 +253,20 @@ function finishRename(
     title_target=CASE WHEN ${Number(pending)} THEN title_target END,
     title_request_id=CASE WHEN ${Number(pending)} THEN title_request_id END,
     title_target_revision=CASE WHEN ${Number(pending)} THEN title_target_revision END
-    WHERE id=${claim.bindingId}`.pipe(Effect.as(pending));
+    WHERE id=${claim.bindingId}`;
+  return Effect.gen(function* () {
+    yield* finished;
+    if (pending || compacted || !row.title_compact_queued) return pending;
+    const subject = yield* bindingSubject(sql, claim.runId, claim.bindingId);
+    return subject?.binding.title_naming === "full" && (yield* targetCompactTitle(sql, subject));
+  });
 }
 
 function titleSubject(
   sql: SqlClient.SqlClient,
   bindingWhere: Effect.Effect<readonly TitleBinding[], unknown>,
   runId: string,
-) {
+): Effect.Effect<TitleSubject | undefined, unknown> {
   return Effect.gen(function* () {
     const [run] =
       yield* sql<TitleRun>`SELECT id,number,title,flow_revision_id,archived_at FROM runs WHERE id=${runId}`;
@@ -214,13 +278,22 @@ function titleSubject(
   });
 }
 
+function bindingSubject(sql: SqlClient.SqlClient, runId: string, bindingId: string) {
+  return titleSubject(
+    sql,
+    sql<TitleBinding>`SELECT ${sql.literal(titleBindingColumns)} FROM run_thread_bindings WHERE id=${bindingId}`,
+    runId,
+  );
+}
+
 function compactCandidate(sql: SqlClient.SqlClient, runId: string, threadId: string) {
   return Effect.map(
     titleSubject(
       sql,
       sql<TitleBinding>`SELECT ${sql.literal(titleBindingColumns)} FROM run_thread_bindings
         WHERE run_id=${runId} AND thread_id=${threadId} AND role='worker' AND title_naming='full'
-        AND title_target_compact=0 AND title_sync_state IS NOT 'retired'`,
+        AND group_membership IS NOT 'left' AND title_target_compact=0 AND title_compact_queued=0
+        AND title_sync_state IS NOT 'retired'`,
       runId,
     ),
     (subject) =>
@@ -236,26 +309,39 @@ export function openWorkerTitles(database: RunnerDatabase) {
         Effect.gen(function* () {
           const subject = yield* compactCandidate(sql, runId, threadId);
           if (!subject) return false;
-          const { run, binding, blocks } = subject;
-          const compact = compactWorkerThreadTitle(run, blocks, binding.block_id);
-          if (
-            binding.title_sync_state === null &&
-            binding.title_disposition === null &&
-            binding.title_acknowledged === compact
-          ) {
-            yield* sql`UPDATE run_thread_bindings SET title_naming='compact' WHERE id=${binding.id}`;
+          yield* sql`UPDATE run_thread_bindings SET group_membership='assigned' WHERE id=${subject.binding.id}`;
+          const fullTitleUnacknowledged = subject.binding.title_sync_state !== null;
+          if (fullTitleUnacknowledged) {
+            yield* sql`UPDATE run_thread_bindings SET title_compact_queued=1 WHERE id=${subject.binding.id}`;
             return false;
           }
-          yield* targetTitleUnderNewRevision(
-            sql,
-            binding,
-            keptState(binding) ?? "pending",
-            compact,
-            true,
-          );
-          return true;
+          return yield* targetCompactTitle(sql, subject);
         }),
       Boolean,
+    );
+
+  const markWorkerGroupAssigned = (runId: string, threadId: string) =>
+    database.mutate(
+      runId,
+      (sql) =>
+        sql`UPDATE run_thread_bindings SET group_membership='assigned' WHERE run_id=${runId}
+          AND thread_id=${threadId} AND role='worker' AND title_naming!='legacy' AND group_membership IS NULL`,
+      () => false,
+    );
+
+  const leaveWorkerGroup = (runId: string, threadId: string) =>
+    database.mutate(
+      runId,
+      (sql) =>
+        Effect.gen(function* () {
+          const [left] = yield* sql<{ id: string; dispatched: number }>`
+            UPDATE run_thread_bindings SET group_membership='left',title_compact_queued=0
+            WHERE run_id=${runId} AND thread_id=${threadId} AND role='worker'
+              AND title_naming!='legacy' AND group_membership='assigned'
+            RETURNING id,title_inflight_request_id IS NOT NULL AS dispatched`;
+          if (left && !left.dispatched) yield* clearUnsentTarget(sql, left.id);
+        }),
+      () => false,
     );
 
   const abandonCompactWorkerTitle = (claim: WorkerTitleSyncClaim) =>
@@ -265,11 +351,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
         Effect.gen(function* () {
           const row = yield* currentClaim(sql, claim);
           if (!row?.title_target_compact || row.title_inflight_request_id !== null) return false;
-          const subject = yield* titleSubject(
-            sql,
-            sql<TitleBinding>`SELECT ${sql.literal(titleBindingColumns)} FROM run_thread_bindings WHERE id=${claim.bindingId}`,
-            claim.runId,
-          );
+          const subject = yield* bindingSubject(sql, claim.runId, claim.bindingId);
           if (!subject) return false;
           const { run, binding, blocks } = subject;
           const full = renderedTitle(blocks, run, binding.block_id);
@@ -280,7 +362,9 @@ export function openWorkerTitles(database: RunnerDatabase) {
             yield* clearTarget(sql, binding.id);
             return false;
           }
-          yield* targetTitleUnderNewRevision(sql, binding, "pending", full);
+          yield* targetTitleUnderNewRevision(sql, binding, "pending", full, {
+            compactFollows: false,
+          });
           return true;
         }),
       Boolean,
@@ -330,6 +414,12 @@ export function openWorkerTitles(database: RunnerDatabase) {
             }))
           )
             return null;
+          const droppedForMovedThread = yield* clearUnsentTarget(
+            sql,
+            bindingId,
+            "AND group_membership='left' AND title_naming!='legacy'",
+          );
+          if (droppedForMovedThread.length) return null;
           const claimed =
             yield* sql`UPDATE run_thread_bindings SET title_sync_state='inflight',title_inflight_revision=title_target_revision,title_inflight_request_id=NULL,title_attempt=title_attempt+1
               WHERE id=${bindingId} AND role='worker'
@@ -339,7 +429,9 @@ export function openWorkerTitles(database: RunnerDatabase) {
           const [claim] = yield* sql<WorkerTitleSyncClaim>`
             SELECT b.id AS bindingId,b.run_id AS runId,b.thread_id AS threadId,
               b.title_inflight_revision AS revision,b.title_target AS title,b.title_request_id AS requestId,
-               b.title_target_compact AS compact,b.title_attempt AS attempt,b.title_last_dispatched_key AS lastDispatchedKey,c.id AS contextId,c.authorization_identity AS authorizationIdentity,
+              b.title_target_compact AS compact,
+              (b.title_naming='full' AND b.group_membership='assigned') AS groupAssigned,
+              b.title_attempt AS attempt,b.title_last_dispatched_key AS lastDispatchedKey,c.id AS contextId,c.authorization_identity AS authorizationIdentity,
               c.endpoint,c.environment_id AS environmentId
              FROM run_thread_bindings b JOIN t3_authorization_contexts c ON c.id=${contextId}
              WHERE b.id=${bindingId}`;
@@ -352,7 +444,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
   function currentClaim(sql: SqlClient.SqlClient, claim: WorkerTitleSyncClaim) {
     return Effect.map(
       sql<ClaimState>`
-      SELECT b.title_target_compact,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM run_thread_bindings b
+      SELECT b.title_target_compact,b.title_compact_queued,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM run_thread_bindings b
        JOIN runs r ON r.id=b.run_id JOIN runner_owner o ON o.singleton=1
       WHERE b.id=${claim.bindingId} AND b.title_sync_state='inflight' AND b.title_inflight_revision=${claim.revision}
        AND r.archived_at IS NULL AND o.token=${database.owner.token}`,
@@ -396,7 +488,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
             );
           }
           if (disposition === "thread-not-found") {
-            yield* sql`UPDATE run_thread_bindings SET title_sync_state='retired',title_disposition='thread-not-found',title_target_compact=0,title_inflight_revision=NULL,title_inflight_request_id=NULL,title_target=NULL,title_target_revision=NULL,title_request_id=NULL,title_not_before=NULL WHERE id=${claim.bindingId}`;
+            yield* sql`UPDATE run_thread_bindings SET title_sync_state='retired',title_disposition='thread-not-found',title_target_compact=0,title_compact_queued=0,title_inflight_revision=NULL,title_inflight_request_id=NULL,title_target=NULL,title_target_revision=NULL,title_request_id=NULL,title_not_before=NULL WHERE id=${claim.bindingId}`;
             return false;
           }
           const delay = Math.min(60_000, 1000 * 2 ** Math.min(row.title_attempt - 1, 6));
@@ -425,6 +517,22 @@ export function openWorkerTitles(database: RunnerDatabase) {
            FROM run_thread_bindings b JOIN runs r ON r.id=b.run_id
            JOIN t3_authorization_contexts c ON c.id=r.context_id
            WHERE b.run_id=${id} AND b.role='worker' AND r.archived_at IS NULL`,
+      ),
+    markWorkerGroupAssigned,
+    leaveWorkerGroup,
+    unconfirmedWorkerGroups: () =>
+      database.transaction(
+        (sql) => sql<{
+          runId: string;
+          threadId: string;
+          endpoint: string;
+          environmentId: string;
+        }>`SELECT b.run_id AS runId,b.thread_id AS threadId,c.endpoint,c.environment_id AS environmentId
+           FROM run_thread_bindings b JOIN runs r ON r.id=b.run_id
+           JOIN t3_authorization_contexts c ON c.id=r.context_id
+           WHERE b.role='worker' AND b.title_naming='full' AND b.group_membership='assigned'
+             AND b.title_target_compact=0 AND b.title_compact_queued=0
+             AND b.title_sync_state IS NOT 'retired' AND r.archived_at IS NULL ORDER BY b.rowid`,
       ),
     compactWorkerTitleEligible: (runId: string, threadId: string) =>
       database.transaction((sql) =>

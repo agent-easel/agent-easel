@@ -1,4 +1,9 @@
-import { canCompactIn, groupConfirmed, openWorkerGroups } from "./worker-groups.ts";
+import {
+  canCompactIn,
+  groupsReadableIn,
+  openWorkerGroups,
+  readMembership,
+} from "./worker-groups.ts";
 import * as Latch from "effect/Latch";
 import type { LiveChanges } from "../live-changes.ts";
 import { recoverOperation } from "./runner-effects.ts";
@@ -26,14 +31,21 @@ function syncWorkerTitle(
   return Effect.gen(function* () {
     const claimed = yield* store.claimWorkerTitleSync(runId, bindingId, capability.contextId);
     if (!claimed) return false;
-    if (
-      claimed.compact &&
-      !(
-        canCompactIn(yield* snapshots.latest(), claimed) &&
-        (yield* groupConfirmed(t3, claimed, claimed.threadId, claimed.runId))
+    if (claimed.compact || claimed.groupAssigned) {
+      const latest = yield* snapshots.latest();
+      const membershipBeforeDispatch = groupsReadableIn(latest, claimed)
+        ? yield* readMembership(t3, claimed, claimed.threadId, claimed.runId)
+        : "unknown";
+      if (claimed.groupAssigned && membershipBeforeDispatch === "elsewhere") {
+        yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
+        return false;
+      }
+      if (
+        claimed.compact &&
+        !(canCompactIn(latest, claimed) && membershipBeforeDispatch === "member")
       )
-    )
-      return yield* store.abandonCompactWorkerTitle(claimed);
+        return yield* store.abandonCompactWorkerTitle(claimed);
+    }
     const authorizeDispatch = Effect.gen(function* () {
       const latest = yield* snapshots.latest();
       if (
@@ -92,11 +104,23 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
   const groups = openWorkerGroups(store, t3, snapshots);
   const syncingGroups = new Set<string>();
   const groupChanges = new Set<string>();
+  let interruptedConfirmations: "owed" | "requested" | "running" | "done" = "owed";
   yield* changes.onRunChanged((id, titleChanged) => {
     if (titleChanged) groupChanges.add(id);
     queue(id);
   });
   const dispatchGroups = Effect.gen(function* () {
+    if (interruptedConfirmations === "requested") {
+      interruptedConfirmations = "running";
+      yield* groups.resumeInterruptedConfirmations.pipe(
+        Effect.tap((done) =>
+          Effect.sync(() => {
+            interruptedConfirmations = done ? "done" : "owed";
+          }),
+        ),
+        Effect.forkChild,
+      );
+    }
     for (const id of groupChanges) {
       if (syncingGroups.has(id)) continue;
       groupChanges.delete(id);
@@ -177,5 +201,15 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
       }),
     ),
   );
-  return { worker, queue, idle, assignGroup: groups.assign };
+  return {
+    worker,
+    queue,
+    idle,
+    assignGroup: groups.assign,
+    resumeInterruptedGroupConfirmations: () => {
+      if (interruptedConfirmations !== "owed") return;
+      interruptedConfirmations = "requested";
+      wake.openUnsafe();
+    },
+  };
 });

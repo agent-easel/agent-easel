@@ -139,6 +139,7 @@ export class ControlledT3Threads implements T3Threads {
     return release;
   }
   compactRenameKeys = new Set<string>();
+  readonly refusedRenameTitles = new Set<string>();
   renameDisposition: WorkerTitleRenameDisposition | undefined;
   beforeRename?: (request: WorkerTitleRenameRequest) => Promise<void>;
   private readonly renameWaiters: ((request: WorkerTitleRenameRequest) => void)[] = [];
@@ -162,6 +163,7 @@ export class ControlledT3Threads implements T3Threads {
     this.renames.push(request);
     for (const notify of this.renameWaiters.splice(0)) notify(request);
     if (this.renameDisposition) return this.renameDisposition;
+    if (this.refusedRenameTitles.has(request.title)) return { kind: "unclassified" };
     if (this.deletedThreads.has(request.threadId) || !this.launchedThread(request.threadId))
       return { kind: "thread-not-found" };
     const receipt = this.renameReceipts.get(request.clientRequestId);

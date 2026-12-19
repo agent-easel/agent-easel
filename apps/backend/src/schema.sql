@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: compact_worker_titles
+-- Newest applied migration: worker_compact_title_state
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -1185,7 +1185,7 @@ CREATE TABLE "run_thread_bindings" (
   title_disposition IS NULL OR title_disposition IN (
     'thread-not-found', 'capability-denied', 'superseded', 'unavailable', 'unclassified'
   )
-), title_blocked_context TEXT, title_attempt INTEGER NOT NULL DEFAULT 0, title_not_before TEXT, title_last_dispatched_key TEXT, title_rename_revision INTEGER NOT NULL DEFAULT 0 CHECK (title_rename_revision >= 0), title_naming TEXT NOT NULL DEFAULT 'legacy' CHECK (title_naming IN ('legacy', 'full', 'compact', 'restored')), title_target_compact INTEGER NOT NULL DEFAULT 0 CHECK (title_target_compact IN (0, 1)),
+), title_blocked_context TEXT, title_attempt INTEGER NOT NULL DEFAULT 0, title_not_before TEXT, title_last_dispatched_key TEXT, title_rename_revision INTEGER NOT NULL DEFAULT 0 CHECK (title_rename_revision >= 0), title_naming TEXT NOT NULL DEFAULT 'legacy' CHECK (title_naming IN ('legacy', 'full', 'compact', 'restored')), title_target_compact INTEGER NOT NULL DEFAULT 0 CHECK (title_target_compact IN (0, 1)), title_compact_queued INTEGER NOT NULL DEFAULT 0 CHECK (title_compact_queued IN (0, 1)), group_membership TEXT CHECK (group_membership IS NULL OR group_membership IN ('assigned', 'left')),
   UNIQUE(run_id,environment_id,thread_id),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );

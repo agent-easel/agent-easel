@@ -18,24 +18,29 @@ function workerGroupName(number: number, title: string) {
 
 export type AssignWorkerGroup = (run: RunRow, threadId: string, title: string) => void;
 
-export function canCompactIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTarget) {
+export function groupsReadableIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTarget) {
   return (
     snapshot.answered &&
     snapshot.support.threadGroups &&
-    snapshot.support.rename.supported &&
     sameT3Environment(snapshot.environment, target)
   );
 }
 
-export function groupConfirmed(
+export function canCompactIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTarget) {
+  return groupsReadableIn(snapshot, target) && snapshot.support.rename.supported;
+}
+
+export type GroupMembership = "member" | "elsewhere" | "unknown";
+
+export function readMembership(
   t3: T3Threads,
   target: T3EnvironmentTarget,
   threadId: string,
   runId: string,
-) {
+): Effect.Effect<GroupMembership> {
   return Effect.tryPromise(() => t3.readGroup(target, threadId)).pipe(
-    Effect.map((group) => group?.id === runId),
-    Effect.orElseSucceed(() => false),
+    Effect.map((group): GroupMembership => (group?.id === runId ? "member" : "elsewhere")),
+    Effect.orElseSucceed((): GroupMembership => "unknown"),
   );
 }
 
@@ -45,13 +50,14 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     runId: string,
     target: T3EnvironmentTarget,
     threadId: string,
-    confirmed: Effect.Effect<boolean>,
+    membership: Effect.Effect<GroupMembership>,
   ) =>
     Effect.gen(function* () {
       if (!canCompactIn(yield* snapshots.latest(), target)) return;
       if (!(yield* store.compactWorkerTitleEligible(runId, threadId))) return;
-      if (!(yield* confirmed)) return;
-      yield* store.requestCompactWorkerTitle(runId, threadId);
+      const found = yield* membership;
+      if (found === "member") yield* store.requestCompactWorkerTitle(runId, threadId);
+      if (found === "elsewhere") yield* store.leaveWorkerGroup(runId, threadId);
     }).pipe(Effect.ignore);
   const assign: AssignWorkerGroup = (run, threadId, title) => {
     const target = runTarget(run);
@@ -64,7 +70,13 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       )
       .then(() =>
         Effect.runPromise(
-          compactWhen(run.id, target, threadId, groupConfirmed(t3, target, threadId, run.id)),
+          store
+            .markWorkerGroupAssigned(run.id, threadId)
+            .pipe(
+              Effect.andThen(
+                compactWhen(run.id, target, threadId, readMembership(t3, target, threadId, run.id)),
+              ),
+            ),
         ),
       )
       .catch(() => undefined)
@@ -96,8 +108,8 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
             if (pending) yield* Effect.promise(() => pending);
             if (!(yield* supported())) return;
             const current = yield* Effect.tryPromise(() => t3.readGroup(target, threadId));
-            if (current?.id !== id) return;
-            yield* compactWhen(id, target, threadId, Effect.succeed(true));
+            if (current?.id !== id) return yield* store.leaveWorkerGroup(id, threadId);
+            yield* compactWhen(id, target, threadId, Effect.succeed("member"));
             if (current.name === name || !(yield* supported())) return;
             yield* Effect.tryPromise(() => t3.setGroup(target, threadId, { id, name }));
           }).pipe(Effect.ignore),
@@ -105,5 +117,22 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       );
     }).pipe(Effect.ignore);
   }
-  return { assign, sync };
+  const resumeInterruptedConfirmations = Effect.gen(function* () {
+    const unconfirmed = yield* store.unconfirmedWorkerGroups();
+    if (!unconfirmed.length) return true;
+    if (!(yield* snapshots.fresh()).answered) return false;
+    yield* Effect.forEach(
+      unconfirmed,
+      (member) =>
+        compactWhen(
+          member.runId,
+          member,
+          member.threadId,
+          readMembership(t3, member, member.threadId, member.runId),
+        ),
+      { concurrency: 4, discard: true },
+    );
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
+  return { assign, sync, resumeInterruptedConfirmations };
 }
