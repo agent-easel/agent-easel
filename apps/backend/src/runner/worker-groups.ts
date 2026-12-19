@@ -87,10 +87,11 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     return Effect.gen(function* () {
       const members = yield* store.workerGroupMembers(id);
       const target = members[0];
-      if (!target) return;
+      if (!target) return false;
       const snapshot = yield* snapshots.fresh();
-      if (!snapshot.support.threadGroups || !sameT3Environment(snapshot.environment, target))
-        return;
+      if (!sameT3Environment(snapshot.environment, target)) return false;
+      if (!snapshot.support.threadGroups)
+        return snapshot.answered && (yield* store.restoreFullWorkerTitles(id));
       const name = workerGroupName(target.number, target.title);
       const supported = () =>
         Effect.map(
@@ -115,7 +116,8 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
           }).pipe(Effect.ignore),
         { concurrency: 4, discard: true },
       );
-    }).pipe(Effect.ignore);
+      return false;
+    }).pipe(Effect.orElseSucceed(() => false));
   }
   const resumeInterruptedConfirmations = Effect.gen(function* () {
     const unconfirmed = yield* store.unconfirmedWorkerGroups();

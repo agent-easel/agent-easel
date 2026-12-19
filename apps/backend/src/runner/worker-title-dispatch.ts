@@ -126,6 +126,7 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
       groupChanges.delete(id);
       syncingGroups.add(id);
       yield* groups.sync(id).pipe(
+        Effect.tap((restored) => Effect.sync(() => restored && queue(id))),
         Effect.ensuring(
           Effect.sync(() => {
             syncingGroups.delete(id);

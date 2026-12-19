@@ -300,12 +300,12 @@ it.for(["moved", "ungrouped", "refused"])(
   },
 );
 
-it("keeps the existing group unchanged when Labs is disabled before rename and settlement", async (c) => {
+it("keeps the existing group and restores the full title through a Run rename when Labs is disabled before rename and settlement", async (c) => {
   // Arrange
   const { f, t3, world, input } = await prepared(c);
   t3.contract.support.threadGroups = true;
   const worker = await workerAtWork(world, input);
-  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe("Entry worker · EASEL-1");
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
   const original = t3.threads.groups.get(worker.threadId);
   t3.contract.support.threadGroups = false;
   assertOk(await f.recheckConnection());
@@ -317,6 +317,7 @@ it("keeps the existing group unchanged when Labs is disabled before rename and s
 
   // Act
   assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Flat list"));
   await f.awaitWorkerTitles();
   await resultReported(world, worker);
   allTurnsEnd(world, worker);
@@ -325,12 +326,116 @@ it("keeps the existing group unchanged when Labs is disabled before rename and s
   // Assert
   expect(reads).toEqual([]);
   expect(t3.threads.groups.get(worker.threadId)).toEqual(original);
-  expect(t3.threads.threadTitle(worker.threadId)).toBe("Entry worker · EASEL-1");
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+    compactTitle,
+    fullTitle("Flat list"),
+  ]);
   expect(t3.threads.launchCalls).toBe(1);
 });
 
 const fullTitle = (title = "Improve search") => `EASEL-1 Entry worker · ${title}`;
 const compactTitle = "Entry worker · EASEL-1";
+
+async function compactWorkerAfterLabsDisabled(c: TestContext) {
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  return { f, t3, worker };
+}
+
+it("leaves a compact Worker title alone when Labs is disabled without a Run title change", async (c) => {
+  // Arrange
+  const { f, t3, worker } = await compactWorkerAfterLabsDisabled(c);
+
+  // Act
+  assertOk(await f.reconcileRuns());
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+});
+
+it("never compacts a restored Worker again when grouping returns", async (c) => {
+  // Arrange
+  const { f, t3, worker } = await compactWorkerAfterLabsDisabled(c);
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Flat list"));
+  t3.contract.support.threadGroups = true;
+  assertOk(await f.recheckConnection());
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Grouped again" }));
+  assertOk(await f.reconcileRuns());
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Grouped again"));
+  await f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+    compactTitle,
+    fullTitle("Flat list"),
+    fullTitle("Grouped again"),
+  ]);
+  expect(t3.threads.groups.get(worker.threadId)?.name).toBe("EASEL-1 · Grouped again");
+});
+
+it("never restores a Worker the user moved out of the Run group", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  movedToPersonal(t3.threads, worker.threadId);
+  const reads = countedGroupReads(t3.threads);
+  assertOk(await f.renameRun(worker.runId, { title: "Noticed the move" }));
+  await expect.poll(reads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+});
+
+it("a compact rename acknowledged after grouping disappeared cannot win over the restored full title", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const release = t3.threads.holdRenameReply();
+  const compact = t3.threads.nextRename();
+  const worker = await workerAtWork(world, input);
+  expect(await compact).toMatchObject({ title: compactTitle });
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  let inspections = 0;
+  t3.contract.beforeInspection = () => {
+    inspections++;
+  };
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await expect.poll(() => inspections).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Act
+  release();
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Flat list"));
+  await f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+    compactTitle,
+    fullTitle("Flat list"),
+  ]);
+});
 
 it("compacts a root Worker once its Run group is confirmed and then renames only the group", async (c) => {
   // Arrange
@@ -370,6 +475,16 @@ function firstGroupReadUnanswered(threads: ControlledThreads) {
   const read = threads.readGroup.bind(threads);
   let reads = 0;
   threads.readGroup = (target, id) => (reads++ ? read(target, id) : new Promise<never>(() => {}));
+  return () => reads;
+}
+
+function countedGroupReads(threads: ControlledThreads) {
+  const read = threads.readGroup.bind(threads);
+  let reads = 0;
+  threads.readGroup = (target, id) => {
+    reads++;
+    return read(target, id);
+  };
   return () => reads;
 }
 
