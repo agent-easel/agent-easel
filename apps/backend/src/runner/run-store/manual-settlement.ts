@@ -14,9 +14,13 @@ import { writeBlockState } from "./blocks.ts";
 import { currentReports } from "./current-report.ts";
 import { cancelOwedWork } from "./owed-work.ts";
 import type { BlockState } from "./states.ts";
-import { markSettled, type SettlementReason } from "./settlement.ts";
-import type { WorkerThread } from "../worker-thread.ts";
-import { recordExecution } from "./observation.ts";
+import {
+  markSettled,
+  mutateUnsettled,
+  recordSettledExecutions,
+  type SettledWorker,
+  type SettlementReason,
+} from "./settlement.ts";
 import { raiseSettlementAttention } from "./attention.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 
@@ -86,16 +90,6 @@ export type SettlementWorkerRecord = {
 export function stopDeferredForAuthorization(record: SettlementWorkerRecord) {
   return record.stop_key !== null && record.stop_requested_at === null && !record.stop_outcome;
 }
-
-/** What the caller's fresh read showed for a worker when it settles the Run: its latest T3 run,
- * finished, if T3 showed one, and every run the read showed, such as the run Stop ended when a
- * newer run became the latest before the Run settled. */
-export type SettledWorker = {
-  readonly blockId: string;
-  readonly threadId: string;
-  readonly latest: WorkerThread["latest"];
-  readonly executions: WorkerThread["thread"]["recentRuns"];
-};
 
 const boundWorkerRows = (sql: SqlClient.SqlClient, runId: string) =>
   sql<BoundWorker>`SELECT b.block_id,b.name,b.thread_id,t.link FROM run_blocks b LEFT JOIN run_thread_bindings t ON t.run_id=b.run_id AND t.thread_id=b.thread_id WHERE b.run_id=${runId} AND b.thread_id IS NOT NULL ORDER BY b.rowid`;
@@ -219,47 +213,6 @@ function recordWorker(
   worker: Pick<BoundWorker, "thread_id" | "block_id">,
 ) {
   return sql`INSERT INTO run_settlement_workers(run_id,attempt,thread_id,block_id,state) VALUES(${runId},${attempt},${worker.thread_id},${worker.block_id},'stopping') ON CONFLICT DO NOTHING`;
-}
-
-/** Records each worker's runs as the completion reads showed them ended. The Run is never
- * observed again, so these reads are the last record of how its work ended. A requested Stop
- * raises no Problem, and one already recorded stays. */
-function recordSettledExecutions(
-  sql: SqlClient.SqlClient,
-  runId: string,
-  workers: readonly SettledWorker[],
-  time: string,
-) {
-  return Effect.gen(function* () {
-    for (const worker of workers) {
-      const [binding] = yield* sql<{
-        id: string;
-      }>`SELECT id FROM run_thread_bindings WHERE run_id=${runId} AND thread_id=${worker.threadId}`;
-      for (const execution of worker.executions) {
-        // A recorded execution keeps its owner, such as the Continuation whose prompt ran on this
-        // Agent's thread, so its end is attributed to it; a new record belongs to the worker.
-        const [owner] = yield* sql<{
-          block_id: string;
-          binding_id: string | null;
-        }>`SELECT block_id,binding_id FROM run_executions WHERE run_id=${runId} AND thread_id=${worker.threadId} AND execution_id=${execution.runId}`;
-        const bindingId = owner?.binding_id ?? binding?.id;
-        if (bindingId)
-          yield* recordExecution(
-            sql,
-            {
-              runId,
-              blockId: owner?.block_id ?? worker.blockId,
-              threadId: worker.threadId,
-              bindingId,
-            },
-            execution,
-            0,
-            "keep",
-            time,
-          );
-      }
-    }
-  });
 }
 
 export function openRunManualSettlement(database: RunnerDatabase) {
@@ -492,70 +445,68 @@ export function openRunManualSettlement(database: RunnerDatabase) {
 
   function completeSettlement(run: RunRow, workers: readonly SettledWorker[]) {
     const id = run.id;
-    return database.mutate(id, (sql) =>
-      Effect.gen(function* () {
-        const held = yield* guardsHold(sql, ownerToken, id, {
-          owner: true,
-          notArchived: true,
-          generation: run.generation,
-          ...(workers.length ? { liveEnvironment: true } : {}),
-        });
-        if (!held) return false;
-        const [current] = yield* sql<{
-          settled_at: string | null;
-        }>`SELECT settled_at FROM runs WHERE id=${id}`;
-        if (current?.settled_at) return false;
-        const [recorded] = yield* sql<{
-          reason: StopSettlementReason;
-        }>`SELECT reason FROM run_settlements WHERE run_id=${id}`;
-        if ((yield* unresolvedLaunchRows(sql, id)).length) return false;
-        const time = yield* now;
-        yield* sql`UPDATE runs SET gate_open=0 WHERE id=${id}`;
-        // A working Block whose current report is its Final result finished: the reads confirmed
-        // its thread finished, though no observation recorded that yet.
-        for (const entry of yield* currentReports(sql, id))
-          if (entry.report?.status === "finished")
-            yield* writeBlockState(
-              sql,
-              { runId: id, blockId: entry.blockId },
-              { keep: NOT_WORKING, otherwise: "finished" },
-            );
-        const reason = recorded?.reason ?? "manual";
-        yield* cancelOwedWork(sql, id, time, reason === "finish" ? "finish" : "settle");
-        // T3 has no read for a send's outcome and only a same-key replay can resolve it, which
-        // the closed gate forbids. The send stays uncertain, never cancelled, and its payload,
-        // needed for nothing but that replay, is cleared.
-        const unresolvedSends = yield* sql<{
-          id: string;
-          block_id: string;
-        }>`UPDATE operation_intents SET state='uncertain',payload_json=NULL,problem=${UNRESOLVED_SEND_ON_SETTLE},reconciled_at=${time} WHERE run_id=${id} AND kind='send' AND state IN ('reserved','uncertain') RETURNING id,block_id`;
-        for (const send of unresolvedSends)
-          yield* appendTimelineEvent(sql, {
-            kind: "operation-unresolved",
-            runId: id,
-            blockId: send.block_id,
-            intentId: send.id,
-            observedAt: time,
-          });
-        yield* recordSettledExecutions(sql, id, workers, time);
-        const stopped = yield* sql<{
-          thread_id: string;
-        }>`SELECT thread_id FROM run_settlement_workers WHERE run_id=${id} AND attempt=(SELECT attempt FROM run_settlements WHERE run_id=${id}) AND stop_outcome='acknowledged'`;
-        for (const worker of workers)
-          if (stopped.some((row) => row.thread_id === worker.threadId))
+    return mutateUnsettled(
+      database,
+      id,
+      {
+        owner: true,
+        notArchived: true,
+        generation: run.generation,
+        ...(workers.length ? { liveEnvironment: true } : {}),
+      },
+      (sql) =>
+        Effect.gen(function* () {
+          const [recorded] = yield* sql<{
+            reason: StopSettlementReason;
+          }>`SELECT reason FROM run_settlements WHERE run_id=${id}`;
+          if ((yield* unresolvedLaunchRows(sql, id)).length) return false;
+          const time = yield* now;
+          yield* sql`UPDATE runs SET gate_open=0 WHERE id=${id}`;
+          // A working Block whose current report is its Final result finished: the reads confirmed
+          // its thread finished, though no observation recorded that yet.
+          for (const entry of yield* currentReports(sql, id))
+            if (entry.report?.status === "finished")
+              yield* writeBlockState(
+                sql,
+                { runId: id, blockId: entry.blockId },
+                { keep: NOT_WORKING, otherwise: "finished" },
+              );
+          const reason = recorded?.reason ?? "manual";
+          yield* cancelOwedWork(sql, id, time, reason === "finish" ? "finish" : "settle");
+          // T3 has no read for a send's outcome and only a same-key replay can resolve it, which
+          // the closed gate forbids. The send stays uncertain, never cancelled, and its payload,
+          // needed for nothing but that replay, is cleared.
+          const unresolvedSends = yield* sql<{
+            id: string;
+            block_id: string;
+          }>`UPDATE operation_intents SET state='uncertain',payload_json=NULL,problem=${UNRESOLVED_SEND_ON_SETTLE},reconciled_at=${time} WHERE run_id=${id} AND kind='send' AND state IN ('reserved','uncertain') RETURNING id,block_id`;
+          for (const send of unresolvedSends)
             yield* appendTimelineEvent(sql, {
-              kind: "worker-stopped",
+              kind: "operation-unresolved",
               runId: id,
-              blockId: worker.blockId,
-              executionId: worker.latest?.runId ?? null,
-              engineStatus: worker.latest?.status ?? null,
+              blockId: send.block_id,
+              intentId: send.id,
               observedAt: time,
             });
-        yield* markSettled(sql, id, reason, time);
-        yield* sql`UPDATE runtime_reports SET completion_eligible_at=COALESCE(completion_eligible_at,${time}) WHERE run_id=${id}`;
-        yield* advanceGeneration(sql, id);
-        return true;
-      }),
+          yield* recordSettledExecutions(sql, id, workers, time);
+          const stopped = yield* sql<{
+            thread_id: string;
+          }>`SELECT thread_id FROM run_settlement_workers WHERE run_id=${id} AND attempt=(SELECT attempt FROM run_settlements WHERE run_id=${id}) AND stop_outcome='acknowledged'`;
+          for (const worker of workers)
+            if (stopped.some((row) => row.thread_id === worker.threadId))
+              yield* appendTimelineEvent(sql, {
+                kind: "worker-stopped",
+                runId: id,
+                blockId: worker.blockId,
+                executionId: worker.latest?.runId ?? null,
+                engineStatus: worker.latest?.status ?? null,
+                observedAt: time,
+              });
+          yield* markSettled(sql, id, reason, time);
+          yield* sql`UPDATE runtime_reports SET completion_eligible_at=COALESCE(completion_eligible_at,${time}) WHERE run_id=${id}`;
+          yield* advanceGeneration(sql, id);
+          return true;
+        }),
     );
   }
 

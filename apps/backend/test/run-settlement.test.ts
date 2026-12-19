@@ -12,6 +12,7 @@ import {
 import {
   allTurnsEnd,
   archived,
+  continuationEndingFlow,
   continuationFlow,
   fanOutFlow,
   finishedReport,
@@ -119,6 +120,285 @@ it("a worker thread settles again once its Continuation's response moves the Run
     { threadId: "thread-1" },
     { threadId: "thread-1" },
   ]);
+});
+
+it("a worker thread settles after its Continuation's prompt work spans a further provider turn", async (c) => {
+  // Arrange
+  const setup = await prepared(c, continuationFlow);
+  const worker = await workerAtWork(setup.world, setup.input);
+  await resultReported(setup.world, worker);
+  const prompt = await promptSent(setup.world, worker);
+  const promptTurn = sentTurnBegins(setup.world, worker);
+  allTurnsEnd(setup.world, promptTurn);
+  const followUp = turnBegins(setup.world, worker, "provider-follow-up");
+  assert(
+    (
+      await setup.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Spec written." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(setup.world, followUp);
+
+  // Act
+  await setup.f.reconcileRuns();
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("active");
+  expect(setup.t3.threads.settlements).toStrictEqual([
+    { threadId: "thread-1" },
+    { threadId: "thread-1" },
+  ]);
+});
+
+it("whole-Run settlement settles a worker thread for its Continuation's newer execution after the source Agent already settled mid-Run", async (c) => {
+  // Arrange
+  const setup = await prepared(c, continuationEndingFlow);
+  const worker = await workerAtWork(setup.world, setup.input);
+  await resultReported(setup.world, worker);
+  const prompt = await promptSent(setup.world, worker);
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  const promptTurn = sentTurnBegins(setup.world, worker);
+  assert(
+    (
+      await setup.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Shipped." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(setup.world, promptTurn);
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
+  expect(setup.t3.threads.settlements).toStrictEqual([
+    { threadId: "thread-1" },
+    { threadId: "thread-1" },
+  ]);
+});
+
+it("automatic Run settlement settles a newer completed turn without an ordinal after an earlier numbered turn settled mid-Run", async (c) => {
+  // Arrange
+  const setup = await prepared(c, handoffFlow);
+  const atWork = await workerAtWork(setup.world, setup.input);
+  const worker = await resultReported(setup.world, atWork);
+  const second = await resultReleasedToSecondWorker(setup.world, worker);
+  await setup.f.reconcileRuns();
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  const prior = setup.t3.threads.executionObservations.get(worker.threadId)!;
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...prior,
+    activeRunId: null,
+    latestRunId: "unnumbered-newer",
+    recentRuns: [
+      { runId: worker.executionId, status: "completed", ordinal: 1 },
+      { runId: "unnumbered-newer", status: "completed" },
+    ],
+  });
+  setup.t3.threads.answerDelegatedWait(worker.threadId, "unnumbered-newer", "settled", "completed");
+  await setup.f.reconcileRuns();
+  await resultReported(setup.world, second);
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
+  expect(
+    setup.t3.threads.settlements.filter((entry) => entry.threadId === "thread-1"),
+  ).toStrictEqual([{ threadId: "thread-1" }, { threadId: "thread-1" }]);
+});
+
+it("whole-Run settlement settles a thread whose unnumbered turns were observed newest-first after the older turn settled mid-Run", async (c) => {
+  // Arrange
+  const setup = await prepared(c, continuationEndingFlow);
+  const worker = await workerAtWork(setup.world, setup.input);
+  await resultReported(setup.world, worker);
+  const prompt = await promptSent(setup.world, worker);
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  const promptTurn = sentTurnBegins(setup.world, worker);
+  assert(
+    (
+      await setup.world.factory.runtime.submit({
+        arguments: { blockId: prompt.blockId, to: "finished", message: "Shipped." },
+      })
+    ).code === "ACCEPTED",
+  );
+  allTurnsEnd(setup.world, promptTurn);
+  const prior = setup.t3.threads.executionObservations.get(worker.threadId)!;
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...prior,
+    activeRunId: null,
+    latestRunId: "unnumbered-newer",
+    recentRuns: [
+      { runId: "unnumbered-newer", status: "completed" },
+      { runId: worker.executionId, status: "completed" },
+    ],
+  });
+  setup.t3.threads.answerDelegatedWait(worker.threadId, "unnumbered-newer", "settled", "completed");
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
+  expect(setup.t3.threads.settlements).toStrictEqual([
+    { threadId: "thread-1" },
+    { threadId: "thread-1" },
+  ]);
+});
+
+it("manual Run settlement settles a newer completed turn without an ordinal after an earlier numbered turn settled mid-Run", async (c) => {
+  // Arrange
+  const setup = await prepared(c, humanReviewFlow);
+  const atWork = await workerAtWork(setup.world, setup.input);
+  const worker = await resultReported(setup.world, atWork);
+  await setup.f.reconcileRuns();
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  const prior = setup.t3.threads.executionObservations.get(worker.threadId)!;
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...prior,
+    activeRunId: null,
+    latestRunId: "unnumbered-newer",
+    recentRuns: [
+      { runId: "unnumbered-newer", status: "completed" },
+      { runId: worker.executionId, status: "completed", ordinal: 1 },
+    ],
+  });
+  setup.t3.threads.answerDelegatedWait(worker.threadId, "unnumbered-newer", "settled", "completed");
+  await setup.f.reconcileRuns();
+  const settled = nextSettlement(setup.t3);
+
+  // Act
+  const result = await setup.f.settleRun(worker.runId, {});
+  await settled;
+
+  // Assert
+  assert(result.ok);
+  expect(result.value.outcome).toBe("settled");
+  expect(setup.t3.threads.settlements).toStrictEqual([
+    { threadId: "thread-1" },
+    { threadId: "thread-1" },
+  ]);
+});
+
+function revealTurnAfterFirstRead(
+  threads: ControlledT3Threads,
+  threadId: string,
+  next: NonNullable<ReturnType<ControlledT3Threads["executionObservations"]["get"]>>,
+) {
+  const read = threads.readExecution.bind(threads);
+  let sawObservation = false;
+  threads.readExecution = (target, id) => {
+    if (!sawObservation && id === threadId) {
+      sawObservation = true;
+      const result = read(target, id);
+      threads.executionObservations.set(threadId, next);
+      return result;
+    }
+    return read(target, id);
+  };
+}
+
+it("automatic Run settlement records and settles a newer turn first seen during the final settlement read", async (c) => {
+  // Arrange
+  const setup = await prepared(c, handoffFlow);
+  const atWork = await workerAtWork(setup.world, setup.input);
+  const worker = await resultReported(setup.world, atWork);
+  const second = await resultReleasedToSecondWorker(setup.world, worker);
+  await setup.f.reconcileRuns();
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  await resultReported(setup.world, second);
+  const prior = setup.t3.threads.executionObservations.get(worker.threadId)!;
+  revealTurnAfterFirstRead(setup.t3.threads, worker.threadId, {
+    ...prior,
+    activeRunId: null,
+    latestRunId: "unseen-during-observation",
+    recentRuns: [
+      { runId: worker.executionId, status: "completed", ordinal: 1 },
+      { runId: "unseen-during-observation", status: "completed" },
+    ],
+  });
+  setup.t3.threads.answerDelegatedWait(
+    worker.threadId,
+    "unseen-during-observation",
+    "settled",
+    "completed",
+  );
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
+  expect(
+    setup.t3.threads.settlements.filter((entry) => entry.threadId === "thread-1"),
+  ).toStrictEqual([{ threadId: "thread-1" }, { threadId: "thread-1" }]);
+  expect(run.value.events).toContainEqual(
+    expect.objectContaining({
+      kind: "execution-observed",
+      executionId: "unseen-during-observation",
+    }),
+  );
+});
+
+it("automatic Run settlement settles a previously observed turn when a partial final read omits it from recentRuns and backfills an older turn's ordinal", async (c) => {
+  // Arrange
+  const setup = await prepared(c, handoffFlow);
+  const atWork = await workerAtWork(setup.world, setup.input);
+  const worker = await resultReported(setup.world, atWork);
+  const second = await resultReleasedToSecondWorker(setup.world, worker);
+  const initial = setup.t3.threads.executionObservations.get(worker.threadId)!;
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...initial,
+    activeRunId: null,
+    latestRunId: worker.executionId,
+    recentRuns: [{ runId: worker.executionId, status: "completed" }],
+  });
+  await setup.f.reconcileRuns();
+  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...initial,
+    activeRunId: null,
+    latestRunId: "observed-newer",
+    recentRuns: [
+      { runId: worker.executionId, status: "completed" },
+      { runId: "observed-newer", status: "completed" },
+    ],
+  });
+  setup.t3.threads.answerDelegatedWait(worker.threadId, "observed-newer", "settled", "completed");
+  await setup.f.reconcileRuns();
+  setup.t3.threads.executionObservations.set(worker.threadId, {
+    ...initial,
+    activeRunId: null,
+    latestRunId: "observed-newer",
+    recentRuns: [{ runId: worker.executionId, status: "completed", ordinal: 1 }],
+  });
+  await resultReported(setup.world, second);
+
+  // Act
+  await setup.f.reconcileRuns();
+
+  // Assert
+  const run = await setup.f.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.lifecycle).toBe("settled");
+  expect(
+    setup.t3.threads.settlements.filter((entry) => entry.threadId === "thread-1"),
+  ).toStrictEqual([{ threadId: "thread-1" }, { threadId: "thread-1" }]);
 });
 
 it("a finished Block on a snoozed Run still settles its worker thread", async (c) => {
