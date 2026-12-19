@@ -51,6 +51,7 @@ import {
   withDefinitionLinks,
   type DefinitionLinkOperations,
 } from "./definition-links.ts";
+import { runLinkTool, withRunLinks } from "./run-links.ts";
 
 const blockIdProperty = {
   type: "string",
@@ -299,12 +300,12 @@ export function runtimeMcpHandler(
       );
       server.setRequestHandler("tools/list", () => ({
         tools: [
-          ...tools,
+          ...tools.map(runLinkTool),
           ...authoringTools.map(definitionLinkTool),
           ...definitionTransferTools.map(definitionLinkTool),
           ...launchTools,
           ...startDiagnosisTools,
-          ...runReadTools,
+          ...runReadTools.map(runLinkTool),
           ...runLifecycleTools,
           ...runActionTools,
           ...runTitleSettingTools,
@@ -330,15 +331,20 @@ export function runtimeMcpHandler(
             next: "Nothing was changed. Send a smaller call.",
           });
         if (Object.hasOwn(operations, name))
-          return callTool(runtime, name as keyof typeof operations, args);
+          return withRunLinks(
+            definitions,
+            name,
+            await callTool(runtime, name as keyof typeof operations, args),
+          );
         const authored = await callAuthoringTool(definitions, name, args);
         if (authored) return withDefinitionLinks(definitions, name, authored, args);
         const transferred = await callDefinitionTransferTool(definitions, name, args);
         if (transferred) return withDefinitionLinks(definitions, name, transferred, args);
+        const runRead = await callRunReadTool(definitions, name, args);
+        if (runRead) return withRunLinks(definitions, name, runRead);
         return (
           (await callLaunchTool(definitions, name, args)) ??
           (await callStartDiagnosisTool(definitions, name, args)) ??
-          (await callRunReadTool(definitions, name, args)) ??
           (await callRunLifecycleTool(definitions, name, args)) ??
           (await callRunActionTool(definitions, name, args)) ??
           (await callRunTitleSettingTool(definitions, name, args)) ??

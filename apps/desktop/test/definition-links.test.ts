@@ -2,6 +2,27 @@ import { expect, it } from "vite-plus/test";
 import { definitionLink, parseDefinitionLink } from "@agent-easel/contracts";
 import { definitionActivityRoute } from "../src/definition-links.ts";
 
+it("a Run link preserves its exact execution and Project using the shared private transport", () => {
+  // Arrange
+  const target = {
+    kind: "run",
+    id: "run/one",
+    serverId: "server-1",
+    projectId: "project-2",
+  } as const;
+  // Act
+  const link = definitionLink(target, "EASEL-18 · Review", "My clone");
+  // Assert
+  expect(link.url).toBe(
+    "https://agenteasel.app/open#v1/run/run%2Fone?serverId=server-1&projectId=project-2",
+  );
+  expect(link.label).toBe("EASEL-18 · Review · Run · Project My clone");
+  expect(parseDefinitionLink(link.url)).toEqual(target);
+  expect(
+    parseDefinitionLink("https://agenteasel.app/open#v1/run/r?serverId=s&projectId="),
+  ).toBeNull();
+});
+
 it("the external navigation contract preserves identity and scope, not the readable name", () => {
   // Arrange
   const target = {
@@ -22,6 +43,13 @@ it("the external navigation contract preserves identity and scope, not the reada
 });
 
 it.each([
+  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=",
+  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&start=true",
+  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&runId=other",
+  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&blockId=b",
+  "https://agenteasel.app/open#v1/run/new?serverId=s&projectId=p",
+  "https://agenteasel.app/open#v1/run/%00?serverId=s&projectId=p",
+  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&projectId=other",
   "https://agenteasel.app/open#v1/flow/f?serverId=s",
   "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=&projectId=p",
   "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=&token=secret",

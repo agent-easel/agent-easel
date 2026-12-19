@@ -1,5 +1,5 @@
 export interface DefinitionLinkTarget {
-  readonly kind: "flow" | "agent";
+  readonly kind: "flow" | "agent" | "run";
   readonly id: string;
   readonly serverId: string;
   readonly projectId: string | null;
@@ -24,7 +24,7 @@ export function definitionLink(
   });
   const scope =
     target.projectId === null ? "Global" : `Project ${projectTitle ?? target.projectId}`;
-  const kind = target.kind === "flow" ? "Flow" : "Agent";
+  const kind = target.kind === "flow" ? "Flow" : target.kind === "run" ? "Run" : "Agent";
   return {
     target,
     label: `${name} · ${kind} · ${scope}`,
@@ -47,7 +47,12 @@ function navigationUrl(value: string): URL | null {
 function definitionTarget(url: URL): DefinitionLinkTarget | null {
   const parts = url.pathname.split("/");
   const [, version, kind, encodedId] = parts;
-  if (parts.length !== 4 || version !== "v1" || (kind !== "flow" && kind !== "agent")) return null;
+  if (
+    parts.length !== 4 ||
+    version !== "v1" ||
+    (kind !== "flow" && kind !== "agent" && kind !== "run")
+  )
+    return null;
   const id = decodeURIComponent(encodedId!);
   if (!validIdentity(id) || id === "new") return null;
   const keys = [...url.searchParams.keys()];
@@ -55,6 +60,7 @@ function definitionTarget(url: URL): DefinitionLinkTarget | null {
   const serverId = url.searchParams.get("serverId");
   const projectId = url.searchParams.get("projectId");
   if (!validIdentity(serverId) || (projectId !== "" && !validIdentity(projectId))) return null;
+  if (kind === "run" && projectId === "") return null;
   return { kind, id, serverId, projectId: projectId === "" ? null : projectId };
 }
 

@@ -1,0 +1,96 @@
+import { assert, expect, it } from "@effect/vitest";
+import { parseDefinitionLink } from "@agent-easel/contracts";
+import { prepared } from "./support/prepared-runner.ts";
+import { startedRun } from "./support/chat-runs.ts";
+import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
+import { workerAtWork } from "./support/scenarios.ts";
+
+it("normal MCP Run lookup and worker reads return the same stable EASEL link without changing the Run", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const workerRun = await workerAtWork(fixture.world, { ...fixture.input, title: "Same title" });
+  const initial = await fixture.f.getRun(workerRun.runId);
+  assert(initial.ok);
+  const run = initial.value;
+  const other = await startedRun(fixture, {
+    requestId: "other",
+    title: "Same title",
+    createdAt: "2026-11-07T08:01:00.000Z",
+  });
+  const client = await factoryMcpClient(c, fixture.f);
+  const before = await fixture.f.getRun(run.id);
+  assert(before.ok);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError).toBe(false);
+    return toolReply(result);
+  };
+  // Act
+  const read = await call("factory_read_run", { run: `EASEL-${run.number}` });
+  const byId = await call("factory_read_run", { run: run.id });
+  const listed = await call("factory_list_runs", {});
+  const worker = await call("factory_get_run", { blockId: workerRun.blockId });
+  // Assert
+  expect(read.run.link).toMatchObject({
+    label: `EASEL-${run.number} · Same title · Run · Project ${fixture.project.title}`,
+    target: { kind: "run", id: run.id, projectId: fixture.project.id },
+    url: expect.stringMatching(/^https:\/\/agenteasel\.app\/open#v1\/run\//),
+  });
+  expect(parseDefinitionLink(read.run.link.url)).toEqual(read.run.link.target);
+  expect(byId.run.link).toEqual(read.run.link);
+  expect(listed.runs.find((entry: { id: string }) => entry.id === run.id).link).toEqual(
+    read.run.link,
+  );
+  expect(listed.runs.find((entry: { id: string }) => entry.id === other.id).link.url).not.toBe(
+    read.run.link.url,
+  );
+  expect(worker.link).toEqual(read.run.link);
+  expect(await fixture.f.getRun(run.id)).toEqual(before);
+  assert((await fixture.f.renameRun(run.id, { title: "Renamed execution" })).ok);
+  assert((await fixture.f.archiveRun(run.id)).ok);
+  const archived = await call("factory_read_run", { run: run.id });
+  const archivedList = await call("factory_list_runs", { lifecycle: ["archived"] });
+  expect(archived.run.link.url).toBe(read.run.link.url);
+  expect(archived.run.link.label).toContain(`EASEL-${run.number} · Renamed execution`);
+  expect(archived.run.lifecycle).toBe("archived");
+  expect(archivedList.runs[0].link).toEqual(archived.run.link);
+});
+
+it("failed Run references never receive a navigation link and tool discovery explains returned links", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const worker = await workerAtWork(fixture.world, fixture.input);
+  const other = await startedRun(fixture, {
+    requestId: "other",
+    title: "Other",
+    createdAt: "2026-11-07T08:01:00.000Z",
+  });
+  const client = await factoryMcpClient(c, fixture.f);
+  // Act
+  const missing = await client.callTool({
+    name: "factory_read_run",
+    arguments: { run: "missing" },
+  });
+  const mismatch = await client.callTool({
+    name: "factory_get_run",
+    arguments: { blockId: worker.blockId, run: other.id },
+  });
+  const discovery = await client.listTools();
+  // Assert
+  expect(missing.isError).toBe(true);
+  expect(toolReply(missing).link).toBeUndefined();
+  expect(mismatch.isError).toBe(true);
+  expect(toolReply(mismatch).code).toBe("RUN_REFERENCE_MISMATCH");
+  expect(toolReply(mismatch).link).toBeUndefined();
+  expect(
+    discovery.tools
+      .filter((tool) =>
+        ["factory_list_runs", "factory_read_run", "factory_get_run"].includes(tool.name),
+      )
+      .map((tool) => tool.description),
+  ).toEqual([
+    expect.stringContaining("link.label"),
+    expect.stringContaining("link.label"),
+    expect.stringContaining("link.label"),
+  ]);
+});

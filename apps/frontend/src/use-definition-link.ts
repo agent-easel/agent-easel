@@ -63,7 +63,7 @@ export function useDefinitionLink() {
       fail("the link target", "The link is malformed or uses an unsupported target.");
       return;
     }
-    const label = `${target.kind === "flow" ? "Flow" : "Agent"} ${target.id}`;
+    const label = `${target.kind === "flow" ? "Flow" : target.kind === "run" ? "Run" : "Agent"} ${target.id}`;
     if (serverId !== target.serverId) {
       fail(label, "The link belongs to a different server. The selected server hasn't changed.");
       return;
@@ -71,6 +71,41 @@ export function useDefinitionLink() {
     if (connection.kind !== "online") {
       fail(label, "Waiting for the selected server to reconnect.", true);
       return;
+    }
+    if (target.kind === "run") {
+      void api.getRun(target.id).then(
+        (run) => {
+          if (!current()) return;
+          if (run.id !== target.id || run.task.projectId !== target.projectId) {
+            fail(label, "The link's identity or owning Project doesn't match the saved Run.");
+            return;
+          }
+          requests.clear();
+          setWarning(null);
+          void router.navigate({
+            to: "/runs/$runId",
+            params: { runId: run.id },
+            search: {},
+            state: {
+              routedActivation: (router.latestLocation.state.routedActivation ?? 0) + 1,
+              routedBlock: null,
+              routedOverview: true,
+            },
+          });
+        },
+        (cause: unknown) => {
+          fail(
+            label,
+            cause instanceof OfflineError
+              ? "Waiting for the selected server to reconnect."
+              : "The Run is missing or can't be read with this connection.",
+            cause instanceof OfflineError,
+          );
+        },
+      );
+      return () => {
+        active = false;
+      };
     }
     const read = target.kind === "flow" ? api.getFlow(target.id) : api.getAgent(target.id);
     void read.then(
