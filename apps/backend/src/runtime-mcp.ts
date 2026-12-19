@@ -20,7 +20,8 @@ import {
   definitionTransferTools,
   type DefinitionTransferOperations,
 } from "./definition-transfer-tools.ts";
-import { MCP_ARGUMENTS_LIMIT_BYTES, mcpArgumentBytes } from "./http-support.ts";
+import { MCP_ARGUMENTS_LIMIT_BYTES } from "./http-support.ts";
+import { mcpArgumentsFit } from "./mcp-argument-limits.ts";
 import {
   callLaunchTool,
   launchTools,
@@ -314,10 +315,7 @@ export function runtimeMcpHandler(
       }));
       server.setRequestHandler("tools/call", async (request) => {
         const { name, arguments: args } = request.params;
-        if (
-          name !== "factory_stage_run_image" &&
-          mcpArgumentBytes(args) > MCP_ARGUMENTS_LIMIT_BYTES
-        )
+        if (name !== "factory_stage_run_image" && !mcpArgumentsFit(name, args))
           return textResult(true, {
             code: "validation",
             message: "Send arguments up to 2 MB.",
@@ -325,7 +323,8 @@ export function runtimeMcpHandler(
               {
                 code: "request_too_large",
                 path: "arguments",
-                message: "Only image staging accepts a larger call.",
+                message:
+                  "Only image staging and bounded exact Flow Block selectors accept scoped larger calls.",
               },
             ],
             next: "Nothing was changed. Send a smaller call.",

@@ -10,6 +10,7 @@ import {
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { textResult, toolArguments } from "./authoring-tools.ts";
 import { inspectFlowBlocks } from "./flow-block-inspection.ts";
+import { MCP_FLOW_BLOCK_ID_LIMIT } from "./mcp-argument-limits.ts";
 
 export type DefinitionLinkOperations = Pick<
   FactoryOperations,
@@ -53,7 +54,9 @@ function inspectionRequest(input: unknown) {
   if (requestedPath === undefined && blockId === undefined) return null;
   if (
     blockId !== undefined &&
-    (typeof blockId !== "string" || blockId.trim().length === 0 || blockId.length > 2048)
+    (typeof blockId !== "string" ||
+      blockId.trim().length === 0 ||
+      blockId.length > MCP_FLOW_BLOCK_ID_LIMIT)
   )
     return null;
   const path = requestedPath === undefined ? [] : requestedPath;

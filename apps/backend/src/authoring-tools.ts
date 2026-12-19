@@ -9,6 +9,7 @@ import type {
 } from "@agent-easel/contracts";
 import { CANVAS_COORD_MAX, CANVAS_COORD_MIN } from "@agent-easel/domain-validation";
 import { agentSettingsStatus } from "./agents.ts";
+import { MCP_FLOW_BLOCK_ID_LIMIT } from "./mcp-argument-limits.ts";
 
 /** The definition operations Studio's API uses; authoring tools call nothing else. */
 export type AuthoringOperations = Pick<
@@ -344,9 +345,9 @@ export const authoringTools: Tool[] = [
         blockId: {
           type: "string",
           minLength: 1,
-          maxLength: 2048,
+          maxLength: MCP_FLOW_BLOCK_ID_LIMIT,
           description:
-            "Optional exact saved Block id in the inspected placement. Selects only that Block and obtains its full link independently of the bulk metadata budget. Omit placementPath to select a root Block; names are never resolved.",
+            "Optional exact saved Block id in the inspected placement, up to 2048 UTF-16 code units. Selects only that Block and obtains its full link independently of the bulk metadata budget. Exact selection reserves bounded JSON-escaped headroom for this field; flowId and placementPath must still fit their original 2 MB argument budget. Other calls retain their existing limits. Omit placementPath to select a root Block; names are never resolved.",
         },
         placementPath: {
           type: "array",
