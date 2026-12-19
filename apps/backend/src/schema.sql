@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: worker_title_rename_revisions
+-- Newest applied migration: compact_worker_titles
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -809,7 +809,7 @@ CREATE TABLE operation_intents (
   reserved_at TEXT,
   result_json TEXT,
   problem TEXT,
-  reconciled_at TEXT, report_id TEXT REFERENCES runtime_reports(id), source_block_id TEXT, exit_id TEXT, occurrence_id TEXT REFERENCES human_occurrences(id), recovery_attempt INTEGER NOT NULL DEFAULT 0, recovery_not_before TEXT, binding_id TEXT REFERENCES run_thread_bindings(id), wait_arrival_id TEXT REFERENCES wait_arrivals(id), origin_activation_id TEXT REFERENCES run_activations(id), condition_arrival_id TEXT REFERENCES condition_arrivals(id), subflow_invocation_id TEXT REFERENCES subflow_invocations(id), join_round_id TEXT REFERENCES join_rounds(id),
+  reconciled_at TEXT, report_id TEXT REFERENCES runtime_reports(id), source_block_id TEXT, exit_id TEXT, occurrence_id TEXT REFERENCES human_occurrences(id), recovery_attempt INTEGER NOT NULL DEFAULT 0, recovery_not_before TEXT, binding_id TEXT REFERENCES run_thread_bindings(id), wait_arrival_id TEXT REFERENCES wait_arrivals(id), origin_activation_id TEXT REFERENCES run_activations(id), condition_arrival_id TEXT REFERENCES condition_arrivals(id), subflow_invocation_id TEXT REFERENCES subflow_invocations(id), join_round_id TEXT REFERENCES join_rounds(id), compact_title_eligible INTEGER NOT NULL DEFAULT 0 CHECK (compact_title_eligible IN (0, 1)),
   UNIQUE(run_id,cause),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
@@ -1185,7 +1185,7 @@ CREATE TABLE "run_thread_bindings" (
   title_disposition IS NULL OR title_disposition IN (
     'thread-not-found', 'capability-denied', 'superseded', 'unavailable', 'unclassified'
   )
-), title_blocked_context TEXT, title_attempt INTEGER NOT NULL DEFAULT 0, title_not_before TEXT, title_last_dispatched_key TEXT, title_rename_revision INTEGER NOT NULL DEFAULT 0 CHECK (title_rename_revision >= 0),
+), title_blocked_context TEXT, title_attempt INTEGER NOT NULL DEFAULT 0, title_not_before TEXT, title_last_dispatched_key TEXT, title_rename_revision INTEGER NOT NULL DEFAULT 0 CHECK (title_rename_revision >= 0), title_naming TEXT NOT NULL DEFAULT 'legacy' CHECK (title_naming IN ('legacy', 'full', 'compact', 'restored')), title_target_compact INTEGER NOT NULL DEFAULT 0 CHECK (title_target_compact IN (0, 1)),
   UNIQUE(run_id,environment_id,thread_id),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );

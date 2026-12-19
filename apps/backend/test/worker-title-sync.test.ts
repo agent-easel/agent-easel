@@ -73,7 +73,7 @@ it("a manual title chosen before Start launches the worker and does not rename i
   expect(t3.threads.renames).toStrictEqual([]);
 });
 
-it("an applied generated title renames the worker and leaves the title thread on its technical label", async (c) => {
+it("an applied generated title renames only the compact worker's group and leaves the title thread on its technical label", async (c) => {
   // Arrange
   const fixture = await prepared(c);
   fixture.t3.contract.support.threadGroups = true;
@@ -85,7 +85,9 @@ it("an applied generated title renames the worker and leaves the title thread on
     entry.payload.title.startsWith("EASEL-1 "),
   );
   assert(worker);
-  const update = nextRename(fixture.world);
+  await expect
+    .poll(() => fixture.t3.threads.threadTitle(worker.reference.threadId))
+    .toBe("Entry worker · EASEL-1");
 
   // Act
   const applied = await fixture.f.runtime.title({
@@ -98,13 +100,13 @@ it("an applied generated title renames the worker and leaves the title thread on
   // Assert
   expect(applied.code).toBe("TITLE_APPLIED");
   expect([...fixture.t3.threads.groups.keys()]).toEqual([worker.reference.threadId]);
-  expect(await update).toMatchObject({
-    threadId: worker.reference.threadId,
-    title: "EASEL-1 Entry worker · Search ranking",
-  });
   await expect
     .poll(() => fixture.t3.threads.groups.get(worker.reference.threadId)?.name)
     .toBe("EASEL-1 · Search ranking");
+  await fixture.f.awaitWorkerTitles();
+  expect(fixture.t3.threads.renames.map((rename) => rename.title)).toEqual([
+    "Entry worker · EASEL-1",
+  ]);
   expect(launch.title).toBe(`AgentEasel title · EASEL-1 · ${started.value.id}`);
 });
 

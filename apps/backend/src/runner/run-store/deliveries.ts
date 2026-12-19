@@ -172,7 +172,8 @@ export function openRunDeliveries(database: RunnerDatabase) {
         });
         if (!held) return false;
         const changed =
-          yield* sql`UPDATE operation_intents SET state='reserved',reserved_by=${owner.token},reserved_at=${yield* now},retry_scope=${delivery.state === "pending" ? retryScope : delivery.retry_scope},problem=NULL,recovery_attempt=${delivery.state === "pending" ? 0 : delivery.recovery_attempt},recovery_not_before=${delivery.state === "pending" ? null : delivery.recovery_not_before}
+          yield* sql`UPDATE operation_intents SET state='reserved',reserved_by=${owner.token},reserved_at=${yield* now},retry_scope=${delivery.state === "pending" ? retryScope : delivery.retry_scope},problem=NULL,recovery_attempt=${delivery.state === "pending" ? 0 : delivery.recovery_attempt},recovery_not_before=${delivery.state === "pending" ? null : delivery.recovery_not_before},
+          compact_title_eligible=CASE WHEN kind='launch' AND state='pending' THEN 1 ELSE compact_title_eligible END
         WHERE id=${delivery.id} AND state=${delivery.state}
         AND (${releaseGeneration ?? null} IS NULL OR EXISTS(SELECT 1 FROM runs WHERE id=${runRow.id} AND generation=${releaseGeneration ?? null}))
         AND NOT EXISTS(SELECT 1 FROM run_blocks b JOIN subflow_invocations i ON i.id=b.invocation_id
@@ -253,7 +254,8 @@ export function openRunDeliveries(database: RunnerDatabase) {
         if (!held) return;
         const [reserved] = yield* sql<{
           payload_json: string;
-        }>`SELECT payload_json FROM operation_intents WHERE id=${delivery.id} AND state IN ('reserved','uncertain') AND payload_json IS NOT NULL`;
+          compact_title_eligible: number;
+        }>`SELECT payload_json,compact_title_eligible FROM operation_intents WHERE id=${delivery.id} AND state IN ('reserved','uncertain') AND payload_json IS NOT NULL`;
         if (!reserved) return;
         const launchTitle = (JSON.parse(reserved.payload_json) as { title?: unknown }).title;
         if (typeof launchTitle !== "string" || !launchTitle)
@@ -261,7 +263,8 @@ export function openRunDeliveries(database: RunnerDatabase) {
         const time = yield* now;
         const bindingId = randomUUID();
         const link = scopedThreadHref(runRow.environment_id, reference.threadId);
-        yield* sql`INSERT INTO run_thread_bindings(id,run_id,block_id,environment_id,thread_id,role,link) VALUES(${bindingId},${runRow.id},${delivery.block_id},${runRow.environment_id},${reference.threadId},'worker',${link}) ON CONFLICT DO NOTHING`;
+        const naming = reserved.compact_title_eligible ? "full" : "legacy";
+        yield* sql`INSERT INTO run_thread_bindings(id,run_id,block_id,environment_id,thread_id,role,link,title_naming) VALUES(${bindingId},${runRow.id},${delivery.block_id},${runRow.environment_id},${reference.threadId},'worker',${link},${naming}) ON CONFLICT DO NOTHING`;
         const [binding] = yield* sql<{
           id: string;
           title: string;

@@ -73,15 +73,22 @@ export function workerTitleRequestId(bindingId: string, renameRevision: number) 
   return fingerprint(JSON.stringify(["worker-title-rename-revision", bindingId, renameRevision]));
 }
 
+function capturedLabel(blocks: readonly TitleBlock[], blockId: string) {
+  const label = blockLabels(blocks).get(blockId);
+  if (label === undefined) throw Error("Title target is not an Agent Block");
+  return label;
+}
+
+const runNumber = (number: number | null) => (number === null ? "" : `EASEL-${number}`);
+
 export function workerThreadTitle(
   run: { readonly number: number | null; readonly title: string },
   blocks: readonly TitleBlock[],
   blockId: string,
   suffix = "",
 ): string {
-  const label = blockLabels(blocks).get(blockId);
-  if (label === undefined) throw Error("Title target is not an Agent Block");
-  const prefix = run.number === null ? "" : `EASEL-${run.number}`;
+  const label = capturedLabel(blocks, blockId);
+  const prefix = runNumber(run.number);
   const identity = [prefix, label].filter(Boolean).join(" ");
   const heading = identity ? identity + separator : "";
   return (
@@ -89,4 +96,12 @@ export function workerThreadTitle(
     clip(singleLine(run.title), threadTitleLimit - Array.from(heading).length - suffix.length) +
     suffix
   );
+}
+
+export function compactWorkerThreadTitle(
+  run: { readonly number: number | null },
+  blocks: readonly TitleBlock[],
+  blockId: string,
+): string {
+  return [capturedLabel(blocks, blockId), runNumber(run.number)].filter(Boolean).join(separator);
 }

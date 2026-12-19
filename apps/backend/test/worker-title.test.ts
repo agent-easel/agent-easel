@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { workerThreadTitle } from "../src/runner/worker-title.ts";
+import { compactWorkerThreadTitle, workerThreadTitle } from "../src/runner/worker-title.ts";
 
 const run = { number: 42, title: "Ship search" };
 
@@ -152,4 +152,45 @@ it("500 Agents sharing ordinal-width prefixes keep distinct titles in captured o
   // Assert
   expect(new Set(titles).size).toBe(500);
   expect(titles.at(-1)).toBe("EASEL-42 abcdefghijklmnopq… (500) · Ship search");
+});
+
+it("a compact title leads with the Block label and keeps the Run number", () => {
+  // Arrange
+  const blocks = [agent("worker", "  Bug\n Fixer ")];
+
+  // Act
+  const title = compactWorkerThreadTitle({ number: 195 }, blocks, "worker");
+
+  // Assert
+  expect(title).toBe("Bug Fixer · EASEL-195");
+});
+
+it("a compact title keeps the grapheme-safe label clip and collision ordinals", () => {
+  // Arrange
+  const blocks = [
+    agent("long", "abcdefghijklmnopqrstu" + "e\u0301" + "XY"),
+    agent("first", "Review"),
+    agent("second", "Review"),
+  ];
+
+  // Act
+  const titles = blocks.map(({ id }) => compactWorkerThreadTitle(run, blocks, id));
+
+  // Assert
+  expect(titles).toStrictEqual([
+    "abcdefghijklmnopqrstue\u0301… · EASEL-42",
+    "Review (1) · EASEL-42",
+    "Review (2) · EASEL-42",
+  ]);
+});
+
+it("a numberless compact title is the label alone", () => {
+  // Arrange
+  const blocks = [agent("worker", "Reviewer")];
+
+  // Act
+  const title = compactWorkerThreadTitle({ number: null }, blocks, "worker");
+
+  // Assert
+  expect(title).toBe("Reviewer");
 });

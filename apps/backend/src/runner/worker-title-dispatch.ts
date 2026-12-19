@@ -1,4 +1,4 @@
-import { openWorkerGroups } from "./worker-groups.ts";
+import { canCompactIn, groupConfirmed, openWorkerGroups } from "./worker-groups.ts";
 import * as Latch from "effect/Latch";
 import type { LiveChanges } from "../live-changes.ts";
 import { recoverOperation } from "./runner-effects.ts";
@@ -26,11 +26,20 @@ function syncWorkerTitle(
   return Effect.gen(function* () {
     const claimed = yield* store.claimWorkerTitleSync(runId, bindingId, capability.contextId);
     if (!claimed) return false;
+    if (
+      claimed.compact &&
+      !(
+        canCompactIn(yield* snapshots.latest(), claimed) &&
+        (yield* groupConfirmed(t3, claimed, claimed.threadId, claimed.runId))
+      )
+    )
+      return yield* store.abandonCompactWorkerTitle(claimed);
     const authorizeDispatch = Effect.gen(function* () {
       const latest = yield* snapshots.latest();
       if (
         !canRename(latest, claimed.contextId) ||
-        latest.support.rename.includeEnvironmentId !== capability.includeEnvironmentId
+        latest.support.rename.includeEnvironmentId !== capability.includeEnvironmentId ||
+        (claimed.compact && !canCompactIn(latest, claimed))
       )
         return false;
       return yield* store.authorizeWorkerTitleDispatch(claimed);

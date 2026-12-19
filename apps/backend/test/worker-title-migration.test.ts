@@ -116,3 +116,36 @@ it("upgrade retries a saved pending worker rename with its request id and gives 
   expect(t3.threads.renames).toStrictEqual([capture.sent, next]);
   expect(t3.threads.threadTitle(capture.threadId)).toBe("EASEL-1 Entry worker · After upgrade");
 });
+
+it("upgrade groups a launch sent before compact titles but keeps its full title through Rename", async (c) => {
+  // Arrange
+  const h = await factoryHarness(c);
+  const capture = await loadMigrationData<{
+    lostId: string;
+    t3: Record<string, unknown>;
+  }>(h.databasePath, "worker-title-upgrade-data.json");
+  const t3 = await restoreCapturedAdapter(capture.t3, h.processHome);
+  t3.contract.support.threadGroups = true;
+  const recovered = t3.threads.nextRename();
+  const factory = await h.open({ t3 });
+  await recovered;
+  await expect.poll(() => t3.threads.groups.get("thread-2")?.id).toBe(capture.lostId);
+  await factory.awaitWorkerTitles();
+  const renamed = t3.threads.nextRename();
+
+  // Act
+  assert((await factory.renameRun(capture.lostId, { title: "Ship" })).ok);
+
+  // Assert
+  expect(await renamed).toMatchObject({
+    threadId: "thread-2",
+    title: "EASEL-2 Entry worker · Ship",
+  });
+  await expect.poll(() => t3.threads.groups.get("thread-2")?.name).toBe("EASEL-2 · Ship");
+  await factory.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+    "EASEL-2 Entry worker · Improve search",
+    "EASEL-2 Entry worker · Ship",
+  ]);
+  expect(t3.threads.launchCalls).toBe(0);
+});
