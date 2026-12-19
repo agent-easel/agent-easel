@@ -1,0 +1,8 @@
+source "https://rubygems.org"
+gem "fastlane", "~> 2.0"
+gem "nkf"
+gem "abbrev"
+gem "ostruct"
+gem "logger"
+gem "benchmark"
+gem "mutex_m"

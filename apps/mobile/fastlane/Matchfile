@@ -1,0 +1,7 @@
+storage_mode("git")
+git_branch("main")
+git_url(ENV["GITHUB_ACTIONS"] == "true" ? "https://github.com/agent-easel/ios-certificates.git" : "git@github.com:agent-easel/ios-certificates.git")
+type("appstore")
+app_identifier("app.agenteasel.mobile")
+generate_apple_certs(true)
+readonly(true)
