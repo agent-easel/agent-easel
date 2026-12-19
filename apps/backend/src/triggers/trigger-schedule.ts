@@ -4,6 +4,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import type { TriggerDefinition } from "@agent-easel/contracts";
+import { makeOperationLanes } from "../operation-lanes.ts";
 
 /** The deadline of a Trigger that checks on its schedule, or null when it never checks by itself. */
 const scheduledDeadline = (trigger: TriggerDefinition | undefined) =>
@@ -28,6 +29,8 @@ export const makeTriggerSchedule = (deps: {
     const scope = yield* Scope.make();
     const sleeping = new Map<string, { fiber?: Fiber.Fiber<unknown, unknown> }>();
     const running = new Set<string>();
+    const pending = new Map<string, TriggerDefinition | undefined>();
+    const lanes = makeOperationLanes();
     let closed = false;
 
     const cancel = (triggerId: string) =>
@@ -38,45 +41,76 @@ export const makeTriggerSchedule = (deps: {
         if (timer.fiber) yield* Fiber.interrupt(timer.fiber);
       });
 
+    const arm = (triggerId: string, trigger: TriggerDefinition | undefined): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        if (closed) return;
+        yield* cancel(triggerId);
+        if (running.has(triggerId)) {
+          pending.set(triggerId, trigger);
+          return;
+        }
+        const deadline = scheduledDeadline(trigger);
+        if (!deadline) return;
+        const delay = Math.max(0, Date.parse(deadline) - (yield* Clock.currentTimeMillis));
+        yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            if (closed) return;
+            if (running.has(triggerId)) {
+              pending.set(triggerId, trigger);
+              return;
+            }
+            const timer: { fiber?: Fiber.Fiber<unknown, unknown> } = {};
+            sleeping.set(triggerId, timer);
+            timer.fiber = yield* Effect.forkIn(
+              Effect.sleep(delay).pipe(
+                Effect.andThen(
+                  Effect.suspend(() => {
+                    if (sleeping.get(triggerId) !== timer || closed) return Effect.void;
+                    sleeping.delete(triggerId);
+                    return wake(triggerId);
+                  }),
+                ),
+              ),
+              scope,
+            );
+          }),
+        );
+      });
+
     /** Arms the Trigger's wake-up for its current deadline, or disarms it when it has none. */
     const follow = (
       triggerId: string,
       trigger: TriggerDefinition | undefined,
-    ): Effect.Effect<void, unknown> =>
-      Effect.gen(function* () {
-        if (closed) return;
-        yield* cancel(triggerId);
-        const deadline = scheduledDeadline(trigger);
-        if (!deadline || running.has(triggerId)) return;
-        const delay = Math.max(0, Date.parse(deadline) - (yield* Clock.currentTimeMillis));
-        const timer: { fiber?: Fiber.Fiber<unknown, unknown> } = {};
-        sleeping.set(triggerId, timer);
-        timer.fiber = yield* Effect.forkIn(
-          Effect.sleep(delay).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                if (sleeping.get(triggerId) === timer) sleeping.delete(triggerId);
-              }),
-            ),
-            Effect.andThen(wake(triggerId)),
-          ),
-          scope,
-        );
-      });
+    ): Effect.Effect<void> => lanes.serial(triggerId, () => arm(triggerId, trigger));
 
     const wake = (triggerId: string) =>
-      Effect.gen(function* () {
-        if (running.has(triggerId)) return;
-        const trigger = yield* deps.readTrigger(triggerId);
-        const deadline = scheduledDeadline(trigger);
-        if (!deadline) return;
-        if (Date.parse(deadline) > (yield* Clock.currentTimeMillis))
-          return yield* follow(triggerId, trigger);
+      Effect.suspend(() => {
+        if (running.has(triggerId)) return Effect.void;
         running.add(triggerId);
-        const checked = yield* deps
-          .checkOnSchedule(triggerId)
-          .pipe(Effect.ensuring(Effect.sync(() => running.delete(triggerId))));
-        yield* follow(triggerId, checked);
+        let next: TriggerDefinition | undefined;
+        let shouldArm = false;
+        return Effect.gen(function* () {
+          const trigger = yield* deps.readTrigger(triggerId);
+          const deadline = scheduledDeadline(trigger);
+          if (!deadline) return;
+          if (Date.parse(deadline) > (yield* Clock.currentTimeMillis)) {
+            next = trigger;
+            shouldArm = true;
+            return;
+          }
+          next = yield* deps.checkOnSchedule(triggerId);
+          shouldArm = true;
+        }).pipe(
+          Effect.ensuring(
+            lanes.serial(triggerId, () => {
+              running.delete(triggerId);
+              const hasPending = pending.has(triggerId);
+              const target = hasPending ? pending.get(triggerId) : next;
+              pending.delete(triggerId);
+              return hasPending || shouldArm ? arm(triggerId, target) : Effect.void;
+            }),
+          ),
+        );
       });
 
     /** Stops every wake-up and waits for a scheduled check in progress; deadlines stay stored. */

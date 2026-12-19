@@ -86,12 +86,14 @@ export async function decidePendingPhone(
 }
 
 export class PhoneHostWorld {
-  constructor(
-    protected readonly address: {
-      readonly hostPort: number;
-      readonly controlPort: number;
-    },
-  ) {}
+  protected readonly address: {
+    readonly hostPort: number;
+    readonly controlPort: number;
+  };
+
+  constructor(address: { readonly hostPort: number; readonly controlPort: number }) {
+    this.address = address;
+  }
 
   protected get host() {
     return `http://127.0.0.1:${String(this.address.hostPort)}`;
@@ -109,6 +111,15 @@ export class PhoneHostWorld {
 
   approvePhone(): Promise<FactoryClient> {
     return decidePendingPhone(this.host, "approve");
+  }
+
+  async denyPendingPhones(): Promise<void> {
+    const clients = await this.call<readonly FactoryClient[]>("/api/host/clients");
+    for (const client of clients) {
+      if (client.kind === "phone" && client.status === "pending") {
+        await this.call<FactoryClient>(`/api/host/clients/${client.id}/deny`, "POST");
+      }
+    }
   }
 
   protected async control(path: string, body: Record<string, string>): Promise<void> {
@@ -151,7 +162,14 @@ export const pairingLinkTest = phone.extend<{ openPairingLink: (link: string) =>
         .or(screen.getByText(/certificate does not match the pairing code/))
         .first()
         .waitFor({ timeout: PAIRING_WAIT_MS });
-      if (await confirm.isVisible()) await confirm.tap();
+      for (let attempt = 0; attempt < 3 && (await confirm.isVisible()); attempt += 1) {
+        await confirm.tap();
+        const dismissed = await confirm.waitFor({ state: "hidden", timeout: 10_000 }).then(
+          () => true,
+          () => false,
+        );
+        if (dismissed) break;
+      }
     });
   },
 });
@@ -176,8 +194,13 @@ export async function pairPhoneTo(
   const limited = rateLimited(screen);
   const waiting = waitingForApproval(screen);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await openPairingLink(await world.pairingCode());
-    await waiting.or(limited).first().waitFor({ timeout: PAIRING_WAIT_MS });
+    try {
+      await openPairingLink(await world.pairingCode());
+      await waiting.or(limited).first().waitFor({ timeout: PAIRING_WAIT_MS });
+    } catch (error) {
+      await world.denyPendingPhones().catch(() => undefined);
+      throw error;
+    }
     if (await waiting.isVisible()) {
       await world.approvePhone();
       await screen.getByText("Inbox").first().waitFor({ state: "visible", timeout: 40_000 });

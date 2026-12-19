@@ -275,6 +275,19 @@ export function openWorkerTitles(database: RunnerDatabase) {
     );
 
   return {
+    workerGroupMembers: (id: string) =>
+      database.transaction(
+        (sql) => sql<{
+          threadId: string;
+          number: number;
+          title: string;
+          endpoint: string;
+          environmentId: string;
+        }>`SELECT b.thread_id AS threadId,r.number,r.title,c.endpoint,c.environment_id AS environmentId
+           FROM run_thread_bindings b JOIN runs r ON r.id=b.run_id
+           JOIN t3_authorization_contexts c ON c.id=r.context_id
+           WHERE b.run_id=${id} AND b.role='worker' AND r.archived_at IS NULL`,
+      ),
     dueWorkerTitleSyncs,
     runsPendingWorkerTitleSync,
     claimWorkerTitleSync,

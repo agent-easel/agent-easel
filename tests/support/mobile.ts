@@ -111,8 +111,14 @@ export const promptField = (screen: Screen) =>
     .or(screen.getByPlaceholder(PROMPT_PLACEHOLDER))
     .first();
 
+export const phoneTab = (screen: Screen, name: string) =>
+  screen
+    .getByRole("tab", { name })
+    .or(screen.getByRole("tablist", { name: "Tab Bar" }).getByRole("button", { name }))
+    .first();
+
 export const openPhoneList = async (screen: Screen) => {
-  const tab = screen.getByRole("tab", { name: "Inbox" }).or(screen.getByText("Inbox")).first();
+  const tab = phoneTab(screen, "Inbox").or(screen.getByText("Inbox")).first();
   await tab.tap();
   const startsAList = screen
     .getByText("+ New Run")

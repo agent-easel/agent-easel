@@ -4,6 +4,7 @@ version: 1.0
 issues: false
 
 user_settings:
+  default_thinking_level: high
   # Wait until a draft PR is marked ready for review.
   review_drafts: false
   min_severity: minor

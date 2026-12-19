@@ -325,14 +325,15 @@ export function openRunNavigation(database: RunnerDatabase) {
             if (current.archived_at) return "archived" as const;
             yield* sql`UPDATE runs SET title=${title},title_provenance='manual' WHERE id=${id}`;
             yield* dropTitleGeneration(sql, id);
-            if (current.title !== title) yield* queueWorkerTitleSync(sql, id);
+            if (current.title === title) return "unchanged" as const;
+            yield* queueWorkerTitleSync(sql, id);
             return "renamed" as const;
           }),
         );
         if (outcome === "missing") return failure("not_found", "This Run does not exist.");
         if (outcome === "archived")
           return failure("conflict", "An Archived Run cannot be renamed.");
-        database.changes.runChanged(id);
+        database.changes.runChanged(id, outcome === "renamed");
         return { ok: true as const, value: undefined };
       });
     },

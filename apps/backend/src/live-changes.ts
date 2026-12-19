@@ -24,15 +24,15 @@ interface Watcher {
  */
 export function makeLiveChanges() {
   const watchers = new Set<Watcher>();
-  const runListeners = new Set<(runId: string) => void>();
+  const runListeners = new Set<(runId: string, titleChanged: boolean) => void>();
   const mark = (affected: (scope: LiveScope) => boolean) => {
     for (const watcher of watchers) if (affected(watcher.scope)) watcher.dirty.openUnsafe();
   };
   return {
     /** Every Run change may also change its navigation row. */
-    runChanged(runId: string) {
+    runChanged(runId: string, titleChanged = false) {
       mark((scope) => scope.kind === "view" && (scope.navigation || scope.runIds.has(runId)));
-      for (const listener of runListeners) listener(runId);
+      for (const listener of runListeners) listener(runId, titleChanged);
     },
     /** Navigation rows and the composer's catalog show project titles and availability. */
     projectsChanged() {
@@ -72,7 +72,7 @@ export function makeLiveChanges() {
      * Calls `listener` with the ID of every Run whose committed state may have changed, whether or
      * not any client watches it. The listener must only note the hint and read state itself.
      */
-    onRunChanged(listener: (runId: string) => void) {
+    onRunChanged(listener: (runId: string, titleChanged: boolean) => void) {
       return Effect.acquireRelease(
         Effect.sync(() => runListeners.add(listener)),
         () => Effect.sync(() => runListeners.delete(listener)),

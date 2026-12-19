@@ -1,6 +1,7 @@
 import { assert, expect, it } from "@effect/vitest";
 import type { FactoryClient, PhonePairing } from "@agent-easel/contracts";
 import { parsePhonePairingLink } from "@agent-easel/domain-validation";
+import { phonePairingCodes } from "../src/phone-pairing.ts";
 import { pairingPhone, remoteServer } from "./support/remote-clients.ts";
 import { shiftedClock } from "./support/seed-clock.ts";
 
@@ -192,4 +193,38 @@ it("a pairing code refused because too many devices wait still works once the ow
 
   // Assert
   expect(redeemed.status).toBe(201);
+});
+
+it("restore() does not resurrect a pairing code superseded by a later issue() even after the newer code is consumed", () => {
+  // Arrange
+  const codes = phonePairingCodes(() => 1_000);
+  const first = codes.issue();
+  const firstConsumed = codes.consume(first.token);
+  assert(firstConsumed);
+  const second = codes.issue();
+  const secondConsumed = codes.consume(second.token);
+  assert(secondConsumed);
+
+  // Act
+  firstConsumed.restore();
+
+  // Assert
+  expect(codes.consume(first.token)).toBeUndefined();
+});
+
+it("restore() is one-shot and does not resurrect a code after it is restored and consumed again", () => {
+  // Arrange
+  const codes = phonePairingCodes(() => 1_000);
+  const issued = codes.issue();
+  const firstConsumed = codes.consume(issued.token);
+  assert(firstConsumed);
+  firstConsumed.restore();
+  const secondConsumed = codes.consume(issued.token);
+  assert(secondConsumed);
+
+  // Act
+  firstConsumed.restore();
+
+  // Assert
+  expect(codes.consume(issued.token)).toBeUndefined();
 });

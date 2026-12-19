@@ -76,6 +76,7 @@ it("a manual title chosen before Start launches the worker and does not rename i
 it("an applied generated title renames the worker and leaves the title thread on its technical label", async (c) => {
   // Arrange
   const fixture = await prepared(c);
+  fixture.t3.contract.support.threadGroups = true;
   await enableRunTitles(fixture.f);
   const started = await fixture.f.startRun(fixture.input);
   assert(started.ok);
@@ -96,10 +97,14 @@ it("an applied generated title renames the worker and leaves the title thread on
 
   // Assert
   expect(applied.code).toBe("TITLE_APPLIED");
+  expect([...fixture.t3.threads.groups.keys()]).toEqual([worker.reference.threadId]);
   expect(await update).toMatchObject({
     threadId: worker.reference.threadId,
     title: "EASEL-1 Entry worker · Search ranking",
   });
+  await expect
+    .poll(() => fixture.t3.threads.groups.get(worker.reference.threadId)?.name)
+    .toBe("EASEL-1 · Search ranking");
   expect(launch.title).toBe(`AgentEasel title · EASEL-1 · ${started.value.id}`);
 });
 
@@ -245,6 +250,7 @@ it("an older T3 Code without rename support still accepts a Run rename and skips
 it("a downstream worker launches with the Run title chosen before its first handoff", async (c) => {
   // Arrange
   const { f, world, input, t3 } = await prepared(c, handoffFlow);
+  t3.contract.support.threadGroups = true;
   const worker = await workerAtWork(world, input);
   assert((await f.renameRun(worker.runId, { title: "New subject" })).ok);
 
@@ -252,6 +258,9 @@ it("a downstream worker launches with the Run title chosen before its first hand
   await resultReleasedToSecondWorker(world, await resultReported(world, worker));
 
   // Assert
+  await expect
+    .poll(() => [...t3.threads.groups.values()].map((group) => group.name))
+    .toEqual(["EASEL-1 · New subject", "EASEL-1 · New subject"]);
   expect([...t3.threads.launches.values()][1]?.payload.title).toBe(
     "EASEL-1 Parallel work · New subject",
   );

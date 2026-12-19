@@ -31,11 +31,49 @@ permissions:
 
 # Each platform builds the phone app's Release build (apps/mobile) and runs tests/mobile-*.e2e.ts
 # against it on its own simulator or emulator. The NitroUI CLI runs on Bun.
+#
+# iOS splits build and simulator execution across runners: nitro-ui requires Swift 6.4 (Xcode 27),
+# while xcode-27-arm64 20261216.0451 pins at load 400+ once an iOS simulator boots
+# (actions/runner-images#15553). Building on xcode-27 without booting a simulator and running the
+# iOS 16+ simulator bundle on macos-26 (iOS 26.5) avoids the runner hang.
 jobs:
-  ios:
+  ios-build:
     if: inputs.ios
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 45
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: pnpm install --frozen-lockfile
+      - name: Build the simulator app
+        run: pnpm --filter @agent-easel/mobile build:ios
+      - name: Archive the simulator app
+        run: >-
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/NitroUI.app.tar.gz"
+          -C apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator NitroUI.app
+      - id: upload
+        name: Upload the simulator app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-ios-simulator-app-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/NitroUI.app.tar.gz
+          retention-days: 1
+
+  ios:
+    needs: ios-build
+    if: inputs.ios
+    runs-on: macos-26
+    timeout-minutes: 60
     outputs:
       passed: ${{ steps.passed.outputs.passed }}
     env:
@@ -46,12 +84,21 @@ jobs:
           ref: ${{ inputs.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: pnpm install --frozen-lockfile
+      - name: Download the simulator app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-build.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Unpack the simulator app
+        run: |
+          mkdir -p apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator
+          tar -xzf "$RUNNER_TEMP/NitroUI.app.tar.gz" -C apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator
       - name: Start the iOS automation daemon
         run: |
           agent_device=$(node --experimental-import-meta-resolve --input-type=module -e '
@@ -63,16 +110,14 @@ jobs:
           echo "AGENT_DEVICE_CLI=$agent_device" >> "$GITHUB_ENV"
       - name: Build the pairing fixture
         run: pnpm e2e:prepare
-      - name: Build the simulator app
-        run: pnpm --filter @agent-easel/mobile build:ios
-      - name: Boot the iPhone 18 Pro simulator
+      - name: Boot the iPhone 17 Pro simulator
         run: |
           udid=$(xcrun simctl list devices available --json |
             node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-              const phone = devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]?.find(
-                (device) => device.name === "iPhone 18 Pro",
+              const phone = devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"]?.find(
+                (device) => device.name === "iPhone 17 Pro",
               );
-              if (!phone) throw new Error("The Xcode runner has no iPhone 18 Pro on iOS 27.0.");
+              if (!phone) throw new Error("The macOS 26 runner has no iPhone 17 Pro on iOS 26.5.");
               console.log(phone.udid);')
           xcrun simctl bootstatus "$udid" -b
           echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
@@ -98,9 +143,22 @@ jobs:
             printf '%s\n' "$result"
           else
             printf '%s\n' "$result"
-            [[ "$result" == *'xcrun timed out after '* ]] || exit 1
+            [[ "$result" == *'xcrun timed out after '* \
+              || "$result" == *'IOS_RUNNER_CONNECT_TIMEOUT'* \
+              || "$result" == *'xcodebuild_exited_early'* ]] || exit 1
+            sleep 5
+            xcrun simctl bootstatus "$E2E_IOS_DEVICE" -b
             prepare_runner
           fi
+      - name: Warm up the iOS simulator app
+        timeout-minutes: 5
+        run: |
+          app_path="apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator/NitroUI.app"
+          xcrun simctl install "$E2E_IOS_DEVICE" "$app_path"
+          xcrun simctl launch "$E2E_IOS_DEVICE" app.agenteasel.mobile
+          # Let first-launch initialization and post-boot simulator daemons settle before Test 1.
+          sleep 15
+          xcrun simctl terminate "$E2E_IOS_DEVICE" app.agenteasel.mobile || true
       - name: Check phone journeys on iOS
         timeout-minutes: 40
         run: >-
