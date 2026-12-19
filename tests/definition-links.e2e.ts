@@ -3,27 +3,7 @@ import { test } from "./support/test.ts";
 import { openDesktopWindow, routeWindow } from "./support/sidebar.ts";
 import { desktopBridgeOptions, desktopBridgeScript } from "./support/desktop-bridge.ts";
 import { approvedBrowser, openRemoteBrowser } from "./support/remote-access.ts";
-
-async function mcp(base: string | undefined, name: string, args: Record<string, unknown>) {
-  const response = await fetch(new URL("/mcp", base), {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
-  const text = await response.text();
-  const event = text.split("\n").find((line) => line.startsWith("data: "));
-  const reply = JSON.parse(event ? event.slice(6) : text);
-  if (reply.error || reply.result.isError) throw new Error(JSON.stringify(reply));
-  return JSON.parse(reply.result.content[0].text);
-}
+import { changedLinkContext, mcp, recheckLinkRead } from "./support/navigation-links.ts";
 
 test("a real MCP definition link opens the renamed Flow, not a same-name Flow, and preserves a dirty editor on cancel", async ({
   app,
@@ -80,14 +60,6 @@ async function expectLinkFailure(
   await expect(warning).toHaveCount(0);
 }
 
-function changedLinkContext(value: string, key: string, replacement: string) {
-  const url = new URL(value);
-  const fragment = new URL(`/${url.hash.slice(1)}`, "https://fragment.invalid");
-  fragment.searchParams.set(key, replacement);
-  url.hash = fragment.pathname.slice(1) + fragment.search;
-  return url.href;
-}
-
 test("malformed, mismatched and removed definition links keep the dirty editor with a dismissible warning and no domain write", async ({
   app,
   screen,
@@ -141,18 +113,7 @@ test("a connection recheck during link resolution retains the navigation intent"
 }) => {
   const flow = await mcp(app.baseUrl, "factory_create_flow", { name: "Link after access recheck" });
   await openDesktopWindow({ app, screen, browser });
-  const path = `**/api/flows/${flow.id}`;
-  await browser.route(path, async (route) => {
-    await route.fulfill({
-      status: 401,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ok: false,
-        error: { code: "unauthorized", message: "Recheck access.", issues: [] },
-      }),
-    });
-    await browser.unroute(path);
-  });
+  await recheckLinkRead(browser, `**/api/flows/${flow.id}`);
   await routeWindow(browser, { kind: "link", url: flow.link.url });
   await expect(screen.getByLabel("Flow name")).toHaveValue("Link after access recheck");
 });
