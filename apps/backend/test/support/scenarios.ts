@@ -178,14 +178,49 @@ export function reauthorizeDuringTitleEligibility(
     }),
   );
 }
+function signal() {
+  let fire = () => {};
+  const fired = new Promise<void>((resolve) => (fire = resolve));
+  return { fire, fired };
+}
 /** T3 holds the title thread's launch request until the returned call releases it. */
 export function holdTitleThreadLaunch(t3: ControlledT3) {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const released = signal();
+  const sent = signal();
   t3.threads.beforeLaunch = async (payload) => {
-    if (payload.title.startsWith("AgentEasel title · ")) await held;
+    if (!payload.title.startsWith("AgentEasel title · ")) return;
+    sent.fire();
+    await released.fired;
   };
-  return release;
+  return { release: released.fire, sent: sent.fired };
+}
+export function holdTitleDispatchBeforeLaunch(t3: ControlledT3) {
+  const released = signal();
+  const held = signal();
+  afterStartPreflight(t3, () => {
+    const read = t3.projects.orchestratorCapabilities.bind(t3.projects);
+    t3.projects.orchestratorCapabilities = async (target) => {
+      t3.projects.orchestratorCapabilities = read;
+      held.fire();
+      await released.fired;
+      return read(target);
+    };
+  });
+  return { release: released.fire, held: held.fired };
+}
+export function holdGroupReads(threads: ControlledT3["threads"]) {
+  const released = signal();
+  const reached = signal();
+  const answered = signal();
+  const read = threads.readGroup.bind(threads);
+  threads.readGroup = async (target, id) => {
+    reached.fire();
+    await released.fired;
+    const group = await read(target, id);
+    answered.fire();
+    return group;
+  };
+  return { release: released.fire, reached: reached.fired, answered: answered.fired };
 }
 
 export function holdWorkerLaunchReply(t3: ControlledT3, title: string) {

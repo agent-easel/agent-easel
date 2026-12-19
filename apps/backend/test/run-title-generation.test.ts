@@ -35,7 +35,7 @@ it("an automatic Run started while Generate Run titles is on records a pending g
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
-  c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+  c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
 
   // Act
   const started = await fixture.f.startRun(fixture.input);
@@ -264,7 +264,7 @@ it.for([
     // Arrange
     const fixture = await prepared(c);
     await enableRunTitles(fixture.f);
-    c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+    c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
 
     // Act
     const started = await fixture.f.startRun({ ...fixture.input, input, title: input });
@@ -495,7 +495,7 @@ it("the Flow's worker launches while the title thread's launch is still unanswer
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
-  c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+  c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
   const workerLaunch = fixture.t3.threads.nextLaunch();
 
   // Act
@@ -639,7 +639,7 @@ it("turning Generate Run titles off leaves a pending generation to finish with i
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
-  c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+  c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
   const started = await fixture.f.startRun(fixture.input);
   assert(started.ok);
 

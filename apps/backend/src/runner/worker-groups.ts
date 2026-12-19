@@ -59,26 +59,27 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       if (found === "member") yield* store.requestCompactWorkerTitle(runId, threadId);
       if (found === "elsewhere") yield* store.leaveWorkerGroup(runId, threadId);
     }).pipe(Effect.ignore);
+  const writeGroupUnlessArchived = (
+    runId: string,
+    target: T3EnvironmentTarget,
+    threadId: string,
+    group: { readonly id: string; readonly name: string },
+  ) =>
+    Effect.gen(function* () {
+      if (!(yield* store.groupWritesAllowed(runId))) return false;
+      yield* Effect.tryPromise(() => t3.setGroup(target, threadId, group));
+      return true;
+    });
   const assign: AssignWorkerGroup = (run, threadId, title) => {
     const target = runTarget(run);
-    const pending = Promise.resolve()
-      .then(() =>
-        t3.setGroup(target, threadId, {
-          id: run.id,
-          name: workerGroupName(run.number, title),
-        }),
-      )
-      .then(() =>
-        Effect.runPromise(
-          store
-            .markWorkerGroupAssigned(run.id, threadId)
-            .pipe(
-              Effect.andThen(
-                compactWhen(run.id, target, threadId, readMembership(t3, target, threadId, run.id)),
-              ),
-            ),
-        ),
-      )
+    const group = { id: run.id, name: workerGroupName(run.number, title) };
+    const pending = Effect.runPromise(
+      Effect.gen(function* () {
+        if (!(yield* writeGroupUnlessArchived(run.id, target, threadId, group))) return;
+        yield* store.markWorkerGroupAssigned(run.id, threadId);
+        yield* compactWhen(run.id, target, threadId, readMembership(t3, target, threadId, run.id));
+      }),
+    )
       .catch(() => undefined)
       .finally(() => assigning.delete(threadId));
     assigning.set(threadId, pending);
@@ -110,8 +111,7 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
             if (!(yield* supported())) return;
             const current = yield* Effect.tryPromise(() => t3.readGroup(target, threadId));
             if (unassigned && current === null) {
-              if (!(yield* store.groupWritesAllowed(id))) return;
-              yield* Effect.tryPromise(() => t3.setGroup(target, threadId, { id, name }));
+              if (!(yield* writeGroupUnlessArchived(id, target, threadId, { id, name }))) return;
               yield* store.markWorkerGroupAssigned(id, threadId);
               return yield* compactWhen(
                 id,
@@ -123,7 +123,7 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
             if (current?.id !== id) return yield* store.leaveWorkerGroup(id, threadId);
             yield* compactWhen(id, target, threadId, Effect.succeed("member"));
             if (current.name === name || !(yield* supported())) return;
-            yield* Effect.tryPromise(() => t3.setGroup(target, threadId, { id, name }));
+            yield* writeGroupUnlessArchived(id, target, threadId, { id, name });
           }).pipe(Effect.ignore),
         { concurrency: 4, discard: true },
       );

@@ -1,6 +1,7 @@
 import { assert, expect, it, type TestContext } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
+import { DatabaseSync } from "node:sqlite";
 import { assertOk } from "./support/domain-setup.ts";
 import { prepared, preparedService } from "./support/prepared-runner.ts";
 import {
@@ -11,6 +12,7 @@ import {
   flowInput,
   handoffFlow,
   heldWorkerRename,
+  holdGroupReads,
   launchedWorkers,
   resultReleasedToSecondWorker,
   collidingEntryFlow,
@@ -677,6 +679,60 @@ it("archiving a Run before its group is confirmed leaves the Worker title alone"
   await f.awaitWorkerTitles();
   expect(t3.threads.renames).toEqual([]);
   expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+});
+
+function archiveBehindWorkerBind(databasePath: string) {
+  const database = new DatabaseSync(databasePath);
+  database.exec(`CREATE TRIGGER archive_behind_worker_bind AFTER INSERT ON run_executions
+    BEGIN UPDATE runs SET archived_at='2026-11-07T08:00:30.000Z' WHERE id=NEW.run_id; END`);
+  database.close();
+}
+
+it("a Run archived right behind its Worker's bind gets no group assignment from the queued dispatch", async (c) => {
+  // Arrange
+  const { h, f, t3, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  archiveBehindWorkerBind(h.databasePath);
+  const writes = recordedGroupWrites(t3.threads);
+
+  // Act
+  const started = assertOk(await f.startRun(input));
+  await expect
+    .poll(async () => assertOk(await f.getRun(started.id)).blocks.some((block) => block.threadId))
+    .toBe(true);
+  await f.awaitWorkerTitles();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // Assert
+  expect(writes).toEqual([]);
+  expect(t3.threads.groups.size).toBe(0);
+  expect(t3.threads.renames).toEqual([]);
+});
+
+it("a group sync that read the Worker's group before Archive writes no group name afterwards", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  const writes = recordedGroupWrites(t3.threads);
+  const read = holdGroupReads(t3.threads);
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await read.reached;
+  assertOk(await f.archiveRun(worker.runId));
+
+  // Act
+  read.release();
+  await read.answered;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // Assert
+  expect(writes).toEqual([]);
+  expect(t3.threads.groups.get(worker.threadId)).toEqual({
+    id: worker.runId,
+    name: "EASEL-1 · Improve search",
+  });
 });
 
 it.effect(
