@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { selectIosPhoto } from "../tests/support/mobile.ts";
+import { openPhoneSubflow, selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
 import { pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
 
@@ -234,24 +234,31 @@ function fakeLocator(visible) {
   return locator;
 }
 
-function photoPicker({ opensAfter, picker = true, photo = true, code = "LOCATOR_NOT_FOUND" }) {
+function iosTransition({
+  opensAfter,
+  from = "Photos",
+  to = "New Run",
+  controlVisible = true,
+  code = "LOCATOR_NOT_FOUND",
+}) {
   let taps = 0;
-  const thumbnail = fakeLocator(photo);
-  thumbnail.tap = async () => {
+  const control = fakeLocator(controlVisible);
+  control.tap = async () => {
     taps += 1;
   };
-  const sheet = fakeLocator(false);
-  sheet.waitFor = async () => {
-    if (taps < opensAfter) throw Object.assign(new Error("Cannot see New Run"), { code });
+  const destination = fakeLocator(false);
+  destination.waitFor = async () => {
+    if (taps < opensAfter) throw Object.assign(new Error("Cannot see " + to), { code });
   };
   return {
     taps: () => taps,
     screen: {
-      getByRole: () => thumbnail,
-      getByTestId: (id) => fakeLocator(id === "Photos" && picker),
+      getByRole: () => control,
+      getByTestId: (id) => fakeLocator(id === from),
       getByText: (text) => {
-        assert.equal(text, "New Run");
-        return sheet;
+        if (text === "Security panel") return control;
+        assert.equal(text, to);
+        return destination;
       },
     },
   };
@@ -260,7 +267,7 @@ function photoPicker({ opensAfter, picker = true, photo = true, code = "LOCATOR_
 for (const opensAfter of [1, 2]) {
   await test(`iOS stops selecting the photo once New Run returns after ${opensAfter} tap(s)`, async () => {
     // Arrange
-    const { screen, taps } = photoPicker({ opensAfter });
+    const { screen, taps } = iosTransition({ opensAfter });
 
     // Act
     await selectIosPhoto(screen);
@@ -274,15 +281,15 @@ for (const { scenario, state, expectedTaps } of [
   { scenario: "the picker never closes", state: {}, expectedTaps: 2 },
   {
     scenario: "the picker closed without returning to New Run",
-    state: { picker: false },
+    state: { from: "Other" },
     expectedTaps: 1,
   },
-  { scenario: "the photo disappeared", state: { photo: false }, expectedTaps: 1 },
+  { scenario: "the photo disappeared", state: { controlVisible: false }, expectedTaps: 1 },
   { scenario: "the automation engine failed", state: { code: "ENGINE_FAILURE" }, expectedTaps: 1 },
 ]) {
   await test(`iOS photo selection fails when ${scenario}`, async () => {
     // Arrange
-    const { screen, taps } = photoPicker({ opensAfter: 3, ...state });
+    const { screen, taps } = iosTransition({ opensAfter: 3, ...state });
 
     // Act
     const result = selectIosPhoto(screen);
@@ -292,6 +299,29 @@ for (const { scenario, state, expectedTaps } of [
     assert.equal(taps(), expectedTaps);
   });
 }
+
+await test("iOS opens the Subflow after a tap leaves the Run and its row unchanged", async () => {
+  // Arrange
+  const { screen, taps } = iosTransition({ from: "Run", to: "SUBFLOW", opensAfter: 2 });
+
+  // Act
+  await openPhoneSubflow("ios", screen, "Security panel");
+
+  // Assert
+  assert.equal(taps(), 2);
+});
+
+await test("iOS never taps the Subflow title again after leaving the Run", async () => {
+  // Arrange
+  const { screen, taps } = iosTransition({ from: "Subflow", to: "SUBFLOW", opensAfter: 2 });
+
+  // Act
+  const result = openPhoneSubflow("ios", screen, "Security panel");
+
+  // Assert
+  await assert.rejects(result, { code: "LOCATOR_NOT_FOUND" });
+  assert.equal(taps(), 1);
+});
 
 async function startFakePhoneHost(t) {
   const clients = [];
