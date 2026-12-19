@@ -25,7 +25,7 @@ function isProse(path) {
   );
 }
 
-const phoneJourneyFile = /^tests\/mobile-[\w-]+\.e2e\.ts$/;
+const phoneJourneyFile = /^tests\/mobile-[^/]*\.e2e\.ts$/;
 
 function isPhoneOwned(path) {
   return (
@@ -35,39 +35,18 @@ function isPhoneOwned(path) {
     path.startsWith("tests/support/phone-") ||
     path === "tests/support/stop-on-signal.ts" ||
     path.startsWith("patches/nitro-ui-") ||
+    /^scripts\/phone-[^/]+\.test\.mjs$/.test(path) ||
+    path === "scripts/phone-build-cache.mjs" ||
+    path === "scripts/phone-journeys.mjs" ||
+    path === "scripts/phone-ios-runner.sh" ||
+    path === "scripts/phone-ios-stage.sh" ||
+    path === ".github/workflows/phone-e2e.yml" ||
     path === ".github/workflows/phone-journeys.yml"
   );
 }
 
-const phoneSharedInputs = new Set([
-  "e2e.config.ts",
-  "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "tsconfig.base.json",
-  ".github/workflows/ui-journeys.yml",
-]);
-
-const phoneSharedTrees = [
-  "packages/contracts/",
-  "packages/domain-validation/",
-  "tests/support/fixture/",
-];
-
 export function shouldRunUiJourneys(paths) {
   return paths.length === 0 || !paths.every((path) => isProse(path) || isPhoneOwned(path));
-}
-
-export function shouldRunPhoneJourneys(paths) {
-  return (
-    paths.length === 0 ||
-    paths.some(
-      (path) =>
-        isPhoneOwned(path) ||
-        phoneSharedInputs.has(path) ||
-        phoneSharedTrees.some((tree) => path.startsWith(tree)),
-    )
-  );
 }
 
 // Map feature-owned code only. Shared components, infrastructure and unknown paths
@@ -198,7 +177,7 @@ function selectForCi([base, head, ...extra]) {
   }
   // base...head diffs from the merge base. Disabling renames includes both sides.
   const paths = gitPaths("diff", "--no-renames", "--name-only", "-z", `${base}...${head}`);
-  const output = `run=${shouldRunUiJourneys(paths)}\nphone=${shouldRunPhoneJourneys(paths)}\n`;
+  const output = `run=${shouldRunUiJourneys(paths)}\n`;
   process.stdout.write(output);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
 }

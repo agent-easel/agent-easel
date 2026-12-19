@@ -91,6 +91,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
     checkAgent,
     observe,
     images,
+    titleSync.assignGroup,
     waitTimers.schedule,
   );
   const { start, startText, startBlockers, startPreflight } = openRunnerStart(

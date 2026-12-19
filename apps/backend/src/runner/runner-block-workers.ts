@@ -1,12 +1,13 @@
 import type { RunDefinitions, RunImage } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
-import type { LaunchAttachment, LaunchPayload, T3Threads } from "../t3/threads.ts";
+import type { LaunchAttachment, LaunchPayload, LaunchReference, T3Threads } from "../t3/threads.ts";
 import { isT3AuthorizationRequired, isT3Refusal, type T3Target } from "../t3/connection.ts";
 import { attachmentSupport, type T3Support } from "../t3/contract.ts";
 import { recoverOperation } from "./runner-effects.ts";
 import { verifiedLaunchedThread } from "./launched-thread.ts";
 import type { Delivery, RunStore } from "./run-store/run-store.ts";
 import { intactPayload } from "../fingerprint.ts";
+import type { AssignWorkerGroup } from "./worker-groups.ts";
 import { runTarget, type RunRow } from "./runner-types.ts";
 import { unverified, verified } from "./runner-utils.ts";
 import { launchStrategy, sameStrategy, WORKTREE_REJECTED } from "./run-workspace.ts";
@@ -69,6 +70,7 @@ export function dispatchBlockLaunch(
   launch: Delivery,
   contextId: string,
   support: T3Support,
+  assignGroup: AssignWorkerGroup,
 ) {
   return Effect.gen(function* () {
     const checked = verifiedStoredLaunch(runRow, launch);
@@ -76,14 +78,12 @@ export function dispatchBlockLaunch(
       yield* store.noteUnresolved(launch, checked.problem);
       return;
     }
+    const context = { store, t3, images, runRow, launch, contextId, support, assignGroup };
     if (launch.state === "pending") {
-      yield* sendPendingLaunch(
-        { store, t3, images, runRow, launch, contextId, support },
-        checked.value,
-      );
+      yield* sendPendingLaunch(context, checked.value);
       return;
     }
-    yield* searchLaunchedWorker(store, t3, runRow, launch, checked.value);
+    yield* searchLaunchedWorker(context, checked.value);
   });
 }
 
@@ -130,7 +130,7 @@ function sendPendingLaunch(context: LaunchContext, stored: StoredLaunchPayload) 
           try: () => t3.launchThread(target, request),
           catch: (error) => error,
         });
-        yield* store.bindLaunchedWorker(runRow, launch, reference);
+        yield* bindWorker(context, reference);
       }),
       (error) =>
         isT3Refusal(error)
@@ -167,13 +167,8 @@ function verifiedStoredLaunch(run: RunRow, launch: Delivery) {
 }
 
 /** A launch matches by its one execution. */
-function searchLaunchedWorker(
-  store: RunStore,
-  t3: T3Threads,
-  runRow: RunRow,
-  launch: Delivery,
-  payload: LaunchPayload,
-) {
+function searchLaunchedWorker(context: LaunchContext, payload: LaunchPayload) {
+  const { store, t3, runRow, launch } = context;
   return Effect.gen(function* () {
     const current = yield* now;
     if (launch.recovery_not_before && launch.recovery_not_before > current) return;
@@ -186,7 +181,16 @@ function searchLaunchedWorker(
     const bound = yield* store.boundWorkerThreads(runRow.environment_id);
     const launched = yield* verifiedLaunchedThread(t3, runRow, payload, bound);
     if (!launched) return yield* miss;
-    yield* store.bindLaunchedWorker(runRow, launch, launched);
+    yield* bindWorker(context, launched);
+  });
+}
+
+function bindWorker(context: LaunchContext, reference: LaunchReference) {
+  const { store, assignGroup, runRow, launch, support } = context;
+  return Effect.gen(function* () {
+    const title = yield* store.bindLaunchedWorker(runRow, launch, reference);
+    if (title === undefined || !support.threadGroups) return;
+    assignGroup(runRow, reference.threadId, title);
   });
 }
 
@@ -205,6 +209,7 @@ type LaunchContext = {
   contextId: string;
   /** The drive pass's support answers. */
   support: T3Support;
+  assignGroup: AssignWorkerGroup;
 };
 
 /**

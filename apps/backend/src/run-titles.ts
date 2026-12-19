@@ -506,7 +506,7 @@ export const makeRunTitles = (
             return { reply: titleApplied(title), appliedTo: generation.run_id };
           }),
         );
-        if (outcome.appliedTo) changes.runChanged(outcome.appliedTo);
+        if (outcome.appliedTo) changes.runChanged(outcome.appliedTo, true);
         return outcome.reply;
       }).pipe(Effect.catchCause(() => Effect.succeed(titleRejection("RUNTIME_UNAVAILABLE"))));
 

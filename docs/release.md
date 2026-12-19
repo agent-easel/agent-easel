@@ -65,6 +65,17 @@ The existing Landing workflow owns `agenteasel.app`. Vite copies these repositor
 
 Apple caches association files. Installation/update, first launch and the user's remembered app/browser choice affect association behavior; see [TN3155](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links). The owner has deferred actual rendered T3 Code cold/running qualification to beta testing. Verify the full fragment survives `continue-activity`, the intended editor is visible, unsaved edits remain guarded, and both T3 system-link and internal-preview behavior are understood. Local synthetic activity tests are not proof of OS association or an external T3 click.
 
+## Run phone tests on demand
+
+Opening or updating a pull request does not start mobile E2E. **Controlled UI journeys** checks the selected Chromium suite. Mobile unit tests and static checks still run through the quality gate.
+
+- In **Actions → Phone E2E → Run workflow**, select the PR branch and choose `both`, `ios` or `android`. This tests the branch commit at dispatch time.
+- To test the PR merged with its base, including a PR from a fork, apply the `run-phone-e2e` label. This starts both platforms once on the current merge commit. Remove and reapply the label to test a later revision. A push alone does not repeat the run.
+
+The [on-demand workflow](../.github/workflows/phone-e2e.yml) has read-only repository access. A failure is visible in its own run and does not change the required Chromium check. Manual checks cannot qualify a release candidate.
+
+On-demand runs reuse an app only after an exact cache hit and platform verification. Running on `main` can populate a cache shared with branches. Label-triggered runs write only in the PR's cache scope, and fork and Dependabot PRs skip the app cache save step. Pushing to `main` alone does not build the phone apps.
+
 ## Mobile release candidates
 
 The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release** workflow (`.github/workflows/mobile-release.yml`) runs only on a manual dispatch from `main`; desktop Releases and nightly Beta builds never start it. Its inputs are:
@@ -75,7 +86,7 @@ The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release*
 - `allocate`: `false` (default) for a dry run that only validates and records the candidate. `true` also reserves build numbers after approval (see below).
 - `simulated-store-build-numbers`: optional `ios=N,android=N`, the highest build number each store already holds. It stands in for store history until store integration exists; nothing reads a store.
 
-The candidate is the commit that received the dispatch (`github.sha`); there is no ref or SHA input. A dispatch from any other ref, or with an invalid version, platform selection or desktop list, fails before any check runs. Every job then checks out that SHA: Quality runs `pnpm check` as Beta does, and the selected platforms run the phone journeys (`phone-journeys.yml`, whose `ios` and `android` inputs default to both for pull requests). Each platform job reports `passed=true` from its last step, so a platform that was selected but skipped cannot pass.
+The candidate is the commit that received the dispatch (`github.sha`). There is no ref or SHA input. A dispatch from any other ref, or with an invalid version, platform selection or desktop list, fails before any check runs. Quality runs `pnpm check` as Beta does. For each selected platform, `phone-journeys.yml` builds the exact candidate from source without reusing a cached app. Every shard tests the same artifact on a separate runner. The workflow reports `ios-passed` or `android-passed` as `true` only when all shards for that platform pass. A selected platform that was skipped fails the check.
 
 Validation is credential-free: every validation job has only `contents: read`, and the workflow uses no secrets, signing or store access. Only the opt-in allocation job below has an environment or write access. The **Record candidate** job publishes a step summary and a versioned JSON record, as the `record` job output and the `mobile-release-candidate-<attempt>` artifact:
 

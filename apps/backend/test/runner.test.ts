@@ -57,6 +57,7 @@ it("editing an Agent preserves the dispatched Run definitions", async (c) => {
 it("after lost launch replies and a Run rename, restart binds each colliding worker by its frozen title", async (c) => {
   // Arrange
   const { h, f, t3, input } = await prepared(c, collidingEntryFlow);
+  t3.contract.support.threadGroups = true;
   t3.threads.loseLaunchReply = true;
   const accepted = await f.startRun(input);
   assert(accepted.ok);
@@ -76,6 +77,9 @@ it("after lost launch replies and a Run rename, restart binds each colliding wor
   assert(r.ok);
   expect(r.value.runCoordinator).toBeNull();
   expect(r.value.title).toBe("Polish search");
+  const group = { id: accepted.value.id, name: "EASEL-1 · Polish search" };
+  expect(t3.threads.groups.get(first.reference.threadId)).toEqual(group);
+  expect(t3.threads.groups.get(second.reference.threadId)).toEqual(group);
   expect([first.payload.title, second.payload.title]).toStrictEqual([
     "EASEL-1 Entry worker (1) · Improve search",
     "EASEL-1 Entry worker (2) · Improve search",

@@ -20,7 +20,7 @@ import {
   parsePhonePairingLink,
 } from "../../../packages/domain-validation/src/client-access.ts";
 import { unavailableGitHub } from "../../../apps/backend/src/adapters/github.ts";
-import { startServer } from "../../../apps/backend/src/server.ts";
+import { startServer, type ServerOptions } from "../../../apps/backend/src/server.ts";
 import { loadConfiguration } from "../../../apps/backend/src/config.ts";
 import { ControlledGit } from "../../../apps/backend/test/support/controlled-git.ts";
 import { ControlledT3 } from "../../../apps/backend/test/support/controlled-t3.ts";
@@ -57,7 +57,7 @@ export function recordedServerUpdates() {
   };
 }
 
-export async function remoteFactory(protocol?: { protocol: number; minimumPeerProtocol: number }) {
+export async function remoteFactory(options: Pick<ServerOptions, "protocol" | "uiDirectory"> = {}) {
   const home = await mkdtemp(join(tmpdir(), "factory-remote-ui-"));
   const config = await loadConfiguration({
     FACTORY_HOME: home,
@@ -73,7 +73,7 @@ export async function remoteFactory(protocol?: { protocol: number; minimumPeerPr
     git: new ControlledGit(),
     github: unavailableGitHub,
     connectionRetryMs: 1000,
-    ...(protocol && { protocol }),
+    ...options,
     applicationVersion: "9.0.0",
   });
   return {
@@ -117,12 +117,12 @@ export async function remoteAccessFixture(
   type RemoteFixtureServer = Awaited<ReturnType<typeof remoteFactory>>;
   let older: Promise<RemoteFixtureServer> | undefined;
   let newer: Promise<RemoteFixtureServer> | undefined;
-  const ensureOlder = () => (older ??= remoteFactory({ protocol: 1, minimumPeerProtocol: 1 }));
+  const ensureOlder = () =>
+    (older ??= remoteFactory({ protocol: { protocol: 1, minimumPeerProtocol: 1 } }));
   // A server a release ahead that no longer accepts this client's protocol.
   const ensureNewer = () =>
     (newer ??= remoteFactory({
-      protocol: FACTORY_PROTOCOL + 1,
-      minimumPeerProtocol: FACTORY_PROTOCOL + 1,
+      protocol: { protocol: FACTORY_PROTOCOL + 1, minimumPeerProtocol: FACTORY_PROTOCOL + 1 },
     }));
 
   let offline = false;

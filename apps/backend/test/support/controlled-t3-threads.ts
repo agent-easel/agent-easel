@@ -14,6 +14,7 @@ import type {
   SendPayload,
   SendReference,
   T3Threads,
+  ThreadGroup,
   WorkerTitleRenameDisposition,
   WorkerTitleRenameRequest,
 } from "../../src/t3/threads.ts";
@@ -25,6 +26,16 @@ const terminalStatuses = ["completed", "failed", "cancelled", "interrupted", "ro
 
 /** Simulated worker-thread facts, independent of Factory bindings and Run projections. */
 export class ControlledT3Threads implements T3Threads {
+  readonly groups = new Map<string, ThreadGroup>();
+  async readGroup(_target: T3Endpoint, threadId: string) {
+    return this.groups.get(threadId) ?? null;
+  }
+  async setGroup(_target: T3Endpoint, threadId: string, group: ThreadGroup) {
+    const current = this.groups.get(threadId);
+    if (current && current.id !== group.id)
+      throw new T3Failure("refused", "Thread belongs to another group");
+    this.groups.set(threadId, group);
+  }
   private readonly connection: ControlledT3Connection;
   private readonly projectWorkspace: (projectId: string) => string | null;
 

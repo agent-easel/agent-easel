@@ -20,6 +20,7 @@ import type {
   SendPayload,
   SendReference,
   T3Threads,
+  ThreadGroup,
   ThreadIdentityRead,
   WorkerTitleRenameDisposition,
   WorkerTitleRenameRequest,
@@ -139,6 +140,39 @@ export class LiveT3Threads implements T3Threads {
 
   constructor(connection: T3Calls) {
     this.connection = connection;
+  }
+  async readGroup(target: T3Endpoint, threadId: string) {
+    return this.connection.authorized(target, async (session) => {
+      const { thread } = structured(await session.call("t3_thread_read", { threadId }, 2000)) as {
+        thread: { threadId: string; group?: ThreadGroup };
+      };
+      if (thread?.threadId !== threadId) throw Error("Invalid group thread identity");
+      const group = thread.group;
+      if (group === undefined || group === null) return null;
+      if (
+        typeof group.id !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(group.id) ||
+        typeof group.name !== "string" ||
+        !group.name.trim() ||
+        group.name.length > 80 ||
+        /\p{Cc}/u.test(group.name)
+      )
+        throw Error("Invalid thread group");
+      return { id: group.id, name: group.name };
+    });
+  }
+  async setGroup(target: T3Endpoint, threadId: string, { id, name }: ThreadGroup) {
+    await this.connection.authorized(target, async (session) => {
+      const { sequence } = structured(
+        await session.call(
+          "t3_thread_group",
+          { threadId, action: "group", group: { id, name } },
+          2000,
+        ),
+      ) as { sequence: number };
+      if (!Number.isSafeInteger(sequence) || sequence < 0)
+        throw Error("Invalid thread group receipt");
+    });
   }
   /** The upload URL is a signed capability on the MCP origin: it is sent without the OAuth bearer
    * and never logged or included in errors. */

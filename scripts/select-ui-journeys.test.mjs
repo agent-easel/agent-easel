@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  selectAffectedJourneys,
-  shouldRunPhoneJourneys,
-  shouldRunUiJourneys,
-} from "./select-ui-journeys.mjs";
+import { selectAffectedJourneys, shouldRunUiJourneys } from "./select-ui-journeys.mjs";
 
 await test("documentation and review-only changes skip journeys", () => {
   // Arrange
@@ -239,7 +235,13 @@ await test("phone app changes skip the desktop journeys", () => {
 });
 
 for (const path of [
-  "apps/mobile/android/app/src/main/res/values/splash.xml",
+  ".github/workflows/phone-e2e.yml",
+  ".github/workflows/phone-journeys.yml",
+  "scripts/phone-build-cache.test.mjs",
+  "scripts/phone-journeys-gallery.test.mjs",
+  "scripts/phone-journeys-runner.test.mjs",
+  "scripts/phone-journeys.mjs",
+  "scripts/phone-journeys.test.mjs",
   "patches/nitro-ui-navigation@0.3.0.patch",
   "tests/support/phone-detail-host.ts",
   "tests/support/phone-fixture.ts",
@@ -248,13 +250,26 @@ for (const path of [
   "tests/support/phone-world.ts",
   "tests/support/stop-on-signal.ts",
 ]) {
-  await test(`phone app change ${path} runs the phone journeys`, () => {
+  await test(`phone-only change ${path} skips Chromium`, () => {
     // Act
-    const run = shouldRunPhoneJourneys([path]);
+    const run = shouldRunUiJourneys([path]);
+
+    // Assert
+    assert.equal(run, false);
+  });
+}
+
+for (const path of [
+  "apps/frontend/src/main.tsx",
+  "scripts/select-ui-journeys.mjs",
+  "scripts/unknown.mjs",
+]) {
+  await test(`a phone script test alongside ${path} still runs Chromium`, () => {
+    // Act
+    const run = shouldRunUiJourneys(["scripts/phone-journeys.test.mjs", path]);
 
     // Assert
     assert.equal(run, true);
-    assert.equal(shouldRunUiJourneys([path]), false);
   });
 }
 
@@ -268,35 +283,6 @@ await test("a patch to a desktop dependency runs the desktop journeys", () => {
   // Assert
   assert.equal(run, true);
 });
-
-await test("desktop and documentation changes skip the phone journeys", () => {
-  // Arrange
-  const paths = ["apps/frontend/src/main.tsx", "apps/backend/src/server.ts", "docs/testing.md"];
-
-  // Act
-  const run = shouldRunPhoneJourneys(paths);
-
-  // Assert
-  assert.equal(run, false);
-});
-
-for (const path of [
-  "e2e.config.ts",
-  "packages/contracts/src/run-number.ts",
-  "packages/domain-validation/src/client-access.ts",
-  "tests/support/fixture/remote-access.ts",
-  "package.json",
-  "pnpm-lock.yaml",
-  ".github/workflows/phone-journeys.yml",
-]) {
-  await test(`shared input ${path} runs the phone journeys`, () => {
-    // Act
-    const run = shouldRunPhoneJourneys([path]);
-
-    // Assert
-    assert.equal(run, true);
-  });
-}
 
 await test("local selection maps phone app changes to every phone journey", () => {
   // Arrange
