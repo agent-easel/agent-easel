@@ -16,6 +16,7 @@ import { reachableBlocks } from "@agent-easel/flow-layout";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { readFlowRevision } from "../../flow-revisions.ts";
+import { latestSetMemo } from "../../latest-set-memo.ts";
 
 type StepPlan = readonly (
   | { readonly kind: "step"; readonly blockId: string; readonly name: string }
@@ -325,11 +326,11 @@ function summarize(run: StepRun, plan: StepPlan, rows: RunRows): RunStepSummary 
 }
 
 export function stepSummaries() {
-  const plans = new Map<string, StepPlan>();
+  const readPlans = latestSetMemo<string, StepPlan>();
   return Effect.fnUntraced(function* (sql: SqlClient.SqlClient, runs: readonly StepRun[]) {
-    for (const revisionId of new Set(runs.map((run) => run.flowRevisionId)))
-      if (!plans.has(revisionId))
-        plans.set(revisionId, stepPlan((yield* readFlowRevision(sql, revisionId)).graph));
+    const plans = yield* readPlans(new Set(runs.map((run) => run.flowRevisionId)), (revisionId) =>
+      readFlowRevision(sql, revisionId).pipe(Effect.map((revision) => stepPlan(revision.graph))),
+    );
     const blocks = groupBy(
       yield* sql<BlockRow>`SELECT b.run_id,b.block_id,b.name,b.state,b.invocation_id
         FROM run_blocks b JOIN runs r ON r.id=b.run_id WHERE r.archived_at IS NULL ORDER BY b.rowid`,

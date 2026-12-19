@@ -17,7 +17,8 @@ import {
   revisitedTimes,
   skippableEndingFlow,
 } from "./support/step-strip.ts";
-import { placingGraph, reviewPanelGraph, savedFlow, toEnding } from "./support/subflow.ts";
+import { placingGraph, resave, reviewPanelGraph, savedFlow, toEnding } from "./support/subflow.ts";
+import type { AgentEasel } from "../src/index.ts";
 import {
   agentBlock,
   allTurnsEnd,
@@ -761,6 +762,97 @@ it("listing twice and listing after a restart give the same step strips", async 
   expect(again).toStrictEqual({ ok: true, value: navigation });
   assert(reopened.ok);
   expect(reopened.value.map((row) => row.steps)).toStrictEqual(navigation.map((row) => row.steps));
+});
+
+type StartInput = Parameters<AgentEasel["startRun"]>[0];
+
+const minutesAfter = (start: StartInput, minutes: number) =>
+  new Date(Date.parse(start.createdAt) + minutes * 60_000).toISOString();
+
+const stepNames = (
+  rows: readonly { id: string; steps: { items: readonly { name: string }[] } }[],
+) => rows.map((row) => ({ id: row.id, names: row.steps.items.map((step) => step.name) }));
+
+async function startedOnRevision(f: AgentEasel, input: StartInput, index: number) {
+  const flow = assertOk(await f.getFlow(input.flowId));
+  const [first, ...rest] = flow.graph.blocks;
+  assertOk(
+    await resave(f, input.flowId, {
+      ...flow.graph,
+      blocks: [{ ...first!, name: `Revision ${index}` }, ...rest],
+    }),
+  );
+  return assertOk(
+    await f.startRun({
+      ...input,
+      requestId: `revision-${index}`,
+      createdAt: minutesAfter(input, index + 1),
+    }),
+  );
+}
+
+async function archivedRevisionCycles(f: AgentEasel, input: StartInput, count: number) {
+  const listings: unknown[] = [];
+  for (let index = 0; index < count; index++) {
+    const run = await startedOnRevision(f, input, index);
+    listings.push(stepNames(assertOk(await f.listRunNavigation())));
+    assertOk(await f.archiveRun(run.id));
+  }
+  return listings;
+}
+
+it("repeated start, list and archive cycles over new revisions keep every strip on its own frozen revision", async (c) => {
+  // Arrange
+  const { f, input } = await prepared(c);
+  const active = assertOk(await f.startRun(input));
+  assertOk(await f.snoozeRun(active.id));
+  const before = assertOk(await f.listRunNavigation());
+
+  // Act
+  const listings = await archivedRevisionCycles(f, input, 6);
+  assertOk(await f.restoreRun(active.id));
+  const after = assertOk(await f.listRunNavigation());
+
+  // Assert
+  const activeNames = { id: active.id, names: ["Entry worker"] };
+  expect(stepNames(before)).toStrictEqual([activeNames]);
+  expect(listings).toStrictEqual(
+    Array.from({ length: 6 }, (_, index) => [
+      { id: expect.any(String), names: [`Revision ${index}`] },
+      activeNames,
+    ]),
+  );
+  expect(stepNames(after)).toStrictEqual([activeNames]);
+  expect(after.map((row) => row.presentation)).toStrictEqual([{ snoozed: false, woke: false }]);
+});
+
+it("Runs sharing a revision keep one strip, and a revision whose Runs were all archived lists the same strip when started again", async (c) => {
+  // Arrange
+  const { f, input } = await prepared(c);
+  const first = await startedOnRevision(f, input, 0);
+  const second = assertOk(
+    await f.startRun({ ...input, requestId: "shared", createdAt: minutesAfter(input, 2) }),
+  );
+  const shared = assertOk(await f.listRunNavigation());
+  assertOk(await f.archiveRun(first.id));
+  const remaining = assertOk(await f.listRunNavigation());
+  assertOk(await f.archiveRun(second.id));
+
+  // Act
+  const empty = assertOk(await f.listRunNavigation());
+  const third = assertOk(
+    await f.startRun({ ...input, requestId: "again", createdAt: minutesAfter(input, 3) }),
+  );
+  const again = assertOk(await f.listRunNavigation());
+
+  // Assert
+  expect(stepNames(shared)).toStrictEqual([
+    { id: second.id, names: ["Revision 0"] },
+    { id: first.id, names: ["Revision 0"] },
+  ]);
+  expect(remaining.map((row) => row.steps)).toStrictEqual([shared[0]!.steps]);
+  expect(empty).toStrictEqual([]);
+  expect(stepNames(again)).toStrictEqual([{ id: third.id, names: ["Revision 0"] }]);
 });
 
 const HISTORY_RUNS = 100;
