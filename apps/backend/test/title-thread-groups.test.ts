@@ -1,4 +1,5 @@
 import { assert, expect, it, type TestContext } from "@effect/vitest";
+import { DatabaseSync } from "node:sqlite";
 import { assertOk } from "./support/domain-setup.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import {
@@ -480,6 +481,27 @@ it("Archive between the title thread's claimed compact rename and its dispatch c
   const { threadId } = titleThreadReference(t3);
   expect(t3.threads.renames).toEqual([]);
   expect(t3.threads.threadTitle(threadId)).toBe(launchTitle(started.id));
+});
+
+it("a group sync that read the title thread's group before a Run title change names the group from the current title", async (c) => {
+  // Arrange
+  const { h, f, t3, input } = await titleThreadRun(c);
+  holdWorkerLaunches(c, t3.threads);
+  const read = holdGroupReads(t3.threads);
+  const run = assertOk(await f.startRun(input));
+  await titleThreadBound(f, t3, run.id);
+  await read.reached;
+  const database = new DatabaseSync(h.databasePath);
+  database.exec("PRAGMA busy_timeout=5000");
+  database.prepare("UPDATE runs SET title='Later' WHERE id=?").run(run.id);
+  database.close();
+
+  // Act
+  read.release();
+
+  // Assert
+  const { threadId } = titleThreadReference(t3);
+  await expect.poll(() => t3.threads.groups.get(threadId)).toEqual(groupNamed(run.id, "Later"));
 });
 
 it("a group sync that reached the title thread before Archive writes no group afterwards", async (c) => {

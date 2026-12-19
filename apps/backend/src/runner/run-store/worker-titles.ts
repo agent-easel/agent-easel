@@ -736,11 +736,11 @@ export function openWorkerTitles(database: RunnerDatabase) {
           return [...workers, ...titleThreads];
         }),
       ),
-    groupWritesAllowed: (runId: string) =>
+    groupWriteTitle: (runId: string) =>
       database.transaction((sql) =>
         Effect.map(
-          sql<{ id: string }>`SELECT id FROM runs WHERE id=${runId} AND archived_at IS NULL`,
-          (rows) => rows.length > 0,
+          sql<{ title: string }>`SELECT title FROM runs WHERE id=${runId} AND archived_at IS NULL`,
+          (rows) => rows[0]?.title,
         ),
       ),
     markWorkerGroupAssigned,

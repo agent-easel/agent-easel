@@ -709,6 +709,34 @@ it("a Run archived right behind its Worker's bind gets no group assignment from 
   expect(t3.threads.renames).toEqual([]);
 });
 
+function renameBehindWorkerBind(databasePath: string, title: string) {
+  const database = new DatabaseSync(databasePath);
+  database.exec(`CREATE TRIGGER rename_behind_worker_bind AFTER INSERT ON run_executions
+    BEGIN UPDATE runs SET title='${title}' WHERE id=NEW.run_id; END`);
+  database.close();
+}
+
+it("a Run renamed right behind its Worker's bind gets the current title as its first group name", async (c) => {
+  // Arrange
+  const { h, f, t3, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  renameBehindWorkerBind(h.databasePath, "Latest");
+  const writes = recordedGroupWrites(t3.threads);
+
+  // Act
+  const started = assertOk(await f.startRun(input));
+  await expect
+    .poll(async () => assertOk(await f.getRun(started.id)).blocks.some((block) => block.threadId))
+    .toBe(true);
+  await f.awaitWorkerTitles();
+
+  // Assert
+  await expect
+    .poll(() => [...t3.threads.groups.values()])
+    .toEqual([{ id: started.id, name: "EASEL-1 · Latest" }]);
+  expect(writes).toEqual(["EASEL-1 · Latest"]);
+});
+
 it("a group sync that read the Worker's group before Archive writes no group name afterwards", async (c) => {
   // Arrange
   const { f, t3, world, input } = await prepared(c);

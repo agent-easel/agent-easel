@@ -267,8 +267,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
         yield* sql`INSERT INTO run_thread_bindings(id,run_id,block_id,environment_id,thread_id,role,link,title_naming) VALUES(${bindingId},${runRow.id},${delivery.block_id},${runRow.environment_id},${reference.threadId},'worker',${link},${naming}) ON CONFLICT DO NOTHING`;
         const [binding] = yield* sql<{
           id: string;
-          title: string;
-        }>`SELECT b.id,r.title FROM run_thread_bindings b JOIN runs r ON r.id=b.run_id WHERE b.run_id=${runRow.id} AND b.thread_id=${reference.threadId}`;
+        }>`SELECT id FROM run_thread_bindings WHERE run_id=${runRow.id} AND thread_id=${reference.threadId}`;
         const [activation] = yield* sql<{
           id: string;
         }>`SELECT id FROM run_activations WHERE run_id=${runRow.id} AND block_id=${delivery.block_id} ORDER BY rowid DESC LIMIT 1`;
@@ -299,7 +298,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
           engineStatus: reference.status,
           observedAt: time,
         });
-        return binding.id === bindingId ? binding.title : undefined;
+        return binding.id === bindingId;
       }),
     );
   }
