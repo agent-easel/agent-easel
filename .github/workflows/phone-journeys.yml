@@ -73,7 +73,8 @@ jobs:
     needs: ios-build
     if: inputs.ios
     runs-on: macos-26
-    timeout-minutes: 60
+    # The timed steps can take 85 minutes. Leave room for setup, boot and artifact upload.
+    timeout-minutes: 100
     outputs:
       passed: ${{ steps.passed.outputs.passed }}
     env:
@@ -134,7 +135,8 @@ jobs:
           digest=$(shasum -a 256 "$photo" | cut -d ' ' -f 1)
           echo "E2E_IOS_GALLERY_PHOTO=$E2E_IOS_DEVICE:$digest" >> "$GITHUB_ENV"
       - name: Prepare the iOS automation runner
-        timeout-minutes: 15
+        # Each of two attempts can spend ~3 minutes on discovery and 10 on runner startup.
+        timeout-minutes: 30
         run: |
           set -o pipefail
           mkdir -p .e2e/ci

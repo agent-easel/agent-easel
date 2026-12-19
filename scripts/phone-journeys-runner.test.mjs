@@ -64,6 +64,19 @@ function runPreparation(t, { devices = [[device]], errors = [] } = {}) {
   return { ...result, calls, report };
 }
 
+await test("the iOS job allows both preparation attempts and the full journey suite", () => {
+  // Arrange
+  const discoverySeconds = 12 * 5 + 11 * 10;
+  const attemptSeconds = discoverySeconds + 600;
+
+  // Act
+  const stepMinutes = jobs.ios.steps.reduce((sum, step) => sum + (step["timeout-minutes"] ?? 0), 0);
+
+  // Assert
+  assert.ok(prepare["timeout-minutes"] * 60 > 2 * attemptSeconds);
+  assert.ok(jobs.ios["timeout-minutes"] > stepMinutes, "allow time for setup and artifact upload");
+});
+
 await test("preparation waits for Xcode to list the selected simulator as available", (t) => {
   // Arrange
   const devices = [
