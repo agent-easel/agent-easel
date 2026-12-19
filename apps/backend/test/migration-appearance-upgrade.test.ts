@@ -33,5 +33,7 @@ it("upgrading from a database with a stored T3 Code theme snapshot drops the ret
   expect(retiredTable).toBeUndefined();
   expect(afterServer).toStrictEqual(beforeServer);
   expect(afterConnection).toStrictEqual(beforeConnection);
-  expect(afterContexts).toStrictEqual(beforeContexts);
+  expect(afterContexts).toEqual(
+    beforeContexts.map((context) => ({ ...context, last_ready_thread_groups: null })),
+  );
 });

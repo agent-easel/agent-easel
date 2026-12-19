@@ -71,7 +71,6 @@ export type WorkerTitleSyncClaim = {
   readonly title: string;
   readonly requestId: string;
   readonly compact: number;
-  readonly groupAssigned: number;
   readonly attempt: number;
   readonly lastDispatchedKey: string | null;
   readonly contextId: string;
@@ -299,7 +298,10 @@ export function resumeWorkerTitleClaims(sql: SqlClient.SqlClient) {
   );
 }
 
+type RecordedGroupMembership = "assigned" | "left" | null;
+
 type ClaimState = {
+  group_membership: RecordedGroupMembership;
   title_naming: string;
   title_target_compact: number;
   title_compact_queued: number;
@@ -663,7 +665,6 @@ export function openWorkerTitles(database: RunnerDatabase) {
             SELECT ${record.kind} AS kind,b.id AS recordId,b.run_id AS runId,b.thread_id AS threadId,
               b.title_inflight_revision AS revision,b.title_target AS title,b.title_request_id AS requestId,
               b.title_target_compact AS compact,
-              (b.title_naming IN ('full','restored') AND b.group_membership='assigned') AS groupAssigned,
               b.title_attempt AS attempt,b.title_last_dispatched_key AS lastDispatchedKey,c.id AS contextId,c.authorization_identity AS authorizationIdentity,
               c.endpoint,c.environment_id AS environmentId
              FROM ${tableOf(sql, record.kind)} b JOIN t3_authorization_contexts c ON c.id=${contextId}
@@ -677,7 +678,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
   function currentClaim(sql: SqlClient.SqlClient, claim: WorkerTitleSyncClaim) {
     return Effect.map(
       sql<ClaimState>`
-      SELECT b.title_naming,b.title_target_compact,b.title_compact_queued,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM ${tableOf(sql, claim.kind)} b
+      SELECT b.group_membership,b.title_naming,b.title_target_compact,b.title_compact_queued,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM ${tableOf(sql, claim.kind)} b
        JOIN runs r ON r.id=b.run_id JOIN runner_owner o ON o.singleton=1
       WHERE b.id=${claim.recordId} AND b.title_sync_state='inflight' AND b.title_inflight_revision=${claim.revision}
        AND r.archived_at IS NULL AND o.token=${database.owner.token}`,
@@ -898,12 +899,26 @@ export function openWorkerTitles(database: RunnerDatabase) {
           yield* sql`UPDATE ${tableOf(sql, claim.kind)} SET title_inflight_request_id=NULL WHERE id=${claim.recordId}`;
         }),
       ),
-    authorizeWorkerTitleDispatch: (claim: WorkerTitleSyncClaim, capable: Effect.Effect<boolean>) =>
+    workerTitleGroupMembership: (claim: WorkerTitleSyncClaim) =>
+      database.transaction((sql) =>
+        Effect.map(
+          sql<{
+            membership: RecordedGroupMembership;
+          }>`SELECT group_membership AS membership FROM ${tableOf(sql, claim.kind)} WHERE id=${claim.recordId}`,
+          ([row]) => row?.membership ?? null,
+        ),
+      ),
+    authorizeWorkerTitleDispatch: (
+      claim: WorkerTitleSyncClaim,
+      checkedMembership: RecordedGroupMembership,
+      capable: Effect.Effect<boolean>,
+    ) =>
       database.transaction((sql) =>
         Effect.gen(function* () {
           const row = yield* currentClaim(sql, claim);
           if (row?.title_target_revision !== claim.revision || row.title_attempt !== claim.attempt)
             return false;
+          if (row.group_membership !== checkedMembership) return false;
           if (!(yield* capable)) return false;
           const dispatched =
             yield* sql`UPDATE ${tableOf(sql, claim.kind)} SET title_inflight_request_id=${claim.requestId},

@@ -26,20 +26,22 @@ function syncWorkerTitle(
   return Effect.gen(function* () {
     const claimed = yield* store.claimWorkerTitleSync(runId, record, capability.contextId);
     if (!claimed) return false;
-    const groupBound = Boolean(claimed.compact || claimed.groupAssigned);
-    const membership = membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId);
-    if (groupBound) {
-      const found = yield* membership;
-      if (found === "elsewhere") {
-        yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
-        return false;
-      }
-      if (
-        claimed.compact &&
-        !(canCompactIn(yield* snapshots.latest(), claimed) && found === "member")
-      )
-        return yield* store.abandonCompactWorkerTitle(claimed);
-    }
+    const recheckGroupMembership = Effect.gen(function* () {
+      const recorded = yield* store.workerTitleGroupMembership(claimed);
+      if (recorded === "left") return { recorded, found: "elsewhere" as const };
+      const followsRunUngrouped = !claimed.compact && recorded !== "assigned";
+      if (followsRunUngrouped) return { recorded, found: undefined };
+      const found = yield* membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId);
+      if (found === "elsewhere") yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
+      return { recorded, found };
+    });
+    const before = yield* recheckGroupMembership;
+    if (before.found === "elsewhere") return false;
+    if (
+      claimed.compact &&
+      !(canCompactIn(yield* snapshots.latest(), claimed) && before.found === "member")
+    )
+      return yield* store.abandonCompactWorkerTitle(claimed);
     const renameSupported = Effect.map(
       snapshots.latest(),
       (latest) =>
@@ -48,15 +50,9 @@ function syncWorkerTitle(
         (!claimed.compact || canCompactIn(latest, claimed)),
     );
     const authorizeDispatch = Effect.gen(function* () {
-      if (groupBound) {
-        const found = yield* membership;
-        if (found === "elsewhere") {
-          yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
-          return false;
-        }
-        if (claimed.compact && found !== "member") return false;
-      }
-      return yield* store.authorizeWorkerTitleDispatch(claimed, renameSupported);
+      const { recorded, found } = yield* recheckGroupMembership;
+      if (found === "elsewhere" || (claimed.compact && found !== "member")) return false;
+      return yield* store.authorizeWorkerTitleDispatch(claimed, recorded, renameSupported);
     });
     const disposition = yield* Effect.promise((signal) =>
       t3
@@ -81,8 +77,7 @@ function syncWorkerTitle(
       Effect.timeout("15 seconds"),
       Effect.catchTag("TimeoutError", () => Effect.succeed({ kind: "unavailable" as const })),
     );
-    if (groupBound && disposition.kind === "acknowledged" && (yield* membership) === "elsewhere")
-      yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
+    if (disposition.kind === "acknowledged") yield* recheckGroupMembership;
     return yield* store.recordWorkerTitleSync(claimed, disposition.kind);
   });
 }

@@ -44,6 +44,7 @@ type ContextRow = {
   authorization_identity: string;
   environment_id: string;
   created_at: string;
+  last_ready_thread_groups: 0 | 1 | null;
 };
 const contextValue = (row: ContextRow): AuthorizationContext => ({
   id: row.id,
@@ -151,6 +152,13 @@ export const makeConnection = (
         },
         answered: status.state !== "unavailable",
         support: context ? support : NO_T3_SUPPORT,
+        lastReadyGrouping:
+          current && current.last_ready_thread_groups !== null
+            ? {
+                environment: { endpoint: current.endpoint, environmentId: current.environment_id },
+                supported: current.last_ready_thread_groups === 1,
+              }
+            : null,
       };
     };
     // Once a mutation starts, shutdown drains it before closing the adapter and SQL.
@@ -188,6 +196,7 @@ export const makeConnection = (
             authorization_identity: observation.authorizationIdentity,
             environment_id: environment,
             created_at: yield* now,
+            last_ready_thread_groups: null,
           };
           yield* sql.withTransaction(
             Effect.gen(function* () {
@@ -200,6 +209,15 @@ export const makeConnection = (
           savedRow.context_id = row.id;
         }
       }
+    });
+    const rememberReadyThreadGroups = Effect.fn(function* (
+      context: ContextRow,
+      supported: boolean,
+    ) {
+      const seen = supported ? 1 : 0;
+      if (context.last_ready_thread_groups === seen) return;
+      yield* sql`UPDATE t3_authorization_contexts SET last_ready_thread_groups = ${seen} WHERE id = ${context.id}`;
+      context.last_ready_thread_groups = seen;
     });
     const recordInspection = Effect.fn(function* (
       attempt: DiagnosticAttemptHandle,
@@ -317,6 +335,8 @@ export const makeConnection = (
               };
               publishCheck(before);
             }
+            if (status.state === "ready" && current)
+              yield* rememberReadyThreadGroups(current, support.threadGroups);
             yield* recordInspection(attempt, host, observation, invalidReady);
           }),
         )

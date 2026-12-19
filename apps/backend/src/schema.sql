@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: run_group_restoration_and_assignment
+-- Newest applied migration: t3_context_thread_groups
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -1523,7 +1523,7 @@ CREATE TABLE t3_authorization_contexts (
   authorization_identity TEXT NOT NULL,
   environment_id TEXT NOT NULL,
   created_at TEXT NOT NULL
-);
+, last_ready_thread_groups INTEGER CHECK (last_ready_thread_groups IN (0, 1)));
 
 CREATE TABLE t3_connection (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

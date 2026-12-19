@@ -64,6 +64,7 @@ const UNREAD_SNAPSHOT: T3ContractSnapshot = {
   environment: null,
   answered: false,
   support: NO_T3_SUPPORT,
+  lastReadyGrouping: null,
 };
 
 /** What still keeps an unfinished worker thread from counting as finished. */

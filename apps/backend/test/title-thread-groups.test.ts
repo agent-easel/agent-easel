@@ -12,12 +12,12 @@ import {
   holdTitleThreadLaunch,
   loseTitleThreadLaunchReply,
   movedBeforeNextRenameDispatch,
-  refuseGroupWritesAfterDispatch,
   titleThreadLaunchRecorded,
   titleThreadReference,
   titleThreadStopRequested,
   withdrawnInNextRenameFence,
 } from "./support/scenarios.ts";
+import { groupAssignmentRefusals } from "./support/worker-thread-wire.ts";
 
 type Fixture = Awaited<ReturnType<typeof prepared>>;
 type ControlledThreads = Fixture["t3"]["threads"];
@@ -873,26 +873,31 @@ it.for([{ resend: false }, { resend: true }])(
   },
 );
 
-it("a title thread whose first group assignment T3 Code refused joins its Run group on the next Run title change", async (c) => {
-  // Arrange
-  const { f, t3, input } = await titleThreadRun(c);
-  holdWorkerLaunches(c, t3.threads);
-  let refusing = true;
-  const refused = refuseGroupWritesAfterDispatch(t3.threads, () => refusing);
-  const started = assertOk(await f.startRun(input));
-  await titleThreadBound(f, t3, started.id);
-  const { threadId } = titleThreadReference(t3);
-  await expect.poll(() => refused).toEqual([threadId]);
-  await f.awaitWorkerTitles();
-  refusing = false;
+it.for(groupAssignmentRefusals)(
+  "a title thread whose first group assignment T3 Code refused $how joins its Run group on the next Run title change",
+  async ({ refuse }, c) => {
+    // Arrange
+    const { f, t3, input } = await titleThreadRun(c);
+    holdWorkerLaunches(c, t3.threads);
+    let refusing = true;
+    const refused = await refuse(c, t3.threads, () => refusing);
+    const started = assertOk(await f.startRun(input));
+    await titleThreadBound(f, t3, started.id);
+    const { threadId } = titleThreadReference(t3);
+    await expect.poll(() => refused).toEqual([threadId]);
+    await f.awaitWorkerTitles();
+    refusing = false;
 
-  // Act
-  assertOk(await f.renameRun(started.id, { title: "Later" }));
+    // Act
+    assertOk(await f.renameRun(started.id, { title: "Later" }));
 
-  // Assert
-  await expect.poll(() => t3.threads.groups.get(threadId)).toEqual(groupNamed(started.id, "Later"));
-  await expect.poll(() => t3.threads.threadTitle(threadId)).toBe(compactTitle);
-});
+    // Assert
+    await expect
+      .poll(() => t3.threads.groups.get(threadId))
+      .toEqual(groupNamed(started.id, "Later"));
+    await expect.poll(() => t3.threads.threadTitle(threadId)).toBe(compactTitle);
+  },
+);
 
 function unreadableGroupOnce(threads: ControlledThreads) {
   const read = threads.readGroup.bind(threads);
@@ -1022,4 +1027,98 @@ it("a generated Run title applied after grouping disappeared restores compact ti
     .toEqual([launchTitle(started.id), "EASEL-1 Entry worker · Search ranking"]);
   await fixture.f.awaitWorkerTitles();
   expect(t3.threads.renames).toHaveLength(4);
+});
+
+type CompactPair = Awaited<ReturnType<typeof compactTitleThreadAndWorker>>;
+
+const titleChanges = [
+  {
+    change: "manual Run rename",
+    apply: async ({ fixture, started }: CompactPair, title: string) => {
+      assertOk(await fixture.f.renameRun(started.id, { title }));
+    },
+  },
+  {
+    change: "generated Run title",
+    apply: async ({ fixture, titleGenerationId }: CompactPair, title: string) => {
+      const applied = await fixture.f.runtime.title({ arguments: { titleGenerationId, title } });
+      expect(applied.code).toBe("TITLE_APPLIED");
+    },
+  },
+];
+
+async function confirmedGroupingLossThenOutage({ fixture }: CompactPair) {
+  await groupingWithdrawal(fixture.f, fixture.t3)();
+  fixture.t3.connection.available = false;
+  expect(assertOk(await fixture.f.recheckConnection()).state).toBe("unavailable");
+}
+
+const restoredTitles = ({ fixture, threadId, worker }: CompactPair) => [
+  fixture.t3.threads.threadTitle(threadId),
+  fixture.t3.threads.threadTitle(worker),
+];
+
+it.for(titleChanges)(
+  "a $change after an outage that followed a confirmed grouping loss restores both compact titles once T3 Code answers",
+  async ({ apply }, c) => {
+    // Arrange
+    const pair = await compactTitleThreadAndWorker(c);
+    await confirmedGroupingLossThenOutage(pair);
+    pair.fixture.t3.connection.available = true;
+
+    // Act
+    await apply(pair, "Flat list");
+
+    // Assert
+    await expect
+      .poll(() => restoredTitles(pair))
+      .toEqual([launchTitle(pair.started.id), "EASEL-1 Entry worker · Flat list"]);
+  },
+);
+
+it.for(titleChanges)(
+  "a $change while T3 Code stays unavailable after a restart that followed a confirmed grouping loss restores both compact titles after the next restart",
+  async ({ apply }, c) => {
+    // Arrange
+    const pair = await compactTitleThreadAndWorker(c);
+    const { fixture } = pair;
+    await confirmedGroupingLossThenOutage(pair);
+    await fixture.reopen();
+    await apply(pair, "Flat list");
+    await fixture.f.awaitWorkerTitles();
+    await fixture.f.close();
+    fixture.t3.connection.available = true;
+
+    // Act
+    await fixture.reopen();
+    await fixture.f.reconcileRuns();
+
+    // Assert
+    await expect
+      .poll(() => restoredTitles(pair))
+      .toEqual([launchTitle(pair.started.id), "EASEL-1 Entry worker · Flat list"]);
+  },
+);
+
+it("a Run rename after an outage that followed grouping coming back leaves both compact titles alone", async (c) => {
+  // Arrange
+  const pair = await compactTitleThreadAndWorker(c);
+  const { fixture, started, threadId, worker } = pair;
+  const { f, t3 } = fixture;
+  await groupingWithdrawal(f, t3)();
+  t3.contract.support.threadGroups = true;
+  assertOk(await f.recheckConnection());
+  t3.connection.available = false;
+  expect(assertOk(await f.recheckConnection()).state).toBe("unavailable");
+  t3.connection.available = true;
+
+  // Act
+  assertOk(await f.renameRun(started.id, { title: "Later" }));
+
+  // Assert
+  await expect
+    .poll(() => [t3.threads.groups.get(threadId), t3.threads.groups.get(worker)])
+    .toEqual([groupNamed(started.id, "Later"), groupNamed(started.id, "Later")]);
+  await f.awaitWorkerTitles();
+  expect(restoredTitles(pair)).toEqual([compactTitle, compactWorkerTitle]);
 });

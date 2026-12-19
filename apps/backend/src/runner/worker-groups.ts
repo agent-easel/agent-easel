@@ -27,10 +27,16 @@ function groupsReadableIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTar
   );
 }
 
+function lossSeenWhileReady(snapshot: T3ContractSnapshot, target: T3EnvironmentTarget) {
+  const seen = snapshot.lastReadyGrouping;
+  return seen !== null && !seen.supported && sameT3Environment(seen.environment, target);
+}
+
 export function groupingIn(snapshot: T3ContractSnapshot): GroupingIn {
   return (target) => {
-    if (!snapshot.answered || !sameT3Environment(snapshot.environment, target)) return "unknown";
-    return snapshot.support.threadGroups ? "supported" : "lost";
+    if (snapshot.answered && sameT3Environment(snapshot.environment, target))
+      return snapshot.support.threadGroups ? "supported" : "lost";
+    return lossSeenWhileReady(snapshot, target) ? "lost" : "unknown";
   };
 }
 
@@ -100,9 +106,10 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       const authority = yield* store.groupWriteAuthority(runId, contextId);
       if (!authority) return false;
       let claimed = false;
-      let dispatches = 0;
-      let dispatchedLast = false;
+      let possiblyAppliedSends = 0;
+      let lastSendAuthorized = false;
       const authorizeDispatch = Effect.gen(function* () {
+        lastSendAuthorized = false;
         if (!initial) {
           const found = yield* readMembership(t3, target, threadId, runId);
           if (found === "elsewhere") yield* store.leaveWorkerGroup(runId, threadId);
@@ -115,13 +122,18 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
           initial && !claimed,
           groupsSupported(contextId, target),
         );
-        if (initial && allowed) claimed = true;
-        if (allowed) dispatches += 1;
-        dispatchedLast = allowed;
-        return allowed;
+        if (!allowed) return false;
+        if (initial) claimed = true;
+        possiblyAppliedSends += 1;
+        lastSendAuthorized = true;
+        return true;
       });
-      const refuseDispatch = Effect.gen(function* () {
-        if (!claimed) return;
+      const lastSendRefused = Effect.gen(function* () {
+        if (!lastSendAuthorized) return;
+        lastSendAuthorized = false;
+        possiblyAppliedSends -= 1;
+        const earlierSendMayHaveApplied = possiblyAppliedSends > 0;
+        if (!claimed || earlierSendMayHaveApplied) return;
         claimed = false;
         yield* store.releaseGroupAssignment(runId, threadId);
       });
@@ -133,16 +145,14 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
               authorizationIdentity: authority.authorizationIdentity,
               signal,
               authorizeDispatch: () => Effect.runPromise(authorizeDispatch),
-              refuseDispatch: () => Effect.runPromise(refuseDispatch),
+              refuseDispatch: () => Effect.runPromise(lastSendRefused),
             },
             threadId,
             { id: runId, name: workerGroupName(authority.number, authority.title) },
           ),
         catch: (error) => error,
       }).pipe(
-        Effect.tapError((error) =>
-          isT3Refusal(error) && dispatches === 1 && dispatchedLast ? refuseDispatch : Effect.void,
-        ),
+        Effect.tapError((error) => (isT3Refusal(error) ? lastSendRefused : Effect.void)),
         Effect.timeout("20 seconds"),
       );
       return true;
