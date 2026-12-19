@@ -114,6 +114,8 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
 
   // Act
   const buildCommands = buildJob?.steps.map((step) => step.run ?? "").join("\n") ?? "";
+  const uploadStep = buildJob?.steps.find((step) => step.name === "Upload the simulator app");
+  const downloadStep = runJob.steps.find((step) => step.name === "Download the simulator app");
   const runStepNames = runJob.steps.map((step) => step.name);
   const bootStep = runJob.steps.find((step) => step.name === "Boot the iPhone 17 Pro simulator");
 
@@ -123,10 +125,15 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   assert.equal(buildJob["runs-on"], "xcode-27");
   assert.doesNotMatch(buildCommands, /\bsimctl\b/);
   assert.match(buildCommands, /COPYFILE_DISABLE=1 tar -czf/);
+  assert.equal(uploadStep?.id, "upload");
+  assert.equal(buildJob.outputs?.["artifact-id"], "${{ steps.upload.outputs.artifact-id }}");
 
   assert.equal(runJob.needs, "ios-build");
   assert.equal(runJob["runs-on"], "macos-26");
-  assert.ok(runStepNames.includes("Download the simulator app"));
+  assert.ok(downloadStep, "the ios job downloads the simulator app");
+  assert.equal(downloadStep.with?.["artifact-ids"], "${{ needs.ios-build.outputs.artifact-id }}");
+  assert.equal(downloadStep.with?.name, undefined);
+  assert.doesNotMatch(JSON.stringify(downloadStep.with ?? {}), /github\.run_attempt/);
   assert.ok(runStepNames.includes("Unpack the simulator app"));
   assert.ok(bootStep, "the ios job boots the iPhone 17 Pro simulator");
   assert.match(bootStep.run, /com\.apple\.CoreSimulator\.SimRuntime\.iOS-26-5/);

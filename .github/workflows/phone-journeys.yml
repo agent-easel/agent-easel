@@ -41,6 +41,8 @@ jobs:
     if: inputs.ios
     runs-on: xcode-27
     timeout-minutes: 45
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +61,8 @@ jobs:
         run: >-
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/NitroUI.app.tar.gz"
           -C apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator NitroUI.app
-      - name: Upload the simulator app
+      - id: upload
+        name: Upload the simulator app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-ios-simulator-app-${{ github.run_id }}-${{ github.run_attempt }}
@@ -89,7 +92,8 @@ jobs:
       - name: Download the simulator app
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: phone-ios-simulator-app-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.ios-build.outputs.artifact-id }}
+          merge-multiple: true
           path: ${{ runner.temp }}
       - name: Unpack the simulator app
         run: |
