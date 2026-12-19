@@ -94,12 +94,15 @@ export const openRunRow = async (
 export const detailSegment = (platform: string, screen: Screen, name: string) =>
   screen.getByRole(platform === "ios" ? "tab" : "radio", { name });
 
-export const backFromDetail = async (screen: Screen) => {
-  const control = screen
+export const phoneBackButton = (screen: Screen, destination: "Run" | "Runs") =>
+  screen
     .getByTestId("BackButton")
     .or(screen.getByRole("button", { name: "Back" }))
+    .or(screen.getByRole("navigation").getByRole("button", { name: destination, exact: true }))
     .first();
-  await control.tap();
+
+export const backFromDetail = async (screen: Screen) => {
+  await phoneBackButton(screen, "Run").tap();
   await expect(detailProgressSegment(screen)).toBeVisible({ timeout: 30_000 });
 };
 

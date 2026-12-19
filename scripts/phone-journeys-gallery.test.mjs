@@ -84,14 +84,15 @@ const runGalleryStepAndReadExportedEnv = (xcrun, importPhoto = true) =>
     E2E_IOS_DEVICE: SIMULATOR,
   });
 
-await test("the iOS job boots and exports the iPhone 16 Pro on iOS 18.5 even when newer runtimes are installed", (t) => {
+await test("the iOS job boots and exports the iPhone 17 Pro on iOS 26.2 among multiple runtimes", (t) => {
   // Arrange
   const xcrun = recordingXcrunOnPath(t);
   const devices = {
-    "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [{ name: "iPhone 16 Pro", udid: "NEWER" }],
-    "com.apple.CoreSimulator.SimRuntime.iOS-18-5": [
-      { name: "iPhone 16", udid: "OTHER" },
-      { name: "iPhone 16 Pro", udid: SIMULATOR },
+    "com.apple.CoreSimulator.SimRuntime.iOS-18-5": [{ name: "iPhone 16 Pro", udid: "DEFAULT" }],
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [{ name: "iPhone 17 Pro", udid: "NEWER" }],
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [
+      { name: "iPhone 17", udid: "OTHER" },
+      { name: "iPhone 17 Pro", udid: SIMULATOR },
     ],
   };
 
@@ -167,6 +168,8 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
 
   assert.equal(runJob.needs, "ios-build");
   assert.equal(runJob["runs-on"], "macos-15");
+  assert.equal(runJob.env.DEVELOPER_DIR, "/Applications/Xcode_26.3.app/Contents/Developer");
+  assert.equal(buildJob.env.DEVELOPER_DIR, undefined);
   assert.ok(downloadStep, "the ios job downloads the simulator app");
   assert.equal(downloadStep.with?.["artifact-ids"], "${{ needs.ios-build.outputs.artifact-id }}");
   assert.equal(downloadStep.with?.name, undefined);
@@ -179,7 +182,8 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   const booted = runStepNames.indexOf("Wait for simulator boot");
   const install = runJob.steps.findIndex((step) => step.run === "pnpm install --frozen-lockfile");
   const boot = runStepNames.indexOf("Boot the iOS simulator");
-  assert.ok(boot >= 0 && boot < install && install < booted);
+  const setup = runJob.steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"));
+  assert.ok(setup >= 0 && setup < boot && boot < install && install < booted);
   assert.ok(prepareIndex > booted);
   assert.match(runJob.steps[booted].run, /simctl bootstatus/);
   assert.ok(warmupIndex > prepareIndex, "the simulator warm-up runs after runner preparation");
