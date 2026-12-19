@@ -2,7 +2,12 @@ import { expect } from "e2e";
 import { test } from "./support/test.ts";
 import { openDesktopWindow, routeWindow } from "./support/sidebar.ts";
 import { findRun, readHistoryRun } from "./support/run-history.ts";
-import { changedLinkContext, mcp, recheckLinkRead } from "./support/navigation-links.ts";
+import {
+  changedLinkContext,
+  mcp,
+  recheckLinkRead,
+  runDomainState,
+} from "./support/navigation-links.ts";
 
 async function comparisonRuns(base: string | undefined) {
   const first = await findRun(base, "Demo · Working · Improve the project picker");
@@ -11,18 +16,6 @@ async function comparisonRuns(base: string | undefined) {
   const before = await readHistoryRun(base, first.id);
   return { first, second, read, before };
 }
-
-const domainState = (run: Awaited<ReturnType<typeof readHistoryRun>>) => ({
-  id: run.id,
-  lifecycle: run.lifecycle,
-  definitions: run.definitions,
-  reports: run.reports,
-  result: run.result,
-  settlement: run.settlement,
-  humanOccurrences: run.humanOccurrences,
-  waitArrivals: run.waitArrivals,
-  blocks: run.blocks.map(({ blockId, state, reportStatus }) => ({ blockId, state, reportStatus })),
-});
 
 async function expectRunLinkFailure(
   { app, screen, browser }: Parameters<typeof openDesktopWindow>[0],
@@ -71,7 +64,9 @@ test("real MCP Run links open their own visible execution, reopen the overview, 
   await expect(screen.getByRole("heading", second.title, { exact: true })).toBeVisible();
   await routeWindow(browser, { kind: "link", url: read.run.link.url });
   await expect(screen.getByRole("heading", first.title, { exact: true })).toBeVisible();
-  expect(domainState(await readHistoryRun(app.baseUrl, first.id))).toEqual(domainState(before));
+  expect(runDomainState(await readHistoryRun(app.baseUrl, first.id))).toEqual(
+    runDomainState(before),
+  );
 });
 
 test("unavailable, malformed and mismatched Run links keep the dirty editor and cause no domain action", async ({
@@ -119,7 +114,7 @@ test("unavailable, malformed and mismatched Run links keep the dirty editor and 
   await expect(screen.getByRole("status", "Link can't be opened")).toContainText("identity");
   await expect(screen.getByLabel("Flow name")).toHaveValue("Kept Run link draft");
   await browser.unroute(`**/api/runs/${run.id}`);
-  expect(domainState(await readHistoryRun(app.baseUrl, run.id))).toEqual(domainState(before));
+  expect(runDomainState(await readHistoryRun(app.baseUrl, run.id))).toEqual(runDomainState(before));
   const saved = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id });
   expect(saved.name).toBe("Run failure current Flow");
   expect(saved.revision).toBe(1);
@@ -132,7 +127,7 @@ test("an old MCP Run link opens the renamed archived execution despite a same-na
 }) => {
   const { first, second, read, before } = await comparisonRuns(app.baseUrl);
   const flow = await mcp(app.baseUrl, "factory_get_flow", { flowId: before.flowId });
-  await mcp(app.baseUrl, "factory_save_flow", {
+  const updated = await mcp(app.baseUrl, "factory_save_flow", {
     flowId: flow.id,
     expectedRevision: flow.revision,
     expectedProjectId: flow.projectId,
@@ -157,6 +152,13 @@ test("an old MCP Run link opens the renamed archived execution despite a same-na
   expect(after.lifecycle).toBe("archived");
   expect(after.definitions).toEqual(before.definitions);
   await app.screenshot("run-link-archived-execution");
+  await mcp(app.baseUrl, "factory_save_flow", {
+    flowId: flow.id,
+    expectedRevision: updated.revision,
+    expectedProjectId: flow.projectId,
+    name: flow.name,
+    graph: flow.graph,
+  });
 });
 
 test("a Run link resumes after a connection recheck during resolution", async ({

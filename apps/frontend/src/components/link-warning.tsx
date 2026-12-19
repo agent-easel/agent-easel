@@ -6,6 +6,7 @@ import { Button } from "./ui/button";
 export interface LinkWarningState {
   readonly target: string;
   readonly reason: string;
+  readonly message?: string;
 }
 
 export const LinkWarningContext = createContext<{
@@ -23,7 +24,10 @@ export function LinkWarning({ context }: { context: string }) {
         density="compact"
         label="Link can't be opened"
         className="pr-12"
-        title={`That link can't be opened — ${warning.target} isn't available on this server. You're still on ${context}.`}
+        title={
+          warning.message ??
+          `That link can't be opened — ${warning.target} isn't available on this server. You're still on ${context}.`
+        }
       >
         {warning.reason}
       </ProblemCard>

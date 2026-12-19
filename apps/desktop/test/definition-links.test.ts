@@ -2,6 +2,27 @@ import { expect, it } from "vite-plus/test";
 import { definitionLink, parseDefinitionLink } from "@agent-easel/contracts";
 import { definitionActivityRoute } from "../src/definition-links.ts";
 
+it.each([null, "invocation/2"])(
+  "a historical Block link binds its Run and invocation %s",
+  (invocationId) => {
+    // Arrange
+    const target = {
+      kind: "run-block",
+      id: "run/one",
+      serverId: "server-1",
+      projectId: "project-2",
+      blockId: "block/one",
+      invocationId,
+    } as const;
+    // Act
+    const link = definitionLink(target, "EASEL-18 · Review · Code review", "My clone");
+    // Assert
+    expect(parseDefinitionLink(link.url)).toEqual(target);
+    expect(link.label).toBe("EASEL-18 · Review · Code review · Run Block · Project My clone");
+    expect(link.url.split("#")[0]).toBe("https://agenteasel.app/open");
+  },
+);
+
 it("a Run link preserves its exact execution and Project using the shared private transport", () => {
   // Arrange
   const target = {
@@ -43,6 +64,14 @@ it("the external navigation contract preserves identity and scope, not the reada
 });
 
 it.each([
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b",
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=&invocationId=",
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=&blockId=b&invocationId=i",
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=i&invocationId=j",
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=i&start=true",
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=new&invocationId=",
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=new",
+  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=%00",
   "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=",
   "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&start=true",
   "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&runId=other",

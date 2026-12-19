@@ -238,13 +238,27 @@ function visitCause(detail: RunDetail, blockId: string) {
 
 const routedArrival = (cause: string) => /^(join|condition):/.test(cause);
 
+function blockNavigationContext(
+  detail: RunDetail,
+  block: RunDetail["blocks"][number],
+  invocationNumber: number | undefined,
+) {
+  return {
+    runId: detail.id,
+    blockId: block.blockId,
+    blockName: block.name,
+    invocationId: block.invocationId ?? null,
+    ...(invocationNumber !== undefined && { invocationNumber }),
+  };
+}
+
 function blockView(
   detail: RunDetail,
   definitions: ExecutionDefinitions,
   blockId: string,
   images: NonNullable<RuntimeReply["inputs"]>["images"],
   routed: string | null,
-  invocation?: { input: string; state: string },
+  invocation?: { input: string; state: string; number: number },
 ): RuntimeReply {
   const block = detail.blocks.find((entry) => entry.blockId === blockId);
   const graphBlock = definitions.flow.graph.blocks.find((entry) => entry.id === blockId);
@@ -260,6 +274,7 @@ function blockView(
   const exits = exitsWithEndings(graphBlock, definitions.flow.graph, definitions.agents);
   return {
     code: "BLOCK",
+    ...blockNavigationContext(detail, block, invocation?.number),
     state: block.state,
     visit: visits.length,
     reason: continuation ? "continuation" : visitReason(cause),

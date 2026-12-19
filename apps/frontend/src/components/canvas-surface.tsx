@@ -717,6 +717,7 @@ type CanvasSurfaceProps = {
    * distance that shows them whole.
    */
   reveal?: readonly CanvasBlockSelection[];
+  revealRequest?: number | undefined;
   /** Whether the canvas is shown rather than covered by another screen. */
   shown?: boolean;
   /** Where an explicit arrangement is committed; without it an arrangement stays local. */
@@ -1491,6 +1492,7 @@ function useSurfaceFocus(
 
 function useRevealBounds({
   nestedReveal,
+  request,
   nestedBoxes,
   revealTargets,
   geometry,
@@ -1498,6 +1500,7 @@ function useRevealBounds({
   top,
 }: {
   nestedReveal: NestedCanvas["reveal"] | undefined;
+  request: number | undefined;
   nestedBoxes: ReadonlyMap<string, Rect> | null;
   revealTargets: readonly CanvasBlockSelection[] | undefined;
   geometry: Geometry;
@@ -1511,7 +1514,7 @@ function useRevealBounds({
       ? geometry.focusBounds(revealTargets)
       : null;
   const revealKey = revealBounds && JSON.stringify(revealBounds);
-  const revealRequest = nestedReveal?.request;
+  const revealRequest = nestedReveal?.request ?? request;
   useLayoutEffect(() => {
     if (!revealKey) return;
     const bounds = JSON.parse(revealKey) as GraphBounds;
@@ -1565,6 +1568,7 @@ export function CanvasSurface(props: CanvasSurfaceProps) {
   const area = useDrawWindow(view, size);
   useImperativeHandle(props.points, () => canvasPoints(surface, view), [surface, view]);
   useRevealBounds({
+    request: props.revealRequest,
     nestedReveal,
     nestedBoxes,
     revealTargets: props.reveal,
