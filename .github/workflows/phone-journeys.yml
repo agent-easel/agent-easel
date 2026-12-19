@@ -143,9 +143,22 @@ jobs:
             printf '%s\n' "$result"
           else
             printf '%s\n' "$result"
-            [[ "$result" == *'xcrun timed out after '* ]] || exit 1
+            [[ "$result" == *'xcrun timed out after '* \
+              || "$result" == *'IOS_RUNNER_CONNECT_TIMEOUT'* \
+              || "$result" == *'xcodebuild_exited_early'* ]] || exit 1
+            sleep 5
+            xcrun simctl bootstatus "$E2E_IOS_DEVICE" -b
             prepare_runner
           fi
+      - name: Warm up the iOS simulator app
+        timeout-minutes: 5
+        run: |
+          app_path="apps/mobile/.nitro/build/Build/Products/Release-iphonesimulator/NitroUI.app"
+          xcrun simctl install "$E2E_IOS_DEVICE" "$app_path"
+          xcrun simctl launch "$E2E_IOS_DEVICE" app.agenteasel.mobile
+          # Let first-launch initialization and post-boot simulator daemons settle before Test 1.
+          sleep 15
+          xcrun simctl terminate "$E2E_IOS_DEVICE" app.agenteasel.mobile || true
       - name: Check phone journeys on iOS
         timeout-minutes: 40
         run: >-

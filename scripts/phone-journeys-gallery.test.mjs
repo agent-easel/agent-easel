@@ -137,6 +137,19 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   assert.ok(runStepNames.includes("Unpack the simulator app"));
   assert.ok(bootStep, "the ios job boots the iPhone 17 Pro simulator");
   assert.match(bootStep.run, /com\.apple\.CoreSimulator\.SimRuntime\.iOS-26-5/);
+
+  const prepareStep = runJob.steps.find(
+    (step) => step.name === "Prepare the iOS automation runner",
+  );
+  assert.ok(prepareStep, "the ios job prepares the iOS automation runner");
+  assert.match(prepareStep.run, /IOS_RUNNER_CONNECT_TIMEOUT/);
+  assert.match(prepareStep.run, /xcodebuild_exited_early/);
+
+  const prepareIndex = runStepNames.indexOf("Prepare the iOS automation runner");
+  const warmupIndex = runStepNames.indexOf("Warm up the iOS simulator app");
+  const journeysIndex = runStepNames.indexOf("Check phone journeys on iOS");
+  assert.ok(warmupIndex > prepareIndex, "the simulator warm-up runs after runner preparation");
+  assert.ok(warmupIndex < journeysIndex, "the simulator warm-up runs before the iOS journeys");
 });
 
 async function importsWhenCiExported(t, describeExport) {
