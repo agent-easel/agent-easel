@@ -51,7 +51,7 @@ for (const platform of ["ios", "android"]) {
     assert.equal(build.strategy, undefined);
     assert.equal(build.if, `inputs.${platform}`);
     assert.equal(job.needs, `${platform}-build`);
-    assert.equal(upload.if, "${{ !inputs.warm-cache }}");
+    assert.equal(upload.if, undefined);
     assert.equal(build.outputs["artifact-id"], "${{ steps.upload.outputs.artifact-id }}");
     assert.equal(
       download.with["artifact-ids"],
@@ -77,6 +77,7 @@ await test("the single gallery import belongs to the shard that runs New Run", (
 
 for (const { ios, android, iosResult, androidResult, passes } of [
   { ios: true, android: true, iosResult: "success", androidResult: "success", passes: true },
+  { ios: false, android: false, iosResult: "skipped", androidResult: "skipped", passes: false },
   { ios: true, android: false, iosResult: "success", androidResult: "skipped", passes: true },
   { ios: false, android: true, iosResult: "skipped", androidResult: "success", passes: true },
   { ios: true, android: true, iosResult: "failure", androidResult: "success", passes: false },

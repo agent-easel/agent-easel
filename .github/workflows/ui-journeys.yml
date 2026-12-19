@@ -17,9 +17,6 @@ jobs:
     timeout-minutes: 20
     outputs:
       run: ${{ steps.select.outputs.run }}
-      phone: ${{ steps.select.outputs.phone }}
-      ios: ${{ steps.select.outputs.ios }}
-      android: ${{ steps.select.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,18 +64,9 @@ jobs:
     with:
       sha: ${{ github.sha }}
 
-  phone:
-    needs: select
-    if: needs.select.outputs.phone == 'true'
-    uses: ./.github/workflows/phone-journeys.yml
-    with:
-      sha: ${{ github.sha }}
-      ios: ${{ needs.select.outputs.ios == 'true' }}
-      android: ${{ needs.select.outputs.android == 'true' }}
-
   result:
     name: Controlled UI journeys
-    needs: [select, journeys, phone]
+    needs: [select, journeys]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -88,17 +76,15 @@ jobs:
           SELECT_RESULT: ${{ needs.select.result }}
           RUN_JOURNEYS: ${{ needs.select.outputs.run }}
           JOURNEYS_RESULT: ${{ needs.journeys.result }}
-          RUN_PHONE: ${{ needs.select.outputs.phone }}
-          PHONE_RESULT: ${{ needs.phone.result }}
         run: |
-          passed() { [[ "$1" == false && "$2" == skipped ]] || [[ "$1" == true && "$2" == success ]]; }
-          if [[ "$SELECT_RESULT" == success ]] &&
-            passed "$RUN_JOURNEYS" "$JOURNEYS_RESULT" && passed "$RUN_PHONE" "$PHONE_RESULT"; then
-            echo "Controlled UI journeys: run=$RUN_JOURNEYS, result=$JOURNEYS_RESULT; phone=$RUN_PHONE, result=$PHONE_RESULT"
-          else
-            echo "::error::Controlled UI journeys did not pass: selection=$SELECT_RESULT, run=$RUN_JOURNEYS, journeys=$JOURNEYS_RESULT, phone=$RUN_PHONE, phone journeys=$PHONE_RESULT"
-            exit 1
-          fi
+          case "$SELECT_RESULT/$RUN_JOURNEYS/$JOURNEYS_RESULT" in
+            success/true/success) echo "Chromium journeys passed." ;;
+            success/false/skipped) echo "No Chromium journeys required." ;;
+            *)
+              echo "::error::Controlled UI journeys did not pass: selection=$SELECT_RESULT, run=$RUN_JOURNEYS, journeys=$JOURNEYS_RESULT"
+              exit 1
+              ;;
+          esac
       # A docs-only success does not certify a tree for Beta.
       - name: Full UI suite passed on ${{ github.sha }}
         if: needs.journeys.result == 'success'

@@ -3,28 +3,49 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { nativePlatform } from "./select-ui-journeys.mjs";
 
 const workflowPath = ".github/workflows/phone-journeys.yml";
-const warmPath = ".github/workflows/warm-phone-builds.yml";
+const inputs = [
+  "apps/mobile",
+  ":(exclude)apps/mobile/test",
+  ":(exclude)apps/mobile/vite.config.ts",
+  ":(exclude)apps/mobile/tsconfig.test.json",
+  "packages/contracts",
+  "packages/domain-validation",
+  "patches",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  ".npmrc",
+  ".node-version",
+  "tsconfig.base.json",
+  "tsconfig.json",
+  "scripts/phone-build-cache.mjs",
+];
 
-function gitPathspec(pattern) {
-  return pattern.startsWith("!") ? `:(glob,exclude)${pattern.slice(1)}` : `:(glob)${pattern}`;
+function nativePlatform(path) {
+  const native = /^apps\/mobile\/(?:Modules\/[^/]+\/)?(ios|android)\//.exec(path);
+  if (native) return native[1];
+  if (/^apps\/mobile\/Modules\/[^/]+\/Package\.swift$/.test(path)) return "ios";
+  if (
+    /^apps\/mobile\/scripts\/(build-ios-simulator\.sh|ci-simulator\.xcconfig|verify-ios-archive\.sh)$/.test(
+      path,
+    )
+  )
+    return "ios";
+  if (path === "apps/mobile/scripts/verify-android-apk.sh") return "android";
+  return undefined;
 }
 
 export function phoneCacheKey(root, platform, toolchain) {
   const workflow = parse(readFileSync(join(root, workflowPath), "utf8"));
-  const paths = parse(readFileSync(join(root, warmPath), "utf8")).on.push.paths;
-  const inputs = paths
-    .filter((path) => path !== workflowPath && path !== warmPath)
-    .map(gitPathspec);
   const tracked = execFileSync("git", ["ls-files", "--stage", "-z", "--", ...inputs], {
     cwd: root,
     encoding: "utf8",
   });
   const build = workflow.jobs[`${platform}-build`];
   const digest = createHash("sha256").update(
-    JSON.stringify({ paths, build, env: workflow.env, toolchain }),
+    JSON.stringify({ inputs, build, env: workflow.env, toolchain }),
   );
   for (const entry of tracked.split("\0")) {
     const owner = nativePlatform(entry.slice(entry.indexOf("\t") + 1));

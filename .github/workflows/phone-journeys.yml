@@ -7,8 +7,8 @@ on:
         description: Exact commit to test
         required: true
         type: string
-      warm-cache:
-        description: Prepare shared caches without running journeys
+      use-cache:
+        description: Reuse verified app builds for on-demand tests
         type: boolean
         default: false
       ios:
@@ -42,9 +42,6 @@ permissions:
 jobs:
   ios-build:
     if: inputs.ios
-    concurrency:
-      group: phone-ios-build-${{ github.event_name == 'push' && 'main' || github.run_id }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -63,10 +60,9 @@ jobs:
           cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: pnpm install --frozen-lockfile
-      # Release validation (workflow_dispatch) always builds from the requested commit.
       - name: Identify the simulator build
         id: signature
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: inputs.use-cache && inputs.sha == github.sha
         run: node scripts/phone-build-cache.mjs ios >> "$GITHUB_OUTPUT"
       - &restore
         name: Restore the phone app
@@ -101,7 +97,10 @@ jobs:
         name: Cache the phone app
         if: >-
           steps.app.outputs.built == 'true' && steps.signature.outputs.key &&
-          (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+          github.actor != 'dependabot[bot]' &&
+          ((github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/heads/dependabot/')) ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
@@ -109,7 +108,6 @@ jobs:
           key: ${{ steps.signature.outputs.key }}
       - id: upload
         name: Upload the simulator app
-        if: ${{ !inputs.warm-cache }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-ios-simulator-app-${{ github.run_id }}-${{ github.run_attempt }}
@@ -119,7 +117,7 @@ jobs:
 
   ios:
     needs: ios-build
-    if: inputs.ios && !inputs.warm-cache
+    if: inputs.ios
     strategy:
       fail-fast: false
       matrix:
@@ -219,9 +217,6 @@ jobs:
 
   android-build:
     if: inputs.android
-    concurrency:
-      group: phone-android-build-${{ github.event_name == 'push' && 'main' || github.run_id }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -251,7 +246,7 @@ jobs:
           fi
       - name: Identify the emulator build
         id: signature
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: inputs.use-cache && inputs.sha == github.sha
         run: node scripts/phone-build-cache.mjs android >> "$GITHUB_OUTPUT"
       - *restore
       - name: Verify or build the emulator APK
@@ -277,7 +272,6 @@ jobs:
       - *save
       - id: upload
         name: Upload the emulator APK
-        if: ${{ !inputs.warm-cache }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-android-emulator-apk-${{ github.run_id }}-${{ github.run_attempt }}
@@ -287,7 +281,7 @@ jobs:
 
   android:
     needs: android-build
-    if: inputs.android && !inputs.warm-cache
+    if: inputs.android
     strategy:
       fail-fast: false
       matrix:
@@ -336,7 +330,7 @@ jobs:
 
   result:
     needs: [ios, android]
-    if: ${{ !cancelled() && !inputs.warm-cache }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -351,5 +345,9 @@ jobs:
           ANDROID: ${{ inputs.android }}
         run: |
           check() { [[ "$1" == true && "$2" == success ]] || [[ "$1" == false && "$2" == skipped ]]; }
+          if [[ "$IOS" != true && "$ANDROID" != true ]]; then
+            echo "::error::Select at least one phone platform."
+            exit 1
+          fi
           check "$IOS" "$IOS_RESULT"
           check "$ANDROID" "$ANDROID_RESULT"

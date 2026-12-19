@@ -33,6 +33,17 @@ Beta builds deliberately skip the release PR and maintainer qualification: they 
 that accept that risk. Stable installations never see prereleases because the feed's `latest-mac.yml` names only the newest Release. The feed's `beta-mac.yml` names the newer of the latest beta build and Release. The updater never installs an older version: an installation that leaves the beta channel keeps its
 beta until a newer Release is published.
 
+## Run phone tests on demand
+
+Opening or updating a pull request does not start mobile E2E. **Controlled UI journeys** checks the selected Chromium suite. Mobile unit tests and static checks still run through the quality gate.
+
+- In **Actions → Phone E2E → Run workflow**, select the PR branch and choose `both`, `ios` or `android`. This tests the branch commit at dispatch time.
+- To test the PR merged with its base, including a PR from a fork, apply the `run-phone-e2e` label. This starts both platforms once on the current merge commit. Remove and reapply the label to test a later revision. A push alone does not repeat the run.
+
+The [on-demand workflow](../.github/workflows/phone-e2e.yml) has read-only repository access. A failure is visible in its own run and does not change the required Chromium check. Manual checks cannot qualify a release candidate.
+
+On-demand runs reuse an app only after an exact cache hit and platform verification. Running on `main` can populate a cache shared with branches. Label-triggered runs write only in the PR's cache scope, and fork and Dependabot PRs skip the app cache save step. Pushing to `main` alone does not build the phone apps.
+
 ## Mobile release candidates
 
 The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release** workflow (`.github/workflows/mobile-release.yml`) runs only on a manual dispatch from `main`; desktop Releases and nightly Beta builds never start it. Its inputs are:

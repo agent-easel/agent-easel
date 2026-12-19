@@ -164,7 +164,7 @@ await test("the iOS build stays on xcode-27 without booting a simulator and the 
   assert.doesNotMatch(buildCommands, /\bsimctl\b/);
   assert.match(buildCommands, /COPYFILE_DISABLE=1 tar -czf/);
   assert.equal(uploadStep?.id, "upload");
-  assert.equal(uploadStep.if, "${{ !inputs.warm-cache }}");
+  assert.equal(uploadStep.if, undefined);
   assert.equal(buildJob.outputs?.["artifact-id"], "${{ steps.upload.outputs.artifact-id }}");
 
   assert.equal(runJob.needs, "ios-build");

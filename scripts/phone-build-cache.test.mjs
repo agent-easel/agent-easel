@@ -9,8 +9,6 @@ import { phoneCacheKey } from "./phone-build-cache.mjs";
 
 const workflowPath = ".github/workflows/phone-journeys.yml";
 const workflow = readFileSync(new URL(`../${workflowPath}`, import.meta.url), "utf8");
-const warmPath = ".github/workflows/warm-phone-builds.yml";
-const warmWorkflow = readFileSync(new URL(`../${warmPath}`, import.meta.url), "utf8");
 const phone = parse(workflow);
 const steps = phone.jobs["ios-build"].steps;
 const androidSteps = phone.jobs["android-build"].steps;
@@ -31,7 +29,6 @@ function checkout(t, platform = "ios") {
   const git = (...args) => execFileSync("git", args, { cwd: dir });
   git("init", "--quiet");
   write(workflowPath, workflow);
-  write(warmPath, warmWorkflow);
   const key = (toolchain = { xcode: "27" }) => {
     git("add", "-A");
     return phoneCacheKey(dir, platform, toolchain);
@@ -127,11 +124,8 @@ for (const platform of ["ios", "android"]) {
     const save = steps.find((step) => step.uses?.startsWith("actions/cache/save@"));
 
     // Assert
-    assert.deepEqual(parse(warmWorkflow).on.push.branches, ["main"]);
-    assert.equal(
-      signature.if,
-      "github.event_name == 'pull_request' || github.event_name == 'push'",
-    );
+    assert.equal(phone.on.workflow_call.inputs["use-cache"].default, false);
+    assert.equal(signature.if, "inputs.use-cache && inputs.sha == github.sha");
     assert.equal(restore.if, "steps.signature.outputs.key");
     assert.deepEqual(restore.with, {
       key: "${{ steps.signature.outputs.key }}",
@@ -142,6 +136,9 @@ for (const platform of ["ios", "android"]) {
       save.if,
       /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/,
     );
+    assert.match(save.if, /github\.event\.pull_request\.user\.login != 'dependabot\[bot\]'/);
+    assert.ok(save.if.includes("github.actor != 'dependabot[bot]'"));
+    assert.ok(save.if.includes("!startsWith(github.ref, 'refs/heads/dependabot/')"));
     assert.match(save.if, /steps\.app\.outputs\.built == 'true' && steps\.signature\.outputs\.key/);
     assert.match(
       steps.find((step) => step.id === "app").env.EXACT_HIT,

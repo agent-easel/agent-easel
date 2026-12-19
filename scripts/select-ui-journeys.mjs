@@ -27,21 +27,6 @@ function isProse(path) {
 
 const phoneJourneyFile = /^tests\/mobile-[^/]*\.e2e\.ts$/;
 
-export function nativePlatform(path) {
-  const native = /^apps\/mobile\/(?:Modules\/[^/]+\/)?(ios|android)\//.exec(path);
-  if (native) return native[1];
-  if (/^apps\/mobile\/Modules\/[^/]+\/Package\.swift$/.test(path)) return "ios";
-  if (
-    /^apps\/mobile\/scripts\/(build-ios-simulator\.sh|ci-simulator\.xcconfig|verify-ios-archive\.sh)$/.test(
-      path,
-    )
-  )
-    return "ios";
-  if (path === "apps/mobile/scripts/verify-android-apk.sh") return "android";
-  if (path === "scripts/phone-ios-runner.sh" || path === "scripts/phone-ios-stage.sh") return "ios";
-  return undefined;
-}
-
 function isPhoneOwned(path) {
   return (
     path.startsWith("apps/mobile/") ||
@@ -54,51 +39,13 @@ function isPhoneOwned(path) {
     path === "scripts/phone-journeys.mjs" ||
     path === "scripts/phone-ios-runner.sh" ||
     path === "scripts/phone-ios-stage.sh" ||
-    path === ".github/workflows/warm-phone-builds.yml" ||
+    path === ".github/workflows/phone-e2e.yml" ||
     path === ".github/workflows/phone-journeys.yml"
   );
 }
 
-const phoneSharedInputs = new Set([
-  "e2e.config.ts",
-  "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "tsconfig.base.json",
-  "tsconfig.json",
-  ".node-version",
-  ".npmrc",
-  "scripts/select-ui-journeys.mjs",
-  ".github/workflows/ui-journeys.yml",
-]);
-
-const phoneSharedTrees = [
-  "packages/contracts/",
-  "packages/domain-validation/",
-  "tests/support/fixture/",
-];
-
 export function shouldRunUiJourneys(paths) {
   return paths.length === 0 || !paths.every((path) => isProse(path) || isPhoneOwned(path));
-}
-
-export function phonePlatforms(paths) {
-  const selected = new Set();
-  for (const path of paths) {
-    if (
-      !isPhoneOwned(path) &&
-      !phoneSharedInputs.has(path) &&
-      !phoneSharedTrees.some((tree) => path.startsWith(tree))
-    )
-      continue;
-    const platform = nativePlatform(path);
-    if (!platform) return { ios: true, android: true };
-    selected.add(platform);
-  }
-  return {
-    ios: paths.length === 0 || selected.has("ios"),
-    android: paths.length === 0 || selected.has("android"),
-  };
 }
 
 // Map feature-owned code only. Shared components, infrastructure and unknown paths
@@ -224,20 +171,12 @@ function runDesktopJourneys(specs) {
 }
 
 function selectForCi([base, head, ...extra]) {
-  const push = extra.length === 1 && extra[0] === "--push";
-  if (
-    (!push && extra.length) ||
-    !/^[a-f0-9]{40}$/.test(base ?? "") ||
-    !/^[a-f0-9]{40}$/.test(head ?? "")
-  ) {
+  if (extra.length || !/^[a-f0-9]{40}$/.test(base ?? "") || !/^[a-f0-9]{40}$/.test(head ?? "")) {
     throw new Error("Usage: node scripts/select-ui-journeys.mjs <base-sha> <head-sha>");
   }
   // base...head diffs from the merge base. Disabling renames includes both sides.
-  const range = push ? `${base}..${head}` : `${base}...${head}`;
-  const paths =
-    push && /^0+$/.test(base) ? [] : gitPaths("diff", "--no-renames", "--name-only", "-z", range);
-  const { ios, android } = phonePlatforms(paths);
-  const output = `run=${shouldRunUiJourneys(paths)}\nphone=${ios || android}\nios=${ios}\nandroid=${android}\n`;
+  const paths = gitPaths("diff", "--no-renames", "--name-only", "-z", `${base}...${head}`);
+  const output = `run=${shouldRunUiJourneys(paths)}\n`;
   process.stdout.write(output);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
 }
