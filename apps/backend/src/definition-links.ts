@@ -1,7 +1,5 @@
 import {
   definitionLink,
-  flowBlockLink,
-  parseDefinitionLink,
   SUBFLOW_EXPANDED_BLOCKS_LIMIT,
   type FlowDraft,
   type FactoryOperations,
@@ -11,6 +9,7 @@ import {
 } from "@agent-easel/contracts";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { textResult, toolArguments } from "./authoring-tools.ts";
+import { inspectFlowBlocks } from "./flow-block-inspection.ts";
 
 export type DefinitionLinkOperations = Pick<
   FactoryOperations,
@@ -49,6 +48,24 @@ export function definitionLinkTool(tool: Tool): Tool {
 type Definition = { id: string; name: string; projectId: string | null };
 type Kind = "flow" | "agent";
 
+function inspectionRequest(input: unknown) {
+  const { placementPath: requestedPath, blockId } = toolArguments(input);
+  if (requestedPath === undefined && blockId === undefined) return null;
+  if (
+    blockId !== undefined &&
+    (typeof blockId !== "string" || blockId.trim().length === 0 || blockId.length > 2048)
+  )
+    return null;
+  const path = requestedPath === undefined ? [] : requestedPath;
+  if (
+    !Array.isArray(path) ||
+    path.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
+    !path.every((part) => typeof part === "string" && part.length > 0)
+  )
+    return null;
+  return { path: path as string[], blockId };
+}
+
 async function linkContext(factory: DefinitionLinkOperations, serverId: string) {
   const projects = await factory.listProjects().catch(() => undefined);
   const titles = new Map(
@@ -70,15 +87,9 @@ async function linkContext(factory: DefinitionLinkOperations, serverId: string) 
       return read.ok ? { link: link(kind, read.value) } : {};
     },
     async inspect(root: FlowDraft, input: unknown) {
-      const { placementPath } = toolArguments(input);
-      if (placementPath === undefined) return {};
-      if (
-        !Array.isArray(placementPath) ||
-        placementPath.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
-        !placementPath.every((part) => typeof part === "string" && part.length > 0)
-      )
-        return {};
-      const path = placementPath as string[];
+      const request = inspectionRequest(input);
+      if (!request) return {};
+      const { path, blockId } = request;
       let flow = root;
       const names: string[] = [];
       const placementFlowIds: string[] = [];
@@ -96,29 +107,16 @@ async function linkContext(factory: DefinitionLinkOperations, serverId: string) 
         placementFlowIds.push(flow.id);
       }
       return {
-        blockInspection: {
-          flowId: flow.id,
-          placementPath: path,
-          blocks: flow.graph.blocks.map((block) => {
-            const link = flowBlockLink(
-              {
-                kind: "flow-block",
-                id: root.id,
-                serverId,
-                projectId: root.projectId,
-                blockId: block.id,
-                blockFlowId: flow.id,
-                blockName: block.name || block.id,
-                placementPath: path,
-                placementFlowIds,
-              },
-              root.name,
-              names,
-              root.projectId === null ? undefined : titles.get(root.projectId),
-            );
-            return { ...block, ...(parseDefinitionLink(link.url) && { link }) };
-          }),
-        },
+        blockInspection: inspectFlowBlocks({
+          root,
+          flow,
+          serverId,
+          path,
+          placementFlowIds,
+          names,
+          blockId,
+          projectTitle: root.projectId === null ? undefined : titles.get(root.projectId),
+        }),
       };
     },
   };

@@ -4,6 +4,11 @@ import { parseDefinitionLink } from "@agent-easel/contracts";
 
 async function deepSavedPlacement(
   client: Awaited<ReturnType<typeof authoringMcpClient>>["client"],
+  {
+    blocks = 1,
+    character = "p",
+    depth = 33,
+  }: { blocks?: number; character?: string; depth?: number } = {},
 ) {
   let flow = toolReply(
     await client.callTool({
@@ -12,16 +17,22 @@ async function deepSavedPlacement(
         name: "Deep leaf",
         graph: {
           flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
-          blocks: [{ id: "review", name: "Review", kind: "human", position: { x: 400, y: 0 } }],
+          blocks: Array.from({ length: blocks }, (_, index) => ({
+            id: index === 0 ? "review" : `review-${index}`,
+            name: index === 0 ? "Review" : `Review ${index}`,
+            kind: "human",
+            position: { x: 400, y: index * 200 },
+          })),
           connections: [],
         },
       },
     }),
   );
+  const leaf = flow;
   const placementPath: string[] = [];
   const placementFlowIds: string[] = [];
-  for (let index = 32; index >= 0; index--) {
-    const blockId = String(index).padEnd(200, "p");
+  for (let index = depth - 1; index >= 0; index--) {
+    const blockId = String(index).padEnd(200, character);
     placementPath.unshift(blockId);
     placementFlowIds.unshift(flow.id);
     flow = toolReply(
@@ -46,8 +57,267 @@ async function deepSavedPlacement(
       }),
     );
   }
-  return { flow, placementPath, placementFlowIds };
+  return { flow, leaf, placementPath, placementFlowIds };
 }
+
+it("deep multi-Block inspection retains root metadata, bounds bulk links and retrieves an omitted exact target", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
+  const { flow, leaf, placementPath, placementFlowIds } = await deepSavedPlacement(client, {
+    blocks: 10,
+    character: "界",
+  });
+  // Act
+  const bulk = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: flow.id, placementPath },
+    }),
+  );
+  // Assert
+  expect(bulk.link.target.id).toBe(flow.id);
+  expect(bulk.graph).toEqual(flow.graph);
+  expect(bulk.blockInspection.blocks).toHaveLength(10);
+  expect(bulk.blockInspection.linkCoverage).toMatchObject({
+    budgetBytes: 512 * 1024,
+    total: 10,
+    truncated: true,
+    selectedBlockId: null,
+  });
+  const linked = bulk.blockInspection.blocks.filter((block: { link?: unknown }) => block.link);
+  expect(linked.length).toBeGreaterThan(0);
+  expect(linked.length).toBeLessThan(10);
+  expect(
+    Buffer.byteLength(JSON.stringify(linked.map((block: { link: unknown }) => block.link))),
+  ).toBeLessThanOrEqual(512 * 1024);
+  expect(bulk.blockInspection.linkCoverage.returned).toBe(linked.length);
+  const omitted = bulk.blockInspection.blocks.at(-1);
+  expect(omitted.link).toBeUndefined();
+  const selected = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: flow.id, placementPath, blockId: omitted.id },
+    }),
+  );
+  expect(selected.link).toEqual(bulk.link);
+  expect(selected.blockInspection.blocks).toHaveLength(1);
+  expect(selected.blockInspection.linkCoverage).toMatchObject({
+    total: 1,
+    returned: 1,
+    truncated: false,
+    selectedBlockId: omitted.id,
+  });
+  const link = selected.blockInspection.blocks[0].link;
+  expect(link.target).toMatchObject({
+    id: flow.id,
+    blockId: omitted.id,
+    placementPath,
+    placementFlowIds,
+  });
+  expect(parseDefinitionLink(link.url)).toEqual(link.target);
+  const below = toolReply(
+    await client.callTool({
+      name: "factory_save_flow",
+      arguments: {
+        flowId: leaf.id,
+        expectedRevision: leaf.revision,
+        expectedProjectId: null,
+        name: leaf.name,
+        graph: { ...leaf.graph, blocks: leaf.graph.blocks.slice(0, linked.length) },
+      },
+    }),
+  );
+  const belowRead = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: flow.id, placementPath },
+    }),
+  );
+  expect(belowRead.blockInspection.linkCoverage).toMatchObject({
+    total: linked.length,
+    returned: linked.length,
+    omitted: 0,
+    truncated: false,
+  });
+  await client.callTool({
+    name: "factory_save_flow",
+    arguments: {
+      flowId: leaf.id,
+      expectedRevision: below.revision,
+      expectedProjectId: null,
+      name: leaf.name,
+      graph: { ...leaf.graph, blocks: leaf.graph.blocks.slice(0, linked.length + 1) },
+    },
+  });
+  const aboveRead = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: flow.id, placementPath },
+    }),
+  );
+  expect(aboveRead.blockInspection.linkCoverage).toMatchObject({
+    total: linked.length + 1,
+    returned: linked.length,
+    omitted: 1,
+    truncated: true,
+  });
+});
+
+it("selected deep Block inspection retains an individual link larger than the aggregate bulk allowance", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
+  const { flow, placementPath, placementFlowIds } = await deepSavedPlacement(client, {
+    depth: 220,
+    character: "界",
+  });
+  // Act
+  const bulk = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: flow.id, placementPath },
+    }),
+  );
+  const selected = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: flow.id, placementPath, blockId: "review" },
+    }),
+  );
+  // Assert
+  expect(bulk.link).toBeDefined();
+  expect(bulk.blockInspection.blocks).toHaveLength(1);
+  expect(bulk.blockInspection.blocks[0].link).toBeUndefined();
+  expect(bulk.blockInspection.linkCoverage).toMatchObject({
+    total: 1,
+    returned: 0,
+    truncated: true,
+  });
+  expect(selected.blockInspection.linkCoverage).toMatchObject({
+    budgetBytes: null,
+    total: 1,
+    returned: 1,
+    omitted: 0,
+    truncated: false,
+  });
+  expect(selected.blockInspection.linkCoverage.bytes).toBeGreaterThan(512 * 1024);
+  const link = selected.blockInspection.blocks[0].link;
+  expect(link.target).toMatchObject({
+    id: flow.id,
+    blockId: "review",
+    placementPath,
+    placementFlowIds,
+  });
+  expect(parseDefinitionLink(link.url)).toEqual(link.target);
+});
+
+it("ordinary maximum-size Global root inspection, compact reads and exact selection preserve existing enrichment", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
+  const ids = [
+    "new",
+    "flow-input",
+    "line\u0000block",
+    ...Array.from({ length: 497 }, (_, index) => `block-${index}`),
+  ];
+  const created = toolReply(
+    await client.callTool({
+      name: "factory_create_flow",
+      arguments: {
+        name: "Maximum root",
+        graph: {
+          flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+          blocks: ids.map((id, index) => ({
+            id,
+            name: `Step ${index}`,
+            kind: "human",
+            position: { x: 400, y: index * 20 },
+          })),
+          connections: [],
+        },
+      },
+    }),
+  );
+  // Act
+  const root = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: created.id, placementPath: [] },
+    }),
+  );
+  const selected = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: created.id, blockId: "new" },
+    }),
+  );
+  const missing = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: created.id, blockId: "Step 0" },
+    }),
+  );
+  const control = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: created.id, blockId: "line\u0000block" },
+    }),
+  );
+  const reserved = toolReply(
+    await client.callTool({
+      name: "factory_get_flow",
+      arguments: { flowId: created.id, blockId: "flow-input" },
+    }),
+  );
+  const normal = toolReply(
+    await client.callTool({ name: "factory_get_flow", arguments: { flowId: created.id } }),
+  );
+  const compact = toolReply(
+    await client.callTool({ name: "factory_list_flows", arguments: { compact: true } }),
+  );
+  const discovery = await client.listTools();
+  // Assert
+  expect(root.graph).toEqual(created.graph);
+  expect(root.link).toEqual(created.link);
+  expect(root.blockInspection.blocks).toHaveLength(500);
+  expect(root.blockInspection.linkCoverage).toMatchObject({
+    total: 500,
+    returned: 500,
+    omitted: 0,
+    truncated: false,
+  });
+  expect(selected.graph).toEqual(created.graph);
+  expect(selected.blockInspection.blocks).toHaveLength(1);
+  expect(selected.blockInspection.blocks[0].link.target).toMatchObject({
+    blockId: "new",
+    placementPath: [],
+    placementFlowIds: [],
+    projectId: null,
+  });
+  expect(missing.link).toEqual(created.link);
+  expect(parseDefinitionLink(control.blockInspection.blocks[0].link.url)).toMatchObject({
+    blockId: "line\u0000block",
+  });
+  expect(parseDefinitionLink(reserved.blockInspection.blocks[0].link.url)).toMatchObject({
+    blockId: "flow-input",
+  });
+  expect(missing.blockInspection.blocks).toEqual([]);
+  expect(missing.blockInspection.linkCoverage).toMatchObject({
+    total: 0,
+    returned: 0,
+    selectedBlockId: "Step 0",
+  });
+  expect(normal.graph).toEqual(created.graph);
+  expect(normal.blockInspection).toBeUndefined();
+  expect(compact.find((flow: { id: string }) => flow.id === created.id).link).toEqual(created.link);
+  const tool = discovery.tools.find((tool) => tool.name === "factory_get_flow")!;
+  expect(tool.description).toContain("linkCoverage");
+  expect(tool.description).toContain("blockId without placementPath selects a root Block");
+  expect(tool.inputSchema.properties!.blockId).toMatchObject({
+    type: "string",
+    minLength: 1,
+    maxLength: 2048,
+  });
+});
 
 it("MCP emits a complete link through 33 saved placements with 200-character Block IDs", async (c) => {
   // Arrange
