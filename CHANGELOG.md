@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.2.0](https://github.com/agent-easel/agent-easel/compare/v1.1.0...v1.2.0) (2026-12-19)
+
+
+### Features
+
+* add the native AgentEasel phone app with QR pairing ([#824](https://github.com/agent-easel/agent-easel/issues/824)) ([d372ae1](https://github.com/agent-easel/agent-easel/commit/d372ae10063bf1053293e75cfd11a54addde6dd7))
+* **backend:** group Worker threads by Run when T3 Code Thread groups is enabled ([#869](https://github.com/agent-easel/agent-easel/issues/869)) ([2989df5](https://github.com/agent-easel/agent-easel/commit/2989df517db1038e526bda2ca3a1762a8ac9b14f)), closes [#864](https://github.com/agent-easel/agent-easel/issues/864) [#866](https://github.com/agent-easel/agent-easel/issues/866) [#867](https://github.com/agent-easel/agent-easel/issues/867) [#868](https://github.com/agent-easel/agent-easel/issues/868)
+
+
+### Bug Fixes
+
+* **backend:** eliminate wait timer schedule/close/completion races ([1b84bb2](https://github.com/agent-easel/agent-easel/commit/1b84bb2d3865c920661fd9e38142bb8fa06b637b))
+* **backend:** prevent phone pairing restore() from resurrecting superseded codes ([abc6b67](https://github.com/agent-easel/agent-easel/commit/abc6b67961e137b1c3a4eec986b75dc370ed18a0))
+* **ci:** switch PR labels workflow from pull_request_target to pull_request ([5146954](https://github.com/agent-easel/agent-easel/commit/514695407f46d4d12bb7851b9467d0e8b00723a5))
+* **runner:** attribute follow-up turns during a sent Continuation to the Continuation ([e9ba671](https://github.com/agent-easel/agent-easel/commit/e9ba6711661d002ecb02e55da15f8ee280dd7f1a)), closes [#880](https://github.com/agent-easel/agent-easel/issues/880)
+* **runner:** resume existing Runs after T3 Code reauthorization ([#830](https://github.com/agent-easel/agent-easel/issues/830)) ([54dec11](https://github.com/agent-easel/agent-easel/commit/54dec11b3eefaa228ff35915c67b122c74c3fc99))
+* **triggers:** eliminate concurrent follow() and wake() races in trigger-schedule ([109dfcd](https://github.com/agent-easel/agent-easel/commit/109dfcd5441ef205d1e4d76532e657b33b0fd124))
+
 ## [1.1.0](https://github.com/agent-easel/agent-easel/compare/v1.0.1...v1.1.0) (2026-12-14)
 
 
