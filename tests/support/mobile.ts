@@ -1,4 +1,4 @@
-import type { App, Screen } from "e2e";
+import type { App, Locator, Screen } from "e2e";
 import { expect } from "e2e";
 import { test as device, type Device } from "@e2e-dev/mobile";
 
@@ -94,12 +94,22 @@ export const openRunRow = async (
 export const detailSegment = (platform: string, screen: Screen, name: string) =>
   screen.getByRole(platform === "ios" ? "tab" : "radio", { name });
 
-export const backFromDetail = async (screen: Screen) => {
-  const control = screen
+export const openPhoneSubflow = async (platform: string, screen: Screen, title: string) => {
+  const row = screen.getByText(title, { exact: true }).first();
+  if (platform !== "ios") return row.tap();
+  const runNavigationBar = screen.getByTestId("Run");
+  await tapIosControl(row, runNavigationBar, screen.getByText("SUBFLOW"));
+};
+
+export const phoneBackButton = (screen: Screen, destination: "Run" | "Runs") =>
+  screen
     .getByTestId("BackButton")
     .or(screen.getByRole("button", { name: "Back" }))
+    .or(screen.getByRole("navigation").getByRole("button", { name: destination, exact: true }))
     .first();
-  await control.tap();
+
+export const backFromDetail = async (screen: Screen) => {
+  await phoneBackButton(screen, "Run").tap();
   await expect(detailProgressSegment(screen)).toBeVisible({ timeout: 30_000 });
 };
 
@@ -136,14 +146,46 @@ export const openNewRunSheet = async (platform: string, screen: Screen) => {
   await expect(screen.getByText("FLOW")).toBeVisible({ timeout: 15_000 });
 };
 
+export const isLocatorTimeout = (error: unknown) =>
+  error instanceof Error && "code" in error && error.code === "LOCATOR_NOT_FOUND";
+
+async function tapIosControl(control: Locator, source: Locator, destination: Locator) {
+  await control.tap();
+  try {
+    await destination.waitFor({ timeout: 10_000 });
+  } catch (error) {
+    if (!isLocatorTimeout(error)) throw error;
+    if ((await source.isVisible()) && (await control.isVisible())) await control.tap();
+    await destination.waitFor({ timeout: 30_000 });
+  }
+}
+
+export const openPhoneSettings = async (platform: string, screen: Screen) => {
+  const settings = screen.getByRole("button", { name: "Settings" });
+  if (platform !== "ios") return settings.tap();
+  await tapIosControl(
+    settings,
+    screen.getByTestId("Inbox"),
+    screen.getByText("Address", { exact: true }).first(),
+  );
+};
+
+export const selectIosPhoto = (screen: Screen) =>
+  tapIosControl(
+    screen.getByRole("image", { name: /^Photo, / }).first(),
+    screen.getByTestId("Photos"),
+    screen.getByText("New Run", { exact: true }).first(),
+  );
+
 export const addPhotoToNewRunSheet = async (platform: string, screen: Screen) => {
   await (await revealPhoneText(screen, /^Add image/)).tap();
-  const photo =
-    platform === "ios"
-      ? screen.getByRole("image", { name: /^Photo, / }).first()
-      : screen.getByText(/Photo taken on/).first();
-  await photo.tap();
-  if (platform === "android") {
+  if (platform === "ios") {
+    await selectIosPhoto(screen);
+  } else {
+    await screen
+      .getByText(/Photo taken on/)
+      .first()
+      .tap();
     const done = screen.getByRole("button", { name: "Done" }).or(screen.getByText("Done")).first();
     await done
       .or(screen.getByText("New Run", { exact: true }))

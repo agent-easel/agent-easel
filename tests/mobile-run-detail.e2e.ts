@@ -2,6 +2,7 @@ import { expect } from "e2e";
 import {
   backFromDetail,
   detailSegment,
+  openPhoneSubflow,
   openRunRow,
   phoneOnly,
   revealPhoneText,
@@ -33,7 +34,7 @@ test(
     await expect(screen.getByText("1 of 2 arrived")).toBeVisible();
 
     await app.screenshot("run-detail-progress");
-    await screen.getByText("Security panel").first().tap();
+    await openPhoneSubflow(platform, screen, "Security panel");
     await expect(screen.getByText("SUBFLOW")).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByText("Security reviewer")).toBeVisible();
     await expect(screen.getByText(/^Visit 1/)).toBeVisible();
