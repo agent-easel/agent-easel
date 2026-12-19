@@ -10,6 +10,7 @@ import { KeyboardCommandsProvider } from "../keyboard-commands.tsx";
 import { DesktopTitlebar } from "./desktop-titlebar.tsx";
 import { PanelResizeHandle, type PanelBounds } from "./panel-resize.tsx";
 import { useDesktopRoutes } from "../desktop-routes.ts";
+import { LinkWarningContext } from "./link-warning.tsx";
 
 const sidebarBounds: PanelBounds = {
   variable: "--factory-sidebar-width",
@@ -23,29 +24,31 @@ function AppShell() {
   const studio = useStudio();
   const settings = useSettings();
   const backgroundInert = !!studio || !!settings;
-  useDesktopRoutes();
+  const linkWarning = useDesktopRoutes();
   return (
-    <div className="flex h-dvh">
-      <aside className="@container/sidebar relative flex w-[var(--factory-sidebar-width,17.5rem)] max-w-[50vw] shrink-0 flex-col min-h-0 border-r bg-sidebar min-[1280px]:w-[var(--factory-sidebar-width,18.75rem)] max-sm:w-[var(--factory-sidebar-width,14rem)]">
-        <DesktopTitlebar />
-        <RunSidebar path={path} />
-        <SidebarFooter />
-        <PanelResizeHandle label="Resize sidebar" side="right" bounds={sidebarBounds} />
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div
-          data-app-main
-          tabIndex={-1}
-          inert={backgroundInert}
-          className="min-h-0 flex-1 overflow-auto outline-none"
-        >
-          <Outlet />
+    <LinkWarningContext.Provider value={linkWarning}>
+      <div className="flex h-dvh">
+        <aside className="@container/sidebar relative flex w-[var(--factory-sidebar-width,17.5rem)] max-w-[50vw] shrink-0 flex-col min-h-0 border-r bg-sidebar min-[1280px]:w-[var(--factory-sidebar-width,18.75rem)] max-sm:w-[var(--factory-sidebar-width,14rem)]">
+          <DesktopTitlebar />
+          <RunSidebar path={path} />
+          <SidebarFooter />
+          <PanelResizeHandle label="Resize sidebar" side="right" bounds={sidebarBounds} />
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div
+            data-app-main
+            tabIndex={-1}
+            inert={backgroundInert}
+            className="min-h-0 flex-1 overflow-auto outline-none"
+          >
+            <Outlet />
+          </div>
         </div>
+        {studio && <StudioModal selection={studio} />}
+        {settings && <SettingsModal />}
+        <RunActionsHost />
       </div>
-      {studio && <StudioModal selection={studio} />}
-      {settings && <SettingsModal />}
-      <RunActionsHost />
-    </div>
+    </LinkWarningContext.Provider>
   );
 }
 

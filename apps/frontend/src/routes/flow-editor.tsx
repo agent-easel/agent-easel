@@ -52,12 +52,15 @@ import { comparedFlowLines } from "../flow-revision-content.ts";
 import { RevisionComparison } from "../components/revision-comparison.tsx";
 import { BLOCK_KINDS } from "../block-kind.ts";
 import { fixedShortcuts, matchesShortcut } from "../keyboard-shortcuts.ts";
-import { useStudioNavigation } from "../settings-navigation.ts";
+import { useStudioNavigation, type FlowBlockFocus } from "../settings-navigation.ts";
+import { FlowBlockWarning } from "../components/flow-block-warning.tsx";
+import { useFlowBlockFocus, type NestedFlowBlock } from "../use-flow-block-focus.ts";
+import { StudioLink } from "../components/app-link.tsx";
 import { BlockConfiguration, type BlockAgents } from "../components/block-inspector.tsx";
 import type { BlockFlows } from "../components/subflow-inspector.tsx";
 import { PanelHeading, TargetSelect } from "../components/block-exit-configuration.tsx";
 import { BlockLibrary, NewAgentLink } from "../components/block-library.tsx";
-import { FlowCanvas, FLOW_INPUT, type DropAt } from "../components/flow-canvas.tsx";
+import { FlowCanvas, type DropAt } from "../components/flow-canvas.tsx";
 import { FinishSettings } from "../components/finish-settings.tsx";
 import {
   IssueLink,
@@ -85,7 +88,8 @@ import {
   addFinish,
   addWire,
   FINISH_SELECTION,
-  type CanvasBlockSelection,
+  FLOW_INPUT,
+  type FlowCanvasSelection as CanvasBlockSelection,
   hasWire,
   newBlock,
   removeBlock,
@@ -311,6 +315,12 @@ function useStructuralUndo(
   };
 }
 
+function hasCanvasBlock(graph: FlowGraph, selected: CanvasBlockSelection) {
+  if (selected === FLOW_INPUT) return true;
+  if (selected === FINISH_SELECTION) return graph.finish !== undefined;
+  return graph.blocks.some((block) => block.id === selected);
+}
+
 /**
  * The canvas selection: one block or the Flow input (its panel open), or one wire, never both. A
  * selected wire or block that is no longer in the graph counts as unselected. Escape clears the
@@ -318,8 +328,17 @@ function useStructuralUndo(
  */
 function useCanvasSelection(
   canvas: RefObject<HTMLElement | null>,
-  draft: { graph: FlowGraph; busy: boolean; remove: (next: FlowGraph) => void },
+  draft: {
+    graph: FlowGraph;
+    busy: boolean;
+    remove: (next: FlowGraph) => void;
+    saved: FlowDraft | null;
+    flows: readonly FlowDraft[];
+    flowsReady: boolean;
+    dirty: boolean;
+  },
   registerEscape: (handler: () => void) => () => void,
+  focus: FlowBlockFocus | undefined,
 ) {
   const { graph } = draft;
   const [selected, setSelected] = useState<CanvasBlockSelection | null>(null);
@@ -327,23 +346,26 @@ function useCanvasSelection(
   const wire = selectedWire && hasWire(graph, selectedWire) ? selectedWire : null;
   if (selectedWire && !wire) setSelectedWire(null);
   // A newer revision adopted while clean may no longer have the selected block.
-  if (
-    selected !== null &&
-    selected !== FLOW_INPUT &&
-    (selected === FINISH_SELECTION
-      ? !graph.finish
-      : !graph.blocks.some((block) => block.id === selected))
-  )
-    setSelected(null);
+  if (selected !== null && !hasCanvasBlock(graph, selected)) setSelected(null);
   /** Selects a block or the Flow input, or with null clears every selection. */
   const select = useCallback((blockId: CanvasBlockSelection | null) => {
     setSelected(blockId);
     setSelectedWire(null);
   }, []);
-  const selectWire = useCallback((next: FlowWire | null) => {
-    setSelectedWire(next);
-    if (next) setSelected(null);
-  }, []);
+  const linked = useFlowBlockFocus({ source: draft, focus, select, registerEscape });
+  const { clearNested } = linked;
+  const selectBlock = (blockId: CanvasBlockSelection | null) => {
+    clearNested();
+    select(blockId);
+  };
+  const selectWire = useCallback(
+    (next: FlowWire | null) => {
+      clearNested();
+      setSelectedWire(next);
+      if (next) setSelected(null);
+    },
+    [clearNested],
+  );
   const hasSelection = selected !== null || wire !== null;
   useEffect(() => {
     if (!hasSelection) return;
@@ -360,10 +382,19 @@ function useCanvasSelection(
   });
   /** Removes a block with its wires and closes its settings. */
   function deleteBlock(blockId: CanvasBlockSelection) {
+    if (blockId === FLOW_INPUT) return;
     draft.remove(blockId === FINISH_SELECTION ? removeFinish(graph) : removeBlock(graph, blockId));
     select(null);
   }
-  return { selected, wire, select, selectWire, deleteWire, deleteBlock } as const;
+  return {
+    selected,
+    wire,
+    select: selectBlock,
+    selectWire,
+    deleteWire,
+    deleteBlock,
+    linked,
+  } as const;
 }
 
 const noAgents: readonly AgentDefinition[] = [];
@@ -457,6 +488,7 @@ function useLibraryAgents(
   return {
     agents,
     flows,
+    flowsReady: savedFlows !== null,
     agentError: error ? "Could not load saved Agents. Reopen this Flow to try again." : "",
     owner: studioOwner(projectId, projects),
     projects,
@@ -512,8 +544,12 @@ function useRuleFocus(
 function revealed(
   graph: FlowGraph,
   selected: CanvasBlockSelection | null,
+  missingBlock = false,
+  linkedId?: string,
 ): readonly CanvasBlockSelection[] {
+  if (missingBlock) return [FLOW_INPUT];
   if (selected === null || selected === FLOW_INPUT) return [];
+  if (selected === linkedId) return [selected];
   if (selected === FINISH_SELECTION) return [FINISH_SELECTION];
   const connection = graph.connections.find((c) => c.sourceBlockId === selected);
   const next =
@@ -557,24 +593,23 @@ export function FlowDetail({
   definitions,
   registerEscape,
   reportDraft,
-  created,
+  opening,
 }: {
   id: string;
   definitions: StudioDefinitions;
   registerEscape: (handler: () => void) => () => void;
   reportDraft: ReportDraft;
-  /** This Studio's latest create answer, which can arrive before Studio receives that Flow. */
-  created: FlowDraft | undefined;
+  opening: {
+    created: FlowDraft | undefined;
+    blockFocus: FlowBlockFocus | undefined;
+  };
 }) {
   const canvas = useRef<HTMLElement>(null);
-  const { draft, state, interactions } = useOpenedFlowDraft(id, definitions, created);
+  const { draft, state, interactions } = useOpenedFlowDraft(id, definitions, opening.created);
   const exporter = useDefinitionExport(() => api.exportFlow(id));
   const { saved, error } = state;
-  const { agents, flows, agentError, owner, projects, blockAgents, blockFlows } = useLibraryAgents(
-    definitions,
-    state.owner,
-    { id, name: state.content.name },
-  );
+  const { agents, flows, flowsReady, agentError, owner, projects, blockAgents, blockFlows } =
+    useLibraryAgents(definitions, state.owner, { id, name: state.content.name });
   const ownerDialogs = useOwnerDialogs(definitions);
   const [libraryOpen, setLibraryOpen] = useState(true);
   const { graph, name } = state.content;
@@ -587,10 +622,19 @@ export function FlowDetail({
     busy: state.busy,
     change,
   });
-  const { selected, select, wire, selectWire, deleteWire, deleteBlock } = useCanvasSelection(
+  const {
+    selected,
+    select,
+    wire,
+    selectWire,
+    deleteWire,
+    deleteBlock,
+    linked: linkedBlock,
+  } = useCanvasSelection(
     canvas,
-    { graph, busy: state.busy, remove },
+    { graph, busy: state.busy, remove, saved, flows, flowsReady, dirty: state.dirty },
     registerEscape,
+    opening.blockFocus,
   );
   const thresholds = useThresholdEntries(graph);
   useFlowDraftGuard(draft, id, reportDraft, thresholds.invalid);
@@ -624,6 +668,7 @@ export function FlowDetail({
         definitions={definitions}
       />
       <ExportNotice notice={definitionExportNotice(exporter.state)} />
+      <FlowBlockWarning name={linkedBlock.missingName} dismiss={linkedBlock.dismiss} />
       <DraftProblems
         draft={draft}
         state={state}
@@ -661,7 +706,15 @@ export function FlowDetail({
             marks={marks}
             selected={selected}
             selectedWire={wire}
-            reveal={revealed(graph, selected)}
+            reveal={revealed(
+              graph,
+              selected,
+              linkedBlock.missingName !== undefined,
+              opening.blockFocus?.blockId,
+            )}
+            revealRequest={linkedBlock.request}
+            nestedSelection={linkedBlock.nested}
+            onSelectNested={linkedBlock.selectNested}
             flowId={id}
             savedGraph={savedGraphOf(saved, id)}
             busy={state.busy}
@@ -684,7 +737,9 @@ export function FlowDetail({
             newAgent={<NewAgentOffer agents={blockAgents} flowId={id} />}
           />
         </div>
-        <EditorSettings
+        <FlowBlockSettings
+          nested={linkedBlock.nested}
+          closeNested={linkedBlock.clearNested}
           selected={selected}
           graph={graph}
           agents={blockAgents}
@@ -798,6 +853,69 @@ function useEditorReadiness(
     folderMissing,
     marks: readinessMarks(folderMissing ? null : readiness, graph),
   };
+}
+
+function FlowBlockSettings({
+  nested,
+  closeNested,
+  ...root
+}: ComponentProps<typeof EditorSettings> & {
+  nested: NestedFlowBlock | null;
+  closeNested: () => void;
+}) {
+  return nested ? (
+    <NestedBlockSettings
+      selection={nested}
+      agents={root.agents}
+      flows={root.flows}
+      onClose={closeNested}
+    />
+  ) : (
+    <EditorSettings {...root} />
+  );
+}
+
+function NestedBlockSettings({
+  selection,
+  agents,
+  flows,
+  onClose,
+}: {
+  selection: NestedFlowBlock;
+  agents: BlockAgents;
+  flows: BlockFlows;
+  onClose: () => void;
+}) {
+  const { block, flow, names } = selection;
+  return (
+    <SettingsPanel
+      label="Block settings"
+      title={BLOCK_KINDS[block.kind].name}
+      icon={BLOCK_KINDS[block.kind].Icon}
+      onClose={onClose}
+    >
+      <div className="shrink-0 border-b p-4 text-xs text-muted-foreground">
+        <p>{[...names, flow.name].join(" / ")}</p>
+        <TextLink asChild className="mt-2">
+          <StudioLink selection={{ tab: "flows", flowId: flow.id }}>Open Flow to edit</StudioLink>
+        </TextLink>
+      </div>
+      <fieldset disabled className="flex min-h-0 flex-1 flex-col">
+        <BlockConfiguration
+          key={block.id}
+          block={block}
+          graph={flow.graph}
+          agents={agents}
+          flows={{ ...flows, current: flow }}
+          issues={noIssues}
+          flowId={flow.id}
+          condition={{ focus: null, entries: noEntries, onEntry: () => {} }}
+          onEdit={() => {}}
+          onWireChange={() => {}}
+        />
+      </fieldset>
+    </SettingsPanel>
+  );
 }
 
 /** The selected Block's or the Flow input's docked settings; nothing while neither is selected. */

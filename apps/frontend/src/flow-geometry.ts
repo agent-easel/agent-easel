@@ -6,7 +6,7 @@ import {
 } from "@agent-easel/flow-layout";
 import {
   FINISH_SELECTION,
-  type CanvasBlockSelection,
+  type FlowCanvasSelection as CanvasBlockSelection,
   type CanvasBlock,
   type CanvasGraph,
 } from "./flow-graph.ts";

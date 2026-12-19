@@ -319,6 +319,7 @@ export const makeFactoryService = (
             continueWaitArrival: (id) => runner.continueWaitArrival(id),
             getSubflowInvocation: (runId, invocationId) =>
               runner.getSubflowInvocation(runId, invocationId),
+            getRunBlockLocation: (runId, blockId) => runner.getRunBlockLocation(runId, blockId),
             listSubflowInvocations: (runId, blockId, limit, cursor) =>
               runner.listSubflowInvocations(runId, blockId, limit, cursor),
             retrySubflowStop: (runId, invocationId) => runner.retrySubflowStop(runId, invocationId),

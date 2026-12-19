@@ -292,6 +292,11 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
     restoreRun: store.restoreRun,
     markRunWokeSeen: store.markRunWokeSeen,
     getRun,
+    getRunBlockLocation: (runId: string, blockId: string) =>
+      Effect.map(store.readBlock(runId, blockId), (block) => ({
+        ok: true as const,
+        value: block ? { blockId: block.block_id, invocationId: block.invocation_id } : null,
+      })),
     getSubflowInvocation: store.getSubflowInvocation,
     listSubflowInvocations: (runId: string, blockId: string, limit: string, cursor: string) =>
       store.listSubflowInvocations(runId, blockId, queryPageLimit(limit), cursor || undefined),

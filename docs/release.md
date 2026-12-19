@@ -33,6 +33,38 @@ Beta builds deliberately skip the release PR and maintainer qualification: they 
 that accept that risk. Stable installations never see prereleases because the feed's `latest-mac.yml` names only the newest Release. The feed's `beta-mac.yml` names the newer of the latest beta build and Release. The updater never installs an older version: an installation that leaves the beta channel keeps its
 beta until a newer Release is published.
 
+## Desktop Universal Links
+
+The desktop handles only the navigation route `https://agenteasel.app/open`, with definition/server/owner identity carried in its fragment. The main app's signed entitlement is `applinks:agenteasel.app`. Helpers and unsigned developer packages keep JIT-only entitlements; they do not claim domain association.
+
+### Signing prerequisite
+
+Associated Domains is a restricted entitlement: [Apple TN3125](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles#Entitlements-on-macOS) requires provisioning-profile authorization for restricted macOS entitlements and specifies `Contents/embedded.provisionprofile`. Apple's [macOS capabilities table](https://developer.apple.com/help/account/reference/supported-capabilities-macos/) supports Associated Domains for Developer ID distribution. The rendered table's checkmarks matter; text-only copies may omit them. [electron-builder's `mac.provisioningProfile`](https://www.electron.build/mac.html#provisioningprofile) accepts the profile file path.
+
+The observed notarized AgentEasel release is signed by Developer ID team `F83XY5TCSS` with bundle identifier `app.agenteasel.desktop`. The site association therefore names `F83XY5TCSS.app.agenteasel.desktop`. This is public signing/bundle metadata, not a credential. The new signed application must claim that exact application identifier; the shared build verifies it rather than silently accepting a mismatched prefix or team.
+
+The signed main-app entitlement file explicitly declares `com.apple.application-identifier=F83XY5TCSS.app.agenteasel.desktop`; the non-sandboxed signer does not inject it automatically. Both beta and stable packaging use that file. Helpers and unsigned developer packages use the separate JIT-only entitlement file, without the application identifier or Associated Domains.
+
+For both beta and stable builds:
+
+1. In that team's Apple Developer account, enable Associated Domains for the explicit desktop App ID and create or refresh its **Developer ID** provisioning profile, authorizing the distribution certificate already used by `CSC_LINK`. This task does not create, fetch or inspect that profile.
+2. Set repository Actions secret **`MAC_PROVISIONING_PROFILE`** to the base64 encoding of the downloaded `.provisionprofile` file. Keep it out of plain Actions variables, workflow outputs, logs, issues and repository files.
+3. Both `beta.yml` and `release.yml` pass this required secret to `desktop-build.yml`. Its signing step decodes the profile under `umask 077` into `$RUNNER_TEMP/agenteasel.provisionprofile`, exports `FACTORY_MAC_PROVISIONING_PROFILE` to electron-builder, and removes that file and the notary key in the always-run cleanup step. No profile contents are printed or included in diagnostic artifacts.
+4. The existing signature/Gatekeeper checks remain in place. The build additionally requires an embedded profile and verifies the signed application identifier and associated-domain entitlement. Missing profile configuration fails the signed beta/release build; enabling the entitlement alone is not sufficient.
+
+For a local signed package, set `FACTORY_MAC_PROVISIONING_PROFILE` to the downloaded profile's absolute path alongside the existing signing configuration. Ordinary unsigned `pnpm desktop:package` needs neither a profile nor signing credentials and does not receive restricted entitlements.
+
+### Site association
+
+The existing Landing workflow owns `agenteasel.app`. Vite copies these repository files unchanged:
+
+- `apps/landing/public/.well-known/apple-app-site-association` → `https://agenteasel.app/.well-known/apple-app-site-association`, JSON, no extension or redirect. It allows only `/open` for the desktop App ID.
+- `apps/landing/public/open` → `https://agenteasel.app/open`, HTML. It is a script-free informational fallback with no tracking, target resolution or custom-protocol redirect.
+
+`apps/landing/vercel.json` supplies exact content types and the handoff page's no-referrer/CSP headers. Follow the existing Landing workflow's published-stable-version gate; a beta feed refresh does not bypass that gate. Deploy the association using that existing path before owner testing, and verify an HTTPS 200 response with no redirect. This change performs no deployment and adds no new deployment workflow.
+
+Apple caches association files. Installation/update, first launch and the user's remembered app/browser choice affect association behavior; see [TN3155](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links). The owner has deferred actual rendered T3 Code cold/running qualification to beta testing. Verify the full fragment survives `continue-activity`, the intended editor is visible, unsaved edits remain guarded, and both T3 system-link and internal-preview behavior are understood. Local synthetic activity tests are not proof of OS association or an external T3 click.
+
 ## Mobile release candidates
 
 The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release** workflow (`.github/workflows/mobile-release.yml`) runs only on a manual dispatch from `main`; desktop Releases and nightly Beta builds never start it. Its inputs are:

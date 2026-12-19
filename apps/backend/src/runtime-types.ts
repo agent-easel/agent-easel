@@ -28,6 +28,11 @@ export interface RuntimeReport {
 }
 export type RuntimeReply = {
   readonly code: string;
+  readonly runId?: string;
+  readonly blockId?: string;
+  readonly blockName?: string;
+  readonly invocationId?: string | null;
+  readonly invocationNumber?: number;
   readonly image?: RuntimeImage;
   /** Internal MCP image content; excluded from the JSON reply. */
   readonly data?: Uint8Array;

@@ -29,12 +29,16 @@ import {
 import { liveStates, liveRun } from "./support/live.ts";
 import { renameFlow, saveFlowCopy } from "./support/flows.ts";
 
-test("resizing the Flow editor keeps a manually zoomed view", async ({ app, screen, browser }) => {
-  // Arrange
+async function openFocusedFlow({ app, screen, browser }: Parameters<typeof openLargeFlow>[0]) {
   await browser.setViewport({ width: 1600, height: 1000 });
   await app.open("/studio/flows");
   await screen.getByRole("link", "Demo · Focused change", { exact: false }).tap();
-  const canvas = screen.getByRole("region", "Flow canvas");
+  return screen.getByRole("region", "Flow canvas");
+}
+
+test("resizing the Flow editor keeps a manually zoomed view", async ({ app, screen, browser }) => {
+  // Arrange
+  const canvas = await openFocusedFlow({ app, screen, browser });
   // The editor opens at 100% with the Flow input near the canvas's left edge.
   await expect(canvas).toHaveAttribute("data-zoom", "1.000");
   const surface = (await canvas.boundingBox())!;
@@ -54,6 +58,27 @@ test("resizing the Flow editor keeps a manually zoomed view", async ({ app, scre
   await expect(canvas).toHaveAttribute("data-zoom", "1.100");
   await expect(screen.getByRole("button", "Flow input", { exact: true })).toBeVisible();
   await app.screenshot("flow-zoom-kept-on-resize");
+});
+
+test("resizing after manually selecting and panning away from a Studio Block keeps the view", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await openFocusedFlow({ app, screen, browser });
+  await screen
+    .getByRole("button", /^Agent /)
+    .first()
+    .tap();
+  await expect(screen.getByRole("complementary", "Block settings")).toBeVisible();
+  await browser.evaluate(() =>
+    document
+      .querySelector('[aria-label="Flow canvas"]')!
+      .dispatchEvent(new WheelEvent("wheel", { deltaX: -5000, bubbles: true, cancelable: true })),
+  );
+  const position = await studioCanvasPosition(browser);
+  await browser.setViewport({ width: 1440, height: 900 });
+  await expect.poll(() => studioCanvasPosition(browser)).toEqual(position);
 });
 
 test("a fitted Run preserves manual pan and zoom through resize and live updates", async ({

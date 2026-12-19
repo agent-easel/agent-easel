@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>Open in AgentEasel</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { max-width: 38rem; margin: 12vh auto; padding: 1.5rem; line-height: 1.6; }
+      h1 { line-height: 1.2; }
+      a { color: inherit; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Open this link with AgentEasel</h1>
+      <p>This link opens a definition in your installed AgentEasel app, using its selected server and existing access.</p>
+      <p>If the app did not open, install or update AgentEasel, launch it once, then follow the original link again. On macOS, choose “Open in AgentEasel” when offered for links from this site.</p>
+      <p>If T3 Code opened its internal browser, try the original link’s “Open externally” option.</p>
+      <p>This page does not load or share your definitions. The target stays in the link’s fragment and is not sent to this website.</p>
+      <p><a href="https://agenteasel.app/" rel="noreferrer">AgentEasel downloads and information</a></p>
+    </main>
+  </body>
+</html>

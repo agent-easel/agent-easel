@@ -86,6 +86,9 @@ it("a session lists the Runs of every Project newest first with the matching tot
   expect(reply.runs).toStrictEqual([
     {
       id: newer.id,
+      link: expect.objectContaining({
+        target: expect.objectContaining({ kind: "run", id: newer.id, projectId: other.id }),
+      }),
       number: newer.number,
       title: "Newer search",
       project: {
@@ -106,6 +109,13 @@ it("a session lists the Runs of every Project newest first with the matching tot
     },
     {
       id: older.id,
+      link: expect.objectContaining({
+        target: expect.objectContaining({
+          kind: "run",
+          id: older.id,
+          projectId: fixture.project.id,
+        }),
+      }),
       number: older.number,
       title: "Older search",
       project: {

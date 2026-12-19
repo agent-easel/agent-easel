@@ -27,7 +27,7 @@ import {
   STAGE_REQUEST_LIMIT_BYTES,
   type LaunchOperations,
 } from "./launch-tools.ts";
-import { callRunReadTool, runReadTools, type RunReadOperations } from "./run-read-tools.ts";
+import { callRunReadTool, runReadTools } from "./run-read-tools.ts";
 import { callRunActionTool, runActionTools, type RunActionOperations } from "./run-action-tools.ts";
 import {
   callRunLifecycleTool,
@@ -46,6 +46,12 @@ import {
 } from "./run-title-setting-tools.ts";
 import { callTriggerTool, triggerTools, type TriggerToolOperations } from "./trigger-tools.ts";
 import { SUCCESS_CODES, type RuntimeReply } from "./runtime-types.ts";
+import {
+  definitionLinkTool,
+  withDefinitionLinks,
+  type DefinitionLinkOperations,
+} from "./definition-links.ts";
+import { runLinkTool, withRunLinks, type RunLinkOperations } from "./run-links.ts";
 
 const blockIdProperty = {
   type: "string",
@@ -277,13 +283,14 @@ export function runtimeMcpHandler(
   runtime: RuntimeTools,
   definitions: AuthoringOperations &
     LaunchOperations &
-    RunReadOperations &
+    RunLinkOperations &
     RunLifecycleOperations &
     StartDiagnosisOperations &
     RunActionOperations &
     RunTitleSettingOperations &
     TriggerToolOperations &
-    DefinitionTransferOperations,
+    DefinitionTransferOperations &
+    DefinitionLinkOperations,
 ): (request: Request) => Promise<Response> {
   const handler = createMcpHandler(
     () => {
@@ -293,12 +300,12 @@ export function runtimeMcpHandler(
       );
       server.setRequestHandler("tools/list", () => ({
         tools: [
-          ...tools,
-          ...authoringTools,
-          ...definitionTransferTools,
+          ...tools.map(runLinkTool),
+          ...authoringTools.map(definitionLinkTool),
+          ...definitionTransferTools.map(definitionLinkTool),
           ...launchTools,
           ...startDiagnosisTools,
-          ...runReadTools,
+          ...runReadTools.map(runLinkTool),
           ...runLifecycleTools,
           ...runActionTools,
           ...runTitleSettingTools,
@@ -324,13 +331,20 @@ export function runtimeMcpHandler(
             next: "Nothing was changed. Send a smaller call.",
           });
         if (Object.hasOwn(operations, name))
-          return callTool(runtime, name as keyof typeof operations, args);
+          return withRunLinks(
+            definitions,
+            name,
+            await callTool(runtime, name as keyof typeof operations, args),
+          );
+        const authored = await callAuthoringTool(definitions, name, args);
+        if (authored) return withDefinitionLinks(definitions, name, authored, args);
+        const transferred = await callDefinitionTransferTool(definitions, name, args);
+        if (transferred) return withDefinitionLinks(definitions, name, transferred, args);
+        const runRead = await callRunReadTool(definitions, name, args);
+        if (runRead) return withRunLinks(definitions, name, runRead);
         return (
-          (await callAuthoringTool(definitions, name, args)) ??
-          (await callDefinitionTransferTool(definitions, name, args)) ??
           (await callLaunchTool(definitions, name, args)) ??
           (await callStartDiagnosisTool(definitions, name, args)) ??
-          (await callRunReadTool(definitions, name, args)) ??
           (await callRunLifecycleTool(definitions, name, args)) ??
           (await callRunActionTool(definitions, name, args)) ??
           (await callRunTitleSettingTool(definitions, name, args)) ??

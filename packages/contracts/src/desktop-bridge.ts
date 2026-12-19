@@ -46,7 +46,8 @@ export type DesktopRoute =
       readonly attentionId?: string;
       readonly revealOverview?: true;
     }
-  | { readonly kind: "needs-you" };
+  | { readonly kind: "needs-you" }
+  | { readonly kind: "link"; readonly url: string };
 
 export interface DesktopState {
   readonly version: string;
