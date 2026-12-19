@@ -227,6 +227,19 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       )
       .pipe(Effect.ignore);
   }
+  const confirmSentAssignment = (runId: string, target: T3EnvironmentTarget, threadId: string) =>
+    lanes
+      .serial(runId, () =>
+        Effect.gen(function* () {
+          if (!(yield* store.groupAssignmentUnconfirmed(runId, threadId))) return;
+          const found = yield* membershipNow(t3, snapshots, target, threadId, runId);
+          if (found === "elsewhere") yield* store.leaveWorkerGroup(runId, threadId);
+          if (found !== "member") return;
+          yield* store.markWorkerGroupAssigned(runId, threadId);
+          yield* compactWhen(runId, target, threadId, Effect.succeed("member"));
+        }),
+      )
+      .pipe(Effect.ignore);
   const resumeInterruptedConfirmations = Effect.gen(function* () {
     const owing = yield* store.runsOwingGroupWork();
     if (!owing.length) return true;
@@ -234,5 +247,5 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     yield* Effect.forEach(owing, sync, { concurrency: 4, discard: true });
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
-  return { assign, sync, resumeInterruptedConfirmations };
+  return { assign, sync, confirmSentAssignment, resumeInterruptedConfirmations };
 }

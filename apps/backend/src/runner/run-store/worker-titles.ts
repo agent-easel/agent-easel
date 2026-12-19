@@ -298,10 +298,19 @@ export function resumeWorkerTitleClaims(sql: SqlClient.SqlClient) {
   );
 }
 
-type RecordedGroupMembership = "assigned" | "left" | null;
+type StoredGroupMembership = "assigned" | "left" | null;
+type RecordedGroupMembership = StoredGroupMembership | "unconfirmed";
 
-type ClaimState = {
-  group_membership: RecordedGroupMembership;
+type GroupMembershipState = {
+  group_membership: StoredGroupMembership;
+  group_assignment_sent: number;
+};
+
+function recordedGroupMembership(row: GroupMembershipState): RecordedGroupMembership {
+  return row.group_membership ?? (row.group_assignment_sent ? "unconfirmed" : null);
+}
+
+type ClaimState = GroupMembershipState & {
   title_naming: string;
   title_target_compact: number;
   title_compact_queued: number;
@@ -678,7 +687,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
   function currentClaim(sql: SqlClient.SqlClient, claim: WorkerTitleSyncClaim) {
     return Effect.map(
       sql<ClaimState>`
-      SELECT b.group_membership,b.title_naming,b.title_target_compact,b.title_compact_queued,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM ${tableOf(sql, claim.kind)} b
+      SELECT b.group_membership,b.group_assignment_sent,b.title_naming,b.title_target_compact,b.title_compact_queued,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM ${tableOf(sql, claim.kind)} b
        JOIN runs r ON r.id=b.run_id JOIN runner_owner o ON o.singleton=1
       WHERE b.id=${claim.recordId} AND b.title_sync_state='inflight' AND b.title_inflight_revision=${claim.revision}
        AND r.archived_at IS NULL AND o.token=${database.owner.token}`,
@@ -902,10 +911,21 @@ export function openWorkerTitles(database: RunnerDatabase) {
     workerTitleGroupMembership: (claim: WorkerTitleSyncClaim) =>
       database.transaction((sql) =>
         Effect.map(
-          sql<{
-            membership: RecordedGroupMembership;
-          }>`SELECT group_membership AS membership FROM ${tableOf(sql, claim.kind)} WHERE id=${claim.recordId}`,
-          ([row]) => row?.membership ?? null,
+          sql<GroupMembershipState>`SELECT group_membership,group_assignment_sent
+            FROM ${tableOf(sql, claim.kind)} WHERE id=${claim.recordId}`,
+          ([row]) => (row ? recordedGroupMembership(row) : null),
+        ),
+      ),
+    groupAssignmentUnconfirmed: (runId: string, threadId: string) =>
+      database.transaction((sql) =>
+        Effect.map(
+          Effect.forEach(
+            titleKinds,
+            (kind) => sql<{ id: string }>`SELECT id FROM ${tableOf(sql, kind)}
+              WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
+                AND title_naming!='legacy' AND group_membership IS NULL AND group_assignment_sent=1`,
+          ),
+          (records) => records.some((rows) => rows.length > 0),
         ),
       ),
     authorizeWorkerTitleDispatch: (
@@ -918,7 +938,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
           const row = yield* currentClaim(sql, claim);
           if (row?.title_target_revision !== claim.revision || row.title_attempt !== claim.attempt)
             return false;
-          if (row.group_membership !== checkedMembership) return false;
+          if (recordedGroupMembership(row) !== checkedMembership) return false;
           if (!(yield* capable)) return false;
           const dispatched =
             yield* sql`UPDATE ${tableOf(sql, claim.kind)} SET title_inflight_request_id=${claim.requestId},
