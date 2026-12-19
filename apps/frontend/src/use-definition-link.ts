@@ -8,8 +8,10 @@ import { studioMask, type StudioSelection } from "./settings-navigation.ts";
 import type { LinkWarningState } from "./components/link-warning.tsx";
 
 let requested: { url: string; from: string } | null = null;
+let blockFocusRequest = 0;
 const listeners = new Set<() => void>();
 const requests = {
+  focusRequest: () => ++blockFocusRequest,
   get: () => requested,
   subscribe(listener: () => void) {
     listeners.add(listener);
@@ -63,7 +65,7 @@ export function useDefinitionLink() {
       fail("the link target", "The link is malformed or uses an unsupported target.");
       return;
     }
-    const label = `${target.kind === "flow" ? "Flow" : "Agent"} ${target.id}`;
+    const label = `${target.kind === "agent" ? "Agent" : "Flow"} ${target.id}`;
     if (serverId !== target.serverId) {
       fail(label, "The link belongs to a different server. The selected server hasn't changed.");
       return;
@@ -72,7 +74,7 @@ export function useDefinitionLink() {
       fail(label, "Waiting for the selected server to reconnect.", true);
       return;
     }
-    const read = target.kind === "flow" ? api.getFlow(target.id) : api.getAgent(target.id);
+    const read = target.kind === "agent" ? api.getAgent(target.id) : api.getFlow(target.id);
     void read.then(
       (definition) => {
         if (!current()) return;
@@ -81,9 +83,22 @@ export function useDefinitionLink() {
           return;
         }
         const selection: StudioSelection =
-          target.kind === "flow"
-            ? { tab: "flows", flowId: definition.id }
-            : { tab: "agents", agentId: definition.id };
+          target.kind === "agent"
+            ? { tab: "agents", agentId: definition.id }
+            : {
+                tab: "flows",
+                flowId: definition.id,
+                ...(target.kind === "flow-block" && {
+                  blockFocus: {
+                    blockId: target.blockId,
+                    blockName: target.blockName,
+                    blockFlowId: target.blockFlowId,
+                    revision: definition.revision,
+                    placementPath: target.placementPath,
+                    request: requests.focusRequest(),
+                  },
+                }),
+              };
         requests.clear();
         setWarning(null);
         void router.navigate({

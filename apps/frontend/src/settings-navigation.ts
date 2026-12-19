@@ -1,4 +1,5 @@
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
+import { SUBFLOW_EXPANDED_BLOCKS_LIMIT } from "@agent-easel/contracts";
 
 const settingsTabs = [
   "connection",
@@ -25,8 +26,17 @@ function settingsTab(value: unknown): SettingsTab | undefined {
 }
 type TriggerSelection = { tab: "triggers"; triggerId?: string };
 
+export type FlowBlockFocus = {
+  blockId: string;
+  blockFlowId: string;
+  blockName: string;
+  placementPath: readonly string[];
+  request: number;
+  revision: number;
+};
+
 export type StudioSelection =
-  | { tab: "flows"; flowId?: string; fromTrigger?: string }
+  | { tab: "flows"; flowId?: string; fromTrigger?: string; blockFocus?: FlowBlockFocus }
   /** A Flow and its optional Trigger stay open beneath the Agent. */
   | { tab: "agents"; agentId?: string; fromFlow?: string; fromTrigger?: string }
   | TriggerSelection;
@@ -43,6 +53,9 @@ function studioSelection(value: unknown): StudioSelection | undefined {
       ...(typeof selection.flowId === "string" && {
         flowId: selection.flowId,
         ...(typeof selection.fromTrigger === "string" && { fromTrigger: selection.fromTrigger }),
+        ...(flowBlockFocus(selection.blockFocus) && {
+          blockFocus: flowBlockFocus(selection.blockFocus)!,
+        }),
       }),
     };
   if (selection.tab === "agents")
@@ -61,6 +74,31 @@ function studioSelection(value: unknown): StudioSelection | undefined {
     };
   }
   return undefined;
+}
+
+function flowBlockFocus(value: unknown): FlowBlockFocus | undefined {
+  const focus = searchRecord(value);
+  if (
+    typeof focus.blockId !== "string" ||
+    typeof focus.blockFlowId !== "string" ||
+    typeof focus.blockName !== "string" ||
+    !Array.isArray(focus.placementPath) ||
+    focus.placementPath.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
+    !focus.placementPath.every((part) => typeof part === "string") ||
+    typeof focus.request !== "number" ||
+    !Number.isSafeInteger(focus.request) ||
+    typeof focus.revision !== "number" ||
+    !Number.isSafeInteger(focus.revision)
+  )
+    return undefined;
+  return {
+    blockId: focus.blockId,
+    blockFlowId: focus.blockFlowId,
+    blockName: focus.blockName,
+    placementPath: focus.placementPath,
+    request: focus.request,
+    revision: focus.revision,
+  };
 }
 export function validateAppSearch(search: Record<string, unknown>): AppSearch {
   const studio = studioSelection(search.studio);

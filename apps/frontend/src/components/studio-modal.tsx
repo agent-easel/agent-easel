@@ -538,7 +538,7 @@ function StudioContent({
             definitions={definitions}
             registerEscape={flowShown ? registerEscape : ignoreEscape}
             reportDraft={reportFlowDraft}
-            created={creation.created}
+            opening={{ created: creation.created, blockFocus: flow.blockFocus }}
           />
         </div>
       )}

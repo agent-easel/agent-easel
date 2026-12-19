@@ -37,6 +37,7 @@ import { AUTHORING_DIMENSIONS, type WireSource } from "@agent-easel/flow-layout"
 import {
   blockedSubflowReasons,
   computeSubflowPreviews,
+  placementKey,
   type SubflowCollapseReason,
 } from "../subflow-preview.ts";
 import { SubflowCollapsedFooter } from "./subflow-group.tsx";
@@ -58,6 +59,7 @@ import { blockIdentity, conditionRoutes, IdentityRows } from "./flow-block.tsx";
 import { BLOCK_KINDS, blockReference, isSingleOutput, type ReferenceTone } from "../block-kind.ts";
 import { issueTag, outputKey, type ReadinessMarks } from "./flow-readiness.tsx";
 import { useSettings, useStudio } from "../settings-navigation.ts";
+import type { NestedFlowBlock } from "../use-flow-block-focus.ts";
 
 /** Places a block dragged by `grab` at viewport point x/y, or null when x/y is outside the canvas. */
 export type DropAt = (x: number, y: number, grab: GrabOffset) => Placement | null;
@@ -680,6 +682,9 @@ type FlowCanvasProps = {
   selectedWire: FlowWire | null;
   /** Blocks the view keeps visible: the selected Block and the next one. */
   reveal: readonly CanvasBlockSelection[];
+  revealRequest?: number | undefined;
+  nestedSelection: NestedFlowBlock | null;
+  onSelectNested: (path: readonly string[], blockId: string) => void;
   /** Scopes the view: a new Flow opens at its entry view. */
   flowId: string;
   savedGraph: FlowGraph | undefined;
@@ -775,6 +780,73 @@ function authoringContent({
 }
 
 const EMPTY_BLOCKED_SUBFLOWS: ReadonlyMap<string, SubflowCollapseReason> = new Map();
+const NO_COLLAPSED_PATHS: ReadonlySet<string> = new Set();
+
+function inspectedBlock(
+  block: CanvasBlock,
+  scope: string,
+  root: FlowGraph,
+  selection: NestedFlowBlock,
+  onSelect: FlowCanvasProps["onSelectNested"],
+  agents: readonly AgentDefinition[],
+  flows: ReadonlyMap<string, FlowDraft>,
+): CanvasBlockContent {
+  const path = scope.split("/").slice(1).map(decodeURIComponent);
+  let graph = root;
+  for (const id of path) {
+    const placement = graph.blocks.find((block) => block.id === id);
+    if (placement?.kind !== "subflow" || !placement.flowId) break;
+    graph = flows.get(placement.flowId)?.graph ?? graph;
+  }
+  const selected =
+    block.id === selection.block.id && scope === selection.path.reduce(placementKey, "");
+  const name = block.name || "Unnamed block";
+  const reference = blockReference(block, { graph, agents, flows }).card;
+  const identity = blockIdentity({
+    kind: block.kind,
+    name,
+    label: reference.label,
+    value: reference.value,
+    valueClassName: REFERENCE_TONES[reference.tone],
+  });
+  return {
+    className: blockFrameClass({
+      kind: block.kind,
+      selected,
+      issue: false,
+      dimmed: false,
+      dragging: false,
+      connectTarget: false,
+    }),
+    press: {
+      covers: "identity",
+      render: (rows) => (
+        <button
+          type="button"
+          className={cn(dragPressClass, "rounded-t-lg")}
+          aria-label={`${BLOCK_KINDS[block.kind].name} ${name}`}
+          aria-pressed={selected}
+          onClick={() => onSelect(path, block.id)}
+        >
+          {rows}
+        </button>
+      ),
+    },
+    header: identity.header,
+    title: identity.title,
+    exit: (exit) => (
+      <AuthoringExit
+        exit={exit}
+        route={conditionRoutes(block)(exit.id)}
+        recipients={exitRecipients(graph)(block.id, exit.id).join(", ")}
+        unconnected={false}
+      />
+    ),
+    exitPort: () => incomingPort(false)(false),
+    incomingPort: incomingPort(false),
+    footers: [],
+  };
+}
 
 function useSubflowPreviews({
   flowId,
@@ -782,8 +854,31 @@ function useSubflowPreviews({
   agents,
   flows,
   readiness,
-}: Pick<FlowCanvasProps, "flowId" | "graph" | "agents" | "flows" | "readiness">) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  nestedSelection,
+}: Pick<
+  FlowCanvasProps,
+  "flowId" | "graph" | "agents" | "flows" | "readiness" | "nestedSelection"
+>) {
+  const [expansion, setExpansion] = useState<{
+    collapsed: ReadonlySet<string>;
+    focused: string | null;
+  }>(() => ({ collapsed: new Set(), focused: null }));
+  const { collapsed } = expansion;
+  const focusPath = nestedSelection?.path.reduce(placementKey, "");
+  const focusRequest = nestedSelection?.request;
+  const focused = focusPath ? `${focusRequest}:${focusPath}` : null;
+  if (expansion.focused !== focused) {
+    setExpansion({
+      focused,
+      collapsed: focusPath
+        ? new Set(
+            [...collapsed].filter(
+              (path) => path !== focusPath && !focusPath.startsWith(`${path}/`),
+            ),
+          )
+        : collapsed,
+    });
+  }
   const flowMap = useMemo(() => new Map(flows.map((flow) => [flow.id, flow])), [flows]);
   const hasSubflows = useMemo(
     () => graph.blocks.some((block) => block.kind === "subflow"),
@@ -802,22 +897,23 @@ function useSubflowPreviews({
             flows: flowMap,
             agents,
             dimensions: AUTHORING_DIMENSIONS,
-            collapsed,
+            collapsed: NO_COLLAPSED_PATHS,
+            collapsedPaths: collapsed,
             blocked,
           })
         : undefined,
     [hasSubflows, flowId, graph, agents, flowMap, collapsed, blocked],
   );
-  const toggleCollapse = useCallback((blockId: string, collapse: boolean) => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (collapse) next.add(blockId);
-      else next.delete(blockId);
-      return next;
+  const toggleCollapse = useCallback((path: string, collapse: boolean) => {
+    setExpansion((current) => {
+      const next = new Set(current.collapsed);
+      if (collapse) next.add(path);
+      else next.delete(path);
+      return { ...current, collapsed: next };
     });
   }, []);
   const expandSubflow = useCallback(
-    (blockId: string) => toggleCollapse(blockId, false),
+    (blockId: string) => toggleCollapse(placementKey("", blockId), false),
     [toggleCollapse],
   );
   const collapseSubflow = useCallback(
@@ -837,6 +933,7 @@ export function FlowCanvas({ ref, placementRef, ...rest }: FlowCanvasProps) {
     agents: rest.agents,
     flows: rest.flows,
     readiness: rest.readiness,
+    nestedSelection: rest.nestedSelection,
   });
   const gestures = useAuthoringGestures({
     ref,
@@ -867,7 +964,48 @@ export function FlowCanvas({ ref, placementRef, ...rest }: FlowCanvasProps) {
       flows={flowMap}
       previewAgents={rest.agents}
       subflowPreviews={subflowPreviews}
-      onCollapseSubflow={collapseSubflow}
+      nested={
+        rest.nestedSelection
+          ? {
+              authoring: true,
+              rootId: rest.flowId,
+              collapsed: NO_COLLAPSED_PATHS,
+              block: (scope, block) =>
+                inspectedBlock(
+                  block,
+                  scope,
+                  rest.graph,
+                  rest.nestedSelection!,
+                  rest.onSelectNested,
+                  rest.agents,
+                  flowMap,
+                ),
+              header: () => null,
+              input: () => ({
+                className: "bg-card",
+                press: (rows) => <div>{rows}</div>,
+                prompt: { kind: "none" },
+                port: incomingPort(false)(false),
+              }),
+              finish: () => ({
+                state: { kind: "authoring", unconnected: NO_UNCONNECTED_ENDINGS },
+                className: "bg-card",
+                press: (rows) => <div>{rows}</div>,
+                endingPort: () => incomingPort(false)(false),
+              }),
+              reveal: {
+                path: [...rest.nestedSelection.path, rest.nestedSelection.block.id].reduce(
+                  placementKey,
+                  "",
+                ),
+                request: rest.nestedSelection.request,
+              },
+              pause: 0,
+              resume: () => {},
+            }
+          : undefined
+      }
+      onCollapseSubflow={(id) => collapseSubflow(rest.nestedSelection ? id : placementKey("", id))}
       dimensions={AUTHORING_DIMENSIONS}
       reservedFooters={0}
       flowInput={content.flowInput}
@@ -882,6 +1020,7 @@ export function FlowCanvas({ ref, placementRef, ...rest }: FlowCanvasProps) {
       }}
       covered={{ top: READINESS_HEIGHT }}
       reveal={rest.reveal}
+      revealRequest={rest.revealRequest}
       arrangement={{
         busy: rest.busy,
         saved: rest.savedGraph,

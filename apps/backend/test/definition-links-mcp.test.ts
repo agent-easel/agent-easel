@@ -1,6 +1,87 @@
 import { expect, it } from "@effect/vitest";
 import { authoringMcpClient, clonesMcpClient, toolReply } from "./support/factory-mcp.ts";
 
+it("Flow inspection returns Block links scoped to the exact repeated Subflow placement", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError).toBe(false);
+    return toolReply(result);
+  };
+  const child = await call("factory_create_flow", {
+    name: "Shared review",
+    graph: {
+      blocks: [
+        { id: "review", kind: "wait", name: "Review", duration: null, position: { x: 9000, y: 0 } },
+      ],
+      connections: [],
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+    },
+  });
+  const root = await call("factory_create_flow", {
+    name: "Parent review",
+    graph: {
+      blocks: ["first", "second"].map((id) => ({
+        id,
+        kind: "subflow",
+        name: id,
+        flowId: child.id,
+        position: { x: 0, y: 0 },
+      })),
+      connections: [],
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+    },
+  });
+  // Act
+  const read = await call("factory_get_flow", { flowId: root.id, placementPath: ["second"] });
+  // Assert
+  expect(read.id).toBe(root.id);
+  expect(read.blockInspection.blocks[0].link).toMatchObject({
+    label: "Review · Block · Parent review / second · Flow · Global",
+    target: {
+      kind: "flow-block",
+      id: root.id,
+      blockId: "review",
+      placementPath: ["second"],
+      blockName: "Review",
+      projectId: null,
+    },
+    url: expect.stringMatching(/^https:\/\/agenteasel\.app\/open#v1\/flow-block\//),
+  });
+  const first = await call("factory_get_flow", { flowId: root.id, placementPath: ["first"] });
+  expect(first.blockInspection.blocks[0].link.url).not.toBe(
+    read.blockInspection.blocks[0].link.url,
+  );
+  const normal = await call("factory_get_flow", { flowId: root.id });
+  expect(normal.graph).toEqual(root.graph);
+  expect(normal.blockInspection).toBeUndefined();
+  const inspectedRoot = await call("factory_get_flow", { flowId: root.id, placementPath: [] });
+  expect(inspectedRoot.blockInspection.placementPath).toEqual([]);
+  expect(inspectedRoot.blockInspection.blocks.map((block: { id: string }) => block.id)).toEqual([
+    "first",
+    "second",
+  ]);
+  const missing = await call("factory_get_flow", { flowId: root.id, placementPath: ["removed"] });
+  expect(missing.graph).toEqual(root.graph);
+  expect(missing.blockInspection).toBeUndefined();
+  await call("factory_save_flow", {
+    flowId: root.id,
+    expectedRevision: root.revision,
+    expectedProjectId: null,
+    name: root.name,
+    graph: {
+      ...root.graph,
+      blocks: [root.graph.blocks[0], { ...root.graph.blocks[1], flowId: null }],
+    },
+  });
+  const inaccessible = await call("factory_get_flow", {
+    flowId: root.id,
+    placementPath: ["second"],
+  });
+  expect(inaccessible.blockInspection).toBeUndefined();
+});
+
 it("MCP returns a readable stable definition link when creating and reading a renamed Flow", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);

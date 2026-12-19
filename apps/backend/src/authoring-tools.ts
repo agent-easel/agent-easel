@@ -1,4 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
+import { SUBFLOW_EXPANDED_BLOCKS_LIMIT } from "@agent-easel/contracts";
 import type {
   AgentDefinition,
   AgentExecutionSettingsStatus,
@@ -334,10 +335,20 @@ export const authoringTools: Tool[] = [
   },
   {
     name: "factory_get_flow",
-    description: "Read one Flow's current revision, graph, workspace and readiness.",
+    description:
+      "Read one Flow's current revision, graph, workspace and readiness. To inspect saved Blocks and obtain their link {url, label, target}, pass placementPath: [] for root Blocks, or ordered Subflow Block ids from this root for one exact nested placement. This adds blockInspection without changing the original Flow fields; omit placementPath for the usual definition response. Unresolved or inaccessible placements have no blockInspection. Present link.label as a Markdown link to link.url unchanged; these links only select and reveal a Block in Studio.",
     inputSchema: {
       type: "object",
-      properties: { flowId },
+      properties: {
+        flowId,
+        placementPath: {
+          type: "array",
+          maxItems: SUBFLOW_EXPANDED_BLOCKS_LIMIT,
+          items: { type: "string", minLength: 1, maxLength: 2048 },
+          description:
+            "Ordered saved Subflow Block ids from this Flow; [] inspects root Blocks. Omit for a normal definition read.",
+        },
+      },
       required: ["flowId"],
       additionalProperties: false,
     },

@@ -652,7 +652,7 @@ function useSurfacePreviews(
   const runFlows = arranged ?? flows;
   return useMemo(
     () =>
-      rootId && collapsed && runFlows
+      rootId && collapsed && runFlows && !nested?.authoring
         ? computeSubflowPreviews({
             rootFlowId: rootId,
             graph: source,
@@ -665,11 +665,22 @@ function useSurfacePreviews(
             arranged: arranged !== undefined,
           })
         : subflowPreviews,
-    [rootId, collapsed, runFlows, source, agents, dimensions, subflowPreviews, arranged],
+    [
+      rootId,
+      collapsed,
+      runFlows,
+      source,
+      agents,
+      dimensions,
+      subflowPreviews,
+      arranged,
+      nested?.authoring,
+    ],
   );
 }
 
 type NestedCanvas = {
+  readonly authoring?: boolean;
   readonly rootId: string;
   readonly collapsed: ReadonlySet<string>;
   readonly block: (scope: string, block: CanvasBlock) => CanvasBlockContent;
@@ -717,6 +728,7 @@ type CanvasSurfaceProps = {
    * distance that shows them whole.
    */
   reveal?: readonly CanvasBlockSelection[];
+  revealRequest?: number | undefined;
   /** Whether the canvas is shown rather than covered by another screen. */
   shown?: boolean;
   /** Where an explicit arrangement is committed; without it an arrangement stays local. */
@@ -1250,7 +1262,9 @@ function NestedScopeLayer({
         <FlowWires
           graph={innerGraph}
           geometry={innerGeometry}
-          presentation={surface.wires}
+          presentation={
+            nested.authoring ? { kind: "orthogonal", label: surface.wires.label } : surface.wires
+          }
           routes={null}
           pendingWire={null}
           emphasized={preview?.outgoing ?? null}
@@ -1496,6 +1510,7 @@ function useRevealBounds({
   geometry,
   reveal,
   top,
+  request,
 }: {
   nestedReveal: NestedCanvas["reveal"] | undefined;
   nestedBoxes: ReadonlyMap<string, Rect> | null;
@@ -1503,6 +1518,7 @@ function useRevealBounds({
   geometry: Geometry;
   reveal: ReturnType<typeof useCanvasViewport>["reveal"];
   top: number;
+  request: number | undefined;
 }) {
   const revealBox = nestedReveal ? nestedBoxes?.get(nestedReveal.path) : undefined;
   const revealBounds = revealBox
@@ -1511,7 +1527,7 @@ function useRevealBounds({
       ? geometry.focusBounds(revealTargets)
       : null;
   const revealKey = revealBounds && JSON.stringify(revealBounds);
-  const revealRequest = nestedReveal?.request;
+  const revealRequest = nestedReveal?.request ?? request;
   useLayoutEffect(() => {
     if (!revealKey) return;
     const bounds = JSON.parse(revealKey) as GraphBounds;
@@ -1571,6 +1587,7 @@ export function CanvasSurface(props: CanvasSurfaceProps) {
     geometry,
     reveal,
     top: covered.top,
+    request: props.revealRequest,
   });
   return (
     <section

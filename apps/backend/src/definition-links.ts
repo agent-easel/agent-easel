@@ -1,5 +1,9 @@
 import {
   definitionLink,
+  flowBlockLink,
+  parseDefinitionLink,
+  SUBFLOW_EXPANDED_BLOCKS_LIMIT,
+  type FlowDraft,
   type FactoryOperations,
   type FlowDuplicate,
   type ImportResult,
@@ -65,6 +69,55 @@ async function linkContext(factory: DefinitionLinkOperations, serverId: string) 
       const read = kind === "flow" ? await factory.getFlow(id) : await factory.getAgent(id);
       return read.ok ? { link: link(kind, read.value) } : {};
     },
+    async inspect(root: FlowDraft, input: unknown) {
+      const { placementPath } = toolArguments(input);
+      if (placementPath === undefined) return {};
+      if (
+        !Array.isArray(placementPath) ||
+        placementPath.length > SUBFLOW_EXPANDED_BLOCKS_LIMIT ||
+        !placementPath.every((part) => typeof part === "string" && part.length > 0)
+      )
+        return {};
+      const path = placementPath as string[];
+      let flow = root;
+      const names: string[] = [];
+      for (const id of path) {
+        const placement = flow.graph.blocks.find((block) => block.id === id);
+        if (placement?.kind !== "subflow" || placement.flowId === null) return {};
+        const child = await factory.getFlow(placement.flowId);
+        if (
+          !child.ok ||
+          (child.value.projectId !== null && child.value.projectId !== root.projectId)
+        )
+          return {};
+        names.push(placement.name || placement.id);
+        flow = child.value;
+      }
+      return {
+        blockInspection: {
+          flowId: flow.id,
+          placementPath: path,
+          blocks: flow.graph.blocks.map((block) => {
+            const link = flowBlockLink(
+              {
+                kind: "flow-block",
+                id: root.id,
+                serverId,
+                projectId: root.projectId,
+                blockId: block.id,
+                blockFlowId: flow.id,
+                blockName: block.name || block.id,
+                placementPath: path,
+              },
+              root.name,
+              names,
+              root.projectId === null ? undefined : titles.get(root.projectId),
+            );
+            return { ...block, ...(parseDefinitionLink(link.url) && { link }) };
+          }),
+        },
+      };
+    },
   };
 }
 
@@ -96,6 +149,11 @@ async function linkedReply(
     return { ...(value as object), ...resolved };
   }
   if (name === "factory_import_definitions") return linkedImport(context, value as ImportResult);
+  if (name === "factory_get_flow")
+    return {
+      ...context.linked("flow", value as Definition),
+      ...(await context.inspect(value as FlowDraft, args)),
+    };
   const kind = kinds[name]!;
   if (Array.isArray(value))
     return (value as Definition[]).map((definition) => context.linked(kind, definition));
