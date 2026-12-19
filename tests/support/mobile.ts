@@ -94,6 +94,13 @@ export const openRunRow = async (
 export const detailSegment = (platform: string, screen: Screen, name: string) =>
   screen.getByRole(platform === "ios" ? "tab" : "radio", { name });
 
+export const openPhoneSubflow = async (platform: string, screen: Screen, title: string) => {
+  const row = screen.getByText(title, { exact: true }).first();
+  if (platform !== "ios") return row.tap();
+  const runNavigationBar = screen.getByTestId("Run");
+  await tapIosControl(row, runNavigationBar, screen.getByText("SUBFLOW"));
+};
+
 export const phoneBackButton = (screen: Screen, destination: "Run" | "Runs") =>
   screen
     .getByTestId("BackButton")

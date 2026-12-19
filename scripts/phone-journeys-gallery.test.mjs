@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { openPhoneSettings, selectIosPhoto } from "../tests/support/mobile.ts";
+import { openPhoneSettings, openPhoneSubflow, selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
 import { openPhonePairingLink, pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
 
@@ -269,6 +269,7 @@ function iosTransition({
       getByRole: () => control,
       getByTestId: (id) => fakeLocator(id === from),
       getByText: (text) => {
+        if (text === "Security panel") return control;
         assert.equal(text, to);
         return destination;
       },
@@ -321,6 +322,29 @@ await test("iOS can tap Settings again while still on the Inbox", async () => {
 
   // Assert
   assert.equal(taps(), 2);
+});
+
+await test("iOS opens the Subflow after a tap leaves the Run and its row unchanged", async () => {
+  // Arrange
+  const { screen, taps } = iosTransition({ from: "Run", to: "SUBFLOW", opensAfter: 2 });
+
+  // Act
+  await openPhoneSubflow("ios", screen, "Security panel");
+
+  // Assert
+  assert.equal(taps(), 2);
+});
+
+await test("iOS never taps the Subflow title again after leaving the Run", async () => {
+  // Arrange
+  const { screen, taps } = iosTransition({ from: "Subflow", to: "SUBFLOW", opensAfter: 2 });
+
+  // Act
+  const result = openPhoneSubflow("ios", screen, "Security panel");
+
+  // Assert
+  await assert.rejects(result, { code: "LOCATOR_NOT_FOUND" });
+  assert.equal(taps(), 1);
 });
 
 async function startFakePhoneHost(t) {
