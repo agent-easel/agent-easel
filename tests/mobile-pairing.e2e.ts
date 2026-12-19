@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { openPhoneApp, phoneOnly, reinstallPhone } from "./support/mobile.ts";
+import { openPhoneApp, openPhoneSettings, phoneOnly, reinstallPhone } from "./support/mobile.ts";
 import { pairingTest as test } from "./support/phone-pairing.ts";
 
 const WAITING = "Waiting for approval…";
@@ -28,7 +28,7 @@ test(
     await openPhoneApp(app, platform);
     await expect(screen.getByText("Inbox").first()).toBeVisible();
     await expect(screen.getByText("Connect to AgentEasel")).toBeHidden();
-    await screen.getByRole("button", { name: "Settings" }).tap();
+    await openPhoneSettings(platform, screen);
     await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
     await expect(screen.getByText(new URL(address).host, { exact: true }).first()).toBeVisible();
     await expect(screen.getByText("Address 2", { exact: true })).toBeVisible();

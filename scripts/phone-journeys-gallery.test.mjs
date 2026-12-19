@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { selectIosPhoto } from "../tests/support/mobile.ts";
+import { openPhoneSettings, selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
-import { pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
+import { openPhonePairingLink, pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const SIMULATOR = "SIM-UNDER-TEST";
@@ -247,24 +247,30 @@ function fakeLocator(visible) {
   return locator;
 }
 
-function photoPicker({ opensAfter, picker = true, photo = true, code = "LOCATOR_NOT_FOUND" }) {
+function iosTransition({
+  opensAfter,
+  from = "Photos",
+  to = "New Run",
+  controlVisible = true,
+  code = "LOCATOR_NOT_FOUND",
+}) {
   let taps = 0;
-  const thumbnail = fakeLocator(photo);
-  thumbnail.tap = async () => {
+  const control = fakeLocator(controlVisible);
+  control.tap = async () => {
     taps += 1;
   };
-  const sheet = fakeLocator(false);
-  sheet.waitFor = async () => {
-    if (taps < opensAfter) throw Object.assign(new Error("Cannot see New Run"), { code });
+  const destination = fakeLocator(false);
+  destination.waitFor = async () => {
+    if (taps < opensAfter) throw Object.assign(new Error("Cannot see " + to), { code });
   };
   return {
     taps: () => taps,
     screen: {
-      getByRole: () => thumbnail,
-      getByTestId: (id) => fakeLocator(id === "Photos" && picker),
+      getByRole: () => control,
+      getByTestId: (id) => fakeLocator(id === from),
       getByText: (text) => {
-        assert.equal(text, "New Run");
-        return sheet;
+        assert.equal(text, to);
+        return destination;
       },
     },
   };
@@ -273,7 +279,7 @@ function photoPicker({ opensAfter, picker = true, photo = true, code = "LOCATOR_
 for (const opensAfter of [1, 2]) {
   await test(`iOS stops selecting the photo once New Run returns after ${opensAfter} tap(s)`, async () => {
     // Arrange
-    const { screen, taps } = photoPicker({ opensAfter });
+    const { screen, taps } = iosTransition({ opensAfter });
 
     // Act
     await selectIosPhoto(screen);
@@ -287,15 +293,15 @@ for (const { scenario, state, expectedTaps } of [
   { scenario: "the picker never closes", state: {}, expectedTaps: 2 },
   {
     scenario: "the picker closed without returning to New Run",
-    state: { picker: false },
+    state: { from: "Other" },
     expectedTaps: 1,
   },
-  { scenario: "the photo disappeared", state: { photo: false }, expectedTaps: 1 },
+  { scenario: "the photo disappeared", state: { controlVisible: false }, expectedTaps: 1 },
   { scenario: "the automation engine failed", state: { code: "ENGINE_FAILURE" }, expectedTaps: 1 },
 ]) {
   await test(`iOS photo selection fails when ${scenario}`, async () => {
     // Arrange
-    const { screen, taps } = photoPicker({ opensAfter: 3, ...state });
+    const { screen, taps } = iosTransition({ opensAfter: 3, ...state });
 
     // Act
     const result = selectIosPhoto(screen);
@@ -305,6 +311,17 @@ for (const { scenario, state, expectedTaps } of [
     assert.equal(taps(), expectedTaps);
   });
 }
+
+await test("iOS can tap Settings again while still on the Inbox", async () => {
+  // Arrange
+  const { screen, taps } = iosTransition({ from: "Inbox", to: "Address", opensAfter: 2 });
+
+  // Act
+  await openPhoneSettings("ios", screen);
+
+  // Assert
+  assert.equal(taps(), 2);
+});
 
 async function startFakePhoneHost(t) {
   const clients = [];
@@ -341,6 +358,162 @@ async function startFakePhoneHost(t) {
     world: new PhoneHostWorld({ hostPort: address.port, controlPort: 0 }),
   };
 }
+
+function pairingScreen(visible, tap) {
+  const locator = (...queries) => {
+    const isVisible = () => queries.includes(visible());
+    return {
+      queries,
+      first: () => locator(...queries),
+      or: (other) => locator(...queries, ...other.queries),
+      isVisible: async () => isVisible(),
+      tap,
+      waitFor: async ({ state } = {}) => {
+        if (isVisible() === (state === "hidden"))
+          throw Object.assign(new Error("not visible"), { code: "LOCATOR_NOT_FOUND" });
+      },
+    };
+  };
+  return { getByText: (text) => locator(text), getByRole: (_, { name }) => locator(name) };
+}
+
+async function confirmPairing(t, { afterOpen, pending = false, delivered = false }) {
+  const { clients, world } = await startFakePhoneHost(t);
+  const links = [];
+  let visible = "Connect to AgentEasel";
+  const request = () => clients.push({ id: "phone", kind: "phone", status: "pending" });
+  const screen = pairingScreen(
+    () => (clients[0]?.status === "approved" ? "Inbox" : visible),
+    async () => {
+      visible = afterOpen;
+      if (pending) request();
+    },
+  );
+  const device = {
+    openLink: async (link) => {
+      links.push(link);
+      visible = "Open";
+      if (links.length === 2 && delivered) {
+        request();
+        visible = "Waiting for approval…";
+      }
+    },
+  };
+  const pair = () =>
+    pairPhoneTo(world, { open: async () => {} }, "ios", screen, (link) =>
+      openPhonePairingLink(device, "ios", screen, link),
+    );
+  return { pair, links, clients };
+}
+
+await test("a dismissed iOS Open prompt can leave Connect idle without delivering the link", async (t) => {
+  // Arrange
+  const { pair, links, clients } = await confirmPairing(t, {
+    afterOpen: "Connect to AgentEasel",
+    delivered: true,
+  });
+
+  // Act
+  await pair();
+
+  // Assert
+  assert.deepEqual(links, [links[0], links[0]]);
+  assert.deepEqual(
+    clients.map((client) => client.status),
+    ["approved"],
+  );
+});
+
+for (const { scenario, state, opens, statuses } of [
+  {
+    scenario: "the phone is checking the server",
+    state: { afterOpen: "Checking the server…" },
+    opens: 1,
+    statuses: [],
+  },
+  {
+    scenario: "the server has a pending request",
+    state: { afterOpen: "Connect to AgentEasel", pending: true },
+    opens: 1,
+    statuses: ["denied"],
+  },
+  {
+    scenario: "the second link was also lost",
+    state: { afterOpen: "Connect to AgentEasel" },
+    opens: 2,
+    statuses: [],
+  },
+]) {
+  await test(`iOS stops opening links when ${scenario}`, async (t) => {
+    // Arrange
+    const { pair, links, clients } = await confirmPairing(t, state);
+
+    // Act
+    const result = pair();
+
+    // Assert
+    await assert.rejects(result, { code: "LOCATOR_NOT_FOUND" });
+    assert.equal(links.length, opens);
+    assert.deepEqual(
+      clients.map((client) => client.status),
+      statuses,
+    );
+  });
+}
+
+function slowSimulator() {
+  let count = 0;
+  const openLink = async () => {
+    count += 1;
+    throw Object.assign(
+      new Error("device.openLink failed: xcrun simctl openurl did not answer within 20000ms."),
+      { code: "ENGINE_FAILURE" },
+    );
+  };
+  return { device: { openLink }, opens: () => count };
+}
+
+await test("an iOS openurl timeout can still deliver the pairing link exactly once", async () => {
+  // Arrange
+  const { device, opens } = slowSimulator();
+  const screen = pairingScreen(() => "Waiting for approval…");
+
+  // Act
+  await openPhonePairingLink(device, "ios", screen, "test");
+
+  // Assert
+  assert.equal(opens(), 1);
+});
+
+await test("an iOS openurl timeout without delivery still fails", async () => {
+  // Arrange
+  const { device, opens } = slowSimulator();
+  const screen = pairingScreen(() => "Connect to AgentEasel");
+
+  // Act
+  const result = openPhonePairingLink(device, "ios", screen, "test");
+
+  // Assert
+  await assert.rejects(result, { code: "LOCATOR_NOT_FOUND" });
+  assert.equal(opens(), 1);
+});
+
+await test("an iOS link engine failure outside the openurl timeout still fails", async () => {
+  // Arrange
+  const error = Object.assign(new Error("device selection failed"), { code: "ENGINE_FAILURE" });
+  const device = {
+    openLink: async () => {
+      throw error;
+    },
+  };
+  const screen = pairingScreen(() => "Waiting for approval…");
+
+  // Act
+  const result = openPhonePairingLink(device, "ios", screen, "test");
+
+  // Assert
+  await assert.rejects(result, (cause) => cause === error);
+});
 
 await test("a failing openPairingLink that created a pending phone cleans up so the next pairing sees one pending phone", async (t) => {
   // Arrange

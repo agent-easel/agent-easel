@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { openPhoneApp, phoneOnly, revealPhoneText } from "./support/mobile.ts";
+import { openPhoneApp, openPhoneSettings, phoneOnly, revealPhoneText } from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
 
 const journey = { ...phoneOnly, timeout: 300_000 };
@@ -8,10 +8,10 @@ const REVOKED = "This phone was disconnected on your computer.";
 test(
   "Connection shows the server and this phone, and offers no device management",
   journey,
-  async ({ pairPhone, screen }) => {
+  async ({ pairPhone, platform, screen }) => {
     await pairPhone();
 
-    await screen.getByRole("button", { name: "Settings" }).tap();
+    await openPhoneSettings(platform, screen);
 
     await expect(screen.getByText("Connected")).toBeVisible({ timeout: 40_000 });
     await expect(screen.getByText("Address", { exact: true })).toBeVisible();
@@ -35,7 +35,7 @@ test(
   journey,
   async ({ app, phoneWorld, pairPhone, platform, screen }) => {
     await pairPhone();
-    await screen.getByRole("button", { name: "Settings" }).tap();
+    await openPhoneSettings(platform, screen);
     await (await revealPhoneText(screen, "Disconnect this phone")).tap();
 
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 40_000 });
@@ -54,10 +54,10 @@ for (const [screenName, open] of [
   test(
     `a phone revoked on the computer returns to Connect with a message from ${screenName}`,
     journey,
-    async ({ phoneWorld, pairPhone, screen }) => {
+    async ({ phoneWorld, pairPhone, platform, screen }) => {
       await pairPhone();
       if (open === "Settings") {
-        await screen.getByRole("button", { name: "Settings" }).tap();
+        await openPhoneSettings(platform, screen);
         await expect(screen.getByText("Connected")).toBeVisible({ timeout: 40_000 });
       } else {
         await screen.getByText(open).tap();
