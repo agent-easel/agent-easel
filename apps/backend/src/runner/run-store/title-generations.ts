@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { now } from "../../time.ts";
 import { appendTimelineEvent } from "./steps.ts";
-import { queueWorkerTitleSync } from "./worker-titles.ts";
+import { queueWorkerTitleSync, type GroupingIn } from "./worker-titles.ts";
 
 /**
  * Run title generation records. Like the generation itself, these transitions take no Run gate,
@@ -345,7 +345,8 @@ export function markTitleLaunchSent(
     const time = yield* now;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const rows = yield* sql`UPDATE run_title_generations SET launch_sent_at=${time}
+        const rows =
+          yield* sql`UPDATE run_title_generations SET launch_sent_at=${time},title_naming='full'
             WHERE id=${generation.id} AND state='pending' AND launch_sent_at IS NULL
             AND EXISTS(SELECT 1 FROM t3_connection WHERE singleton=1 AND context_id=${contextId}) RETURNING id`;
         if (rows.length) yield* titleEvent(sql, generation.run_id, "started", time);
@@ -372,7 +373,9 @@ export function bindTitleThread(
   thread: { readonly threadId: string; readonly link: string },
 ) {
   return Effect.map(
-    sql`UPDATE run_title_generations SET thread_id=${thread.threadId},thread_link=${thread.link} WHERE id=${generationId} AND thread_id IS NULL RETURNING id`,
+    sql`UPDATE run_title_generations SET thread_id=${thread.threadId},thread_link=${thread.link},
+      title_acknowledged=CASE WHEN title_naming!='legacy' THEN json_extract(launch_payload_json,'$.title') END
+      WHERE id=${generationId} AND thread_id IS NULL RETURNING id`,
     (rows) => rows.length > 0,
   );
 }
@@ -424,15 +427,18 @@ export function applyGeneratedTitle(
   generation: { readonly id: string; readonly runId: string },
   title: string,
   appliedAt: string,
+  groupingIn: GroupingIn,
 ) {
   return Effect.gen(function* () {
     const [current] = yield* sql<{
       title: string;
     }>`SELECT title FROM runs WHERE id=${generation.runId}`;
     yield* sql`UPDATE runs SET title=${title},title_provenance='generated' WHERE id=${generation.runId}`;
-    if (current && current.title !== title) yield* queueWorkerTitleSync(sql, generation.runId);
+    const changed = current !== undefined && current.title !== title;
+    if (changed) yield* queueWorkerTitleSync(sql, generation.runId, groupingIn);
     yield* sql`UPDATE run_title_generations SET state='applied',generated_title=${title},ended_at=${appliedAt} WHERE id=${generation.id}`;
     yield* titleEvent(sql, generation.runId, "applied", appliedAt);
     yield* sql`UPDATE run_title_settings SET diagnostic_run_id=NULL,diagnostic_message=NULL,diagnostic_at=NULL WHERE singleton=1`;
+    return changed;
   });
 }

@@ -15,6 +15,7 @@ export type Invocation = {
   placement_block_id: string;
   flow_id: string;
   number: number;
+  display_ordinal: number | null;
   incoming_intent_id: string | null;
   input: string;
   entry_input: 0 | 1;
@@ -63,8 +64,9 @@ export const enqueueInvocation = Effect.fnUntraced(function* (
 ) {
   const id = yield* newId;
   const [invocation] = yield* sql<Invocation>`INSERT INTO subflow_invocations
-    (id,run_id,parent_id,placement_block_id,flow_id,number,incoming_intent_id,input,entry_input,state,arrived_at)
+    (id,run_id,parent_id,placement_block_id,flow_id,number,display_ordinal,incoming_intent_id,input,entry_input,state,arrived_at)
     SELECT ${id},${entry.runId},${parentId},${placing.id},${placing.flowId},COALESCE(MAX(number),0)+1,
+      (SELECT COALESCE(MAX(display_ordinal),0)+1 FROM subflow_invocations WHERE run_id=${entry.runId}),
       ${incomingIntentId},${entry.input},${entry.carriesStart ? 1 : 0},'queued',${entry.time}
     FROM subflow_invocations WHERE run_id=${entry.runId} AND placement_block_id=${placing.id}
     RETURNING *`;

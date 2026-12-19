@@ -15,6 +15,7 @@ import {
   resultReported,
   settled,
   titleGenerationLaunched,
+  titleThreadReference,
   workerAtWork,
 } from "./support/scenarios.ts";
 
@@ -73,19 +74,23 @@ it("a manual title chosen before Start launches the worker and does not rename i
   expect(t3.threads.renames).toStrictEqual([]);
 });
 
-it("an applied generated title renames the worker and leaves the title thread on its technical label", async (c) => {
+it("an applied generated title renames the Run group of the compact worker and of the compact title thread", async (c) => {
   // Arrange
   const fixture = await prepared(c);
-  fixture.t3.contract.support.threadGroups = true;
+  const { t3 } = fixture;
+  t3.contract.support.threadGroups = true;
   await enableRunTitles(fixture.f);
   const started = await fixture.f.startRun(fixture.input);
   assert(started.ok);
   const launch = await titleGenerationLaunched(fixture.world, started.value.id);
-  const worker = [...fixture.t3.threads.launches.values()].find((entry) =>
+  const worker = [...t3.threads.launches.values()].find((entry) =>
     entry.payload.title.startsWith("EASEL-1 "),
   );
   assert(worker);
-  const update = nextRename(fixture.world);
+  const members = [worker.reference.threadId, titleThreadReference(t3).threadId];
+  await expect
+    .poll(() => members.map((id) => t3.threads.threadTitle(id)))
+    .toEqual(["Entry worker · EASEL-1", "AgentEasel title · EASEL-1"]);
 
   // Act
   const applied = await fixture.f.runtime.title({
@@ -97,14 +102,14 @@ it("an applied generated title renames the worker and leaves the title thread on
 
   // Assert
   expect(applied.code).toBe("TITLE_APPLIED");
-  expect([...fixture.t3.threads.groups.keys()]).toEqual([worker.reference.threadId]);
-  expect(await update).toMatchObject({
-    threadId: worker.reference.threadId,
-    title: "EASEL-1 Entry worker · Search ranking",
-  });
   await expect
-    .poll(() => fixture.t3.threads.groups.get(worker.reference.threadId)?.name)
-    .toBe("EASEL-1 · Search ranking");
+    .poll(() => members.map((id) => t3.threads.groups.get(id)))
+    .toEqual(members.map(() => ({ id: started.value.id, name: "EASEL-1 · Search ranking" })));
+  await fixture.f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title).sort()).toEqual([
+    "AgentEasel title · EASEL-1",
+    "Entry worker · EASEL-1",
+  ]);
   expect(launch.title).toBe(`AgentEasel title · EASEL-1 · ${started.value.id}`);
 });
 
@@ -489,4 +494,50 @@ it("restart after an expired session refusal preserves the manual title when the
   await restored.awaitWorkerTitles();
   expect(t3.threads.renames).toStrictEqual([]);
   expect(t3.threads.threadTitle(worker.threadId)).toBe("Chosen in T3 Code");
+});
+
+it("an acknowledgement sent before the Run title left and returned cannot settle the returned revision", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  const worker = await workerAtWork(world, input);
+  const { sent, release } = await heldWorkerRename(world, worker.runId, "Returned");
+  assert((await f.renameRun(worker.runId, { title: "Away" })).ok);
+  assert((await f.renameRun(worker.runId, { title: "Returned" })).ok);
+  const resent = nextRename(world);
+
+  // Act
+  release();
+
+  // Assert
+  expect(await resent).toMatchObject({ threadId: worker.threadId, title: sent.title });
+  await f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([sent.title, sent.title]);
+  expect(t3.threads.renames[1]?.clientRequestId).not.toBe(sent.clientRequestId);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(sent.title);
+});
+
+it("a delayed acknowledgement of an older rename leaves the newer title pending under its own request id", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  const worker = await workerAtWork(world, input);
+  const { sent, release } = await heldWorkerRename(world, worker.runId, "Older");
+  assert((await f.renameRun(worker.runId, { title: "Newer" })).ok);
+  const newer = nextRename(world);
+
+  // Act
+  release();
+
+  // Assert
+  expect(await newer).toMatchObject({
+    threadId: worker.threadId,
+    title: "EASEL-1 Entry worker · Newer",
+  });
+  await f.awaitWorkerTitles();
+  expect(t3.threads.threadTitle(worker.threadId)).toBe("EASEL-1 Entry worker · Newer");
+  const back = nextRename(world);
+  assert((await f.renameRun(worker.runId, { title: "Older" })).ok);
+  expect(await back).toMatchObject({ title: sent.title });
+  await f.awaitWorkerTitles();
+  expect(new Set(t3.threads.renames.map((rename) => rename.clientRequestId)).size).toBe(3);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(sent.title);
 });

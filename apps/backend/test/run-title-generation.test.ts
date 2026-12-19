@@ -35,7 +35,7 @@ it("an automatic Run started while Generate Run titles is on records a pending g
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
-  c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+  c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
 
   // Act
   const started = await fixture.f.startRun(fixture.input);
@@ -264,7 +264,7 @@ it.for([
     // Arrange
     const fixture = await prepared(c);
     await enableRunTitles(fixture.f);
-    c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+    c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
 
     // Act
     const started = await fixture.f.startRun({ ...fixture.input, input, title: input });
@@ -495,7 +495,7 @@ it("the Flow's worker launches while the title thread's launch is still unanswer
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
-  c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+  c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
   const workerLaunch = fixture.t3.threads.nextLaunch();
 
   // Act
@@ -639,7 +639,7 @@ it("turning Generate Run titles off leaves a pending generation to finish with i
   // Arrange
   const fixture = await prepared(c);
   await enableRunTitles(fixture.f);
-  c.onTestFinished(holdTitleThreadLaunch(fixture.t3));
+  c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
   const started = await fixture.f.startRun(fixture.input);
   assert(started.ok);
 
@@ -705,9 +705,10 @@ it("confirmed manual settlement cancels a pending title generation as it closes 
   expect((await stopped).threadId).toBe(titleThreadReference(fixture.t3).threadId);
 });
 
-it("a restart after a lost title thread launch reply binds the launched thread by its provenance without launching another", async (c) => {
+it("a restart after a lost title thread launch reply binds the launched thread by its provenance, groups and compacts it without launching another", async (c) => {
   // Arrange
   const fixture = await prepared(c);
+  fixture.t3.contract.support.threadGroups = true;
   await enableRunTitles(fixture.f);
   loseTitleThreadLaunchReply(fixture.t3);
   const started = await fixture.f.startRun(fixture.input);
@@ -725,6 +726,13 @@ it("a restart after a lost title thread launch reply binds the launched thread b
     state: "pending",
     threadLink: expect.stringContaining(titleThreadReference(fixture.t3).threadId),
   });
+  const { threadId } = titleThreadReference(fixture.t3);
+  await expect
+    .poll(() => fixture.t3.threads.groups.get(threadId))
+    .toEqual({ id: started.value.id, name: "EASEL-1 · Improve search" });
+  await expect
+    .poll(() => fixture.t3.threads.threadTitle(threadId))
+    .toBe("AgentEasel title · EASEL-1");
   expect(fixture.t3.threads.launchCalls).toBe(2);
 });
 

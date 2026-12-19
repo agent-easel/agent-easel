@@ -255,6 +255,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
           // Title generations run beside their Runs, also Archived ones still owing cleanup.
           yield* titles.reconcileTitleGenerations();
           for (const run of yield* store.runsPendingWorkerTitleSync()) titleSync.queue(run.id);
+          titleSync.resumeInterruptedGroupConfirmations();
           // Include dispatches queued by reports while the sweep observed its Runs' workers.
           yield* drives.drain(ids.map((run) => run.id));
           return { ok: true as const, value: undefined };
@@ -284,7 +285,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
   return {
     ...actions,
     readFactoryTool: openBlockTools(store, getRun, images),
-    ...openRunNavigation(store),
+    ...openRunNavigation(store, snapshots),
     listRunNavigation: store.listRunNavigation,
     searchArchivedRuns: store.searchArchivedRuns,
     listRunListExtras: store.listRunListExtras,

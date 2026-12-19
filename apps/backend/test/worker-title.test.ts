@@ -1,5 +1,11 @@
 import { expect, it } from "@effect/vitest";
-import { workerThreadTitle } from "../src/runner/worker-title.ts";
+import {
+  compactSubflowWorkerThreadTitle,
+  compactTitleThreadTitle,
+  compactWorkerThreadTitle,
+  titleThreadLaunchTitle,
+  workerThreadTitle,
+} from "../src/runner/worker-title.ts";
 
 const run = { number: 42, title: "Ship search" };
 
@@ -153,3 +159,137 @@ it("500 Agents sharing ordinal-width prefixes keep distinct titles in captured o
   expect(new Set(titles).size).toBe(500);
   expect(titles.at(-1)).toBe("EASEL-42 abcdefghijklmnopq… (500) · Ship search");
 });
+
+it("a compact title leads with the Block label and keeps the Run number", () => {
+  // Arrange
+  const blocks = [agent("worker", "  Bug\n Fixer ")];
+
+  // Act
+  const title = compactWorkerThreadTitle({ number: 195 }, blocks, "worker");
+
+  // Assert
+  expect(title).toBe("Bug Fixer · EASEL-195");
+});
+
+it("a compact title keeps the grapheme-safe label clip and collision ordinals", () => {
+  // Arrange
+  const blocks = [
+    agent("long", "abcdefghijklmnopqrstu" + "e\u0301" + "XY"),
+    agent("first", "Review"),
+    agent("second", "Review"),
+  ];
+
+  // Act
+  const titles = blocks.map(({ id }) => compactWorkerThreadTitle(run, blocks, id));
+
+  // Assert
+  expect(titles).toStrictEqual([
+    "abcdefghijklmnopqrstue\u0301… · EASEL-42",
+    "Review (1) · EASEL-42",
+    "Review (2) · EASEL-42",
+  ]);
+});
+
+it("a numberless compact title is the label alone", () => {
+  // Arrange
+  const blocks = [agent("worker", "Reviewer")];
+
+  // Act
+  const title = compactWorkerThreadTitle({ number: null }, blocks, "worker");
+
+  // Assert
+  expect(title).toBe("Reviewer");
+});
+
+it("a Subflow Worker compact title names the Block, the Run and the numbered Subflow Block", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: 195 }, blocks, "reviewer", {
+    name: "Check",
+    ordinal: 2,
+  });
+
+  // Assert
+  expect(title).toBe("Reviewer · EASEL-195 · Check #2");
+});
+
+it("a numberless Run's Subflow Worker title drops the Run number", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: null }, blocks, "reviewer", {
+    name: "Check",
+    ordinal: 12,
+  });
+
+  // Assert
+  expect(title).toBe("Reviewer · Check #12");
+});
+
+it("a Subflow Block label is one line and clipped to 24 characters without splitting a grapheme", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+  const placement = { name: "  Deep\n review " + "e\u0301".repeat(30), ordinal: 3 };
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: 7 }, blocks, "reviewer", placement);
+
+  // Assert
+  expect(title).toBe(`Reviewer · EASEL-7 · Deep review ${"e\u0301".repeat(5)}… #3`);
+  expect(Array.from(title.split(" · ")[2]!.replace(/ #3$/u, ""))).toHaveLength(23);
+});
+
+it("Subflow Worker titles keep Block label collision ordinals within the Subflow's own Blocks", () => {
+  // Arrange
+  const blocks = [agent("first", "Review"), agent("second", "Review")];
+  const placement = { name: "Check", ordinal: 1 };
+
+  // Act
+  const titles = blocks.map(({ id }) =>
+    compactSubflowWorkerThreadTitle(run, blocks, id, placement),
+  );
+
+  // Assert
+  expect(titles).toStrictEqual([
+    "Review (1) · EASEL-42 · Check #1",
+    "Review (2) · EASEL-42 · Check #1",
+  ]);
+});
+
+it("a blank Subflow Block label leaves the marker alone", () => {
+  // Arrange
+  const blocks = [agent("reviewer", "Reviewer")];
+
+  // Act
+  const title = compactSubflowWorkerThreadTitle({ number: 7 }, blocks, "reviewer", {
+    name: " \u2003",
+    ordinal: 4,
+  });
+
+  // Assert
+  expect(title).toBe("Reviewer · EASEL-7 · #4");
+});
+
+it.for([
+  {
+    number: 7,
+    launch: "AgentEasel title · EASEL-7 · run-uuid",
+    compact: "AgentEasel title · EASEL-7",
+  },
+  { number: null, launch: "AgentEasel title · run-uuid", compact: "AgentEasel title" },
+])(
+  "the title thread's launch and compact titles for a Run numbered $number",
+  ({ number, launch, compact }) => {
+    // Arrange
+    const run = { id: "run-uuid", number };
+
+    // Act
+    const titles = [titleThreadLaunchTitle(run), compactTitleThreadTitle(run)];
+
+    // Assert
+    expect(titles).toStrictEqual([launch, compact]);
+  },
+);

@@ -48,6 +48,10 @@ export interface T3ContractSnapshot {
   readonly environment: T3EnvironmentTarget | null;
   readonly answered: boolean;
   readonly support: T3Support;
+  readonly lastReadyGrouping: {
+    readonly environment: T3EnvironmentTarget;
+    readonly supported: boolean;
+  } | null;
 }
 export interface LaunchSupport {
   readonly supported: boolean;

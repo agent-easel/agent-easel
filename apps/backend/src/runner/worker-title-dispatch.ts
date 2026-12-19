@@ -1,4 +1,4 @@
-import { openWorkerGroups } from "./worker-groups.ts";
+import { canCompactIn, membershipNow, openWorkerGroups } from "./worker-groups.ts";
 import * as Latch from "effect/Latch";
 import type { LiveChanges } from "../live-changes.ts";
 import { recoverOperation } from "./runner-effects.ts";
@@ -7,7 +7,7 @@ import type { ContractSnapshots } from "../connection.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 import type { T3Threads } from "../t3/threads.ts";
 import { sameT3Environment } from "../t3/connection.ts";
-import type { RunStore } from "./run-store/run-store.ts";
+import type { RunStore, TitleKind } from "./run-store/run-store.ts";
 
 function canRename(snapshot: T3ContractSnapshot, contextId: string) {
   return snapshot.answered && snapshot.contextId === contextId && snapshot.support.rename.supported;
@@ -15,25 +15,55 @@ function canRename(snapshot: T3ContractSnapshot, contextId: string) {
 
 type RenameCapability = { contextId: string; includeEnvironmentId: boolean };
 
+type ConfirmSentGroupAssignment = ReturnType<typeof openWorkerGroups>["confirmSentAssignment"];
+
 function syncWorkerTitle(
   store: RunStore,
   t3: T3Threads,
   snapshots: ContractSnapshots,
+  confirmSentAssignment: ConfirmSentGroupAssignment,
   runId: string,
-  bindingId: string,
+  record: { readonly id: string; readonly kind: TitleKind },
   capability: RenameCapability,
 ) {
   return Effect.gen(function* () {
-    const claimed = yield* store.claimWorkerTitleSync(runId, bindingId, capability.contextId);
+    const claimed = yield* store.claimWorkerTitleSync(runId, record, capability.contextId);
     if (!claimed) return false;
+    const settleSentAssignment = Effect.gen(function* () {
+      if ((yield* store.workerTitleGroupMembership(claimed)) === "unconfirmed")
+        yield* confirmSentAssignment(claimed.runId, claimed, claimed.threadId);
+    });
+    const recheckGroupMembership = Effect.gen(function* () {
+      const recorded = yield* store.workerTitleGroupMembership(claimed);
+      if (recorded === "left") return { recorded, found: "elsewhere" as const };
+      const followsRunUngrouped = !claimed.compact && recorded === null;
+      if (followsRunUngrouped) return { recorded, found: undefined };
+      const found = yield* membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId);
+      if (found !== "elsewhere") return { recorded, found };
+      if (recorded === "unconfirmed") return { recorded, found: "unsettled" as const };
+      yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
+      return { recorded, found };
+    });
+    yield* settleSentAssignment;
+    const before = yield* recheckGroupMembership;
+    if (before.found === "elsewhere") return false;
+    if (
+      claimed.compact &&
+      !(canCompactIn(yield* snapshots.latest(), claimed) && before.found === "member")
+    )
+      return yield* store.abandonCompactWorkerTitle(claimed);
+    const renameSupported = Effect.map(
+      snapshots.latest(),
+      (latest) =>
+        canRename(latest, claimed.contextId) &&
+        latest.support.rename.includeEnvironmentId === capability.includeEnvironmentId &&
+        (!claimed.compact || canCompactIn(latest, claimed)),
+    );
     const authorizeDispatch = Effect.gen(function* () {
-      const latest = yield* snapshots.latest();
-      if (
-        !canRename(latest, claimed.contextId) ||
-        latest.support.rename.includeEnvironmentId !== capability.includeEnvironmentId
-      )
-        return false;
-      return yield* store.authorizeWorkerTitleDispatch(claimed);
+      const { recorded, found } = yield* recheckGroupMembership;
+      if (found === "elsewhere" || found === "unsettled") return false;
+      if (claimed.compact && found !== "member") return false;
+      return yield* store.authorizeWorkerTitleDispatch(claimed, recorded, renameSupported);
     });
     const disposition = yield* Effect.promise((signal) =>
       t3
@@ -58,6 +88,8 @@ function syncWorkerTitle(
       Effect.timeout("15 seconds"),
       Effect.catchTag("TimeoutError", () => Effect.succeed({ kind: "unavailable" as const })),
     );
+    yield* settleSentAssignment;
+    if (disposition.kind === "acknowledged") yield* recheckGroupMembership;
     return yield* store.recordWorkerTitleSync(claimed, disposition.kind);
   });
 }
@@ -69,7 +101,10 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
   changes: LiveChanges,
 ) {
   const dirty = new Set<string>();
-  const pending = new Map<string, { capability: RenameCapability; bindings: Set<string> }>();
+  const pending = new Map<
+    string,
+    { capability: RenameCapability; bindings: Map<string, TitleKind> }
+  >();
   const active = new Map<string, string>();
   const slots = (id: string) =>
     Math.min(4 - [...active.values()].filter((runId) => runId === id).length, 8 - active.size);
@@ -83,11 +118,23 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
   const groups = openWorkerGroups(store, t3, snapshots);
   const syncingGroups = new Set<string>();
   const groupChanges = new Set<string>();
-  yield* changes.onRunChanged((id, titleChanged) => {
-    if (titleChanged) groupChanges.add(id);
+  let interruptedConfirmations: "owed" | "requested" | "running" | "done" = "owed";
+  yield* changes.onRunChanged((id, groupsChanged) => {
+    if (groupsChanged) groupChanges.add(id);
     queue(id);
   });
   const dispatchGroups = Effect.gen(function* () {
+    if (interruptedConfirmations === "requested") {
+      interruptedConfirmations = "running";
+      yield* groups.resumeInterruptedConfirmations.pipe(
+        Effect.tap((done) =>
+          Effect.sync(() => {
+            interruptedConfirmations = done ? "done" : "owed";
+          }),
+        ),
+        Effect.forkChild,
+      );
+    }
     for (const id of groupChanges) {
       if (syncingGroups.has(id)) continue;
       groupChanges.delete(id);
@@ -133,7 +180,7 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
                     contextId: snapshot.contextId,
                     includeEnvironmentId: snapshot.support.rename.includeEnvironmentId,
                   },
-                  bindings: new Set(due.map((item) => item.id)),
+                  bindings: new Map(due.map((item) => [item.id, item.kind])),
                 });
               }),
               warn,
@@ -143,18 +190,26 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
           const work = pending.get(id);
           if (!work) continue;
           const batch = [...work.bindings]
-            .filter((binding) => !active.has(binding))
+            .filter(([record]) => !active.has(record))
             .slice(0, slots(id));
-          for (const binding of batch) {
-            work.bindings.delete(binding);
-            active.set(binding, id);
+          for (const [record, kind] of batch) {
+            work.bindings.delete(record);
+            active.set(record, id);
             yield* recoverOperation(
-              syncWorkerTitle(store, t3, snapshots, id, binding, work.capability),
+              syncWorkerTitle(
+                store,
+                t3,
+                snapshots,
+                groups.confirmSentAssignment,
+                id,
+                { id: record, kind },
+                work.capability,
+              ),
               () => warn().pipe(Effect.as(false)),
             ).pipe(
               Effect.onExit((exit) =>
                 Effect.sync(() => {
-                  active.delete(binding);
+                  active.delete(record);
                   if (exit._tag === "Success" && exit.value) queue(id);
                   else wake.openUnsafe();
                 }),
@@ -168,5 +223,15 @@ export const openWorkerTitleDispatch = Effect.fn("WorkerTitles.open")(function* 
       }),
     ),
   );
-  return { worker, queue, idle, assignGroup: groups.assign };
+  return {
+    worker,
+    queue,
+    idle,
+    assignGroup: groups.assign,
+    resumeInterruptedGroupConfirmations: () => {
+      if (interruptedConfirmations !== "owed") return;
+      interruptedConfirmations = "requested";
+      wake.openUnsafe();
+    },
+  };
 });

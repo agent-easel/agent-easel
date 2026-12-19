@@ -41,6 +41,7 @@ export type { BoundWorker, SettlementWorkerRecord } from "./manual-settlement.ts
 export type { SettledWorker } from "./settlement.ts";
 export { stopDeferredForAuthorization } from "./manual-settlement.ts";
 export type { ScheduledWait, WaitForwarding } from "./waits.ts";
+export type { GroupingIn, TitleKind } from "./worker-titles.ts";
 export * as titleGenerations from "./title-generations.ts";
 export type {
   LaunchedTitleGeneration,

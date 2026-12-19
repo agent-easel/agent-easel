@@ -30,7 +30,12 @@ export class ControlledT3Threads implements T3Threads {
   async readGroup(_target: T3Endpoint, threadId: string) {
     return this.groups.get(threadId) ?? null;
   }
-  async setGroup(_target: T3Endpoint, threadId: string, group: ThreadGroup) {
+  async setGroup(target: T3Endpoint & DispatchFence, threadId: string, group: ThreadGroup) {
+    if (!(await target.authorizeDispatch())) throw new T3Failure("refused", "Dispatch cancelled.");
+    if (target.signal.aborted || this.connection.identity !== target.authorizationIdentity) {
+      await target.refuseDispatch();
+      throw new T3Failure("authorization-required", "The dispatch authorization has expired.");
+    }
     const current = this.groups.get(threadId);
     if (current && current.id !== group.id)
       throw new T3Failure("refused", "Thread belongs to another group");
@@ -139,6 +144,7 @@ export class ControlledT3Threads implements T3Threads {
     return release;
   }
   compactRenameKeys = new Set<string>();
+  readonly refusedRenameTitles = new Set<string>();
   renameDisposition: WorkerTitleRenameDisposition | undefined;
   beforeRename?: (request: WorkerTitleRenameRequest) => Promise<void>;
   private readonly renameWaiters: ((request: WorkerTitleRenameRequest) => void)[] = [];
@@ -162,6 +168,7 @@ export class ControlledT3Threads implements T3Threads {
     this.renames.push(request);
     for (const notify of this.renameWaiters.splice(0)) notify(request);
     if (this.renameDisposition) return this.renameDisposition;
+    if (this.refusedRenameTitles.has(request.title)) return { kind: "unclassified" };
     if (this.deletedThreads.has(request.threadId) || !this.launchedThread(request.threadId))
       return { kind: "thread-not-found" };
     const receipt = this.renameReceipts.get(request.clientRequestId);

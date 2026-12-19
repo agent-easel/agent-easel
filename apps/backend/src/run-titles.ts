@@ -36,6 +36,8 @@ import { verifiedLaunchedThread } from "./runner/launched-thread.ts";
 import { openOwnedThreads } from "./runner/owned-thread.ts";
 import { recoverOperation } from "./runner/runner-effects.ts";
 import { readWorkerThread } from "./runner/worker-thread.ts";
+import { titleThreadLaunchTitle } from "./runner/worker-title.ts";
+import { groupingIn } from "./runner/worker-groups.ts";
 import { fingerprint } from "./fingerprint.ts";
 import { scopedThreadHref } from "./thread-link.ts";
 import type { GitHubAdapter } from "./adapters/github.ts";
@@ -286,7 +288,7 @@ export const makeRunTitles = (
           threadId,
           link: scopedThreadHref(generation.environment_id, threadId),
         });
-        if (bound) changes.runChanged(generation.run_id);
+        if (bound) changes.runChanged(generation.run_id, true);
       });
 
     const titleTarget = (generation: LaunchedTitleGeneration) => ({
@@ -479,7 +481,7 @@ export const makeRunTitles = (
         const { titleGenerationId, title } = call;
         const outcome = yield* sql.withTransaction(
           Effect.gen(function* (): Effect.fn.Return<
-            { reply: RuntimeReply; appliedTo?: string },
+            { reply: RuntimeReply; appliedTo?: string; titleChanged?: boolean },
             unknown
           > {
             const generation = yield* store.readSubmittedTitleGeneration(sql, titleGenerationId);
@@ -497,16 +499,17 @@ export const makeRunTitles = (
               return { reply: titleRejection("TITLE_GENERATION_CLOSED") };
             const problem = generatedTitleProblem(title);
             if (problem) return { reply: { ...titleRejection("INVALID_TITLE"), reason: problem } };
-            yield* store.applyGeneratedTitle(
+            const titleChanged = yield* store.applyGeneratedTitle(
               sql,
               { id: titleGenerationId, runId: generation.run_id },
               title,
               new Date(time).toISOString(),
+              groupingIn(yield* snapshots.latest()),
             );
-            return { reply: titleApplied(title), appliedTo: generation.run_id };
+            return { reply: titleApplied(title), appliedTo: generation.run_id, titleChanged };
           }),
         );
-        if (outcome.appliedTo) changes.runChanged(outcome.appliedTo, true);
+        if (outcome.appliedTo) changes.runChanged(outcome.appliedTo, outcome.titleChanged);
         return outcome.reply;
       }).pipe(Effect.catchCause(() => Effect.succeed(titleRejection("RUNTIME_UNAVAILABLE"))));
 
@@ -630,7 +633,7 @@ function titleLaunchPayload(
     environmentId: run.project.environmentId,
     projectId: run.project.projectId,
     clientRequestId: `factory-title:${run.id}`,
-    title: `AgentEasel title · ${run.number === null ? "" : `EASEL-${run.number} · `}${run.id}`,
+    title: titleThreadLaunchTitle(run),
     workspaceStrategy: { type: "root" },
     interactionMode: "default",
     modelSelection: {

@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: phone_clients
+-- Newest applied migration: t3_context_thread_groups
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -809,7 +809,7 @@ CREATE TABLE operation_intents (
   reserved_at TEXT,
   result_json TEXT,
   problem TEXT,
-  reconciled_at TEXT, report_id TEXT REFERENCES runtime_reports(id), source_block_id TEXT, exit_id TEXT, occurrence_id TEXT REFERENCES human_occurrences(id), recovery_attempt INTEGER NOT NULL DEFAULT 0, recovery_not_before TEXT, binding_id TEXT REFERENCES run_thread_bindings(id), wait_arrival_id TEXT REFERENCES wait_arrivals(id), origin_activation_id TEXT REFERENCES run_activations(id), condition_arrival_id TEXT REFERENCES condition_arrivals(id), subflow_invocation_id TEXT REFERENCES subflow_invocations(id), join_round_id TEXT REFERENCES join_rounds(id),
+  reconciled_at TEXT, report_id TEXT REFERENCES runtime_reports(id), source_block_id TEXT, exit_id TEXT, occurrence_id TEXT REFERENCES human_occurrences(id), recovery_attempt INTEGER NOT NULL DEFAULT 0, recovery_not_before TEXT, binding_id TEXT REFERENCES run_thread_bindings(id), wait_arrival_id TEXT REFERENCES wait_arrivals(id), origin_activation_id TEXT REFERENCES run_activations(id), condition_arrival_id TEXT REFERENCES condition_arrivals(id), subflow_invocation_id TEXT REFERENCES subflow_invocations(id), join_round_id TEXT REFERENCES join_rounds(id), compact_title_eligible INTEGER NOT NULL DEFAULT 0 CHECK (compact_title_eligible IN (0, 1)),
   UNIQUE(run_id,cause),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
@@ -1185,7 +1185,7 @@ CREATE TABLE "run_thread_bindings" (
   title_disposition IS NULL OR title_disposition IN (
     'thread-not-found', 'capability-denied', 'superseded', 'unavailable', 'unclassified'
   )
-), title_blocked_context TEXT, title_attempt INTEGER NOT NULL DEFAULT 0, title_not_before TEXT, title_last_dispatched_key TEXT,
+), title_blocked_context TEXT, title_attempt INTEGER NOT NULL DEFAULT 0, title_not_before TEXT, title_last_dispatched_key TEXT, title_rename_revision INTEGER NOT NULL DEFAULT 0 CHECK (title_rename_revision >= 0), title_naming TEXT NOT NULL DEFAULT 'legacy' CHECK (title_naming IN ('legacy', 'full', 'compact', 'restored')), title_target_compact INTEGER NOT NULL DEFAULT 0 CHECK (title_target_compact IN (0, 1)), title_compact_queued INTEGER NOT NULL DEFAULT 0 CHECK (title_compact_queued IN (0, 1)), group_membership TEXT CHECK (group_membership IS NULL OR group_membership IN ('assigned', 'left')), title_compact_sent INTEGER NOT NULL DEFAULT 0 CHECK (title_compact_sent IN (0, 1)), group_assignment_sent INTEGER NOT NULL DEFAULT 0 CHECK (group_assignment_sent IN (0, 1)), group_assignment_owed INTEGER NOT NULL DEFAULT 0 CHECK (group_assignment_owed IN (0, 1)),
   UNIQUE(run_id,environment_id,thread_id),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
@@ -1211,7 +1211,7 @@ CREATE TABLE run_title_generations (
   ended_at TEXT,
   stop_requested_at TEXT,
   settle_requested_at TEXT
-);
+, title_naming TEXT NOT NULL DEFAULT 'legacy' CHECK (title_naming IN ('legacy', 'full', 'compact', 'restored')), title_acknowledged TEXT, title_synced_revision INTEGER, title_target TEXT, title_target_revision INTEGER, title_request_id TEXT, title_inflight_revision INTEGER, title_inflight_request_id TEXT, title_sync_state TEXT CHECK (title_sync_state IS NULL OR title_sync_state IN ('pending', 'inflight', 'retired', 'paused')), title_disposition TEXT CHECK (title_disposition IS NULL OR title_disposition IN ('thread-not-found', 'capability-denied', 'superseded', 'unavailable', 'unclassified')), title_blocked_context TEXT, title_attempt INTEGER NOT NULL DEFAULT 0, title_not_before TEXT, title_last_dispatched_key TEXT, title_rename_revision INTEGER NOT NULL DEFAULT 0 CHECK (title_rename_revision >= 0), title_target_compact INTEGER NOT NULL DEFAULT 0 CHECK (title_target_compact IN (0, 1)), title_compact_queued INTEGER NOT NULL DEFAULT 0 CHECK (title_compact_queued IN (0, 1)), title_compact_sent INTEGER NOT NULL DEFAULT 0 CHECK (title_compact_sent IN (0, 1)), group_membership TEXT CHECK (group_membership IS NULL OR group_membership IN ('assigned', 'left')), group_assignment_sent INTEGER NOT NULL DEFAULT 0 CHECK (group_assignment_sent IN (0, 1)));
 
 CREATE TABLE run_title_settings (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -1399,7 +1399,7 @@ CREATE TABLE runs (
   creation_key TEXT NOT NULL DEFAULT '',
   flow_revision_id TEXT NOT NULL REFERENCES flow_revisions(id)
 , settled_at TEXT, archived_at TEXT, block_settlement_enabled INTEGER NOT NULL DEFAULT 0 CHECK(block_settlement_enabled IN (0,1)), prompt_segments_json TEXT, title_provenance TEXT NOT NULL DEFAULT 'legacy'
-  CHECK (title_provenance IN ('automatic', 'manual', 'generated', 'legacy')), archive_request_id TEXT, title_revision INTEGER NOT NULL DEFAULT 0 CHECK (title_revision >= 0));
+  CHECK (title_provenance IN ('automatic', 'manual', 'generated', 'legacy')), archive_request_id TEXT, group_title_revision INTEGER NOT NULL DEFAULT 0 CHECK (group_title_revision >= 0), group_synced_title_revision INTEGER NOT NULL DEFAULT 0 CHECK (group_synced_title_revision >= 0), group_restore_revision INTEGER NOT NULL DEFAULT 0 CHECK (group_restore_revision >= 0));
 
 CREATE UNIQUE INDEX runs_archive_request ON runs(archive_request_id)
   WHERE archive_request_id IS NOT NULL
@@ -1469,11 +1469,14 @@ CREATE TABLE subflow_invocations (
   entry_input INTEGER NOT NULL CHECK (entry_input IN (0, 1)),
   state TEXT NOT NULL CHECK (state IN ('queued', 'active', 'stopping', 'returned', 'nothing-returned', 'cancelled')),
   arrived_at TEXT NOT NULL,
-  completed_at TEXT, stop_attempt INTEGER NOT NULL DEFAULT 1,
+  completed_at TEXT, stop_attempt INTEGER NOT NULL DEFAULT 1, display_ordinal INTEGER CHECK (display_ordinal IS NULL OR display_ordinal >= 1),
   FOREIGN KEY (run_id, placement_block_id) REFERENCES run_blocks(run_id, block_id),
   FOREIGN KEY (run_id, flow_id) REFERENCES run_subflow_revisions(run_id, flow_id),
   UNIQUE (run_id, placement_block_id, number)
 );
+
+CREATE UNIQUE INDEX subflow_invocations_display_ordinal ON subflow_invocations(run_id, display_ordinal)
+;
 
 CREATE INDEX subflow_invocations_run_state ON subflow_invocations(run_id, state)
 ;
@@ -1520,7 +1523,7 @@ CREATE TABLE t3_authorization_contexts (
   authorization_identity TEXT NOT NULL,
   environment_id TEXT NOT NULL,
   created_at TEXT NOT NULL
-);
+, last_ready_thread_groups INTEGER CHECK (last_ready_thread_groups IN (0, 1)));
 
 CREATE TABLE t3_connection (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
