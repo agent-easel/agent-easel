@@ -285,7 +285,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
   return {
     ...actions,
     readFactoryTool: openBlockTools(store, getRun, images),
-    ...openRunNavigation(store),
+    ...openRunNavigation(store, snapshots),
     listRunNavigation: store.listRunNavigation,
     searchArchivedRuns: store.searchArchivedRuns,
     listRunListExtras: store.listRunListExtras,

@@ -19,7 +19,7 @@ import { readRunOrigins } from "./run-origins.ts";
 import { storedProjectIcon } from "../../projects.ts";
 import { projectFaviconUrl } from "../../project-favicon.ts";
 import { dropTitleGeneration, readTitleGenerations } from "./title-generations.ts";
-import { queueWorkerTitleSync } from "./worker-titles.ts";
+import { queueWorkerTitleSync, type GroupingIn } from "./worker-titles.ts";
 import { runWordMatches } from "./run-word-matches.ts";
 import { parseRunReference } from "../run-reference.ts";
 import { readStatusBlocks, reviewsInT3 } from "./runner-attention.ts";
@@ -294,7 +294,11 @@ export function openRunNavigation(database: RunnerDatabase) {
         ),
       );
     },
-    renameRun(id: string, title: string): Effect.Effect<Result<void>, unknown> {
+    renameRun(
+      id: string,
+      title: string,
+      groupingIn: GroupingIn,
+    ): Effect.Effect<Result<void>, unknown> {
       return Effect.gen(function* () {
         const outcome = yield* database.transaction((sql) =>
           Effect.gen(function* () {
@@ -307,7 +311,7 @@ export function openRunNavigation(database: RunnerDatabase) {
             yield* sql`UPDATE runs SET title=${title},title_provenance='manual' WHERE id=${id}`;
             yield* dropTitleGeneration(sql, id);
             if (current.title === title) return "unchanged" as const;
-            yield* queueWorkerTitleSync(sql, id);
+            yield* queueWorkerTitleSync(sql, id, groupingIn);
             return "renamed" as const;
           }),
         );

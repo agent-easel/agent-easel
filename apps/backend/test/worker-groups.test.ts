@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import { copyFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
+import { T3Failure } from "../src/t3/connection.ts";
 import { assertOk } from "./support/domain-setup.ts";
 import { prepared, preparedService } from "./support/prepared-runner.ts";
 import {
@@ -10,12 +11,16 @@ import {
   allTurnsEnd,
   blockExit,
   connection,
+  countedInspections,
   flowInput,
   handoffFlow,
   heldWorkerRename,
   holdGroupReads,
   holdNextGroupWrite,
   movedBeforeNextRenameDispatch,
+  refuseGroupWritesAfterDispatch,
+  withdrawnInNextGroupWriteFence,
+  withdrawnInNextRenameFence,
   launchedWorkers,
   resultReleasedToSecondWorker,
   collidingEntryFlow,
@@ -1406,4 +1411,440 @@ it("leaves a compact Subflow Worker title alone when grouping disappears and the
   // Assert
   expect(t3.threads.threadTitle(worker.threadId)).toBe(compact);
   expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compact]);
+});
+
+function withdrawSupport(
+  f: Awaited<ReturnType<typeof prepared>>["f"],
+  t3: Awaited<ReturnType<typeof prepared>>["t3"],
+  support: "threadGroups" | "rename",
+) {
+  return async () => {
+    t3.contract.support[support] = false;
+    assertOk(await f.recheckConnection());
+  };
+}
+
+it.for([
+  { support: "threadGroups", resend: false },
+  { support: "threadGroups", resend: true },
+  { support: "rename", resend: false },
+  { support: "rename", resend: true },
+] as const)(
+  "a Worker whose $support support is withdrawn while its compact rename authorization reads its group (resend: $resend) keeps its full title",
+  async ({ support, resend }, c) => {
+    // Arrange
+    const { f, t3, world, input } = await prepared(c);
+    t3.contract.support.threadGroups = true;
+    const withdrawn = withdrawnInNextRenameFence(t3.threads, withdrawSupport(f, t3, support), {
+      resend,
+    });
+
+    // Act
+    const worker = await workerAtWork(world, input);
+    await withdrawn;
+    await f.awaitWorkerTitles();
+
+    // Assert
+    expect(t3.threads.renames).toEqual([]);
+    expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+    expect(t3.threads.groups.get(worker.threadId)).toEqual({
+      id: worker.runId,
+      name: "EASEL-1 · Improve search",
+    });
+  },
+);
+
+it("a Subflow Worker whose grouping is withdrawn while its compact rename authorization reads its group keeps its launch title", async (c) => {
+  // Arrange
+  const fixture = await placedReviewer(c, true);
+  const { f, t3 } = fixture;
+  const withdrawn = withdrawnInNextRenameFence(t3.threads, withdrawSupport(f, t3, "threadGroups"));
+
+  // Act
+  const worker = await launchedReviewer(fixture);
+  await withdrawn;
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames).toEqual([]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(worker.launchTitle);
+});
+
+it("a compact Worker's group header update is not written when grouping is withdrawn while its authorization reads the group", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  const header = withdrawnInNextGroupWriteFence(t3.threads, withdrawSupport(f, t3, "threadGroups"));
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await header;
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.groups.get(worker.threadId)).toEqual({
+    id: worker.runId,
+    name: "EASEL-1 · Improve search",
+  });
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+});
+
+it("a Worker's group assignment waiting for dispatch is not written once grouping is withdrawn", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const assignment = holdNextGroupWrite(t3.threads);
+  const worker = await workerAtWork(world, input);
+  await assignment.reached;
+  await withdrawSupport(f, t3, "threadGroups")();
+
+  // Act
+  assignment.release();
+  await assignment.finished;
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.groups.size).toBe(0);
+  expect(t3.threads.renames).toEqual([]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+});
+
+it("a Worker whose first group assignment T3 Code refuses keeps following Run renames with its full title after a restart", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const { t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  const refused = refuseGroupWritesAfterDispatch(t3.threads, () => true);
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => refused).toContain(worker.threadId);
+  const reads = countedGroupReads(t3.threads);
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  await expect.poll(reads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Act
+  assertOk(await fixture.f.renameRun(worker.runId, { title: "Later" }));
+
+  // Assert
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Later"));
+  await fixture.f.awaitWorkerTitles();
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([fullTitle("Later")]);
+  expect(t3.threads.groups.size).toBe(0);
+});
+
+it("a Worker whose first group assignment T3 Code refused joins its Run group on the next Run title change", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  let refusing = true;
+  const refused = refuseGroupWritesAfterDispatch(t3.threads, () => refusing);
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => refused).toContain(worker.threadId);
+  await f.awaitWorkerTitles();
+  refusing = false;
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+
+  // Assert
+  await expect
+    .poll(() => t3.threads.groups.get(worker.threadId))
+    .toEqual({ id: worker.runId, name: "EASEL-1 · Later" });
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  expect(refused).toEqual([worker.threadId]);
+});
+
+function retriedAssignmentLostAfterApplying(threads: ControlledThreads) {
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    threads.setGroup = write;
+    assert(await target.authorizeDispatch());
+    await target.refuseDispatch();
+    await write(target, id, group);
+    throw new T3Failure("unavailable", "Lost response after remote acceptance");
+  };
+}
+
+it("a Worker whose resent group assignment applied but lost its receipt is never regrouped after the user removed it", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const { t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  retriedAssignmentLostAfterApplying(t3.threads);
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => t3.threads.groups.get(worker.threadId)?.id).toBe(worker.runId);
+  await fixture.f.awaitWorkerTitles();
+  t3.threads.groups.delete(worker.threadId);
+  const writes = recordedGroupWrites(t3.threads);
+  const reads = countedGroupReads(t3.threads);
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  await expect.poll(reads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Act
+  assertOk(await fixture.f.renameRun(worker.runId, { title: "Later" }));
+  await expect.poll(reads).toBeGreaterThan(1);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await fixture.f.awaitWorkerTitles();
+
+  // Assert
+  expect(writes).toEqual([]);
+  expect(t3.threads.groups.get(worker.threadId)).toBeUndefined();
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+});
+
+function refusedResendAfterApplying(threads: ControlledThreads) {
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    threads.setGroup = write;
+    await write(target, id, group);
+    assert(await target.authorizeDispatch());
+    throw new T3Failure("refused", "T3 Code tool returned isError");
+  };
+}
+
+it("a Worker whose group assignment applied before T3 Code refused its resend is never regrouped after the user removed it", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const { t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  refusedResendAfterApplying(t3.threads);
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => t3.threads.groups.get(worker.threadId)?.id).toBe(worker.runId);
+  await fixture.f.awaitWorkerTitles();
+  t3.threads.groups.delete(worker.threadId);
+  const writes = recordedGroupWrites(t3.threads);
+  const reads = countedGroupReads(t3.threads);
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  await expect.poll(reads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Act
+  assertOk(await fixture.f.renameRun(worker.runId, { title: "Later" }));
+  await expect.poll(reads).toBeGreaterThan(1);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await fixture.f.awaitWorkerTitles();
+
+  // Assert
+  expect(writes).toEqual([]);
+  expect(t3.threads.groups.get(worker.threadId)).toBeUndefined();
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+});
+
+const compactSecondTitle = "Parallel work · EASEL-1";
+
+async function twoCompactWorkers(c: TestContext) {
+  const fixture = await prepared(c, handoffFlow);
+  const { t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  const first = await workerAtWork(world, input);
+  const second = await resultReleasedToSecondWorker(world, await resultReported(world, first));
+  await expect
+    .poll(() => [first, second].map((worker) => t3.threads.threadTitle(worker.threadId)))
+    .toEqual([compactTitle, compactSecondTitle]);
+  await fixture.f.awaitWorkerTitles();
+  return { fixture, first, second };
+}
+
+function unreadableGroup(threads: ControlledThreads, threadId: string) {
+  const read = threads.readGroup.bind(threads);
+  let failed = 0;
+  threads.readGroup = async (target, id) => {
+    if (id !== threadId) return read(target, id);
+    failed++;
+    throw Error("Read failed");
+  };
+  return () => failed;
+}
+
+it("a Run rename whose group header sync was incomplete before grouping disappeared restores no compact Worker after a restart", async (c) => {
+  // Arrange
+  const { fixture, first, second } = await twoCompactWorkers(c);
+  const { t3 } = fixture;
+  const failedReads = unreadableGroup(t3.threads, first.threadId);
+  assertOk(await fixture.f.renameRun(first.runId, { title: "Later" }));
+  await expect.poll(() => t3.threads.groups.get(second.threadId)?.name).toBe("EASEL-1 · Later");
+  await expect.poll(failedReads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await withdrawSupport(fixture.f, t3, "threadGroups")();
+  await fixture.f.close();
+
+  // Act
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  const inspections = countedInspections(t3);
+  await expect.poll(inspections).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await fixture.f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+    compactTitle,
+    compactSecondTitle,
+  ]);
+  expect(t3.threads.threadTitle(first.threadId)).toBe(compactTitle);
+  expect(t3.threads.threadTitle(second.threadId)).toBe(compactSecondTitle);
+});
+
+it("a Run rename whose group sync is still queued when grouping disappears restores no compact Worker", async (c) => {
+  // Arrange
+  const { f, t3, world, input } = await prepared(c);
+  t3.contract.support.threadGroups = true;
+  const worker = await workerAtWork(world, input);
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+  await f.awaitWorkerTitles();
+  const reads = holdGroupReads(t3.threads);
+  assertOk(await f.renameRun(worker.runId, { title: "First" }));
+  await reads.reached;
+  assertOk(await f.renameRun(worker.runId, { title: "Second" }));
+  await withdrawSupport(f, t3, "threadGroups")();
+  const inspections = countedInspections(t3);
+
+  // Act
+  reads.release();
+  await expect.poll(inspections).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compactTitle]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+});
+
+it("a Run rename after grouping disappeared still restores the compact Workers whose earlier header sync was incomplete", async (c) => {
+  // Arrange
+  const { fixture, first, second } = await twoCompactWorkers(c);
+  const { t3 } = fixture;
+  const failedReads = unreadableGroup(t3.threads, first.threadId);
+  assertOk(await fixture.f.renameRun(first.runId, { title: "Later" }));
+  await expect.poll(() => t3.threads.groups.get(second.threadId)?.name).toBe("EASEL-1 · Later");
+  await expect.poll(failedReads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await withdrawSupport(fixture.f, t3, "threadGroups")();
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  const inspections = countedInspections(t3);
+  await expect.poll(inspections).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Act
+  assertOk(await fixture.f.renameRun(first.runId, { title: "Flat list" }));
+
+  // Assert
+  await expect
+    .poll(() => [first, second].map((worker) => t3.threads.threadTitle(worker.threadId)))
+    .toEqual([fullTitle("Flat list"), "EASEL-1 Parallel work · Flat list"]);
+  await fixture.f.awaitWorkerTitles();
+  expect(
+    t3.threads.renames
+      .map((rename) => rename.title)
+      .slice(2)
+      .sort(),
+  ).toEqual(["EASEL-1 Entry worker · Flat list", "EASEL-1 Parallel work · Flat list"]);
+});
+
+it("a Worker bound while an earlier Worker's group confirmation holds its Run's group work is grouped once and compacted after a restart", async (c) => {
+  // Arrange
+  const fixture = await prepared(c, handoffFlow);
+  const { t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  const writes = recordedGroupWrites(t3.threads);
+  const reads = firstGroupReadUnanswered(t3.threads);
+  const first = await workerAtWork(world, input);
+  await expect.poll(reads).toBe(1);
+  const second = await resultReleasedToSecondWorker(world, await resultReported(world, first));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(writes).toEqual(["EASEL-1 · Improve search"]);
+
+  // Act
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+
+  // Assert
+  const group = { id: first.runId, name: "EASEL-1 · Improve search" };
+  await expect.poll(() => t3.threads.groups.get(second.threadId)).toEqual(group);
+  await expect.poll(() => t3.threads.threadTitle(second.threadId)).toBe(compactSecondTitle);
+  await expect.poll(() => t3.threads.threadTitle(first.threadId)).toBe(compactTitle);
+  await fixture.f.awaitWorkerTitles();
+  expect(writes).toEqual(["EASEL-1 · Improve search", "EASEL-1 · Improve search"]);
+  expect(t3.threads.groups.get(first.threadId)).toEqual(group);
+});
+
+it("a Subflow Worker bound while a sibling's group confirmation holds its Run's group work is grouped and compacted after a restart", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const { f, t3, input, agent, world } = fixture;
+  t3.contract.support.threadGroups = true;
+  const child = await savedFlow(f, { name: "Review", graph: reviewPanelGraph(agent.id) });
+  const parent = await savedFlow(f, {
+    name: "Release",
+    graph: { ...placingGraph(child.id), connections: [toEnding("inner-0", "approved", "done")] },
+  });
+  const writes = recordedGroupWrites(t3.threads);
+  const reads = firstGroupReadUnanswered(t3.threads);
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const run = await observeFor(
+    "both nested workers",
+    world,
+    started.id,
+    (detail) => subflowWorkers(detail).length === 2,
+  );
+  await expect.poll(reads).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(writes).toHaveLength(1);
+  const threads = subflowWorkers(run).map((block) => block.threadId!);
+
+  // Act
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+
+  // Assert
+  const group = { id: started.id, name: "EASEL-1 · Improve search" };
+  await expect.poll(() => threads.map((id) => t3.threads.groups.get(id))).toEqual([group, group]);
+  await expect
+    .poll(() =>
+      threads
+        .map((id) => t3.threads.threadTitle(id))
+        .every((title) => /^[^·]+ · EASEL-1 · Inner 0 #1$/u.test(title ?? "")),
+    )
+    .toBe(true);
+  expect(writes).toHaveLength(2);
+});
+
+it("a Worker recovered after a lost launch reply while an earlier Worker's group confirmation holds its Run's group work is grouped after a restart", async (c) => {
+  // Arrange
+  const fixture = await prepared(c, handoffFlow);
+  const { f, t3, world, input } = fixture;
+  t3.contract.support.threadGroups = true;
+  const reads = firstGroupReadUnanswered(t3.threads);
+  const first = await workerAtWork(world, input);
+  await expect.poll(reads).toBe(1);
+  t3.threads.loseLaunchReply = true;
+  await resultReported(world, first);
+  await f.reconcileRuns();
+  await expect.poll(() => t3.threads.launches.size).toBe(2);
+  t3.threads.loseLaunchReply = false;
+  await f.reconcileRuns();
+  const second = [...t3.threads.launches.values()][1]!.reference.threadId;
+  await expect
+    .poll(async () => assertOk(await f.getRun(first.runId)).blocks.map((block) => block.threadId))
+    .toContain(second);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Act
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+
+  // Assert
+  await expect
+    .poll(() => t3.threads.groups.get(second))
+    .toEqual({ id: first.runId, name: "EASEL-1 · Improve search" });
+  await expect.poll(() => t3.threads.threadTitle(second)).toBe(compactSecondTitle);
+  expect(t3.threads.launchCalls).toBe(2);
 });

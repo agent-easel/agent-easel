@@ -14,6 +14,11 @@ import type { RunnerDatabase } from "./database.ts";
 import { readFlowRevision } from "../../flow-revisions.ts";
 import { guardsHold } from "./guards.ts";
 
+export type GroupingIn = (target: {
+  readonly endpoint: string;
+  readonly environmentId: string;
+}) => "supported" | "lost" | "unknown";
+
 type TitleRun = {
   readonly id: string;
   readonly number: number | null;
@@ -225,12 +230,23 @@ function clearTarget(sql: SqlClient.SqlClient, record: TitleRef) {
   return sql`UPDATE ${tableOf(sql, record.kind)} SET ${sql.literal(clearedTarget)} WHERE id=${record.id}`;
 }
 
-export function queueWorkerTitleSync(sql: SqlClient.SqlClient, runId: string) {
+export function queueWorkerTitleSync(
+  sql: SqlClient.SqlClient,
+  runId: string,
+  groupingIn: GroupingIn,
+) {
   return Effect.gen(function* () {
     const [run] =
       yield* sql<TitleRun>`SELECT id,number,title,flow_revision_id,archived_at FROM runs WHERE id=${runId}`;
     if (!run || run.archived_at) return;
-    yield* sql`UPDATE runs SET group_title_revision=group_title_revision+1 WHERE id=${runId}`;
+    const [accepted] = yield* sql<{ endpoint: string; environmentId: string }>`
+      SELECT c.endpoint,c.environment_id AS environmentId FROM runs r
+      JOIN t3_authorization_contexts c ON c.id=r.context_id WHERE r.id=${runId}`;
+    const grouping = accepted ? groupingIn(accepted) : "unknown";
+    yield* sql`UPDATE runs SET group_title_revision=group_title_revision+1,
+      group_restore_revision=CASE ${grouping} WHEN 'lost' THEN group_title_revision+1
+        WHEN 'supported' THEN 0 ELSE group_restore_revision END
+      WHERE id=${runId}`;
     const flow = yield* readFlowRevision(sql, run.flow_revision_id);
     const bindings = yield* sql<TitleBinding>`SELECT ${sql.literal(titleBindingColumns)}
       FROM run_thread_bindings WHERE run_id=${runId} AND role='worker'`;
@@ -742,7 +758,8 @@ export function openWorkerTitles(database: RunnerDatabase) {
         Effect.gen(function* () {
           const workers =
             yield* sql<GroupMember>`SELECT b.thread_id AS threadId,r.number,r.title,c.endpoint,c.environment_id AS environmentId,
-              0 AS awaitingAssignment,(b.group_membership IS NOT NULL OR b.group_assignment_sent=1) AS dispatched
+              (b.group_assignment_owed=1 AND b.group_membership IS NULL AND b.group_assignment_sent=0) AS awaitingAssignment,
+              (b.group_membership IS NOT NULL OR b.group_assignment_sent=1) AS dispatched
            FROM run_thread_bindings b JOIN runs r ON r.id=b.run_id
            JOIN t3_authorization_contexts c ON c.id=r.context_id
            WHERE b.run_id=${id} AND b.role='worker' AND r.archived_at IS NULL`;
@@ -769,10 +786,17 @@ export function openWorkerTitles(database: RunnerDatabase) {
           return authority;
         }),
       ),
-    authorizeGroupWrite: (runId: string, threadId: string, contextId: string, claim: boolean) =>
+    authorizeGroupWrite: (
+      runId: string,
+      threadId: string,
+      contextId: string,
+      claim: boolean,
+      capable: Effect.Effect<boolean>,
+    ) =>
       database.transaction((sql) =>
         Effect.gen(function* () {
           if (!(yield* groupWriteHeld(sql, runId, contextId))) return false;
+          if (!(yield* capable)) return false;
           if (!claim) return true;
           let tracked = false;
           let claimed = false;
@@ -804,9 +828,13 @@ export function openWorkerTitles(database: RunnerDatabase) {
     owedGroupSync: (runId: string) =>
       database.transaction((sql) =>
         Effect.map(
-          sql<{ revision: number }>`SELECT group_title_revision AS revision FROM runs
-            WHERE id=${runId} AND archived_at IS NULL AND group_title_revision>group_synced_title_revision`,
-          ([row]) => row?.revision,
+          sql<{ header: number; synced: number; restore: number }>`
+            SELECT group_title_revision AS header,group_synced_title_revision AS synced,
+              group_restore_revision AS restore FROM runs WHERE id=${runId} AND archived_at IS NULL`,
+          ([row]) => ({
+            header: row && row.header > row.synced ? row.header : undefined,
+            restore: row?.restore ? row.restore : undefined,
+          }),
         ),
       ),
     settleGroupSync: (runId: string, revision: number) =>
@@ -816,13 +844,19 @@ export function openWorkerTitles(database: RunnerDatabase) {
         ) => sql`UPDATE runs SET group_synced_title_revision=MAX(group_synced_title_revision,${revision})
           WHERE id=${runId}`,
       ),
+    settleGroupRestoration: (runId: string, revision: number) =>
+      database.transaction(
+        (sql) =>
+          sql`UPDATE runs SET group_restore_revision=0 WHERE id=${runId} AND group_restore_revision=${revision}`,
+      ),
     markWorkerGroupAssigned,
     leaveWorkerGroup,
     runsOwingGroupWork: () =>
       database.transaction((sql) =>
         Effect.gen(function* () {
           const owed = yield* sql<{ runId: string }>`SELECT id AS runId FROM runs
-            WHERE archived_at IS NULL AND group_title_revision>group_synced_title_revision`;
+            WHERE archived_at IS NULL
+              AND (group_title_revision>group_synced_title_revision OR group_restore_revision>0)`;
           const members = yield* Effect.forEach(
             titleKinds,
             (kind) => sql<{ runId: string }>`SELECT DISTINCT b.run_id AS runId
@@ -832,7 +866,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
                 AND ((b.title_naming='full' AND b.group_membership='assigned'
                     AND b.title_target_compact=0 AND b.title_compact_queued=0)
                   OR (b.group_membership IS NULL
-                    AND (b.group_assignment_sent=1 OR ${kind === "thread" ? 1 : 0})))`,
+                    AND (b.group_assignment_sent=1 OR ${sql.literal(kind === "thread" ? "1" : "b.group_assignment_owed=1")})))`,
           );
           return [...new Set([...owed, ...members.flat()].map((row) => row.runId))];
         }),
@@ -864,12 +898,13 @@ export function openWorkerTitles(database: RunnerDatabase) {
           yield* sql`UPDATE ${tableOf(sql, claim.kind)} SET title_inflight_request_id=NULL WHERE id=${claim.recordId}`;
         }),
       ),
-    authorizeWorkerTitleDispatch: (claim: WorkerTitleSyncClaim) =>
+    authorizeWorkerTitleDispatch: (claim: WorkerTitleSyncClaim, capable: Effect.Effect<boolean>) =>
       database.transaction((sql) =>
         Effect.gen(function* () {
           const row = yield* currentClaim(sql, claim);
           if (row?.title_target_revision !== claim.revision || row.title_attempt !== claim.attempt)
             return false;
+          if (!(yield* capable)) return false;
           const dispatched =
             yield* sql`UPDATE ${tableOf(sql, claim.kind)} SET title_inflight_request_id=${claim.requestId},
               title_compact_sent=CASE WHEN ${claim.compact} THEN 1 ELSE title_compact_sent END

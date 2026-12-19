@@ -17,6 +17,7 @@ import type {
   RunDetail,
 } from "@agent-easel/contracts";
 import { FINISH_BLOCK_ID } from "@agent-easel/contracts";
+import { T3Failure } from "../../src/t3/connection.ts";
 import type { ThreadFacts } from "./controlled-t3-threads.ts";
 import { START_INSPECTIONS, type ControlledT3 } from "./controlled-t3.ts";
 
@@ -238,6 +239,70 @@ export function holdNextGroupWrite(threads: ControlledT3["threads"]) {
     }
   };
   return { release: released.fire, reached: reached.fired, finished: finished.fired };
+}
+export function countedInspections(t3: ControlledT3) {
+  let inspections = 0;
+  t3.contract.beforeInspection = () => {
+    inspections++;
+  };
+  return () => inspections;
+}
+export function refuseGroupWritesAfterDispatch(
+  threads: ControlledT3["threads"],
+  refused: (threadId: string) => boolean,
+) {
+  const ids: string[] = [];
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    if (!refused(id)) return write(target, id, group);
+    if (!(await target.authorizeDispatch())) throw new T3Failure("refused", "Dispatch cancelled.");
+    ids.push(id);
+    throw new T3Failure("refused", "T3 Code tool returned isError");
+  };
+  return ids;
+}
+function withdrawnAtNextGroupRead(threads: ControlledT3["threads"], withdraw: () => Promise<void>) {
+  const read = threads.readGroup.bind(threads);
+  threads.readGroup = async (target, id) => {
+    threads.readGroup = read;
+    await withdraw();
+    return read(target, id);
+  };
+}
+export function withdrawnInNextRenameFence(
+  threads: ControlledT3["threads"],
+  withdraw: () => Promise<void>,
+  { resend = false } = {},
+) {
+  const withdrawn = signal();
+  const rename = threads.renameThread.bind(threads);
+  threads.renameThread = async (target, request) => {
+    threads.renameThread = rename;
+    if (resend && !(await target.authorizeDispatch())) return { kind: "unavailable" };
+    withdrawnAtNextGroupRead(threads, async () => {
+      await withdraw();
+      withdrawn.fire();
+    });
+    return rename(target, request);
+  };
+  return withdrawn.fired;
+}
+export function withdrawnInNextGroupWriteFence(
+  threads: ControlledT3["threads"],
+  withdraw: () => Promise<void>,
+) {
+  const finished = signal();
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    threads.setGroup = write;
+    withdrawnAtNextGroupRead(threads, withdraw);
+    try {
+      await write(target, id, group);
+    } finally {
+      finished.fire();
+    }
+  };
+  return finished.fired;
 }
 export function movedBeforeNextRenameDispatch(
   threads: ControlledT3["threads"],

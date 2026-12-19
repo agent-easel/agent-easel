@@ -241,7 +241,12 @@ export function openRunDeliveries(database: RunnerDatabase) {
     );
   }
 
-  function bindLaunchedWorker(runRow: RunRow, delivery: Delivery, reference: LaunchedWorker) {
+  function bindLaunchedWorker(
+    runRow: RunRow,
+    delivery: Delivery,
+    reference: LaunchedWorker,
+    groupsSupported: boolean,
+  ) {
     return mutate(runRow.id, (sql) =>
       Effect.gen(function* () {
         if (!reference.threadId || !reference.runId || reference.projectId !== runRow.t3_project_id)
@@ -264,7 +269,8 @@ export function openRunDeliveries(database: RunnerDatabase) {
         const bindingId = randomUUID();
         const link = scopedThreadHref(runRow.environment_id, reference.threadId);
         const naming = reserved.compact_title_eligible ? "full" : "legacy";
-        yield* sql`INSERT INTO run_thread_bindings(id,run_id,block_id,environment_id,thread_id,role,link,title_naming) VALUES(${bindingId},${runRow.id},${delivery.block_id},${runRow.environment_id},${reference.threadId},'worker',${link},${naming}) ON CONFLICT DO NOTHING`;
+        const assignmentOwed = Number(naming === "full" && groupsSupported);
+        yield* sql`INSERT INTO run_thread_bindings(id,run_id,block_id,environment_id,thread_id,role,link,title_naming,group_assignment_owed) VALUES(${bindingId},${runRow.id},${delivery.block_id},${runRow.environment_id},${reference.threadId},'worker',${link},${naming},${assignmentOwed}) ON CONFLICT DO NOTHING`;
         const [binding] = yield* sql<{
           id: string;
         }>`SELECT id FROM run_thread_bindings WHERE run_id=${runRow.id} AND thread_id=${reference.threadId}`;

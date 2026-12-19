@@ -37,6 +37,7 @@ import { openOwnedThreads } from "./runner/owned-thread.ts";
 import { recoverOperation } from "./runner/runner-effects.ts";
 import { readWorkerThread } from "./runner/worker-thread.ts";
 import { titleThreadLaunchTitle } from "./runner/worker-title.ts";
+import { groupingIn } from "./runner/worker-groups.ts";
 import { fingerprint } from "./fingerprint.ts";
 import { scopedThreadHref } from "./thread-link.ts";
 import type { GitHubAdapter } from "./adapters/github.ts";
@@ -503,6 +504,7 @@ export const makeRunTitles = (
               { id: titleGenerationId, runId: generation.run_id },
               title,
               new Date(time).toISOString(),
+              groupingIn(yield* snapshots.latest()),
             );
             return { reply: titleApplied(title), appliedTo: generation.run_id, titleChanged };
           }),

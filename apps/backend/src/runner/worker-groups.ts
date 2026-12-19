@@ -2,9 +2,9 @@ import * as Effect from "effect/Effect";
 import type { ContractSnapshots } from "../connection.ts";
 import { makeOperationLanes } from "../operation-lanes.ts";
 import type { T3Threads } from "../t3/threads.ts";
-import type { RunStore } from "./run-store/run-store.ts";
+import type { GroupingIn, RunStore } from "./run-store/run-store.ts";
 import { runTarget, type RunRow } from "./runner-types.ts";
-import { sameT3Environment, type T3EnvironmentTarget } from "../t3/connection.ts";
+import { isT3Refusal, sameT3Environment, type T3EnvironmentTarget } from "../t3/connection.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 
 function workerGroupName(number: number, title: string) {
@@ -25,6 +25,13 @@ function groupsReadableIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTar
     snapshot.support.threadGroups &&
     sameT3Environment(snapshot.environment, target)
   );
+}
+
+export function groupingIn(snapshot: T3ContractSnapshot): GroupingIn {
+  return (target) => {
+    if (!snapshot.answered || !sameT3Environment(snapshot.environment, target)) return "unknown";
+    return snapshot.support.threadGroups ? "supported" : "lost";
+  };
 }
 
 export function canCompactIn(snapshot: T3ContractSnapshot, target: T3EnvironmentTarget) {
@@ -60,6 +67,14 @@ export function membershipNow(
 
 export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: ContractSnapshots) {
   const lanes = makeOperationLanes();
+  const groupsSupported = (contextId: string | null, target: T3EnvironmentTarget) =>
+    Effect.map(
+      snapshots.latest(),
+      (latest) =>
+        latest.support.threadGroups &&
+        latest.contextId === contextId &&
+        sameT3Environment(latest.environment, target),
+    );
   const compactWhen = (
     runId: string,
     target: T3EnvironmentTarget,
@@ -85,6 +100,8 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       const authority = yield* store.groupWriteAuthority(runId, contextId);
       if (!authority) return false;
       let claimed = false;
+      let dispatches = 0;
+      let dispatchedLast = false;
       const authorizeDispatch = Effect.gen(function* () {
         if (!initial) {
           const found = yield* readMembership(t3, target, threadId, runId);
@@ -96,8 +113,11 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
           threadId,
           contextId,
           initial && !claimed,
+          groupsSupported(contextId, target),
         );
         if (initial && allowed) claimed = true;
+        if (allowed) dispatches += 1;
+        dispatchedLast = allowed;
         return allowed;
       });
       const refuseDispatch = Effect.gen(function* () {
@@ -105,19 +125,26 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
         claimed = false;
         yield* store.releaseGroupAssignment(runId, threadId);
       });
-      yield* Effect.tryPromise((signal) =>
-        t3.setGroup(
-          {
-            endpoint: target.endpoint,
-            authorizationIdentity: authority.authorizationIdentity,
-            signal,
-            authorizeDispatch: () => Effect.runPromise(authorizeDispatch),
-            refuseDispatch: () => Effect.runPromise(refuseDispatch),
-          },
-          threadId,
-          { id: runId, name: workerGroupName(authority.number, authority.title) },
+      yield* Effect.tryPromise({
+        try: (signal) =>
+          t3.setGroup(
+            {
+              endpoint: target.endpoint,
+              authorizationIdentity: authority.authorizationIdentity,
+              signal,
+              authorizeDispatch: () => Effect.runPromise(authorizeDispatch),
+              refuseDispatch: () => Effect.runPromise(refuseDispatch),
+            },
+            threadId,
+            { id: runId, name: workerGroupName(authority.number, authority.title) },
+          ),
+        catch: (error) => error,
+      }).pipe(
+        Effect.tapError((error) =>
+          isT3Refusal(error) && dispatches === 1 && dispatchedLast ? refuseDispatch : Effect.void,
         ),
-      ).pipe(Effect.timeout("20 seconds"));
+        Effect.timeout("20 seconds"),
+      );
       return true;
     });
   const assignNow = (runId: string, target: T3EnvironmentTarget, threadId: string) =>
@@ -136,28 +163,28 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       .serial(id, () =>
         Effect.gen(function* () {
           const owed = yield* store.owedGroupSync(id);
+          const settleRestoration =
+            owed.restore === undefined
+              ? Effect.void
+              : store.settleGroupRestoration(id, owed.restore);
           const members = yield* store.workerGroupMembers(id);
           const target = members[0];
           if (!target) {
-            if (owed !== undefined) yield* store.settleGroupSync(id, owed);
+            if (owed.header !== undefined) yield* store.settleGroupSync(id, owed.header);
+            yield* settleRestoration;
             return;
           }
           const snapshot = yield* snapshots.fresh();
           if (!sameT3Environment(snapshot.environment, target)) return;
           if (!snapshot.support.threadGroups) {
-            if (!snapshot.answered || owed === undefined) return;
+            if (!snapshot.answered || owed.restore === undefined) return;
             yield* store.restoreFullWorkerTitles(id);
-            yield* store.settleGroupSync(id, owed);
+            yield* settleRestoration;
             return;
           }
+          yield* settleRestoration;
           const name = workerGroupName(target.number, target.title);
-          const supported = Effect.map(
-            snapshots.latest(),
-            (latest) =>
-              latest.support.threadGroups &&
-              latest.contextId === snapshot.contextId &&
-              sameT3Environment(latest.environment, target),
-          );
+          const supported = groupsSupported(snapshot.contextId, target);
           let complete = true;
           yield* Effect.forEach(
             members,
@@ -185,7 +212,7 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
               ),
             { concurrency: 4, discard: true },
           );
-          if (complete && owed !== undefined) yield* store.settleGroupSync(id, owed);
+          if (complete && owed.header !== undefined) yield* store.settleGroupSync(id, owed.header);
         }),
       )
       .pipe(Effect.ignore);

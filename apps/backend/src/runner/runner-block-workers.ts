@@ -188,7 +188,7 @@ function searchLaunchedWorker(context: LaunchContext, payload: LaunchPayload) {
 function bindWorker(context: LaunchContext, reference: LaunchReference) {
   const { store, assignGroup, runRow, launch, support } = context;
   return Effect.gen(function* () {
-    const bound = yield* store.bindLaunchedWorker(runRow, launch, reference);
+    const bound = yield* store.bindLaunchedWorker(runRow, launch, reference, support.threadGroups);
     if (!bound || !support.threadGroups) return;
     assignGroup(runRow, reference.threadId);
   });

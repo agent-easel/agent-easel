@@ -40,14 +40,14 @@ function syncWorkerTitle(
       )
         return yield* store.abandonCompactWorkerTitle(claimed);
     }
+    const renameSupported = Effect.map(
+      snapshots.latest(),
+      (latest) =>
+        canRename(latest, claimed.contextId) &&
+        latest.support.rename.includeEnvironmentId === capability.includeEnvironmentId &&
+        (!claimed.compact || canCompactIn(latest, claimed)),
+    );
     const authorizeDispatch = Effect.gen(function* () {
-      const latest = yield* snapshots.latest();
-      if (
-        !canRename(latest, claimed.contextId) ||
-        latest.support.rename.includeEnvironmentId !== capability.includeEnvironmentId ||
-        (claimed.compact && !canCompactIn(latest, claimed))
-      )
-        return false;
       if (groupBound) {
         const found = yield* membership;
         if (found === "elsewhere") {
@@ -56,7 +56,7 @@ function syncWorkerTitle(
         }
         if (claimed.compact && found !== "member") return false;
       }
-      return yield* store.authorizeWorkerTitleDispatch(claimed);
+      return yield* store.authorizeWorkerTitleDispatch(claimed, renameSupported);
     });
     const disposition = yield* Effect.promise((signal) =>
       t3
