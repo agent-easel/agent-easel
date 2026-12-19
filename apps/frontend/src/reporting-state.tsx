@@ -339,15 +339,33 @@ export function optionalSkillRows(
       target,
       state: target.optionalSkills.find((skill) => skill.name === name)?.state,
     }));
-    const outdated = observations.some(({ state }) => state === "missing" || state === "outdated");
     const unavailable =
       !observations.length || observations.some(({ state }) => state === undefined);
+    const hasOutdated = observations.some(({ state }) => state === "outdated");
+    const hasMissing = observations.some(({ state }) => state === "missing");
+    const runReviewMissingNoOutdated =
+      name === "agenteasel-run-review" &&
+      hasMissing &&
+      !hasOutdated &&
+      observations.every(
+        ({ state }) => state === undefined || state === "current" || state === "missing",
+      );
+    const outdated = hasOutdated || (hasMissing && name !== "agenteasel-run-review");
+    const skillCurrent = observations.every(({ state }) => state === "current");
     const affected = observations.flatMap(({ target, state }) =>
       state === "current" ? [] : [`${harnessName(target)} (${state ?? "unavailable"})`],
     );
+    const status = outdated
+      ? "Outdated"
+      : unavailable
+        ? "Unavailable"
+        : skillCurrent
+          ? "Current"
+          : "Outdated";
     return {
       name,
-      status: outdated ? "Outdated" : unavailable ? "Unavailable" : "Current",
+      status,
+      showBadge: runReviewMissingNoOutdated ? false : outdated || unavailable || skillCurrent,
       scope: affected.length
         ? affected.join(", ")
         : unavailable

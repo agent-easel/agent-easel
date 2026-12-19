@@ -192,6 +192,26 @@ test("installed reporting shows the file and manual remedy for a linked optional
   await expect(codex).toContainText("Replace or remove it manually, then Reinstall.");
 });
 
+test("a missing optional agenteasel-run-review skill omits its row badge but keeps harness detail", async ({
+  fixture,
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await browser.setViewport({ width: 1440, height: 900 });
+  await fixture.reporting.removeRunReviewSkill();
+
+  // Act
+  await app.open("/settings/agent-reporting");
+
+  // Assert
+  const skills = screen.getByRole("region", "Skills", { exact: true });
+  await expect(skills).toContainText("agenteasel-run-review");
+  await expect(skills).toContainText("Codex (missing)");
+  await expect(skills.getByRole("status")).toHaveCount(4);
+});
+
 test("a missing optional agenteasel-runs skill is shown per skill and never blocks reporting or Start", async ({
   fixture,
   app,
