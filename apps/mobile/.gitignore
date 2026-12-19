@@ -8,3 +8,12 @@ android/.kotlin/
 android/local.properties
 android/**/build/
 android/**/.cxx/
+.bundle/
+vendor/bundle/
+fastlane/report.xml
+fastlane/README.md
+fastlane/.env*
+*.mobileprovision
+*.p12
+*.cer
+*.p8

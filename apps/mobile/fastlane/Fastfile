@@ -1,0 +1,35 @@
+opt_out_usage
+default_platform(:ios)
+
+platform :ios do
+  desc "Install existing App Store signing assets without Apple login"
+  lane :signing do
+    setup_ci if ENV["GITHUB_ACTIONS"] == "true"
+    match(readonly: true)
+  end
+
+  desc "Create or refresh signing assets locally for the selected Apple team"
+  lane :provision do
+    UI.user_error!("Provisioning is local only") if is_ci || ENV["GITHUB_ACTIONS"]
+    team = ENV.fetch("FASTLANE_TEAM_ID")
+    user = ENV.fetch("FASTLANE_USER")
+    UI.user_error!("Invalid Team ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
+    require "spaceship"
+    Spaceship::ConnectAPI.login(user, use_tunes: false, portal_team_id: team)
+    bundle = Spaceship::ConnectAPI::BundleId.find("app.agenteasel.mobile")
+    unless Spaceship::ConnectAPI.client.portal_team_id == team && bundle&.identifier == "app.agenteasel.mobile"
+      UI.user_error!("Wrong Apple team or missing Bundle ID")
+    end
+    keychain = "AgentEasel-distribution.keychain"
+    password = ENV.fetch("MATCH_PASSWORD")
+    create_keychain(name: keychain, password: password, default_keychain: false, unlock: true, timeout: 1800)
+    match(
+      readonly: false,
+      team_id: team,
+      username: user,
+      keychain_name: keychain,
+      keychain_password: password,
+      fail_on_name_taken: true
+    )
+  end
+end
