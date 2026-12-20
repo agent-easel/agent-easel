@@ -72,12 +72,15 @@ function installFixtures(bin) {
 function runStep(step, context, env) {
   if (step.uses?.startsWith("actions/upload-artifact@")) {
     const path = expand(step.with.path, context);
+    if (step.with["retention-days"] !== 90 || step.with["if-no-files-found"] !== "error") {
+      throw new Error(`Expected 90-day retention and failure on missing files for ${path}`);
+    }
     if (path.endsWith("/mobile-release-allocation.json")) {
       JSON.parse(readFileSync(path, "utf8"));
-      return {};
+      return { outputs: { "artifact-id": "124" } };
     }
-    if (!path.endsWith(".enc") || !existsSync(path) || step.with["retention-days"] !== 90) {
-      throw new Error("Missing encrypted archive or incorrect retention");
+    if (!path.endsWith(".enc") || !existsSync(path)) {
+      throw new Error("Missing encrypted archive");
     }
     return { outputs: { "artifact-id": "123" } };
   }
