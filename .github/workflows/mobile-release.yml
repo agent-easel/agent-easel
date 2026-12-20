@@ -2,10 +2,7 @@ name: Mobile Release
 run-name: Mobile release candidate ${{ inputs.mobile-version }} (${{ inputs.platforms }})
 
 # Validates a phone app release candidate at the main commit that received the dispatch and
-# records it. Validation uses no store, signing or write access. With `allocate`, an
-# approval-gated job then reserves per-platform build numbers on the mobile-only `mobile-release-state` branch.
-# iOS numbers start above the App Store Connect history. With `testflight`, a second approval-gated
-# job delivers the exact iOS allocation to AgentEasel Internal. See docs/release.md.
+# records it. Validation uses no store, signing or write access.
 on:
   workflow_dispatch:
     inputs:
@@ -24,7 +21,7 @@ on:
         required: true
         type: string
       allocate:
-        description: After approval in the mobile-release environment, reserve build numbers for this candidate
+        description: Reserve build numbers after approval (included in iOS-only TestFlight delivery)
         required: false
         type: boolean
         default: false
@@ -168,7 +165,7 @@ jobs:
   history:
     name: Read App Store Connect history
     needs: [source, candidate]
-    if: ${{ inputs.allocate && needs.source.outputs.ios == 'true' && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' }}
+    if: ${{ inputs.allocate && !(inputs.testflight && inputs.platforms == 'ios') && needs.source.outputs.ios == 'true' && needs.candidate.result == 'success' && needs.candidate.outputs.authorized == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: ios-testflight
@@ -252,8 +249,13 @@ jobs:
   # receipt is written before the upload so a cancelled attempt is never uploaded twice.
   testflight:
     name: Deliver to TestFlight
-    needs: [source, allocate]
-    if: ${{ !cancelled() && inputs.testflight && needs.source.outputs.ios == 'true' && needs.allocate.result == 'success' }}
+    needs: [source, candidate, allocate]
+    if: >-
+      ${{ !cancelled() && inputs.allocate && inputs.testflight &&
+      needs.source.outputs.ios == 'true' && needs.candidate.result == 'success' &&
+      needs.candidate.outputs.authorized == 'true' &&
+      ((inputs.platforms == 'ios' && needs.allocate.result == 'skipped') ||
+      (inputs.platforms == 'both' && needs.allocate.result == 'success')) }}
     runs-on: xcode-27
     timeout-minutes: 120
     environment: ios-testflight
@@ -287,11 +289,26 @@ jobs:
         working-directory: apps/mobile
         env:
           BUNDLE_FROZEN: "true"
+      - name: Read App Store Connect history
+        env: *asc
+        working-directory: apps/mobile
+        run: bundle exec fastlane ios store_history output:"$RUNNER_TEMP/testflight-history.json"
+      - name: Reserve iOS build number
+        if: inputs.platforms == 'ios'
+        env:
+          CANDIDATE_RECORD: ${{ needs.candidate.outputs.record }}
+        run: |
+          IOS_STORE_HISTORY="$(cat "$RUNNER_TEMP/testflight-history.json")" node scripts/mobile-release-builds.mjs allocate "$RUNNER_TEMP/mobile-release-allocation.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.platforms == 'ios'
+        with:
+          name: mobile-release-allocation-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mobile-release-allocation.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Reconcile with App Store Connect
         id: plan
-        env: *asc
         run: |
-          (cd apps/mobile && bundle exec fastlane ios store_history output:"$RUNNER_TEMP/testflight-history.json")
           IOS_STORE_HISTORY="$(cat "$RUNNER_TEMP/testflight-history.json")" node scripts/mobile-release-builds.mjs reconcile
       - name: Archive and export the device build
         if: steps.plan.outputs.action == 'upload'

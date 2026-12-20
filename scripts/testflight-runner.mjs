@@ -53,7 +53,8 @@ function installFixtures(bin) {
       *--entitlements*) echo entitlements ;;
       *) echo 'Authority=Apple Distribution: Example (ABCDE12345)'; echo 'TeamIdentifier=ABCDE12345' ;;
     esac`,
-    plutil: `case "$*" in
+    plutil: `if [[ "$*" == *" -- -" ]]; then cat >/dev/null; fi
+    case "$*" in
       *Info.plist*) echo '{"CFBundleIdentifier":"app.agenteasel.mobile","CFBundleShortVersionString":"1.4.0","CFBundleVersion":"1","CFBundleExecutable":"NitroUI","DTPlatformName":"iphoneos","CFBundleIcons":{"CFBundlePrimaryIcon":{"CFBundleIconName":"AppIcon","CFBundleIconFiles":["AppIcon60x60"]}}}' ;;
       *TeamIdentifier*) echo '["ABCDE12345"]' ;;
       *ExpirationDate*) echo '2099-01-01T00:00:00Z' ;;
@@ -71,8 +72,15 @@ function installFixtures(bin) {
 function runStep(step, context, env) {
   if (step.uses?.startsWith("actions/upload-artifact@")) {
     const path = expand(step.with.path, context);
-    if (!path.endsWith(".enc") || !existsSync(path) || step.with["retention-days"] !== 90) {
-      throw new Error("Missing encrypted archive or incorrect retention");
+    if (step.with["retention-days"] !== 90 || step.with["if-no-files-found"] !== "error") {
+      throw new Error(`Expected 90-day retention and failure on missing files for ${path}`);
+    }
+    if (path.endsWith("/mobile-release-allocation.json")) {
+      JSON.parse(readFileSync(path, "utf8"));
+      return { outputs: { "artifact-id": "124" } };
+    }
+    if (!path.endsWith(".enc") || !existsSync(path)) {
+      throw new Error("Missing encrypted archive");
     }
     return { outputs: { "artifact-id": "123" } };
   }
@@ -93,13 +101,18 @@ function runStep(step, context, env) {
   return { outputs, status: result.status, log: result.stdout + result.stderr };
 }
 
-export function runDelivery(job, bin, dir, runner) {
+export function runDelivery(job, bin, dir, runner, record) {
   installFixtures(bin);
   const context = {
     steps: {},
     github: { token: "fixture", run_attempt: runner.GITHUB_RUN_ATTEMPT },
     runner: { temp: dir },
-    inputs: { "mobile-version": "1.4.0", platforms: "both", "supported-desktop-versions": "1.1.0" },
+    needs: { candidate: { outputs: { record: JSON.stringify(record) } } },
+    inputs: {
+      "mobile-version": "1.4.0",
+      platforms: record ? "ios" : "both",
+      "supported-desktop-versions": "1.1.0",
+    },
     secrets: new Proxy({}, { get: () => "fixture" }),
   };
   const env = {

@@ -1541,6 +1541,7 @@ function releaseJobs(
     allocate = true,
     testflight = true,
     ios = true,
+    platforms = ios ? "ios" : "android",
     authorized = true,
     candidateResult = "success",
     historyResult = "success",
@@ -1563,7 +1564,7 @@ function releaseJobs(
     const runs = enabled(
       job.if,
       {
-        inputs: { allocate, testflight },
+        inputs: { allocate, testflight, platforms },
         needs: dependencies,
         cancelled: () => cancelled,
       },
@@ -1576,14 +1577,15 @@ function releaseJobs(
 }
 
 for (const [scenario, expected] of [
-  [{}, ["history", "allocate", "testflight"]],
+  [{}, ["testflight"]],
+  [{ platforms: "both" }, ["history", "allocate", "testflight"]],
   [{ allocate: false }, []],
   [{ testflight: false }, ["history", "allocate"]],
   [{ ios: false }, ["allocate"]],
   [{ authorized: false }, []],
   [{ candidateResult: "failure" }, []],
-  [{ historyResult: "failure" }, ["history"]],
-  [{ allocationResult: "failure" }, ["history", "allocate"]],
+  [{ platforms: "both", historyResult: "failure" }, ["history"]],
+  [{ platforms: "both", allocationResult: "failure" }, ["history", "allocate"]],
   [{ cancelled: true }, []],
 ]) {
   await test(`mobile release selects the approved jobs for ${JSON.stringify(scenario)}`, () => {
@@ -1653,23 +1655,46 @@ await test("only the environment-gated state jobs hold write access, and each ve
   assert.deepEqual(checkouts, Array(3).fill({ ref: sha, "persist-credentials": false }));
 });
 
-function deliver(remote, interrupt, attempt = 1, builds = []) {
+function deliver(remote, interrupt, attempt = 1, builds = [], record) {
   const dir = scratchDir();
   const bin = fakeGh(dir, approvalResponses({ name: "ios-testflight" }));
   const uploads = join(dir, "uploads");
   writeFileSync(uploads, "");
   const job = parse(readFileSync(workflowPath, "utf8")).jobs.testflight;
-  const result = runDelivery(job, bin, dir, {
-    ...runnerEnv(bin, join(dir, "output"), join(dir, "summary")),
-    GITHUB_RUN_ATTEMPT: String(attempt),
-    MOBILE_RELEASE_STATE_REMOTE: remote,
-    STORE_HISTORY: JSON.stringify(storeHistory(builds)),
-    AFTER_UPLOAD: JSON.stringify(storeHistory([{ buildNumber: 1 }])),
-    INTERRUPT: interrupt,
-    UPLOADS: uploads,
-  });
+  const result = runDelivery(
+    job,
+    bin,
+    dir,
+    {
+      ...runnerEnv(bin, join(dir, "output"), join(dir, "summary")),
+      GITHUB_RUN_ATTEMPT: String(attempt),
+      MOBILE_RELEASE_STATE_REMOTE: remote,
+      STORE_HISTORY: JSON.stringify(storeHistory(builds)),
+      AFTER_UPLOAD: JSON.stringify(storeHistory([{ buildNumber: 1 }])),
+      INTERRUPT: interrupt,
+      UPLOADS: uploads,
+    },
+    record,
+  );
   return { ...result, uploads: readFileSync(uploads, "utf8") };
 }
+
+await test("one iOS approval allocates, delivers and skips an already accepted build on retry", () => {
+  // Arrange
+  const remote = disposableRemote();
+  const record = candidate({ platforms: ["ios"] });
+
+  // Act
+  const first = deliver(remote, "", 1, [], record);
+  const retry = deliver(remote, "", 2, [{ buildNumber: 1 }], record);
+
+  // Assert
+  assert.equal(first.status, 0, first.log);
+  assert.equal(first.uploads, "fixture\n");
+  assert.equal(retry.status, 0, retry.log);
+  assert.equal(retry.uploads, "");
+  assert.equal(stateOf(remote).buildNumbers.ios, 1);
+});
 
 for (const [interruption, diagnostic] of [
   ["before-lane", /Cancelled/],
