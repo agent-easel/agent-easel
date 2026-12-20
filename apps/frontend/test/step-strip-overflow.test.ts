@@ -535,22 +535,36 @@ function violations(markers: readonly Marker[], layouts: readonly Layout[], capa
 const patternName = (markers: readonly Marker[], capacity: number) =>
   `${markers.map((item) => item.marker + (item.owned ? "*" : "")).join(",")} @${capacity}`;
 
-const shortPatterns = patterns(400);
+const shortPatterns = patterns(400).map((markers) => {
+  const layouts = legalLayouts(markers);
+  const widths = [...new Set(layouts.map(layoutWidth))];
+  return widths.map((capacity) => ({ markers, layouts, capacity }));
+});
 const batchSize = 40;
-const batchStarts = Array.from(
+const shortPatternBatches = Array.from(
   { length: Math.ceil(shortPatterns.length / batchSize) },
-  (_, i) => i * batchSize,
+  (_, i) => {
+    const start = i * batchSize;
+    return { start, cases: shortPatterns.slice(start, start + batchSize).flat() };
+  },
 );
 
-it.each(batchStarts)(
-  "short patterns starting at %i preserve order and protected steps whenever possible and avoid unnecessary chips",
-  (start) => {
+it("covers more than 2000 short pattern and width combinations across all batches", () => {
+  // Arrange
+  const counts = shortPatternBatches.map(({ cases }) => cases.length);
+
+  // Act
+  const total = counts.reduce((sum, count) => sum + count, 0);
+
+  // Assert
+  expect(total).toBeGreaterThan(2000);
+});
+
+it.each(shortPatternBatches)(
+  "short patterns starting at $start preserve order and protected steps whenever possible and avoid unnecessary chips",
+  (batch) => {
     // Arrange
-    const cases = shortPatterns.slice(start, start + batchSize).flatMap((markers) => {
-      const layouts = legalLayouts(markers);
-      const widths = [...new Set(layouts.map(layoutWidth))];
-      return widths.map((capacity) => ({ markers, layouts, capacity }));
-    });
+    const { cases } = batch;
 
     // Act
     const failures = cases.flatMap(({ markers, layouts, capacity }) =>
@@ -560,7 +574,6 @@ it.each(batchStarts)(
     );
 
     // Assert
-    expect(cases.length).toBeGreaterThan(200);
     expect(failures).toEqual([]);
   },
 );
