@@ -109,7 +109,20 @@
               "alimek"
             ]
           },
-          "receipts": []
+          "receipts": [
+            {
+              "kind": "uploaded",
+              "buildNumber": 2,
+              "runAttempt": 2,
+              "artifactSha256": "7e32e8c79f56619ab03a52b98d1bbf8c22b94c77f93aa8239301fb63ea406cf6",
+              "symbols": [
+                "archive:actions/17389456644",
+                "archive-sha256:144bb139e711b38ba45a80e8214423da306e0e69263502ab1cf962f07d15970c",
+                "dsym:01DDD5F3-A55E-342A-A1CD-1A1A4818DCFD"
+              ],
+              "storeId": null
+            }
+          ]
         }
       }
     }
