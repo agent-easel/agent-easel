@@ -535,25 +535,48 @@ function violations(markers: readonly Marker[], layouts: readonly Layout[], capa
 const patternName = (markers: readonly Marker[], capacity: number) =>
   `${markers.map((item) => item.marker + (item.owned ? "*" : "")).join(",")} @${capacity}`;
 
-it("across short step patterns and widths, folding keeps order and every protected step whenever any in-place fold fits, and never adds a chip it does not need", () => {
+const shortPatterns = patterns(400).map((markers) => {
+  const layouts = legalLayouts(markers);
+  const widths = [...new Set(layouts.map(layoutWidth))];
+  return widths.map((capacity) => ({ markers, layouts, capacity }));
+});
+const batchSize = 40;
+const shortPatternBatches = Array.from(
+  { length: Math.ceil(shortPatterns.length / batchSize) },
+  (_, i) => {
+    const start = i * batchSize;
+    return { start, cases: shortPatterns.slice(start, start + batchSize).flat() };
+  },
+);
+
+it("covers more than 2000 short pattern and width combinations across all batches", () => {
   // Arrange
-  const cases = patterns(400).flatMap((markers) => {
-    const layouts = legalLayouts(markers);
-    const widths = [...new Set(layouts.map(layoutWidth))];
-    return widths.map((capacity) => ({ markers, layouts, capacity }));
-  });
+  const counts = shortPatternBatches.map(({ cases }) => cases.length);
 
   // Act
-  const failures = cases.flatMap(({ markers, layouts, capacity }) =>
-    violations(markers, layouts, capacity).map(
-      (found) => `${patternName(markers, capacity)}: ${found}`,
-    ),
-  );
+  const total = counts.reduce((sum, count) => sum + count, 0);
 
   // Assert
-  expect(cases.length).toBeGreaterThan(2000);
-  expect(failures).toEqual([]);
+  expect(total).toBeGreaterThan(2000);
 });
+
+it.each(shortPatternBatches)(
+  "short patterns starting at $start preserve order and protected steps whenever possible and avoid unnecessary chips",
+  (batch) => {
+    // Arrange
+    const { cases } = batch;
+
+    // Act
+    const failures = cases.flatMap(({ markers, layouts, capacity }) =>
+      violations(markers, layouts, capacity).map(
+        (found) => `${patternName(markers, capacity)}: ${found}`,
+      ),
+    );
+
+    // Assert
+    expect(failures).toEqual([]);
+  },
+);
 
 it.each([120, 194, 226])(
   "a 60-step Flow at %i px keeps its current step, each attention step and the ending within the width",
