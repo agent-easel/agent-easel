@@ -535,25 +535,35 @@ function violations(markers: readonly Marker[], layouts: readonly Layout[], capa
 const patternName = (markers: readonly Marker[], capacity: number) =>
   `${markers.map((item) => item.marker + (item.owned ? "*" : "")).join(",")} @${capacity}`;
 
-it("across short step patterns and widths, folding keeps order and every protected step whenever any in-place fold fits, and never adds a chip it does not need", () => {
-  // Arrange
-  const cases = patterns(400).flatMap((markers) => {
-    const layouts = legalLayouts(markers);
-    const widths = [...new Set(layouts.map(layoutWidth))];
-    return widths.map((capacity) => ({ markers, layouts, capacity }));
-  });
+const shortPatterns = patterns(400);
+const batchSize = 40;
+const batchStarts = Array.from(
+  { length: Math.ceil(shortPatterns.length / batchSize) },
+  (_, i) => i * batchSize,
+);
 
-  // Act
-  const failures = cases.flatMap(({ markers, layouts, capacity }) =>
-    violations(markers, layouts, capacity).map(
-      (found) => `${patternName(markers, capacity)}: ${found}`,
-    ),
-  );
+it.each(batchStarts)(
+  "short patterns starting at %i preserve order and protected steps whenever possible and avoid unnecessary chips",
+  (start) => {
+    // Arrange
+    const cases = shortPatterns.slice(start, start + batchSize).flatMap((markers) => {
+      const layouts = legalLayouts(markers);
+      const widths = [...new Set(layouts.map(layoutWidth))];
+      return widths.map((capacity) => ({ markers, layouts, capacity }));
+    });
 
-  // Assert
-  expect(cases.length).toBeGreaterThan(2000);
-  expect(failures).toEqual([]);
-});
+    // Act
+    const failures = cases.flatMap(({ markers, layouts, capacity }) =>
+      violations(markers, layouts, capacity).map(
+        (found) => `${patternName(markers, capacity)}: ${found}`,
+      ),
+    );
+
+    // Assert
+    expect(cases.length).toBeGreaterThan(200);
+    expect(failures).toEqual([]);
+  },
+);
 
 it.each([120, 194, 226])(
   "a 60-step Flow at %i px keeps its current step, each attention step and the ending within the width",
