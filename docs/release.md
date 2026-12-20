@@ -85,7 +85,7 @@ The phone app (`apps/mobile`) has its own release cadence. The **Mobile Release*
 - `supported-desktop-versions`: the comma-separated desktop versions this phone build supports, each `X.Y.Z` or `X.Y.Z-beta.N`. The repository keeps no compatibility list, so the maintainer states it on every dispatch.
 - `allocate`: `false` (default) for a dry run that only validates and records the candidate. `true` also reserves build numbers after approval (see below).
 - `simulated-store-build-numbers`: optional `android=N`, the highest build number Google Play already holds. It stands in for Play history until Play integration exists. iOS history is read from App Store Connect, and an allocation that names `ios=` here is refused.
-- `testflight`: `false` (default). `true` also delivers the allocated iOS build to AgentEasel Internal after a second approval (see **TestFlight delivery**).
+- `testflight`: `false` (default). With `allocate: true` and `platforms: ios`, enabling it combines history, allocation and delivery in one approval after validation. See **TestFlight delivery**.
 
 The candidate is the commit that received the dispatch (`github.sha`). There is no ref or SHA input. A dispatch from any other ref, or with an invalid version, platform selection or desktop list, fails before any check runs. Quality runs `pnpm check` as Beta does. For each selected platform, `phone-journeys.yml` builds the exact candidate from source without reusing a cached app. Every shard tests the same artifact on a separate runner. The workflow reports `ios-passed` or `android-passed` as `true` only when all shards for that platform pass. A selected platform that was skipped fails the check.
 
@@ -105,9 +105,9 @@ A record that is not authorized still uploads, then the job fails. A later appro
 
 ## Mobile build numbers
 
-A dispatch with `allocate: true` adds the **Allocate build numbers** job. It runs only when the candidate job succeeded with `authorized == 'true'`. It has `contents: write` to update the state branch and `actions: read` to read the approval evidence. A dry run (`allocate: false`) skips it, so dry runs need no environment, approval or credentials. The job holds no store credentials, and it signs, stamps and uploads nothing.
+Except for iOS-only TestFlight delivery, a dispatch with `allocate: true` adds the **Allocate build numbers** job. It runs only when the candidate job succeeded with `authorized == 'true'`. It has `contents: write` to update the state branch and `actions: read` to read the approval evidence. A dry run (`allocate: false`) skips it, so dry runs need no environment, approval or credentials. The job holds no store credentials, and it signs, stamps and uploads nothing.
 
-When iOS is selected, the **Read App Store Connect history** job runs first in the `ios-testflight` environment with the individual TestFlight key and `contents: read`. The `store_history` lane writes every AgentEasel build App Store Connect holds (store ID, version, build number, processing state, expiry and availability in AgentEasel Internal) as `agent-easel/testflight-history` schemaVersion 1. Allocation refuses a history for another app, or one whose AgentEasel Internal is not an internal group with automatic distribution. The highest iOS build number becomes the iOS store mark, and the history reconciles this run's existing iOS allocation before any number changes (see **TestFlight delivery**). A non-numeric store build number fails closed.
+For standalone allocation with iOS or a two-platform release, the **Read App Store Connect history** job runs first in the `ios-testflight` environment with the individual TestFlight key and `contents: read`. The `store_history` lane writes every AgentEasel build App Store Connect holds (store ID, version, build number, processing state, expiry and availability in AgentEasel Internal) as `agent-easel/testflight-history` schemaVersion 1. Allocation refuses a history for another app, or one whose AgentEasel Internal is not an internal group with automatic distribution. The highest iOS build number becomes the iOS store mark, and the history reconciles this run's existing iOS allocation before any number changes (see **TestFlight delivery**). A non-numeric store build number fails closed.
 
 ### Repository setup
 
@@ -152,7 +152,9 @@ Later uploader jobs record receipts with `node scripts/mobile-release-builds.mjs
 
 ## TestFlight delivery
 
-A dispatch with `platforms` `both` or `ios`, `allocate: true` and `testflight: true` adds the **Deliver to TestFlight** job after allocation. It runs on the Xcode 27 runner in the `ios-testflight` environment, so the owner approves every upload separately from allocation. It has the same state permissions as allocation and checks this run's `ios-testflight` approval the same way before each state change. Uploads are serialized across runs.
+Start **Mobile Release** manually on `main` with `platforms: ios`, `allocate: true` and `testflight: true`. After validation succeeds and the candidate is authorized, approve **Deliver to TestFlight** once in `ios-testflight`. This authorizes reading App Store Connect history, reserving the build number, signing and uploading to AgentEasel Internal. There is no separate pause before upload. A retry requires approval again.
+
+With `platforms: both`, history and allocation still run separately before delivery. The Xcode 27 delivery job checks the run’s `ios-testflight` approval before state changes. Uploads are serialized across runs.
 
 1. **Reconcile.** `node scripts/mobile-release-builds.mjs reconcile` reads a fresh App Store Connect history and decides from the state and the store alone. Only a number with no upload receipt that the store does not hold is uploaded. An accepted build is left alone.
 2. **Build.** `fastlane ios device_ipa` archives `NitroUI` for `generic/platform=iOS` with the allocated version and build number, signs it manually with the read-only Match App Store profile and exports an App Store Connect IPA with symbols. The simulator build and its ad hoc signature are unchanged.
