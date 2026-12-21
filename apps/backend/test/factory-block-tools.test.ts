@@ -1,6 +1,6 @@
 import { assert, expect, it } from "@effect/vitest";
 import { prepared } from "./support/prepared-runner.ts";
-import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
+import { expectBlockInputs, factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { launchedBlockId, workerMessage } from "./support/run-worker.ts";
 import {
   REVISIT_INSTRUCTION,
@@ -52,6 +52,12 @@ it("factory_get_block reads the Block named by the id in its launch message", as
       feedback: null,
     },
     allowedTransitions: ["working", "finished"],
+  });
+  await expectBlockInputs(c, fixture.f, fixture.blockId, "first", {
+    input: "Improve search\nKeep it accessible.",
+    images: [],
+    results: [],
+    feedback: null,
   });
 });
 
@@ -180,28 +186,38 @@ it("a downstream worker retrieves its incoming result and the Block that produce
   const reported = await resultReported(setup.world, atWork);
   await resultReleasedToSecondWorker(setup.world, reported);
   const fixture = { ...setup, ...reported };
+  const run = await fixture.f.getRun(atWork.runId);
+  assert(run.ok);
+  const client = await factoryMcpClient(c, fixture.f);
+  const args = { blockId: launchedBlockId(fixture.t3, "Parallel work") };
 
   // Act
-  const result = await fixture.f.runtime.block({
-    arguments: { blockId: launchedBlockId(fixture.t3, "Parallel work") },
-  });
+  const result = await fixture.f.runtime.block({ arguments: args });
+  const reply = await client.callTool({ name: "factory_get_block", arguments: args });
 
   // Assert
-  expect(result).toMatchObject({
-    code: "BLOCK",
-    inputs: {
-      input: fixture.input.input,
-      results: [
-        {
-          blockId: "worker",
-          blockName: "Entry worker",
-          exitName: "Done",
-          message: workerFinal(fixture.blockId).arguments.message,
-          threadLink: expect.any(String),
-        },
-      ],
-    },
+  expect(result.inputs).toStrictEqual({
+    input: fixture.input.input,
+    images: [],
+    results: [
+      {
+        reportId: run.value.reports[0]!.id,
+        blockId: "worker",
+        blockName: "Entry worker",
+        exitName: "Done",
+        message: "Implemented the requested result.",
+        threadLink: run.value.blocks.find((block) => block.blockId === "worker")!.link,
+      },
+    ],
+    feedback: null,
   });
+  expect(reply.isError).toBe(false);
+  expect(toolReply(reply)).toStrictEqual({ ...result, link: expect.any(Object) });
+  const { tools } = await client.listTools();
+  const description = tools.find((tool) => tool.name === "factory_get_block")?.description;
+  expect(description).toContain("inputs.results with inputs.feedback null");
+  expect(description).toContain("the result keeps its provenance and its message is null");
+  expect(await fixture.f.getRun(atWork.runId)).toStrictEqual(run);
 });
 
 it("a revisit message states the same Block id as the launch", async (c) => {
