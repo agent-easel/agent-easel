@@ -64,7 +64,13 @@ it.for([
   ["‘Search accessibility’", "Search accessibility"],
   ['"Fix the "Search" button"', 'Fix the "Search" button'],
   ['« “Fix the user’s "Search" button” »', 'Fix the user’s "Search" button'],
-] as const)("direct titles remove surrounding quotes from %s", async ([text, title], c) => {
+  ['"Save" and "Cancel"', '"Save" and "Cancel"'],
+  ["'Search' and 'Replace'", "'Search' and 'Replace'"],
+  ["“Save” and “Cancel”", "“Save” and “Cancel”"],
+  ["‘Save’ and ‘Cancel’", "‘Save’ and ‘Cancel’"],
+  ['«"Save" and "Cancel"»', '"Save" and "Cancel"'],
+  ["'Fix the user's 'Search' button'", "Fix the user's 'Search' button"],
+] as const)("direct titles remove only whole-title wrappers from %s", async ([text, title], c) => {
   // Arrange
   const { provider, f, input } = await direct(c);
   provider.script({ text });
@@ -113,6 +119,8 @@ it.for([
   { text: "👋".repeat(121) },
   { text: " " },
   { text: "‘  ’" },
+  { text: '"Save" and Cancel"' },
+  { text: "“Fix the “Search button”" },
   { status: 503, body: "private provider failure" },
 ])(
   "invalid or failed direct replies keep the fallback with a sanitized diagnostic %j",
@@ -130,7 +138,10 @@ it.for([
       .poll(() => f.getRun(started.value.id))
       .toMatchObject({
         ok: true,
-        value: { title: "Improve search", titleGeneration: { state: "failed", threadLink: null } },
+        value: {
+          title: "Improve search",
+          titleGeneration: { state: "failed", generatedTitle: null, threadLink: null },
+        },
       });
     const setting = await f.getRunTitleSetting();
     assert(setting.ok);

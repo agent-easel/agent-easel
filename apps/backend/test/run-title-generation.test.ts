@@ -406,7 +406,28 @@ it.for([
   ["a Markdown list", "1. Fix search"],
   ["a Markdown link", "Fix [the issue](https://github.com/a/b/issues/17)"],
   ["emphasis around a reference", "Fix **acme/_core_#42**"],
+  ["emphasis starting on a qualified issue", "Fix _acme/core#42 regression_"],
+  ["emphasis starting on a bare issue", "Fix __#42 regression__"],
   ["emphasis around a URL query", "Fix **https://github.com/acme/core/issues/42?q=x**"],
+  [
+    "emphasis ending in a fragment",
+    "Fix _see https://github.com/acme/core/issues/42#issuecomment-1_",
+  ],
+  ["emphasis ending in a short fragment", "Fix _see https://github.com/a/b/issues/1#note_"],
+  ["emphasis ending in a query", "Fix __see https://github.com/a/b/issues/1?ref=_main___."],
+  ["nested emphasis ending in a fragment", "Fix _**see https://github.com/a/b/issues/1#note**_"],
+  [
+    "emphasis across adjacent queries",
+    "Fix **https://github.com/a/b/issues/1,https://github.com/c/d/issues/2?q=x**",
+  ],
+  [
+    "emphasis across adjacent fragments",
+    "**Compare https://github.com/a/b/issues/1,https://github.com/c/d/issues/2#note**",
+  ],
+  [
+    "strikethrough across adjacent issues",
+    "Fix ~~https://github.com/a/b/issues/1?q=x,https://github.com/c/d/issues/2#note~~",
+  ],
   ["code around a URL fragment", "Fix `https://github.com/acme/core/issues/42#note`"],
   ["a raw www URL with a numeric fragment", "Fix www.example.org/path#42"],
   ["emphasis beside a reference", "Fix _this_ acme/www.example#42"],

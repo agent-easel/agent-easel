@@ -106,7 +106,7 @@ const ISSUE_URL =
   /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d{0,9})\/?(?:[?#]\S*)?$/iu;
 const ADJACENT_REFERENCE = /(?<=[,;:!?])(?=[a-z][a-z\d+.-]*:\/\/|www\.|(?:[\w.-]+\/[\w.-]+)?#\d)/iu;
 const BARE_ISSUE_NUMBER = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
-const QUALIFIED_ISSUE = /(?<![\w./-])[\w-]+\/[\w.-]+#(\d+)(?![\p{L}\p{N}_])/gu;
+const QUALIFIED_ISSUE = /(?<![\w./-])([\w-]+)\/[\w.-]+#(\d+)(?![\p{L}\p{N}_])/gu;
 const STANDALONE_ISSUE_NUMBER = /(?<![\p{L}\p{N}_./#-])#(\d+)(?![\p{L}\p{N}_])/gu;
 const LARGEST_ISSUE_NUMBER = 2147483647;
 
@@ -129,25 +129,27 @@ const MARKDOWN = [
   /(?<![\p{L}\p{N}_])(\*{1,3}|_{1,3}|~~)(?!\s).*?\1(?![\p{L}\p{N}_])/u,
 ];
 
-function normalizeIssueUrls(text: string) {
-  return text.replace(/\bhttps?:\/\/[^\s<>()[\]"']+/giu, (url, offset: number) => {
-    const closing = /(\*{1,3}|~~)[.,!?;:]*$/u.exec(url)?.[1];
-    if (closing && text.slice(0, offset).includes(closing)) return url;
+function replaceIssueUrls(text: string, mode: "prose" | "title") {
+  return text.replace(/\bhttps?:\/\/[^\s<>()[\]"']+/giu, (url) => {
     const punctuation = /[.,!?;:]+$/u.exec(url)?.[0] ?? "";
-    const match = ISSUE_URL.exec(url.slice(0, url.length - punctuation.length));
-    return match && validIssueNumber(match[2]!) ? match[1] + "#" + match[2] + punctuation : url;
+    const address = url.slice(0, url.length - punctuation.length);
+    const match = ISSUE_URL.exec(address);
+    if (!match || !validIssueNumber(match[2]!)) return url;
+    if (mode === "title") return match[1] + "#" + match[2] + punctuation;
+    const possibleMarkdownClosers = /[*_~`]+$/u.exec(address)?.[0] ?? "";
+    return "issue" + possibleMarkdownClosers + punctuation;
   });
 }
 
 function concisePrompt(original: string, parts: readonly string[]) {
   if (/[\p{Cc}\u2028\u2029]/u.test(original) || !/[\p{L}\p{N}]/u.test(original)) return null;
-  const normalized = parts.map(normalizeIssueUrls).join("");
-  const prose = normalized.replace(QUALIFIED_ISSUE, (reference, number: string) =>
-    validIssueNumber(number) ? "issue" : reference,
+  const masked = parts.map((part) => replaceIssueUrls(part, "prose")).join("");
+  const prose = masked.replace(QUALIFIED_ISSUE, (reference, owner: string, number: string) =>
+    validIssueNumber(number) ? owner + "/issue" : reference,
   );
   if (/^\[Image \d+:/u.test(prose) || MARKDOWN.some((pattern) => pattern.test(prose))) return null;
   if (/(?:[a-z][a-z\d+.-]*:\/\/|\bwww\.)/iu.test(prose)) return null;
-  return normalized;
+  return parts.map((part) => replaceIssueUrls(part, "title")).join("");
 }
 
 type EligibilityOperations = EffectOperations<
