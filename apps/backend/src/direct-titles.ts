@@ -17,25 +17,29 @@ const instructions =
 
 const quotePairs = new Set(['""', "''", "“”", "‘’", "„“", "‚‘", "«»", "‹›", "「」", "『』"]);
 
-function quoteDirection(title: string, index: number, depth: number) {
-  const open = title.charAt(0);
-  const close = title.slice(-1);
-  const mark = title.charAt(index);
+function quoteDirection(title: readonly string[], index: number) {
+  const open = title[0];
+  const close = title.at(-1);
+  const mark = title[index];
   if (mark !== open && mark !== close) return 0;
-  const previous = title.charAt(index - 1);
-  const next = title.charAt(index + 1);
-  const apostrophe = (mark === "'" || mark === "’") && /^[\p{L}\p{N}]{2}$/u.test(previous + next);
-  if (apostrophe) return 0;
+  const word = /[\p{L}\p{M}\p{N}]/u;
+  const afterWord = word.test(title[index - 1] ?? "");
+  const beforeWord = word.test(title[index + 1] ?? "");
+  if ((mark === "'" || mark === "’") && afterWord && beforeWord) return 0;
   if (open !== close) return mark === open ? 1 : -1;
-  return depth === 0 || previous === open || /[\s\p{Ps}]/u.test(previous) ? 1 : -1;
+  if (afterWord === beforeWord) return null;
+  return beforeWord ? 1 : -1;
 }
 
 function quoteStructure(title: string) {
   if (title.length < 2 || !quotePairs.has(title.charAt(0) + title.slice(-1))) return "plain";
   let depth = 1;
   let separate = false;
-  for (let i = 1; i < title.length - 1; i++) {
-    depth += quoteDirection(title, i, depth);
+  const characters = Array.from(title);
+  for (let i = 1; i < characters.length - 1; i++) {
+    const direction = quoteDirection(characters, i);
+    if (direction === null) return "invalid";
+    depth += direction;
     if (depth < 0) return "invalid";
     if (depth === 0) separate = true;
   }
