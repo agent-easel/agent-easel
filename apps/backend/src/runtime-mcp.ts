@@ -116,7 +116,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_run",
     description:
-      "Your Block's Run gives id, number, title, input, state, startedAt, Block states and latest results, Condition {blockId, arrivals, pending, latest} and Join {blockId, round, sources, arrived, queued, latest {round, outcome (forwarded or cancelled), at}} summaries only. result is null until an ending, then {endingId, endingName, output, outputMissing, sourceBlockId, exitId, authorBlockId, origin, deliveryId, acceptedAt}. Output is null for outputless endings.",
+      "Run with latest Block results, Condition and Join summaries. result is null until an ending, output null for outputless endings. Unicode code point limits: 2,000 for input, 1,500 per Block result and 3,000 for result.output. String, null or {text, truncated: true, length (original)}. Optional subflows: {placementBlockId, name, parentInvocationId (nested), total, queued, defaultInvocation {id, number, state, endingName?} or null}. Use placementBlockId for history.",
     inputSchema: {
       type: "object",
       properties: {

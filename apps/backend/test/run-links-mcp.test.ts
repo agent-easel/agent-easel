@@ -34,7 +34,11 @@ it("advertises core Worker tools within the 600-byte description budget", async 
 it("normal MCP Run lookup and worker reads return the same stable EASEL link without changing the Run", async (c) => {
   // Arrange
   const fixture = await prepared(c);
-  const workerRun = await workerAtWork(fixture.world, { ...fixture.input, title: "Same title" });
+  const workerRun = await workerAtWork(fixture.world, {
+    ...fixture.input,
+    title: "Same title",
+    input: "😀".repeat(2_001),
+  });
   const initial = await fixture.f.getRun(workerRun.runId);
   assert(initial.ok);
   const run = initial.value;
@@ -72,6 +76,7 @@ it("normal MCP Run lookup and worker reads return the same stable EASEL link wit
     read.run.link.url,
   );
   expect(worker.link).toEqual(read.run.link);
+  expect(worker.input).toEqual({ text: "😀".repeat(2_000), truncated: true, length: 2_001 });
   expect(block.link).toMatchObject({
     label: expect.stringContaining(`EASEL-${run.number}`),
     target: {
@@ -145,6 +150,12 @@ it("failed Run references never receive a navigation link and tool discovery exp
     /^(?=.*link \{url, label, target\})(?=.*link\.label as a Markdown link to link\.url)(?=.*EASEL-N)(?=.*unchanged)/;
   expect(description("factory_list_runs")).toContain(operatorGuidance);
   expect(description("factory_read_run")).toContain(operatorGuidance);
-  expect(description("factory_get_run")).toMatch(workerGuidance);
+  const runDescription = description("factory_get_run");
+  expect(runDescription).toMatch(workerGuidance);
+  expect(runDescription).toContain(
+    "2,000 for input, 1,500 per Block result and 3,000 for result.output",
+  );
+  expect(runDescription).toContain("placementBlockId, name, parentInvocationId");
+  expect(runDescription).toContain("defaultInvocation");
   expect(description("factory_get_block")).toMatch(workerGuidance);
 });

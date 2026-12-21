@@ -1,6 +1,7 @@
 import { assert, expect, it } from "@effect/vitest";
 import { JOIN_TIMELINE_ROUNDS, type RunDetail } from "@agent-easel/contracts";
 import { assertOk } from "./support/domain-setup.ts";
+import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import {
   capturedJoinEndingMissing,
   foreignJoinQueue,
@@ -120,13 +121,21 @@ it("a partial round shows Waiting with arrived and pending sources in Run reads 
     ],
     latest: null,
   });
-  expect(await f.f.runtime.run({ arguments: { blockId: second.blockId } })).toMatchObject({
+  const client = await factoryMcpClient(c, f.f);
+  const args = { blockId: second.blockId };
+  const overview = await client.callTool({ name: "factory_get_run", arguments: args });
+  expect(overview.isError).toBe(false);
+  const reply = toolReply(overview);
+  expect(reply).toMatchObject({
     code: "RUN",
     joins: queued.joins,
   });
-  expect(
-    await f.f.runtime.join({ arguments: { blockId: second.blockId, joinBlockId: "merge" } }),
-  ).toEqual({ code: "JOIN", join: detail });
+  const join = await client.callTool({
+    name: "factory_get_join",
+    arguments: { ...args, joinBlockId: reply.joins[0].blockId },
+  });
+  expect(join.isError).toBe(false);
+  expect(toolReply(join)).toEqual({ code: "JOIN", join: detail });
   expect(
     await f.f.runtime.join({ arguments: { blockId: second.blockId, joinBlockId: "worker" } }),
   ).toMatchObject({ code: "UNKNOWN_JOIN" });

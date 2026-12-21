@@ -10,6 +10,7 @@ import {
   finishedReport,
   handoffFlow,
   launchUncertain,
+  observeFor,
   replyTurnRunning,
   report,
   resultReleasedToSameWorker,
@@ -577,7 +578,62 @@ it("factory_get_run returns the Run of the named Block and each Block's state", 
     startedAt: run.value.startedAt,
     blocks: [{ blockId: "worker", name: "Entry worker", state: "working", result: null }],
   });
+  expect(result.result).toBeNull();
+  expect(result).not.toHaveProperty("subflows");
 });
+
+const clippedInput = { text: "😀".repeat(2_000), truncated: true, length: 2_001 };
+
+it.for([
+  {
+    inputLength: 10,
+    outputLength: 10,
+    expectedInput: "😀".repeat(10),
+    expectedBlockResult: "🦊".repeat(10),
+    expectedOutput: "🦊".repeat(10),
+  },
+  {
+    inputLength: 2_000,
+    outputLength: 1_500,
+    expectedInput: "😀".repeat(2_000),
+    expectedBlockResult: "🦊".repeat(1_500),
+    expectedOutput: "🦊".repeat(1_500),
+  },
+  {
+    inputLength: 2_001,
+    outputLength: 3_000,
+    expectedInput: clippedInput,
+    expectedBlockResult: { text: "🦊".repeat(1_500), truncated: true, length: 3_000 },
+    expectedOutput: "🦊".repeat(3_000),
+  },
+  {
+    inputLength: 2_001,
+    outputLength: 3_001,
+    expectedInput: clippedInput,
+    expectedBlockResult: { text: "🦊".repeat(1_500), truncated: true, length: 3_001 },
+    expectedOutput: { text: "🦊".repeat(3_000), truncated: true, length: 3_001 },
+  },
+])(
+  "factory_get_run bounds Unicode text ($inputLength input, $outputLength result)",
+  async ({ inputLength, outputLength, expectedInput, expectedBlockResult, expectedOutput }, c) => {
+    // Arrange
+    const { f, world, input } = await prepared(c, endingFlow("required"));
+    const worker = await workerAtWork(world, { ...input, input: "😀".repeat(inputLength) });
+    await resultReported(world, worker, { message: "🦊".repeat(outputLength) });
+    await observeFor("Run result recorded", world, worker.runId, (run) => run.result !== null);
+
+    // Act
+    const result = await f.runtime.run({ arguments: { blockId: worker.blockId } });
+
+    // Assert
+    expect(result).toMatchObject({
+      code: "RUN",
+      input: expectedInput,
+      blocks: [{ result: expectedBlockResult }],
+      result: { endingName: "Shipped", output: expectedOutput },
+    });
+  },
+);
 
 it.for(["EASEL-N", "#EASEL-N", "easel-N", "EASEL-00N", "N", "#N", "EASEL-0000000000000000N", "id"])(
   "factory_get_run accepts %s for the Run resolved by blockId",
