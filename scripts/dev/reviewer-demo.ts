@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import { isIPv4 } from "node:net";
 import { createInterface } from "node:readline";
 import { shiftedClock } from "../../apps/backend/test/support/seed-clock.ts";
@@ -50,10 +51,14 @@ export async function startReviewerDemo(ip: string, offset = () => 0) {
     }
     const tls = await ensureRemoteCertificate(join(home, "review"), { ips: [ip], dns: [] });
     const deadline = clock.currentTimeMillisUnsafe() + 30 * 60_000;
+    const expired = () => clock.currentTimeMillisUnsafe() >= deadline;
+    let pairingOperation: "renew" | IncomingMessage | undefined;
     const gateway = createServer({ key: tls.key, cert: tls.cert }, (req, res) => {
       const path = req.url ?? "";
+      const redeeming = req.method === "POST" && path === "/api/client-access/phone-pairing";
       if (
-        clock.currentTimeMillisUnsafe() >= deadline ||
+        expired() ||
+        (redeeming && pairingOperation) ||
         !(
           (req.method === "GET" &&
             [
@@ -62,8 +67,8 @@ export async function startReviewerDemo(ip: string, offset = () => 0) {
               "/api/run-navigation",
               `/api/runs/${worker.runId}`,
             ].includes(path)) ||
-          (req.method === "POST" &&
-            ["/api/client-access/phone-pairing", "/api/client-access/disconnect"].includes(path))
+          redeeming ||
+          (req.method === "POST" && path === "/api/client-access/disconnect")
         )
       ) {
         res.writeHead(403, { "content-type": "application/json" }).end(
@@ -89,9 +94,11 @@ export async function startReviewerDemo(ip: string, offset = () => 0) {
         const value = req.headers[name];
         if (typeof value === "string") headers[name] = value;
       }
+      if (redeeming) pairingOperation = req;
       const upstream = request(
         { hostname: "127.0.0.1", port: remote.port, ca, method: req.method, path, headers },
         (reply) => {
+          if (pairingOperation === req) pairingOperation = undefined;
           res.writeHead(reply.statusCode ?? 502, {
             "content-type": "application/json",
             "cache-control": "no-store",
@@ -99,6 +106,11 @@ export async function startReviewerDemo(ip: string, offset = () => 0) {
           reply.pipe(res);
         },
       );
+      req.on("close", () => {
+        if (req.complete) return;
+        if (pairingOperation === req) pairingOperation = undefined;
+        upstream.destroy();
+      });
       upstream.on("error", () => res.destroy());
       req.pipe(upstream);
     });
@@ -126,18 +138,27 @@ export async function startReviewerDemo(ip: string, offset = () => 0) {
     await publish();
     return {
       qr,
+      port: address.port,
       deadline,
       get link() {
         return link();
       },
       async renew() {
-        if ((await host<FactoryClient[]>("clients", "GET")).length)
-          throw new Error("Reset after pairing");
-        token = await issue();
-        await publish();
+        if (expired()) throw new Error("Session expired");
+        if (pairingOperation) throw new Error("Pairing operation in progress");
+        pairingOperation = "renew";
+        try {
+          if ((await host<FactoryClient[]>("clients", "GET")).length)
+            throw new Error("Reset after pairing");
+          token = await issue();
+          await publish();
+        } finally {
+          pairingOperation = undefined;
+        }
       },
       anchor: tls.trustAnchor,
       async approve() {
+        if (expired()) throw new Error("Session expired");
         const clients = await host<FactoryClient[]>("clients", "GET");
         const client = clients[0];
         if (clients.length !== 1 || client?.status !== "pending" || client.kind !== "phone")

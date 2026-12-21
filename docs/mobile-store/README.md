@@ -18,9 +18,9 @@ English (US) listing drafts for [#902](https://github.com/agent-easel/agent-ease
 
 AgentEasel for iPhone and iPad is a companion to AgentEasel for macOS. You need AgentEasel running on an Apple silicon Mac, a network route from your mobile device to that Mac, and approval on the Mac to pair. For agent work, configure T3 Code on the Mac.
 
-Open the Inbox to see which Runs need you, which are working, and which have new results. Open a Run to read its progress, review the result, or answer a question. Use Runs to find earlier work by title, Flow, or Run number.
+Open the Inbox to see which Runs need you, which are working, and which have new results. Open a Run to follow its progress and read the result. If it needs input, use Open in T3 Code when available to continue outside AgentEasel. Use Runs to find earlier work by title, Flow, or Run number.
 
-Start a Run from an available Flow on your paired computer. The work runs on the computer while you follow it on your phone or tablet.
+Choose a Flow on your paired computer, enter a prompt, attach any images you want to include, and start a Run. The work runs on the computer while you follow it on your phone or tablet.
 
 Name and subtitle each allow 30 characters. Description allows 4,000 characters, and keywords allow 100 bytes. [Apple platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
 
@@ -39,9 +39,9 @@ Name and subtitle each allow 30 characters. Description allows 4,000 characters,
 
 AgentEasel for Android connects to AgentEasel on your Mac. You need AgentEasel running on an Apple silicon Mac, a network route from your Android device to that Mac, and approval on the Mac to pair. For agent work, configure T3 Code on the Mac.
 
-See Runs that need your attention, are working, or have a new result in the Inbox. Open a Run to follow its progress, read its result, or answer a question. Find earlier Runs by title, Flow, or Run number.
+See Runs that need your attention, are working, or have a new result in the Inbox. Open a Run to read its progress and result. For Runs that need input, look for Open in T3 Code. When available, this link takes you outside AgentEasel. Find earlier Runs by title, Flow, or Run number.
 
-Start a Run using a Flow available on your paired Mac. Your Mac runs the work, and you can follow it on Android.
+Choose a Flow on your paired Mac, enter a prompt, attach any images you want to include, and start a Run. Your Mac runs the work, and you can follow it on Android.
 
 Play limits these fields to 30, 80 and 4,000 characters respectively. [Create and set up your app](https://support.google.com/googleplay/android-developer/answer/9859152)
 
@@ -57,7 +57,12 @@ Use the [privacy draft and disclosure worksheet](privacy.md) to prepare the publ
 
 Contact [monitored support email] for private help.
 
-AgentEasel mobile requires AgentEasel running on an Apple silicon Mac. Get the desktop app from the [AgentEasel website](https://agenteasel.app/). On the Mac, open Settings → Devices & access → Pair a phone. Scan the code or paste the pairing link on your phone, then approve the request on the Mac.
+AgentEasel mobile requires AgentEasel running on an Apple silicon Mac. Get the desktop app from the [AgentEasel website](https://agenteasel.app/).
+
+1. On the Mac, open **Settings → Devices & access**. Turn on **Allow approved devices on my LAN or tailnet**. Remote access is off by default. Wait for an HTTPS address and certificate fingerprint to appear.
+2. With a camera, choose **Pair a phone** on the Mac and **Scan pairing code** on the phone. Scan the QR code.
+3. Without a camera, choose **Enter address** on the phone. Type a reachable **Address** from Devices & access, including `https://` and the port, then tap **Continue**. Compare every character shown under **Compare the certificate** with **CA fingerprint** or **Fingerprint** on the Mac. Tap **Fingerprints match** only if they agree. If they differ, tap **Cancel** and check the address.
+4. For either method, wait for the phone to ask for approval. Match the phone label to its request in **Devices & access** and choose **Approve** on the Mac.
 
 If your phone cannot connect, check that AgentEasel is running and that the phone can reach your Mac on your network. On iPhone or iPad, check the Local Network permission in Settings. If the pairing code expired, generate a fresh one on the Mac. To remove an approved device, revoke its access in Devices & access.
 
@@ -79,7 +84,7 @@ See the [capture manifest](screenshots/README.md) for what is available and the 
 
 Follow [host preparation](../mobile-reviewer-demo.md#prepare-one-computer-per-reviewer) for each reviewer. Provide the [private walkthrough](../mobile-reviewer-demo.md#private-reviewer-walkthrough), a working private contact and access to the prepared computer through the channel above. Keep access details and pairing material out of public metadata and screenshots.
 
-A fresh loopback rehearsal covered installation, automated pairing checks, renewal, shutdown and restart. Before submission, have an independent tester follow only the walkthrough on each physical platform. Record camera pairing over the test LAN, Inbox, sample Run, expiry, renewal, disconnect and reset. Confirm each store can use the prepared computer and accepts the read-only sample. If reviewers cannot reach it or need access to additional features, resolve that with the store before submitting.
+The iOS 27.0 Release simulator journey passed with a fresh install and the restricted demo over loopback. The app opened the one-use link, waited for approval, reached Inbox automatically and displayed the sample Run result. Separate gateway tests covered renewal, shutdown and restart. Before submission, have an independent tester follow only the walkthrough on each physical platform. Record camera pairing over the test LAN, Inbox, sample Run, expiry, renewal, disconnect and reset. Confirm each store can use the prepared computer and accepts the read-only sample. If reviewers cannot reach it or need access to additional features, resolve that with the store before submitting.
 
 Source configuration targets iOS 16 and Android API 36 (minimum API 26). Apple currently requires Xcode 26 or later with an iOS 26 SDK or later, and a deployment target of at least iOS 13. Google currently requires API 36 for new phone apps. Confirm 16 KiB page-size support on the Google Play bundle and its native libraries. Verify the signed candidate and current store checks independently of local captures. [Apple upcoming requirements](https://developer.apple.com/support/upcoming-requirements/) · [Google target API](https://support.google.com/googleplay/android-developer/answer/11926878) · [Android page sizes](https://developer.android.com/guide/practices/page-sizes)
 

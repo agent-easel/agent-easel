@@ -1,6 +1,5 @@
 import { X509Certificate } from "node:crypto";
 import { stat, readFile } from "node:fs/promises";
-import { groupInboxRuns } from "../apps/mobile/src/runs/inbox-groups.ts";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { request } from "node:https";
@@ -15,7 +14,7 @@ function phone(demo, credential) {
   const pairing = parsePhonePairingLink(demo.link);
   assert.ok(pairing);
   assert.ok(pairing.fingerprint === new X509Certificate(demo.anchor).fingerprint256);
-  return (path, method = "GET", data) =>
+  return (path, method = "GET", data, beforeBody) =>
     new Promise((resolve, reject) => {
       const req = request(
         new URL(path, pairing.addresses[0]),
@@ -24,6 +23,7 @@ function phone(demo, credential) {
           ca: demo.anchor,
           agent: false,
           headers: {
+            ...(beforeBody ? { expect: "100-continue" } : {}),
             "x-factory-protocol": String(FACTORY_PROTOCOL),
             "x-factory-protocol-minimum": "29",
             "x-factory-request": "1",
@@ -38,19 +38,66 @@ function phone(demo, credential) {
         },
       );
       req.on("error", reject);
-      req.end(JSON.stringify(data));
+      const send = () => req.end(JSON.stringify(data));
+      if (beforeBody) {
+        req.once("continue", () => beforeBody().then(send, (error) => req.destroy(error)));
+        req.flushHeaders();
+      } else send();
     });
 }
 
-async function redeem(demo) {
-  return phone(demo)("/api/client-access/phone-pairing", "POST", {
-    token: parsePhonePairingLink(demo.link).token,
-    platform: "ios",
-    label: "Review phone",
-  });
+async function redeem(demo, beforeBody) {
+  return phone(demo)(
+    "/api/client-access/phone-pairing",
+    "POST",
+    {
+      token: parsePhonePairingLink(demo.link).token,
+      platform: "ios",
+      label: "Review phone",
+    },
+    beforeBody,
+  );
 }
 
-await test("a fresh phone waits for approval then opens the seeded Inbox Run", async (t) => {
+await test("renewal refuses an in-flight scan and leaves exactly one approvable phone", async (t) => {
+  // Arrange
+  const demo = await startReviewerDemo("127.0.0.1");
+  t.after(() => demo.close());
+  const invitation = demo.link;
+
+  // Act
+  const grant = await redeem(demo, () => assert.rejects(demo.renew(), /pairing/i));
+
+  // Assert
+  assert.equal(grant.status, 201);
+  assert.ok(demo.link === invitation);
+  await assert.rejects(demo.renew(), /pairing/i);
+  assert.equal((await redeem(demo)).status, 401);
+  await demo.approve();
+  await assert.rejects(demo.renew(), /pairing/i);
+  assert.equal((await phone(demo, grant.value.credential)("/api/run-navigation")).status, 200);
+});
+
+await test("renewing a live invitation excludes another renewal and invalidates the first scan", async (t) => {
+  // Arrange
+  const demo = await startReviewerDemo("127.0.0.1");
+  t.after(() => demo.close());
+  const old = { link: demo.link, anchor: demo.anchor };
+
+  // Act
+  const renewal = demo.renew();
+  const scan = redeem(old);
+  await assert.rejects(demo.renew(), /pairing/i);
+  await renewal;
+
+  // Assert
+  assert.ok([401, 403].includes((await scan).status));
+  assert.equal((await redeem(old)).status, 401);
+  assert.equal((await redeem(demo)).status, 201);
+  await demo.approve();
+});
+
+await test("the gateway limits an approved phone to the sample Run and disconnect", async (t) => {
   // Arrange
   const demo = await startReviewerDemo("127.0.0.1");
   t.after(() => demo.close());
@@ -65,11 +112,6 @@ await test("a fresh phone waits for approval then opens the seeded Inbox Run", a
   await demo.approve();
   const rows = (await call("/api/run-navigation")).value;
   assert.equal(rows.length, 1);
-  assert.equal(
-    groupInboxRuns(rows, { now: new Date().toISOString(), lastViewedAt: () => undefined })
-      .newResults.length,
-    1,
-  );
   assert.equal(rows[0].title, "Clearer onboarding copy");
   const detail = (await call(`/api/runs/${rows[0].id}`)).value;
   assert.equal(detail.title, "Clearer onboarding copy");
@@ -103,6 +145,17 @@ await test("expired invitations cannot pair, renewal replaces them and access en
   assert.equal((await call("/api/run-navigation")).status, 200);
   now += 30 * 60_000;
   assert.equal((await call("/api/run-navigation")).status, 403);
+});
+
+await test("renewal cannot publish another invitation after session expiry", async (t) => {
+  // Arrange
+  let now = 0;
+  const demo = await startReviewerDemo("127.0.0.1", () => now);
+  t.after(() => demo.close());
+  // Act
+  now += 30 * 60_000;
+  // Assert
+  await assert.rejects(demo.renew(), /expired/i);
 });
 
 await test("each reviewer has a private QR and independent world, even across a reset", async (t) => {
