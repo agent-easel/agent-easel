@@ -8,6 +8,7 @@ import {
 } from "./support/condition-storage.ts";
 import { prepared, preparedService } from "./support/prepared-runner.ts";
 import { launchedBlockId } from "./support/run-worker.ts";
+import { expectBlockInputs } from "./support/factory-mcp.ts";
 import {
   allTurnsEnd,
   arrivalsNumbered,
@@ -108,12 +109,11 @@ it("arrivals from two workers share one count, and each selection forwards its o
   });
   expect(run.attention.filter((matter) => matter.blockId === "gate")).toStrictEqual([]);
   expect(f.t3.threads.launches.size).toBe(3);
-  const followUp = await f.f.runtime.block({
-    arguments: { blockId: launchedBlockId(f.t3, "Follow-up") },
-  });
-  expect(followUp).toMatchObject({
-    reason: "Condition",
-    inputs: { results: [], feedback: "First branch." },
+  await expectBlockInputs(c, f.f, launchedBlockId(f.t3, "Follow-up"), "Condition", {
+    input: f.input.input,
+    images: [],
+    results: [],
+    feedback: "First branch.",
   });
 });
 

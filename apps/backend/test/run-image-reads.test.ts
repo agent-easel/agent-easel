@@ -2,7 +2,13 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assert, expect, it } from "@effect/vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { base64, factoryMcpClient, readRunImage, toolReply } from "./support/factory-mcp.ts";
+import {
+  base64,
+  expectBlockInputs,
+  factoryMcpClient,
+  readRunImage,
+  toolReply,
+} from "./support/factory-mcp.ts";
 import { prepared, preparedServer } from "./support/prepared-runner.ts";
 import { imageRequest, imageStart, manifestEntry, screenshots } from "./support/run-images.ts";
 import {
@@ -26,7 +32,7 @@ const identity = (imageId: string, ordinal: number, image: { name: string; data:
   imageId,
   ordinal,
   name: image.name,
-  mimeType: "image/png",
+  mimeType: "image/png" as const,
   sizeBytes: image.data.byteLength,
 });
 
@@ -129,9 +135,11 @@ it("a worktree Block's worker launched at its first arrival after a Human step r
   const entry = await worktreeBound(setup.world, await imageRequest(setup));
   const reported = await resultReported(setup.world, entry);
   const review = await resultReleasedToHumanReview(setup.world, reported);
-  await resultReleasedToSecondWorker(setup.world, await reviewApproved(setup.world, review));
+  const approved = await reviewApproved(setup.world, review, "Approved the screenshot update.");
+  await resultReleasedToSecondWorker(setup.world, approved);
   const parallel = [...setup.t3.threads.launches.values()][1]!.payload;
   expect(parallel.attachments).toBeUndefined();
+  expect(parallel.message).not.toContain("Approved the screenshot update.");
   const client = await factoryMcpClient(c, setup.f);
 
   // Act
@@ -143,6 +151,24 @@ it("a worktree Block's worker launched at its first arrival after a Human step r
     { type: "text", text: expect.any(String) },
     { type: "image", data: base64(screenshots.red.data), mimeType: "image/png" },
   ]);
+  const block = await expectBlockInputs(
+    c,
+    setup.f,
+    launchedBlockId(setup.t3, "Parallel work"),
+    "Human answer",
+    {
+      input:
+        "Fix the header shown in [Image 1: screenshot.png].\nKeep the footer.\n\nAttached images: [Image 1: screenshot.png], [Image 2: screenshot.png], [Image 3: mockup.png]",
+      images: [
+        identity("red", 1, screenshots.red),
+        identity("blue", 2, screenshots.blue),
+        identity("green", 3, screenshots.green),
+      ],
+      results: [],
+      feedback: null,
+    },
+  );
+  expect(block).toMatchObject({ state: "working", visit: 1 });
 });
 
 it("a revisited worker reads an original Run image during its queued later visit", async (c) => {

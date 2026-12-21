@@ -287,7 +287,7 @@ function blockView(
     inputs: {
       input: invocation?.input ?? detail.input,
       images,
-      results: incomingResults(detail, cause),
+      results: incomingResults(detail, cause, continuation ? current?.id : undefined),
       feedback: arrivalFeedback(detail, cause, routed),
     },
     allowedTransitions:
@@ -323,10 +323,10 @@ function visitReason(cause: string) {
   return "feedback";
 }
 
-/** The result or answer that started this visit, or the message a Wait forwarded to it unchanged;
+/** The Human answer that started this visit, or the message a Wait forwarded to it unchanged;
  * null once Archive cleared a Wait's message. */
 function visitFeedback(detail: RunDetail, cause: string) {
-  const feedbackId = /^(?:report|human):([^/]+)/.exec(cause)?.[1];
+  const feedbackId = /^human:([^/]+)/.exec(cause)?.[1];
   if (feedbackId)
     return detail.reports.find((report) => report.id === feedbackId)?.resultMessage ?? null;
   const arrivalId = /^wait:([^/]+)/.exec(cause)?.[1];
@@ -334,7 +334,7 @@ function visitFeedback(detail: RunDetail, cause: string) {
 }
 
 /** One arrival activates one visit; graph neighbors and later reports are not its inputs. */
-function incomingResults(detail: RunDetail, cause: string) {
+function incomingResults(detail: RunDetail, cause: string, continuationActivationId?: string) {
   const reportId = /^report:([^/]+)/.exec(cause)?.[1];
   const report = detail.reports.find((entry) => entry.id === reportId);
   if (!report) return [];
@@ -354,10 +354,31 @@ function incomingResults(detail: RunDetail, cause: string) {
           )?.name) ||
         report.exitId ||
         "",
-      message: report.resultMessage ?? null,
+      message: sameThreadReport(detail, report, continuationActivationId)
+        ? null
+        : (report.resultMessage ?? null),
       threadLink: block?.link ?? null,
     },
   ];
+}
+
+function sameThreadReport(
+  detail: RunDetail,
+  report: RunDetail["reports"][number],
+  continuationActivationId: string | undefined,
+) {
+  if (!continuationActivationId || !report.activationId) return false;
+  const prompt = detail.continuationVisits.find(
+    (visit) => visit.kind === "prompt" && visit.activationId === continuationActivationId,
+  );
+  const delivery = detail.intents.find((intent) => intent.id === prompt?.incomingIntentId);
+  // Compare the report's recorded origin with the acknowledged prompt, even if the source
+  // Block itself has no thread (for example, another Continuation).
+  return (
+    delivery?.reportId === report.id &&
+    delivery.origin?.activationId === report.activationId &&
+    delivery.origin.threadId === delivery.reference?.threadId
+  );
 }
 
 function runView(detail: RunDetail): RuntimeReply {
