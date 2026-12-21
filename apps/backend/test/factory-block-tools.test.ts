@@ -1,4 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
+import { DatabaseSync } from "node:sqlite";
 import { prepared } from "./support/prepared-runner.ts";
 import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { launchedBlockId, workerMessage } from "./support/run-worker.ts";
@@ -116,6 +117,103 @@ it("a call without a Block id is refused with repair guidance", async (c) => {
     code: "BLOCK_ID_REQUIRED",
     next: expect.stringContaining("Factory Block id line"),
   });
+});
+
+it("a report without a Block id tells the Worker where to find it", async (c) => {
+  // Arrange
+  const { f } = await prepared(c);
+
+  // Act
+  const result = await f.runtime.submit({ arguments: workingReport() });
+
+  // Assert
+  expect(result).toMatchObject({
+    code: "BLOCK_ID_REQUIRED",
+    reason: expect.stringContaining("need the Block id"),
+    next: expect.stringContaining("Pass blockId from the Factory Block id line"),
+  });
+});
+
+it.for([
+  { to: "done" },
+  { to: "finished", exit: 1 },
+  { to: "working", message: false },
+  { to: "working", unexpected: true },
+])(
+  "a report with invalid arguments tells the Worker to check the tool schema (%j)",
+  async (args, c) => {
+    // Arrange
+    const { f, world, input } = await prepared(c);
+    const { blockId } = await workerAtWork(world, input);
+
+    // Act
+    const result = await f.runtime.submit({ arguments: { blockId, ...args } });
+
+    // Assert
+    expect(result).toMatchObject({
+      code: "INVALID_ARGUMENT",
+      reason: expect.stringContaining("unexpected argument or argument type"),
+      next: expect.stringMatching(
+        /read the tool's input schema.*send only its documented arguments/i,
+      ),
+    });
+  },
+);
+
+const reportRecovery = {
+  reason: expect.stringContaining("could not record this report"),
+  next: expect.stringMatching(
+    /read your Block with factory_get_block before reporting again.*do not repeat the task/i,
+  ),
+};
+
+it("a report interrupted by storage failure gives the Worker recovery guidance", async (c) => {
+  // Arrange
+  const { f, h, world, input } = await prepared(c);
+  const { blockId } = await workerAtWork(world, input);
+  using database = new DatabaseSync(h.databasePath);
+  database.exec(
+    "CREATE TRIGGER interrupt_report BEFORE INSERT ON runtime_reports BEGIN SELECT RAISE(ABORT, 'storage interrupted'); END",
+  );
+
+  // Act
+  const result = await f.runtime.submit(workerFinal(blockId));
+
+  // Assert
+  expect(result).toMatchObject({ code: "RUNTIME_UNAVAILABLE", ...reportRecovery });
+});
+
+it("a report sent to a Runner that lost ownership gives the Worker recovery guidance", async (c) => {
+  // Arrange
+  const { f, h, world, input } = await prepared(c);
+  const { blockId } = await workerAtWork(world, input);
+  using database = new DatabaseSync(h.databasePath);
+  database.exec("UPDATE runner_owner SET token = 'replacement-owner' WHERE singleton = 1");
+
+  // Act
+  const result = await f.runtime.submit(workerFinal(blockId));
+
+  // Assert
+  expect(result).toMatchObject({ code: "RUNNER_UNAVAILABLE", ...reportRecovery });
+});
+
+it("a finished report whose captured route has a missing recipient gives the Worker recovery guidance", async (c) => {
+  // Arrange
+  const setup = await prepared(c);
+  const { blockId, runId } = await workerAtWork(setup.world, setup.input);
+  using database = new DatabaseSync(setup.h.databasePath, { enableForeignKeyConstraints: false });
+  database
+    .prepare(
+      "INSERT INTO flow_revision_connections (flow_revision_id, ordinal, source_block_id, exit_id, target_block_id) SELECT flow_revision_id, 0, 'worker', 'done', 'missing-recipient' FROM runs WHERE id = ?",
+    )
+    .run(runId);
+  await setup.reopen();
+
+  // Act
+  const result = await setup.f.runtime.submit(workerFinal(blockId));
+
+  // Assert
+  expect(result).toMatchObject({ code: "INVALID_RECIPIENT", ...reportRecovery });
 });
 
 it("an unknown Block id is refused with repair guidance", async (c) => {
