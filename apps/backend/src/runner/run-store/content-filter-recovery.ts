@@ -76,17 +76,6 @@ export function evaluateContentFilterFailure(
   time: string,
 ): Effect.Effect<ContentFilterDecision, unknown> {
   return Effect.gen(function* () {
-    const [reportedAfterFailure] = yield* sql`SELECT 1 FROM run_events report
-      WHERE report.run_id=${run.id} AND report.block_id=${blockId} AND report.execution_id=${executionId}
-        AND report.kind='report-accepted' AND report.sequence > (
-          SELECT MAX(failure.sequence) FROM run_events failure
-          JOIN run_thread_bindings binding ON binding.id=failure.binding_id
-          WHERE failure.run_id=report.run_id AND failure.block_id=report.block_id
-            AND failure.execution_id=report.execution_id AND binding.thread_id=${threadId}
-            AND failure.kind='execution-observed' AND failure.engine_status='failed'
-        ) LIMIT 1`;
-    if (reportedAfterFailure) return { action: "suppress" };
-
     const [existing] = yield* sql<{
       intent_id: string;
       state: string;

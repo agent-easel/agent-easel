@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import {
   CONTENT_FILTER_PROBLEM_MESSAGE,
   isContentFilterProblemMessage,
@@ -6,7 +7,7 @@ import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import { promptSent } from "./support/continuation.ts";
-import { preparedService } from "./support/prepared-runner.ts";
+import { prepared, preparedService } from "./support/prepared-runner.ts";
 import {
   queuedContinuationFlow,
   observeFor,
@@ -23,6 +24,7 @@ import {
   resultReported,
   sentTurnBegins,
   turnBegins,
+  workingReported,
   workerAtWork,
 } from "./support/scenarios.ts";
 
@@ -704,3 +706,102 @@ it.effect("a cancelled retry restores a temporarily suppressed filter Problem", 
     ]);
   }),
 );
+
+it.effect(
+  "a queued turn cancelled before start preserves settlement of the earlier filter failure",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c, handoffFlow, scheduledOnly);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      const { runId, threadId, executionId } = worker;
+      const threads = f.t3.threads;
+      threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+      allTurnsEnd(f.world, worker, "failed");
+      threads.recordThreadFacts(threadId, { pendingRequestCount: 1 });
+      assert((yield* f.factory.reconcileRuns()).ok);
+      threads.recordThreadFacts(threadId, { pendingRequestCount: 0 });
+      assert((yield* f.factory.reconcileRuns()).ok);
+
+      // Act
+      threads.queueUserMessage(threadId, "queued");
+      yield* Effect.promise(() => resultHeld(f.world, worker));
+      assert((yield* f.factory.reconcileRuns()).ok);
+      threads.queuedRunCancelled(threadId, "queued", { startedAt: null });
+      assert((yield* f.factory.reconcileRuns()).ok);
+      yield* TestClock.adjust(10000);
+      assert((yield* f.factory.reconcileRuns()).ok);
+      const run = yield* f.factory.getRun(runId);
+      assert(run.ok);
+
+      // Assert
+      expect(threads.sends.size).toBe(0);
+      expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+      expect(run.value.reports[0]?.completionEligibleAt).toEqual(expect.any(String));
+    }),
+);
+
+it.effect("a working report settles a hidden filter failure even if its retry is cancelled", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, handoffFlow, scheduledOnly);
+    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const { runId, threadId, executionId } = worker;
+    const threads = f.t3.threads;
+    threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+    allTurnsEnd(f.world, worker, "failed");
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 1 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 0 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+
+    // Act
+    yield* Effect.promise(() => workingReported(f.world, worker));
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 1 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 0 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+    yield* TestClock.adjust(10000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+    const run = yield* f.factory.getRun(runId);
+    assert(run.ok);
+
+    // Assert
+    expect(threads.sends.size).toBe(0);
+    expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+    expect(run.value.events.some((e) => e.kind === "operation-cancelled")).toBe(true);
+    expect(run.value.blocks[0]?.state).toBe("working");
+  }),
+);
+
+it("a report settles an upgraded filter failure without a historical failure event", async (c) => {
+  // Arrange
+  const f = await prepared(c, handoffFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  const { threadId, executionId, runId } = worker;
+  allTurnsEnd(f.world, worker, "failed");
+  assert((await f.f.reconcileRuns()).ok);
+  await f.f.close();
+  {
+    using db = new DatabaseSync(f.h.databasePath);
+    db.prepare(
+      "DELETE FROM run_events WHERE run_id=? AND kind='execution-observed' AND engine_status='failed'",
+    ).run(runId);
+    db.prepare("UPDATE run_executions SET failure_reason=NULL WHERE run_id=?").run(runId);
+  }
+  f.t3.threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+  f.t3.threads.answerDelegatedWait(threadId, executionId, "pending", "failed");
+  await f.reopen();
+  assert((await f.f.reconcileRuns()).ok);
+
+  // Act
+  await resultHeld(f.world, worker);
+  f.t3.threads.answerDelegatedWait(threadId, executionId, "settled", "failed");
+  assert((await f.f.reconcileRuns()).ok);
+  const run = await f.f.getRun(runId);
+
+  // Assert
+  assert(run.ok);
+  expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+  expect(run.value.reports[0]?.completionEligibleAt).toEqual(expect.any(String));
+});

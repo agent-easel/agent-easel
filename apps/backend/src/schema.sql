@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: content_filter_recovery
+-- Newest applied migration: reported_execution_failures
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -1055,7 +1055,7 @@ CREATE TABLE "run_executions" (
   execution_id TEXT NOT NULL,
   engine_status TEXT,
   report_status TEXT,
-  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id), failure_reason TEXT CHECK (failure_reason IS NULL OR failure_reason IN ('content-filter', 'other')),
+  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id), failure_reason TEXT CHECK (failure_reason IS NULL OR failure_reason IN ('content-filter', 'other')), failure_settled_by_report INTEGER NOT NULL DEFAULT 0 CHECK (failure_settled_by_report IN (0, 1)),
   PRIMARY KEY(run_id,thread_id,execution_id),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
