@@ -499,23 +499,31 @@ export function openWorkerTitles(database: RunnerDatabase) {
       () => false,
     );
 
-  const leaveWorkerGroup = (runId: string, threadId: string) =>
+  const leaveWorkerGroup = (
+    runId: string,
+    threadId: string,
+    { onlyIfClaimed = false }: { readonly onlyIfClaimed?: boolean } = {},
+  ) =>
     database.mutate(
       runId,
       (sql) =>
-        Effect.forEach(
-          titleKinds,
-          (kind) =>
-            Effect.gen(function* () {
-              const [left] = yield* sql<{ id: string; dispatched: number }>`
-            UPDATE ${tableOf(sql, kind)} SET group_membership='left',title_compact_queued=0
-            WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
-              AND title_naming!='legacy' AND group_membership IS NOT 'left'
-            RETURNING id,title_inflight_request_id IS NOT NULL AS dispatched`;
-              if (left && !left.dispatched) yield* clearUnsentTarget(sql, { id: left.id, kind });
-            }),
-          { discard: true },
-        ),
+        Effect.gen(function* () {
+          let leftAny = false;
+          const claimGuard = onlyIfClaimed
+            ? "AND (group_membership='assigned' OR group_assignment_sent=1)"
+            : "";
+          for (const kind of titleKinds) {
+            const [left] = yield* sql<{ id: string; dispatched: number }>`
+              UPDATE ${tableOf(sql, kind)} SET group_membership='left',title_compact_queued=0
+              WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
+                AND title_naming!='legacy' AND group_membership IS NOT 'left' ${sql.literal(claimGuard)}
+              RETURNING id,title_inflight_request_id IS NOT NULL AS dispatched`;
+            if (!left) continue;
+            leftAny = true;
+            if (!left.dispatched) yield* clearUnsentTarget(sql, { id: left.id, kind });
+          }
+          return leftAny;
+        }),
       () => false,
     );
 

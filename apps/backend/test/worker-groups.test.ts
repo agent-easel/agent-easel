@@ -1885,6 +1885,17 @@ function firstGroupReadFails(threads: ControlledThreads) {
   };
 }
 
+function onlySecondGroupReadSucceeds(threads: ControlledThreads) {
+  const read = threads.readGroup.bind(threads);
+  const state = { count: 0 };
+  threads.readGroup = async (target, id) => {
+    state.count += 1;
+    if (state.count === 1 || state.count >= 3) throw Error("Read failed");
+    return read(target, id);
+  };
+  return state;
+}
+
 it("a Worker moved out of its Run group after a retried assignment applied but lost its receipt before a restart gets no full rename resumed after the restart", async (c) => {
   // Arrange
   const { fixture, worker, accept } = await workerGroupingRefused(c);
@@ -1941,6 +1952,102 @@ it("a Worker moved out of its Run group after a retried assignment applied but l
   expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Later"));
   expect(t3.threads.groups.get(worker.threadId)).toEqual(personalGroup);
 });
+
+it.for([toPersonalGroup, outOfEveryGroup])(
+  "a Worker moved $move after a lost receipt is preserved when serialized confirmation fails its first read but acknowledgement reads the move",
+  async ({ moved, group }, c) => {
+    // Arrange
+    const { fixture, worker, accept } = await workerGroupingRefused(c);
+    const { f, t3, world } = fixture;
+    accept();
+    const assignment = assignmentReceiptHeldAfterApplying(t3.threads);
+    const reads = holdGroupReads(t3.threads);
+    const renamed = await heldWorkerRename(world, worker.runId, "Later");
+    reads.release();
+    await assignment.applied;
+    assignment.answer("lost");
+    moved(t3.threads, worker.threadId);
+    firstGroupReadFails(t3.threads);
+
+    // Act
+    renamed.release();
+    await f.awaitWorkerTitles();
+    await withdrawSupport(f, t3, "threadGroups")();
+    assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+    await f.awaitWorkerTitles();
+
+    // Assert
+    expect(renamed.sent).toMatchObject({ title: fullTitle("Later") });
+    expect(t3.threads.renames.map((rename) => rename.title)).toEqual([fullTitle("Later")]);
+    expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle("Later"));
+    expect(t3.threads.groups.get(worker.threadId)).toEqual(group);
+  },
+);
+
+it.for([toPersonalGroup, outOfEveryGroup])(
+  "a Worker moved $move after a lost receipt is preserved when serialized confirmation fails its first read, the preliminary read sees the move, and authorization reads fail",
+  async ({ moved, group }, c) => {
+    // Arrange
+    const { fixture, worker, accept } = await workerGroupingRefused(c);
+    const { f, t3 } = fixture;
+    await withdrawSupport(f, t3, "rename")();
+    accept();
+    const assignment = assignmentReceiptHeldAfterApplying(t3.threads);
+    assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+    await assignment.applied;
+    assignment.answer("lost");
+    await f.awaitWorkerTitles();
+    moved(t3.threads, worker.threadId);
+    const reads = onlySecondGroupReadSucceeds(t3.threads);
+
+    // Act
+    t3.contract.support.rename = true;
+    assertOk(await f.recheckConnection());
+    await f.reconcileRuns();
+    await f.awaitWorkerTitles();
+    await withdrawSupport(f, t3, "threadGroups")();
+    assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+    await f.awaitWorkerTitles();
+
+    // Assert
+    expect(reads.count).toBe(2);
+    expect(t3.threads.renames).toEqual([]);
+    expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+    expect(t3.threads.groups.get(worker.threadId)).toEqual(group);
+  },
+);
+
+it.for([false, true])(
+  "a Worker moved to a personal group while the receipt of its retried group assignment is held keeps its observed move if grouping disappears before confirmation (resend: %s)",
+  async (resend, c) => {
+    // Arrange
+    const { fixture, worker, accept } = await workerGroupingRefused(c);
+    const { f, t3 } = fixture;
+    accept();
+    const assignment = assignmentReceiptHeldAfterApplying(t3.threads);
+    const reads = holdGroupReads(t3.threads);
+    const rename = renameHeldBeforeDispatch(t3.threads, { resend });
+    assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+    await rename.reached;
+    reads.release();
+    await assignment.applied;
+    movedToPersonal(t3.threads, worker.threadId);
+
+    // Act
+    rename.release();
+    await rename.finished;
+    await withdrawSupport(f, t3, "threadGroups")();
+    assignment.answer("lost");
+    await f.awaitWorkerTitles();
+    assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+    await f.awaitWorkerTitles();
+
+    // Assert
+    expect(t3.threads.renames).toEqual([]);
+    expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+    expect(t3.threads.groups.get(worker.threadId)).toEqual(personalGroup);
+  },
+);
 
 type AssignmentOutcome = "applied" | "refused";
 
