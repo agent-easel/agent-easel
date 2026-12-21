@@ -398,7 +398,7 @@ it("a fresh-context revisit queues with freshContext and resends the skill heade
   expect(send?.freshContext).toBe(true);
   expect(send?.message).toBe(
     "$factory-block\n\n" +
-      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block and factory_update_block.\n\n` +
+      `Factory Block id: ${fixture.blockId}. Use it as blockId on factory-runtime for factory_get_block and factory_update_block.\n\n` +
       "Follow repository instructions.\n\nIncoming message:\nImplemented the requested result.",
   );
 });
@@ -421,7 +421,7 @@ it("a fresh-context revisit with a Revisit instruction includes the Agent prompt
   expect(send?.freshContext).toBe(true);
   expect(send?.message).toBe(
     "$factory-block\n\n" +
-      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block and factory_update_block.\n\n` +
+      `Factory Block id: ${fixture.blockId}. Use it as blockId on factory-runtime for factory_get_block and factory_update_block.\n\n` +
       "Follow repository instructions.\n\n" +
       "Revisit instruction for this later visit of your Block. It decides the scope of this visit; your Agent's role, criteria, exits and reporting rules still apply. A narrower scope never permits skipping a required check or accepting a defect that has evidence; if you cannot reconcile the two, say so in your report. Your Block's previous finished result is available from factory_get_run.\n" +
       "Verify the fixes and the newly affected scope.\n\nIncoming message:\nImplemented the requested result.",

@@ -1,6 +1,8 @@
 import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
+import { savedChatModel } from "./support/chat-control.ts";
+import { controlledModelProvider } from "./support/controlled-model.ts";
 import { preparedService } from "./support/prepared-runner.ts";
 import {
   enableRunTitles,
@@ -136,5 +138,78 @@ it.effect(
       expect(["cancelled", "timed-out"]).toContain(run.value.titleGeneration?.state);
       expect(run.value.title).toBe("Improve search");
       expect(titleThreadStops(f.t3)).toHaveLength(1);
+    }),
+);
+
+const heldDirectTitle = (c: Parameters<typeof preparedService>[0]) =>
+  Effect.gen(function* () {
+    const f = yield* preparedService(c, undefined, scheduledOnly);
+    const provider = yield* Effect.promise(() => controlledModelProvider(c));
+    provider.script({ hang: true });
+    yield* Effect.promise(() => savedChatModel(f.world.factory, { baseUrl: provider.baseUrl() }));
+    assert(
+      (yield* f.factory.updateRunTitleSetting({ enabled: true, mode: "direct", model: null })).ok,
+    );
+    const started = yield* f.factory.startRun(f.input);
+    assert(started.ok);
+    yield* Effect.promise(() => provider.requested());
+    return { f, provider, started };
+  });
+
+it.effect(
+  "a sent direct request times out at the original deadline after restart without replay",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const { f, provider, started } = yield* heldDirectTitle(c);
+      yield* TestClock.adjust(10 * SECOND);
+
+      // Act
+      yield* f.close;
+      const recovered = yield* f.reopen;
+      yield* TestClock.adjust(20 * SECOND);
+
+      // Assert
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => Effect.runPromise(recovered.getRun(started.value.id)))
+          .toMatchObject({
+            ok: true,
+            value: {
+              title: "Improve search",
+              titleGeneration: {
+                state: "timed-out",
+                deadlineAt: started.value.titleGeneration?.deadlineAt,
+              },
+            },
+          }),
+      );
+      expect(provider.requests).toHaveLength(1);
+      expect(f.t3.threads.launchCalls).toBe(1);
+    }),
+);
+
+it.effect(
+  "a hung direct request ends at Start plus thirty seconds without title thread cleanup",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const { f, provider, started } = yield* heldDirectTitle(c);
+
+      // Act
+      yield* TestClock.adjust(DEADLINE);
+
+      // Assert
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => f.world.factory.getRun(started.value.id))
+          .toMatchObject({
+            ok: true,
+            value: { title: "Improve search", titleGeneration: { state: "timed-out" } },
+          }),
+      );
+      expect(provider.requests).toHaveLength(1);
+      expect(f.t3.threads.threadStops).toHaveLength(0);
+      expect(f.t3.threads.settlements).toHaveLength(0);
     }),
 );

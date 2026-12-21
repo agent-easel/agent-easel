@@ -44,7 +44,7 @@ it("every Flow-input worker receives the same original images, uploaded anew for
     "$factory-block",
     "",
     expect.stringMatching(
-      /^Factory Block id: [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\. Pass it as blockId to factory_get_block and factory_update_block\.$/,
+      /^Factory Block id: [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\. Use it as blockId on factory-runtime for factory_get_block and factory_update_block\.$/,
     ),
     "Initial prompt images are attached to this message as image-1-screenshot.png, image-2-screenshot.png, image-3-mockup.png; references like [Image N: name] in the initial prompt point to them.",
     "",

@@ -15,7 +15,8 @@ export async function faviconProject(
   context: TestContext,
   options: {
     relativePath?: string;
-    faviconPath?: string | null;
+    faviconPath?: string | null | ((workspaceRoot: string) => string);
+    useAbsoluteFaviconPath?: boolean;
     writeIcon?: boolean;
     data?: Uint8Array;
     endpoint?: string;
@@ -31,13 +32,21 @@ export async function faviconProject(
   }
   const t3 = new ControlledT3();
   t3.connection.authorized = true;
+  const resolvedFaviconPath =
+    typeof options.faviconPath === "function"
+      ? options.faviconPath(workspaceRoot)
+      : options.faviconPath !== undefined
+        ? options.faviconPath
+        : options.useAbsoluteFaviconPath
+          ? join(workspaceRoot, relativePath)
+          : relativePath;
   t3.projects.catalog = [
     {
       projectId: "favicon-project",
       title: "Favicon project",
       workspaceRoot,
       available: true,
-      faviconPath: options.faviconPath === undefined ? relativePath : options.faviconPath,
+      faviconPath: resolvedFaviconPath,
     },
   ];
   const factory = await harness.open({ t3 });
@@ -64,8 +73,9 @@ export async function faviconEscapeFixture(context: TestContext) {
 /** Real HTTPS favicon server, preserving the fixture's catalog and repository files. */
 export async function remoteFavicon(
   context: TestContext,
+  options?: Parameters<typeof faviconProject>[1],
 ): Promise<{ server: Awaited<ReturnType<typeof remoteServer>>; path: string }> {
-  const fixture = await faviconProject(context);
+  const fixture = await faviconProject(context, options);
   await fixture.factory.close();
   const server = await remoteServer(context, {
     home: fixture.harness.processHome,

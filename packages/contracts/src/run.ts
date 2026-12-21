@@ -114,12 +114,14 @@ export interface RunTitleDiagnostic {
 }
 /** The installation-wide Generate Run titles setting; only the Factory host changes it. */
 export interface RunTitleSetting {
+  readonly mode: "t3" | "direct";
+  readonly languageModel: string | null;
   readonly enabled: boolean;
   readonly model: RunTitleModel | null;
   readonly diagnostic: RunTitleDiagnostic | null;
 }
-/** Enabling needs a model the live T3 catalog offers; a disabled setting may keep its model. */
 export interface UpdateRunTitleSettingInput {
+  readonly mode?: RunTitleSetting["mode"];
   readonly enabled: boolean;
   readonly model: RunTitleModel | null;
 }

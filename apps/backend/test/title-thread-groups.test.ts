@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { assertOk } from "./support/domain-setup.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import {
+  capabilityFromLaunchPrompt,
   countedInspections,
   enableRunTitles,
   holdGroupReads,
@@ -192,7 +193,7 @@ it("a generated Run title arriving while the title thread is the only member upd
   // Act
   const applied = await f.runtime.title({
     arguments: {
-      titleGenerationId: /titleGenerationId "([^"]+)"/.exec(launch.message)?.[1],
+      titleGenerationId: capabilityFromLaunchPrompt(launch),
       title: "Search ranking",
     },
   });
@@ -674,7 +675,7 @@ it("a generated Run title equal to the current title leaves compact titles alone
   // Act
   const applied = await f.runtime.title({
     arguments: {
-      titleGenerationId: /titleGenerationId "([^"]+)"/.exec(launch.message)?.[1],
+      titleGenerationId: capabilityFromLaunchPrompt(launch),
       title: "Improve search",
     },
   });
@@ -951,7 +952,7 @@ async function compactTitleThreadAndWorker(c: TestContext) {
     .poll(() => [t3.threads.threadTitle(threadId), t3.threads.threadTitle(worker)])
     .toEqual([compactTitle, compactWorkerTitle]);
   await f.awaitWorkerTitles();
-  const titleGenerationId = /titleGenerationId "([^"]+)"/.exec(launch.message)?.[1];
+  const titleGenerationId = capabilityFromLaunchPrompt(launch);
   return { fixture, started, threadId, worker, titleGenerationId };
 }
 

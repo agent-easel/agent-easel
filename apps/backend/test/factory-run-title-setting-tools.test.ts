@@ -1,3 +1,4 @@
+import { savedChatModel } from "./support/chat-control.ts";
 import { assert, expect, it } from "@effect/vitest";
 import { failure } from "../src/result.ts";
 import { prepared } from "./support/prepared-runner.ts";
@@ -104,4 +105,28 @@ it("the update tool schema accepts a null model so a session can turn titles off
   // Assert
   const update = tools.find((tool) => tool.name === "factory_update_run_title_setting");
   expect(update?.inputSchema.properties?.model).toMatchObject({ type: ["object", "null"] });
+});
+
+it("a session can choose the shared Language model without a T3 selection only after setup", async (c) => {
+  // Arrange
+  const { f } = await prepared(c);
+  const client = await factoryMcpClient(c, f);
+  const change = () =>
+    client.callTool({
+      name: "factory_update_run_title_setting",
+      arguments: { enabled: true, mode: "direct", model: null },
+    });
+  expect((await change()).isError).toBe(true);
+
+  // Act
+  await savedChatModel(f, { model: "small" });
+
+  // Assert
+  expect(toolReply(await change())).toStrictEqual({
+    enabled: true,
+    mode: "direct",
+    model: null,
+    languageModel: "small",
+    diagnostic: null,
+  });
 });

@@ -18,7 +18,7 @@ import {
 /** A launch message: the Block skill, the Block id line, then the turn's body. */
 export function workerMessage(body: string) {
   return new RegExp(
-    `^\\$factory-block\\n\\nFactory Block id: [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\. Pass it as blockId to factory_get_block and factory_update_block\\.\\n\\n${body.replaceAll(".", "\\.")}$`,
+    `^\\$factory-block\\n\\nFactory Block id: [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\. Use it as blockId on factory-runtime for factory_get_block and factory_update_block\\.\\n\\n${body.replaceAll(".", "\\.")}$`,
   );
 }
 

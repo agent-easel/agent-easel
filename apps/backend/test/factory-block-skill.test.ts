@@ -16,17 +16,17 @@ it.for([
   {
     rule: "read at visit boundaries or when uncertain and reuse known snapshots",
     phrases: [
-      /visit's state.*reason.*inputs.*exits.*allowed reports.*factory_get_block/,
+      /visit state.*reason.*inputs.*exits.*allowed reports.*factory_get_block/,
       /factory_get_block.*first visits.*revisits.*new Continuation Block ids.*Request report.*compaction.*state is uncertain/,
-      /reuse the current visit snapshot.*routine replies.*delegated completions.*CI or review notifications.*background wakeups.*state is known/i,
+      /reuse the current visit snapshot.*routine replies.*delegated completions.*CI or review notifications.*background wakeups/i,
     ],
   },
   {
     rule: "use the task's Block id and switch ids for Continuations",
     phrases: [
-      /every AgentEasel tool call.*blockId.*Factory Block id:.*started this task/,
+      /every factory_\* call.*blockId.*Factory Block id:.*started this task/,
       /across visits.*switch ids.*Continuation/i,
-      /only this thread's agent calls.*subagents return work to you without the Block id/i,
+      /only you call factory_\* tools.*subagents return work without the Block id/i,
       /Continuation prompt.*continuation/,
       /Continuations have no exit.*response as the message/,
     ],
@@ -35,7 +35,7 @@ it.for([
     rule: "keep working current until the task is complete",
     phrases: [
       /except on Request report.*before work if this visit has no `working` report or you reopen it/i,
-      /to: "working".*message.*no exit.*current across turns.*replacing/,
+      /to: "working".*progress.*no exit.*current across turns.*replacing/,
       /to: "finished".*only when complete.*listed exit.*result message/,
       /keep.*working.*current.*open questions.*CI, review, delegated or background work/i,
       /watch or notification for outside work/,
@@ -46,7 +46,7 @@ it.for([
     rule: "replace the current result with a later correction",
     phrases: [
       /latest report is current.*latest .*finished.*is this visit's result.*correct it.*finished.*later turn/i,
-      /before handoff only the newest result goes forward/i,
+      /before handoff only newest result goes forward/i,
       /after handoff the same exit updates the result only/i,
       /changed exit.*starts its next Blocks.*earlier Blocks keep running/,
       /change exits only if the outcome changed/i,
@@ -56,8 +56,8 @@ it.for([
   {
     rule: "claim tracker issues when taking them",
     phrases: [
-      /claim each tracker issue when you take it.*repository tracker document/i,
-      /remove the ready label from Run start data.*factory:ready.*add the documented in-progress label.*factory:in-progress.*older claim operations/i,
+      /claim issues when taken.*repository tracker document/i,
+      /remove Run start ready label.*factory:ready.*add the documented in-progress label.*factory:in-progress.*older claim operations/i,
       /skip if no document or claim operation exists/i,
     ],
   },
@@ -73,7 +73,7 @@ it.for([
   {
     rule: "assess existing work on Request report",
     phrases: [
-      /Factory Request report.*read the Block and check existing work/,
+      /Factory Request report.*read Block and check existing work/,
       /working.*open work or questions.*finished.*if complete.*assess only/i,
     ],
   },

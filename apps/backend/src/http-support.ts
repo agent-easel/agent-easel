@@ -43,7 +43,10 @@ export function sendFaviconResponse(
   return HttpServerResponse.uint8Array(Buffer.from(result.value.data), {
     status: 200,
     contentType: result.value.contentType,
-    headers: { "cache-control": "private, no-cache" },
+    headers: {
+      "cache-control": "private, no-cache",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    },
   });
 }
 

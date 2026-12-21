@@ -212,9 +212,12 @@ it("installing Antigravity reporting registers MCP and skills in the selected T3
   expect(JSON.parse(await readFile(config, "utf8"))).toStrictEqual({
     mcpServers: { other: { command: "keep" }, "factory-runtime": { serverUrl: MCP_URL } },
   });
-  expect(await readFile(join(skills, "factory-block", "SKILL.md"), "utf8")).toBe(
-    FACTORY_BLOCK_SKILL,
-  );
+  const worker = await readFile(join(skills, "factory-block", "SKILL.md"), "utf8");
+  expect(worker).toMatch(/Antigravity.*factory-runtime.*schemas.*factory_get_block/);
+  expect(worker).toBe(FACTORY_BLOCK_SKILL);
+  expect(worker).toMatch(/deferred or t3-code misses.*reload factory-runtime schemas once/i);
+  expect(worker).toMatch(/once.*still unavailable.*report.*error.*stop/i);
+  expect(worker).toMatch(/never replay.*factory_update_block/i);
   expect(existsSync(join(other, "config"))).toBe(false);
   expect(existsSync(join(home, ".gemini", "config", "mcp_config.json"))).toBe(false);
 });

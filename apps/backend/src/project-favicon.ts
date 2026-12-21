@@ -9,6 +9,7 @@ import {
   type Result,
   type T3Connection,
 } from "@agent-easel/contracts";
+import { SaxesParser } from "saxes";
 import { isLocalEndpoint } from "./endpoint-local.ts";
 import { failure as operationFailure } from "./result.ts";
 
@@ -30,13 +31,46 @@ const imageSignatures = [
   { prefix: "00000100", contentType: "image/x-icon" },
 ];
 
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const unsafeSvgElementPattern = /^(?:script|foreignobject|iframe|object|embed|applet)$/i;
+const eventHandlerAttributePattern = /^on[a-z]+$/i;
+const unsafeUriPattern = /(?:javascript|vbscript)\s*:/i;
+
+const isSafeSvg = (bytes: Uint8Array): boolean => {
+  if (bytes.includes(0)) return false;
+  const parser = new SaxesParser();
+  let root: string | undefined;
+  let safe = true;
+  parser.on("doctype", (doctype) => {
+    if (!/^svg(?:\s|$)/i.test(doctype.trimStart()) || doctype.includes("[")) safe = false;
+  });
+  parser.on("opentagstart", ({ name }) => {
+    root ??= name;
+    if (unsafeSvgElementPattern.test(name.slice(name.lastIndexOf(":") + 1))) safe = false;
+  });
+  parser.on("attribute", ({ name, value }) => {
+    const withoutXmlWhitespace = value.replace(/[ \t\n\r]/g, "");
+    if (eventHandlerAttributePattern.test(name) || unsafeUriPattern.test(withoutXmlWhitespace))
+      safe = false;
+  });
+  try {
+    parser.write(utf8Decoder.decode(bytes)).close();
+  } catch {
+    return false;
+  }
+  return safe && root?.toLowerCase() === "svg";
+};
+
 const imageContentType = (bytes: Uint8Array): string | null => {
-  if (bytes.length < 12) return null;
-  const header = Buffer.from(bytes.subarray(0, 12));
-  if (header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WEBP")
-    return "image/webp";
-  const hex = header.toString("hex");
-  return imageSignatures.find(({ prefix }) => hex.startsWith(prefix))?.contentType ?? null;
+  if (bytes.length >= 12) {
+    const header = Buffer.from(bytes.subarray(0, 12));
+    if (header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WEBP")
+      return "image/webp";
+    const hex = header.toString("hex");
+    const raster = imageSignatures.find(({ prefix }) => hex.startsWith(prefix))?.contentType;
+    if (raster) return raster;
+  }
+  return isSafeSvg(bytes) ? "image/svg+xml" : null;
 };
 
 const confinedProjectFile = async (

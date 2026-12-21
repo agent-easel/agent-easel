@@ -15,7 +15,7 @@ type ProviderRequest = {
  * sends the results back in its next request), an HTTP failure, or no answer at all.
  */
 type ModelAnswer =
-  | { readonly text: string }
+  | { readonly text: string; readonly truncated?: boolean }
   | { readonly toolCalls: readonly { readonly name: string; readonly input: unknown }[] }
   | { readonly status: number; readonly body: unknown }
   | { readonly hang: true };
@@ -37,7 +37,7 @@ function wireAnswer(
           role: "assistant",
           model: "controlled",
           content: [{ type: "text", text: answer.text }],
-          stop_reason: "end_turn",
+          stop_reason: answer.truncated ? "max_tokens" : "end_turn",
           stop_sequence: null,
           usage: { input_tokens: 1, output_tokens: 1 },
         }
@@ -50,7 +50,7 @@ function wireAnswer(
             {
               index: 0,
               message: { role: "assistant", content: answer.text },
-              finish_reason: "stop",
+              finish_reason: answer.truncated ? "length" : "stop",
             },
           ],
           usage,

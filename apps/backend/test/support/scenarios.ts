@@ -472,7 +472,8 @@ export const titleEvents = (run: RunDetail) =>
     .map(({ kind, blockId }) => ({ kind, blockId }));
 /** The opaque titleGenerationId the title thread's launch prompt carries. */
 export function capabilityFromLaunchPrompt(launch: { readonly message: string }) {
-  const id = /titleGenerationId "([^"]+)"/.exec(launch.message)?.[1];
+  const [instructions = ""] = launch.message.split("\n<run-prompt>\n", 1);
+  const id = /^\{"titleGenerationId":"([^"]+)","title":/m.exec(instructions)?.[1];
   if (!id) stepFailed("read the capability", "The launch prompt carries no titleGenerationId.");
   return id;
 }
