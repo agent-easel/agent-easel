@@ -81,7 +81,7 @@ const duplicateTarget = {
   description:
     "The copy's owning Project: a Project id from factory_list_projects whose availability is available, or null for global. Omit it to keep the source's owning Project, which must then be available.",
 };
-const listFilter = (kind: "Agents" | "Flows"): Tool["inputSchema"] => ({
+const listFilter = (kind: "Agents" | "Flows", compactByDefault = false): Tool["inputSchema"] => ({
   type: "object",
   properties: {
     projectId: {
@@ -90,7 +90,7 @@ const listFilter = (kind: "Agents" | "Flows"): Tool["inputSchema"] => ({
     },
     compact: {
       type: "boolean",
-      description: `true returns one summary row per ${kind.slice(0, -1)} instead of the full definition. Default false.`,
+      description: `true returns one summary row per ${kind.slice(0, -1)} instead of the full definition. Default ${compactByDefault}.`,
     },
   },
   additionalProperties: false,
@@ -331,8 +331,8 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_list_flows",
     description:
-      "List the current Flows with their owning Project (projectId, null for a global Flow), revision, graph, workspace and readiness. A Project Flow starts only in its owning Project; a global Flow in any Project. With compact true it returns summaries only (id, name, projectId, revision, workspace, ready, issueCount, updatedAt and each block's id, kind, name and agentId or flowId); read full definitions with factory_get_flow.",
-    inputSchema: listFilter("Flows"),
+      "List current Flow summaries (id, name, projectId, revision, workspace, ready, issueCount, updatedAt and each block's id, kind, name and agentId or flowId). A Project Flow starts only in its owning Project; a global Flow (projectId null) starts in any Project. Use factory_check_flow for readiness details and factory_get_flow for one full definition. Pass compact: false to include full graphs and readiness in the list.",
+    inputSchema: listFilter("Flows", true),
   },
   {
     name: "factory_get_flow",
@@ -657,6 +657,7 @@ const compacted =
     list: (input: Record<string, unknown>) => Promise<Result<readonly A[]>>,
     summarize: (definition: A) => S,
     full: (listed: Result<readonly A[]>) => Promise<Result<unknown>>,
+    compactByDefault = false,
   ) =>
   async (input: Record<string, unknown>): Promise<Result<unknown>> => {
     if (input.compact !== undefined && typeof input.compact !== "boolean")
@@ -669,7 +670,7 @@ const compacted =
         },
       };
     const listed = await list(input);
-    if (input.compact !== true) return full(listed);
+    if (!(input.compact ?? compactByDefault)) return full(listed);
     return listed.ok ? { ok: true, value: listed.value.map(summarize) } : listed;
   };
 
@@ -796,6 +797,7 @@ const authoringCalls = (factory: AuthoringOperations): Record<string, [Subject, 
       ownedBy(() => factory.listFlows()),
       compactFlow,
       async (listed) => listed,
+      true,
     ),
   ],
   factory_get_flow: ["flow", withId("flowId", (id) => factory.getFlow(id))],

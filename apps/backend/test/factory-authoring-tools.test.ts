@@ -1205,7 +1205,7 @@ it("a compact Agent list gives each Agent's model and override Projects without 
   ]);
 });
 
-it("a compact Flow list names each block's Agent or Flow and drops the graph and readiness bodies", async (c) => {
+it("Flow discovery defaults to the same summaries as compact true and supports full definitions", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);
   const agent = toolReply(
@@ -1235,13 +1235,24 @@ it("a compact Flow list names each block's Agent or Flow and drops the graph and
   );
 
   // Act
-  const result = await client.callTool({
+  const defaultList = await client.callTool({
+    name: "factory_list_flows",
+    arguments: {},
+  });
+  const compactList = await client.callTool({
     name: "factory_list_flows",
     arguments: { compact: true },
   });
+  const fullList = await client.callTool({
+    name: "factory_list_flows",
+    arguments: { compact: false },
+  });
 
   // Assert
-  expect(toolReply(result)).toStrictEqual([
+  expect(defaultList.isError).toBe(false);
+  expect(compactList.isError).toBe(false);
+  expect(fullList.isError).toBe(false);
+  expect(toolReply(defaultList)).toStrictEqual([
     {
       id: flow.id,
       name: "Change",
@@ -1255,6 +1266,8 @@ it("a compact Flow list names each block's Agent or Flow and drops the graph and
       link: flow.link,
     },
   ]);
+  expect(toolReply(compactList)).toStrictEqual(toolReply(defaultList));
+  expect(toolReply(fullList)).toStrictEqual([flow]);
 });
 
 it("the default Agent list still returns full definitions with their settings status", async (c) => {
@@ -1285,8 +1298,10 @@ it("a compact flag that is not a boolean is refused at its path", async (c) => {
 
   // Assert
   expect(result.isError).toBe(true);
-  expect(toolReply(result)).toMatchObject({
+  expect(toolReply(result)).toStrictEqual({
     code: "validation",
-    issues: [{ path: "compact" }],
+    message: "compact must be true or false.",
+    issues: [{ code: "invalid_flag", path: "compact", message: "Send true or false." }],
+    next: "Fix the listed issue paths and call the tool again.",
   });
 });
