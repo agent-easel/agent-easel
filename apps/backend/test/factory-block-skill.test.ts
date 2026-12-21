@@ -33,7 +33,7 @@ it.for([
   {
     rule: "keep working current until the task is complete",
     phrases: [
-      /except on Request report.*each visit before working.*before reopening a finished task/i,
+      /except on Request report.*before work if this visit has no `working` report or you reopen it/i,
       /to: "working".*message.*no exit.*current across turns.*replacing/,
       /to: "finished".*only when complete.*listed exit.*result message/,
       /questions or CI, review, delegated or background work.*keep.*working.*current/,
