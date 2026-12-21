@@ -100,16 +100,26 @@ function lucideProjectIcon(
 
 const FAVICON_PATH_LIMIT = 512;
 
+const workspaceRelativeFaviconPath = (
+  path: string,
+  workspaceRoot: string | undefined,
+): string | null => {
+  if (!path.startsWith("/")) return path;
+  const root = workspaceRoot?.replace(/\/+$/, "");
+  if (!root || !path.startsWith(`${root}/`)) return null;
+  const relative = path.slice(root.length + 1);
+  return relative && !relative.startsWith("/") ? relative : null;
+};
+
 /** Bounds untrusted T3 faviconPath metadata; unknown or unsafe values become null. */
-export function parseProjectFaviconPath(input: unknown): string | null {
-  if (input === null || input === undefined) return null;
-  if (typeof input !== "string") return null;
-  if (input.includes("\0")) return null;
+export function parseProjectFaviconPath(input: unknown, workspaceRoot?: string): string | null {
+  if (typeof input !== "string" || input.includes("\0")) return null;
   const trimmed = input.trim();
   if (!trimmed || trimmed.length > FAVICON_PATH_LIMIT) return null;
-  if (trimmed.startsWith("/") || trimmed.includes("\\") || /^[a-z]:/i.test(trimmed)) return null;
-  if (trimmed.split("/").includes("..")) return null;
-  return trimmed;
+  if (trimmed.includes("\\") || /^[a-z]:/i.test(trimmed)) return null;
+  const relative = workspaceRelativeFaviconPath(trimmed, workspaceRoot);
+  if (!relative || relative.split("/").includes("..")) return null;
+  return relative;
 }
 
 /** Bounds untrusted T3 projectIcon metadata; unknown or malformed values become null. */

@@ -30,13 +30,59 @@ const imageSignatures = [
   { prefix: "00000100", contentType: "image/x-icon" },
 ];
 
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const unsafeSvgPattern =
+  /<!entity\b|<\s*(?:script|foreignobject|iframe|object|embed|applet)\b|\bon[a-z]+\s*=|(?:javascript|vbscript)\s*:/i;
+
+const consumeSvgPrologToken = (rest: string): string | null => {
+  if (rest.startsWith("<?")) {
+    const end = rest.indexOf("?>");
+    return end === -1 ? "" : rest.slice(end + 2).trimStart();
+  }
+  if (rest.startsWith("<!--")) {
+    const end = rest.indexOf("-->");
+    return end === -1 ? "" : rest.slice(end + 3).trimStart();
+  }
+  if (/^<!doctype\s+svg\b/i.test(rest)) {
+    const end = rest.indexOf(">");
+    return end === -1 || rest.slice(0, end).includes("[") ? "" : rest.slice(end + 1).trimStart();
+  }
+  return null;
+};
+
+const stripSvgProlog = (source: string): string => {
+  let rest = source.replace(/^\uFEFF/, "").trimStart();
+  while (rest) {
+    const next = consumeSvgPrologToken(rest);
+    if (next === null) return rest;
+    rest = next;
+  }
+  return "";
+};
+
+const isSafeSvg = (bytes: Uint8Array): boolean => {
+  if (bytes.includes(0)) return false;
+  let text: string;
+  try {
+    text = utf8Decoder.decode(bytes);
+  } catch {
+    return false;
+  }
+  if (unsafeSvgPattern.test(text)) return false;
+  const root = stripSvgProlog(text);
+  return /^<svg(?=[\s/>])/i.test(root) && (/<\/svg\s*>/i.test(root) || /\/>/.test(root));
+};
+
 const imageContentType = (bytes: Uint8Array): string | null => {
-  if (bytes.length < 12) return null;
-  const header = Buffer.from(bytes.subarray(0, 12));
-  if (header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WEBP")
-    return "image/webp";
-  const hex = header.toString("hex");
-  return imageSignatures.find(({ prefix }) => hex.startsWith(prefix))?.contentType ?? null;
+  if (bytes.length >= 12) {
+    const header = Buffer.from(bytes.subarray(0, 12));
+    if (header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WEBP")
+      return "image/webp";
+    const hex = header.toString("hex");
+    const raster = imageSignatures.find(({ prefix }) => hex.startsWith(prefix))?.contentType;
+    if (raster) return raster;
+  }
+  return isSafeSvg(bytes) ? "image/svg+xml" : null;
 };
 
 const confinedProjectFile = async (
