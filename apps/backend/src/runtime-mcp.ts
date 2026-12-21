@@ -88,7 +88,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_block",
     description:
-      "Your Block's visit includes state, activation, inputs, exits {id,name,description,messageRequired,endings}, allowed reports. Prompted Continuations have no exits. See output {messageRequired,endings}. Ending output (none/optional/required) governs the Run result. Required implies messageRequired. inputs.images lists {imageId,ordinal,name,mimeType,sizeBytes} matching [Image N: name]. Fetch bytes via factory_get_run_image. Revisits may show revisitInstruction/revisitRule.",
+      "Visit state, reason, inputs, exits, allowed reports. Reports use inputs.results with inputs.feedback null. Confirmed same-thread report Continuations keep provenance with a null message. Other feedback: inputs.feedback. Prompted Continuations: output, no exits. Ending output (none/optional/required) governs Run result; required implies messageRequired. Map [Image N: name] by inputs.images.ordinal; fetch via factory_get_run_image. Revisits: revisitInstruction/revisitRule.",
     inputSchema: {
       type: "object",
       properties: { blockId: blockIdProperty },

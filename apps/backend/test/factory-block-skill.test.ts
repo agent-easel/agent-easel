@@ -14,10 +14,11 @@ it("fits the Worker skill's 3,500-byte installation budget", () => {
 
 it.for([
   {
-    rule: "read the current visit first on every turn",
+    rule: "read at visit boundaries or when uncertain and reuse known snapshots",
     phrases: [
-      /factory_get_block.*first.*every turn.*revisits.*user replies.*notifications.*Request report/i,
-      /visit's state.*reason.*inputs.*exits.*allowed reports/,
+      /visit's state.*reason.*inputs.*exits.*allowed reports.*factory_get_block/,
+      /factory_get_block.*first visits.*revisits.*new Continuation Block ids.*Request report.*compaction.*state is uncertain/,
+      /reuse the current visit snapshot.*routine replies.*delegated completions.*CI or review notifications.*background wakeups.*state is known/i,
     ],
   },
   {
@@ -36,19 +37,19 @@ it.for([
       /except on Request report.*before work if this visit has no `working` report or you reopen it/i,
       /to: "working".*message.*no exit.*current across turns.*replacing/,
       /to: "finished".*only when complete.*listed exit.*result message/,
-      /questions or CI, review, delegated or background work.*keep.*working.*current/,
+      /keep.*working.*current.*open questions.*CI, review, delegated or background work/i,
       /watch or notification for outside work/,
-      /no `waiting` report.*questions as your final message.*no later call/,
+      /no `waiting` report.*end with questions.*no later call/i,
     ],
   },
   {
     rule: "replace the current result with a later correction",
     phrases: [
-      /latest report is current.*latest .*finished.*is this visit's result.*correct it.*finished.*later turn/,
+      /latest report is current.*latest .*finished.*is this visit's result.*correct it.*finished.*later turn/i,
       /before handoff only the newest result goes forward/i,
       /after handoff the same exit updates the result only/i,
       /changed exit.*starts its next Blocks.*earlier Blocks keep running/,
-      /change the exit only if the outcome changed/i,
+      /change exits only if the outcome changed/i,
       /result message and thread link.*outcome.*exit rationale.*review results.*paths.*branches.*SHAs.*PR URLs.*required feedback/,
     ],
   },
@@ -56,7 +57,7 @@ it.for([
     rule: "claim tracker issues when taking them",
     phrases: [
       /claim each tracker issue when you take it.*repository tracker document/i,
-      /remove the ready label from Run start data.*factory:ready.*add the documented in-progress label.*factory:in-progress/i,
+      /remove the ready label from Run start data.*factory:ready.*add the documented in-progress label.*factory:in-progress.*older claim operations/i,
       /skip if no document or claim operation exists/i,
     ],
   },
@@ -86,10 +87,10 @@ it.for([
   {
     rule: "follow rejection guidance and retry ambiguous delivery identically",
     phrases: [
-      /rejections.*reason.*follow.*next/,
+      /rejection follow.*reason.*next.*if state is uncertain, read the Block before retrying/i,
       /ECONNREFUSED.*disconnected factory-runtime.*reconnect/,
       /disconnect.*RUNTIME_UNAVAILABLE.*no reply.*retry with identical Block id and arguments/,
-      /identical report returns the same acknowledgement.*wait for it/i,
+      /await the same acknowledgement/i,
       /reporting still fails.*report and error in chat.*end the turn/,
     ],
   },

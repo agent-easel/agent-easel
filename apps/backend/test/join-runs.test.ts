@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { prepared } from "./support/prepared-runner.ts";
 import { launchedBlockId } from "./support/run-worker.ts";
+import { expectBlockInputs } from "./support/factory-mcp.ts";
 import {
   joinedEndingFlow,
   workerAtWork,
@@ -45,9 +46,12 @@ it("a round combines both messages in captured order and releases one workerless
   expect(
     run.intents.filter((intent) => intent.blockId === "merge").map((i) => i.payloadRetained),
   ).toEqual([false, false]);
-  expect(
-    await f.f.runtime.block({ arguments: { blockId: launchedBlockId(f.t3, "Follow-up") } }),
-  ).toMatchObject({ reason: "Join", inputs: { results: [], feedback } });
+  await expectBlockInputs(c, f.f, launchedBlockId(f.t3, "Follow-up"), "Join", {
+    input: f.input.input,
+    images: [],
+    results: [],
+    feedback,
+  });
 });
 
 it("a restart preserves a fast source's extra arrival and the next round pairs the oldest remaining messages", async (c) => {
