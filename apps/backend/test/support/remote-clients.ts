@@ -100,10 +100,12 @@ class RemoteClient {
     data: Buffer;
     contentType: string | undefined;
     cacheControl: string | undefined;
+    contentSecurityPolicy: string | undefined;
     etag: string | undefined;
   }> {
     return new Promise((resolve, reject) => {
       const outgoing = request(this.options(method, path, headers, false), (response) => {
+        const csp = response.headers["content-security-policy"];
         void readStreamBuffer(response).then(
           (data) =>
             resolve({
@@ -111,6 +113,7 @@ class RemoteClient {
               data,
               contentType: response.headers["content-type"],
               cacheControl: response.headers["cache-control"],
+              contentSecurityPolicy: Array.isArray(csp) ? csp.join(", ") : csp,
               etag: response.headers.etag,
             }),
           reject,

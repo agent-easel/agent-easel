@@ -141,7 +141,7 @@ export const makeProjects = (
             const faviconPath =
               p.faviconPath === undefined || p.faviconPath === null
                 ? null
-                : parseProjectFaviconPath(p.faviconPath);
+                : parseProjectFaviconPath(p.faviconPath, p.workspaceRoot);
             yield* sql`INSERT INTO projects (id, endpoint, environment_id, project_id, title, workspace_root, availability, observed_at, project_icon_json, favicon_path)
           VALUES (${id}, ${context.endpoint}, ${context.environmentId}, ${p.projectId}, ${p.title}, ${p.workspaceRoot}, ${availability}, ${observedAt}, ${projectIconJson}, ${faviconPath})
           ON CONFLICT(endpoint, environment_id, project_id) DO UPDATE SET title = excluded.title, workspace_root = excluded.workspace_root, availability = excluded.availability, observed_at = excluded.observed_at, project_icon_json = excluded.project_icon_json, favicon_path = excluded.favicon_path`;
