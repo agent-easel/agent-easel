@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 
 const directory = new URL("../src/migrations/", import.meta.url);
 const COMPACT_TITLE = "140_title_thread_compact_title.sql";
+const DIRECT_TITLES = "145_direct_run_titles.sql";
 
 function apply(database: DatabaseSync, file: string) {
   for (const statement of readFileSync(new URL(file, directory), "utf8")
@@ -131,7 +132,7 @@ it("an upgrade marks only Worker bindings whose compact rename already left Agen
 
 it("upgrading to direct titles retains a selected T3 Worker and historical generation", () => {
   // Arrange
-  const db = released("144");
+  const db = released(DIRECT_TITLES);
   db.exec(generation("old", "old-run", "2026-12-01T08:01:00.000Z", "thread"));
   db.exec(
     "UPDATE run_title_settings SET enabled=1,provider_instance_id='codex',model_id='sol',model_options_json='[]',revision=9",
@@ -140,7 +141,7 @@ it("upgrading to direct titles retains a selected T3 Worker and historical gener
   const setting = db.prepare("SELECT * FROM run_title_settings").get();
 
   // Act
-  apply(db, "144_direct_run_titles.sql");
+  apply(db, DIRECT_TITLES);
 
   // Assert
   expect(db.prepare("SELECT * FROM run_title_settings").get()).toEqual({
