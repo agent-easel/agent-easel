@@ -221,6 +221,41 @@ it("a bare GitHub issue URL is titled with its repository at Start without launc
 it.for([
   {
     repository: "a/b",
+    input: "Fix https://github.com/acme/_core_/issues/42 and acme/_cli_#43",
+    title: "Fix acme/_core_#42 and acme/_cli_#43",
+  },
+  {
+    repository: "a/b",
+    input: "Fix https://github.com/acme/www.example/issues/42?ref=_main_",
+    title: "Fix acme/www.example#42",
+  },
+  {
+    repository: "a/b",
+    input: "Fix https://github.com/acme/core/issues/42?q=*,other/repo#43",
+    title: "Fix acme/core#42,other/repo#43",
+  },
+  {
+    repository: "a/b",
+    input: "Fix https://github.com/acme/core/issues/42?ref=_main_",
+    title: "Fix acme/core#42",
+  },
+  {
+    repository: "a/b",
+    input: "Compare https://github.com/a/b/issues/1,https://github.com/c/d/issues/2",
+    title: "Compare a/b#1,c/d#2",
+  },
+  {
+    repository: "a/b",
+    input: "https://github.com/a/b/issues/1?q=x,https://github.com/c/d/issues/2#note;#3",
+    title: "a/b#1,c/d#2;a/b#3",
+  },
+  {
+    repository: "a/b",
+    input: "Compare https://github.com/a/b/issues/1#note,https://github.com/c/d/issues/2.",
+    title: "Compare a/b#1,c/d#2.",
+  },
+  {
+    repository: "a/b",
     input: "Fix (https://github.com/other/repo/issues/42), #17, #18 and x/y#19.",
     title: "Fix (other/repo#42), a/b#17, a/b#18 and x/y#19.",
   },
@@ -257,6 +292,9 @@ it.for([
 
 it.for([
   ["#17", "a/b", "a/b#17"],
+  ["#17\n", "a/b", "a/b#17"],
+  ["\tc/d#17\r\n", "a/b", "c/d#17"],
+  ["\u2028https://github.com/c/d/issues/17\u2029", "a/b", "c/d#17"],
   ["c/d#17", "a/b", "c/d#17"],
   ["https://github.com/c/d/issues/17", "a/b", "c/d#17"],
   ["https://github.com/c/d/issues/17?tag=some_value_here", "a/b", "c/d#17"],
@@ -361,8 +399,18 @@ it.for([
   ["a trailing line separator", "Fix search\u2028"],
   ["a control character", "Fix\tsearch"],
   ["a Markdown heading", "## Fix search"],
+  ["a Markdown tilde fence", "~~~typescript"],
+  ["a longer Markdown tilde fence", "  ~~~~ code"],
+  ["an HTML comment", "<!-- Fix search -->"],
+  ["an inline HTML comment", "Fix search <!-- scope -->"],
   ["a Markdown list", "1. Fix search"],
   ["a Markdown link", "Fix [the issue](https://github.com/a/b/issues/17)"],
+  ["emphasis around a reference", "Fix **acme/_core_#42**"],
+  ["emphasis around a URL query", "Fix **https://github.com/acme/core/issues/42?q=x**"],
+  ["code around a URL fragment", "Fix `https://github.com/acme/core/issues/42#note`"],
+  ["a raw www URL with a numeric fragment", "Fix www.example.org/path#42"],
+  ["emphasis beside a reference", "Fix _this_ acme/www.example#42"],
+  ["another URL after a query", "Fix https://github.com/a/b/issues/1?q=x,www.example.org"],
   ["an image label without other text", "[Image 1: screenshot.png]"],
   ["a raw non-GitHub URL", "https://example.com/search"],
 ] as const)("Start keeps model dispatch for %s", async ([, input], c) => {

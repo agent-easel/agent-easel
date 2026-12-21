@@ -4,10 +4,13 @@ import { savedChatModel } from "./support/chat-control.ts";
 import { controlledModelProvider } from "./support/controlled-model.ts";
 import { titleGenerationEnded } from "./support/scenarios.ts";
 
-async function direct(c: TestContext) {
+async function direct(
+  c: TestContext,
+  providerKind: "openai-compatible" | "anthropic" = "openai-compatible",
+) {
   const fixture = await prepared(c);
   const provider = await controlledModelProvider(c);
-  await savedChatModel(fixture.f, { baseUrl: provider.baseUrl(), model: "small" });
+  await savedChatModel(fixture.f, { providerKind, baseUrl: provider.baseUrl(), model: "small" });
   assert(
     (await fixture.f.updateRunTitleSetting({ enabled: true, mode: "direct", model: null })).ok,
   );
@@ -56,9 +59,60 @@ it("a direct-only Run gets one bounded plain text request with no title thread",
 });
 
 it.for([
+  ["“Search accessibility”", "Search accessibility"],
+  ["'Search accessibility'", "Search accessibility"],
+  ["‘Search accessibility’", "Search accessibility"],
+  ['"Fix the "Search" button"', 'Fix the "Search" button'],
+  ['« “Fix the user’s "Search" button” »', 'Fix the user’s "Search" button'],
+] as const)("direct titles remove surrounding quotes from %s", async ([text, title], c) => {
+  // Arrange
+  const { provider, f, input } = await direct(c);
+  provider.script({ text });
+
+  // Act
+  const started = await f.startRun(input);
+
+  // Assert
+  assert(started.ok);
+  await expect
+    .poll(() => f.getRun(started.value.id))
+    .toMatchObject({
+      ok: true,
+      value: { title, titleGeneration: { state: "applied", generatedTitle: title } },
+    });
+});
+
+it.for(["openai-compatible", "anthropic"] as const)(
+  "%s token cutoff keeps the fallback without retrying",
+  async (kind, c) => {
+    // Arrange
+    const { provider, f, input, t3 } = await direct(c, kind);
+    provider.script({ text: "Improve the accessibility of", truncated: true });
+
+    // Act
+    const started = await f.startRun(input);
+
+    // Assert
+    assert(started.ok);
+    await expect
+      .poll(() => f.getRun(started.value.id))
+      .toMatchObject({
+        ok: true,
+        value: {
+          title: "Improve search",
+          titleGeneration: { state: "failed", generatedTitle: null },
+        },
+      });
+    expect(provider.requests).toHaveLength(1);
+    expect(t3.threads.launchCalls).toBe(1);
+  },
+);
+
+it.for([
   { text: "first\nsecond" },
   { text: "👋".repeat(121) },
   { text: " " },
+  { text: "‘  ’" },
   { status: 503, body: "private provider failure" },
 ])(
   "invalid or failed direct replies keep the fallback with a sanitized diagnostic %j",

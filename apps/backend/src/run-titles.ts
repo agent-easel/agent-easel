@@ -104,7 +104,9 @@ const hasMeaningfulText = (prompt: StartPrompt) =>
 
 const ISSUE_URL =
   /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d{0,9})\/?(?:[?#]\S*)?$/iu;
+const ADJACENT_REFERENCE = /(?<=[,;:!?])(?=[a-z][a-z\d+.-]*:\/\/|www\.|(?:[\w.-]+\/[\w.-]+)?#\d)/iu;
 const BARE_ISSUE_NUMBER = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+const QUALIFIED_ISSUE = /(?<![\w./-])[\w-]+\/[\w.-]+#(\d+)(?![\p{L}\p{N}_])/gu;
 const STANDALONE_ISSUE_NUMBER = /(?<![\p{L}\p{N}_./#-])#(\d+)(?![\p{L}\p{N}_])/gu;
 const LARGEST_ISSUE_NUMBER = 2147483647;
 
@@ -121,25 +123,31 @@ const CONCISE_TITLE_REASON = "AgentEasel used the concise Run prompt without a t
 
 const CONCISE_TITLE_LIMIT = 80;
 const MARKDOWN = [
+  /^~{3,}|<!--/u,
   /^(?:#{1,6}\s|[-+*]\s|\d+[.)]\s|>|(?:[-*_]\s*){3,}$)/u,
   /`|!?\[[^\]]*\](?:\(|\[|:)|<\/?[a-z][^>]*>/iu,
   /(?<![\p{L}\p{N}_])(\*{1,3}|_{1,3}|~~)(?!\s).*?\1(?![\p{L}\p{N}_])/u,
 ];
 
-function singleLineTitleText(prompt: StartPrompt) {
-  if (prompt.segments.some((segment) => segment.type === "image")) return null;
-  const text = labelledPromptText(prompt.segments, prompt.images);
-  if (/[\p{Cc}\u2028\u2029]/u.test(text)) return null;
-  const trimmed = text.trim();
-  return /[\p{L}\p{N}]/u.test(trimmed) ? trimmed : null;
-}
-
 function normalizeIssueUrls(text: string) {
-  return text.replace(/\bhttps?:\/\/[^\s<>()[\]"']+/giu, (url) => {
+  return text.replace(/\bhttps?:\/\/[^\s<>()[\]"']+/giu, (url, offset: number) => {
+    const closing = /(\*{1,3}|~~)[.,!?;:]*$/u.exec(url)?.[1];
+    if (closing && text.slice(0, offset).includes(closing)) return url;
     const punctuation = /[.,!?;:]+$/u.exec(url)?.[0] ?? "";
     const match = ISSUE_URL.exec(url.slice(0, url.length - punctuation.length));
     return match && validIssueNumber(match[2]!) ? match[1] + "#" + match[2] + punctuation : url;
   });
+}
+
+function concisePrompt(original: string, parts: readonly string[]) {
+  if (/[\p{Cc}\u2028\u2029]/u.test(original) || !/[\p{L}\p{N}]/u.test(original)) return null;
+  const normalized = parts.map(normalizeIssueUrls).join("");
+  const prose = normalized.replace(QUALIFIED_ISSUE, (reference, number: string) =>
+    validIssueNumber(number) ? "issue" : reference,
+  );
+  if (/^\[Image \d+:/u.test(prose) || MARKDOWN.some((pattern) => pattern.test(prose))) return null;
+  if (/(?:[a-z][a-z\d+.-]*:\/\/|\bwww\.)/iu.test(prose)) return null;
+  return normalized;
 }
 
 type EligibilityOperations = EffectOperations<
@@ -179,9 +187,11 @@ export const makeRunTitles = (
 
     const deriveTitle = (prompt: StartPrompt, projectId: string) =>
       Effect.gen(function* () {
-        const text = singleLineTitleText(prompt);
-        if (!text) return null;
-        const bare = ISSUE_URL.exec(text) ?? BARE_ISSUE_NUMBER.exec(text);
+        if (prompt.segments.some((segment) => segment.type === "image")) return null;
+        const original = labelledPromptText(prompt.segments, prompt.images);
+        const text = original.trim();
+        const parts = text.split(ADJACENT_REFERENCE);
+        const bare = parts.length === 1 && (ISSUE_URL.exec(text) ?? BARE_ISSUE_NUMBER.exec(text));
         if (bare) {
           const [, repository, number] = bare;
           if (!validIssueNumber(number!)) return null;
@@ -189,10 +199,8 @@ export const makeRunTitles = (
           return { title: formatIssue(resolved, number!), reason: ISSUE_TITLE_REASON };
         }
 
-        if (/^\[Image \d+:/u.test(text) || MARKDOWN.some((pattern) => pattern.test(text)))
-          return null;
-        const withIssueUrls = normalizeIssueUrls(text);
-        if (/(?:[a-z][a-z\d+.-]*:\/\/|\bwww\.)/iu.test(withIssueUrls)) return null;
+        const withIssueUrls = concisePrompt(original, parts);
+        if (!withIssueUrls) return null;
         const issues = Array.from(withIssueUrls.matchAll(STANDALONE_ISSUE_NUMBER));
         if (issues.some((match) => !validIssueNumber(match[1]!))) return null;
         const repository = issues.length ? yield* localRepository(projectId) : null;
