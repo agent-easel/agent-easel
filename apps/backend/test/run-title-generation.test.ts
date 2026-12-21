@@ -77,12 +77,14 @@ it("a manually titled Run records no title generation while Generate Run titles 
   // Act
   const started = await fixture.f.startRun({
     ...fixture.input,
+    input: "#17",
     title: "Search ranking",
     titleProvenance: "manual",
   });
 
   // Assert
   assert(started.ok);
+  expect(started.value.title).toBe("Search ranking");
   expect(started.value.titleGeneration).toBeNull();
 });
 
@@ -157,6 +159,35 @@ it("a prompt with no meaningful text skips generation without a diagnostic", asy
   expect(setting.value.diagnostic).toBeNull();
 });
 
+it("Start uses a trimmed plain prompt of 80 Unicode code points without a title model", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const withdraw = await enableRunTitlesWithCheapModel(fixture.f, fixture.t3);
+  withdraw();
+  const title = `Fix ${"😀".repeat(76)}`;
+  const workerLaunch = fixture.t3.threads.nextLaunch();
+
+  // Act
+  const started = await fixture.f.startRun({ ...fixture.input, input: `  ${title}  ` });
+
+  // Assert
+  assert(started.ok);
+  expect(started.value.title).toBe(title);
+  expect(started.value.titleProvenance).toBe("generated");
+  expect(started.value.titleGeneration).toMatchObject({
+    state: "applied",
+    modelLabel: "AgentEasel",
+    reason: "AgentEasel used the concise Run prompt without a title thread.",
+    generatedTitle: title,
+    threadLink: null,
+  });
+  expect((await workerLaunch).title).toContain("Entry worker");
+  expect(fixture.t3.threads.launches.size).toBe(1);
+  const setting = await fixture.f.getRunTitleSetting();
+  assert(setting.ok);
+  expect(setting.value.diagnostic).toBeNull();
+});
+
 it("a bare GitHub issue URL is titled with its repository at Start without launching a title thread", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -185,9 +216,47 @@ it("a bare GitHub issue URL is titled with its repository at Start without launc
 });
 
 it.for([
+  {
+    repository: "a/b",
+    input: "Fix (https://github.com/other/repo/issues/42), #17, #18 and x/y#19.",
+    title: "Fix (other/repo#42), a/b#17, a/b#18 and x/y#19.",
+  },
+  {
+    repository: "a/b",
+    input: `Fix https://github.com/other/repo/issues/42?ref=${"x".repeat(80)} and #17`,
+    title: "Fix other/repo#42 and a/b#17",
+  },
+])(
+  "Start normalizes embedded issue references to $title",
+  async ({ repository, input, title }, c) => {
+    // Arrange
+    const fixture = await prepared(c);
+    await enableRunTitles(fixture.f);
+    fixture.github.repositories.clear();
+    fixture.github.nameRepository(fixture.project.workspaceRoot, repository);
+    const workerLaunch = fixture.t3.threads.nextLaunch();
+
+    // Act
+    const started = await fixture.f.startRun({ ...fixture.input, input });
+
+    // Assert
+    assert(started.ok);
+    expect(started.value.title).toBe(title);
+    expect(started.value.titleGeneration).toMatchObject({
+      state: "applied",
+      modelLabel: "AgentEasel",
+      threadLink: null,
+    });
+    expect((await workerLaunch).title).toBe(`EASEL-1 Entry worker · ${title}`);
+    expect(fixture.t3.threads.launches.size).toBe(1);
+  },
+);
+
+it.for([
   ["#17", "a/b", "a/b#17"],
   ["c/d#17", "a/b", "c/d#17"],
   ["https://github.com/c/d/issues/17", "a/b", "c/d#17"],
+  ["https://github.com/c/d/issues/17?tag=some_value_here", "a/b", "c/d#17"],
 ] as const)(
   "an issue-only prompt %s in Project repository %s gets title %s",
   async ([input, repository, title], c) => {
@@ -207,20 +276,26 @@ it.for([
   },
 );
 
-it("an issue-only prompt without a resolvable Project repository gets a GH title", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  await enableRunTitles(fixture.f);
-  fixture.github.repositories.clear();
+it.for([
+  ["#17", "GH-17"],
+  ["Compare #17 and #18.", "Compare GH-17 and GH-18."],
+] as const)(
+  "Start normalizes %s to %s without a resolvable Project repository",
+  async ([input, title], c) => {
+    // Arrange
+    const fixture = await prepared(c);
+    await enableRunTitles(fixture.f);
+    fixture.github.repositories.clear();
 
-  // Act
-  const started = await fixture.f.startRun({ ...fixture.input, input: "#17", title: "#17" });
+    // Act
+    const started = await fixture.f.startRun({ ...fixture.input, input, title: input });
 
-  // Assert
-  assert(started.ok);
-  expect(started.value.title).toBe("GH-17");
-  expect(started.value.titleGeneration).toMatchObject({ state: "applied", threadLink: null });
-});
+    // Assert
+    assert(started.ok);
+    expect(started.value.title).toBe(title);
+    expect(started.value.titleGeneration).toMatchObject({ state: "applied", threadLink: null });
+  },
+);
 
 it("Start title planning for a bare issue in a remote Project skips the host GitHub repository lookup", async (c) => {
   // Arrange
@@ -275,6 +350,55 @@ it.for([
     expect(started.value.titleGeneration).toMatchObject({ state: "pending", generatedTitle: null });
   },
 );
+
+it.for([
+  ["81 Unicode code points", "Fix " + "😀".repeat(77)],
+  ["over 80 code points after issue normalization", "Fix " + "x".repeat(72) + " #17"],
+  ["multiple lines", "Fix search\nKeep it accessible."],
+  ["a trailing line separator", "Fix search\u2028"],
+  ["a control character", "Fix\tsearch"],
+  ["a Markdown heading", "## Fix search"],
+  ["a Markdown list", "1. Fix search"],
+  ["a Markdown link", "Fix [the issue](https://github.com/a/b/issues/17)"],
+  ["an image label without other text", "[Image 1: screenshot.png]"],
+  ["a raw non-GitHub URL", "https://example.com/search"],
+] as const)("Start keeps model dispatch for %s", async ([, input], c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+
+  // Act
+  const started = await fixture.f.startRun({ ...fixture.input, input });
+
+  // Assert
+  assert(started.ok);
+  await titleGenerationLaunched(fixture.world, started.value.id);
+  expect(started.value.titleGeneration).toMatchObject({
+    state: "pending",
+    modelLabel: "Codex · GPT 6.1 Sol",
+  });
+});
+
+it("a Start with an image and no words still dispatches to the title model", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  await enableRunTitles(fixture.f);
+  const start = await imageRequest(fixture);
+
+  // Act
+  const started = await fixture.f.startRun({
+    ...start,
+    segments: [
+      { type: "image", imageId: "red" },
+      { type: "text", text: "?" },
+    ],
+  });
+
+  // Assert
+  assert(started.ok);
+  await titleGenerationLaunched(fixture.world, started.value.id);
+  expect(started.value.titleGeneration?.state).toBe("pending");
+});
 
 it("a derived issue title keeps the setting's diagnostic, because no title model ran", async (c) => {
   // Arrange

@@ -100,23 +100,45 @@ function modelLabel(model: RunTitleModel, capabilities: Result<AgentCapabilities
 const hasMeaningfulText = (prompt: StartPrompt) =>
   /[\p{L}\p{N}]/u.test(labelledPromptText(prompt.segments, prompt.images));
 
-const BARE_ISSUE_REFERENCE = [
-  /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d{0,9})\/?(?:[?#]\S*)?$/iu,
-  /^(?:([\w.-]+\/[\w.-]+))?#([1-9]\d{0,9})$/u,
-];
+const ISSUE_URL =
+  /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d{0,9})\/?(?:[?#]\S*)?$/iu;
+const BARE_ISSUE_NUMBER = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+const STANDALONE_ISSUE_NUMBER = /(?<![\p{L}\p{N}_./#-])#(\d+)(?![\p{L}\p{N}_])/gu;
 const LARGEST_ISSUE_NUMBER = 2147483647;
 
-function bareIssueReference(prompt: StartPrompt) {
-  const text = labelledPromptText(prompt.segments, prompt.images).trim();
-  const match = BARE_ISSUE_REFERENCE.map((pattern) => pattern.exec(text)).find(Boolean);
-  const number = Number(match?.[2]);
-  return number <= LARGEST_ISSUE_NUMBER ? { repository: match?.[1], number } : null;
+function validIssueNumber(number: string) {
+  return /^[1-9]\d{0,9}$/u.test(number) && Number(number) <= LARGEST_ISSUE_NUMBER;
 }
 
-const DERIVED_TITLE = {
-  modelLabel: "AgentEasel",
-  reason: "AgentEasel titled the GitHub issue reference without a title thread.",
-};
+function formatIssue(repository: string | null, number: string) {
+  return repository ? `${repository}#${number}` : `GH-${number}`;
+}
+
+const ISSUE_TITLE_REASON = "AgentEasel titled the GitHub issue reference without a title thread.";
+const CONCISE_TITLE_REASON = "AgentEasel used the concise Run prompt without a title thread.";
+
+const CONCISE_TITLE_LIMIT = 80;
+const MARKDOWN = [
+  /^(?:#{1,6}\s|[-+*]\s|\d+[.)]\s|>|(?:[-*_]\s*){3,}$)/u,
+  /`|!?\[[^\]]*\](?:\(|\[|:)|<\/?[a-z][^>]*>/iu,
+  /(?<![\p{L}\p{N}_])(\*{1,3}|_{1,3}|~~)(?!\s).*?\1(?![\p{L}\p{N}_])/u,
+];
+
+function singleLineTitleText(prompt: StartPrompt) {
+  if (prompt.segments.some((segment) => segment.type === "image")) return null;
+  const text = labelledPromptText(prompt.segments, prompt.images);
+  if (/[\p{Cc}\u2028\u2029]/u.test(text)) return null;
+  const trimmed = text.trim();
+  return /[\p{L}\p{N}]/u.test(trimmed) ? trimmed : null;
+}
+
+function normalizeIssueUrls(text: string) {
+  return text.replace(/\bhttps?:\/\/[^\s<>()[\]"']+/giu, (url) => {
+    const punctuation = /[.,!?;:]+$/u.exec(url)?.[0] ?? "";
+    const match = ISSUE_URL.exec(url.slice(0, url.length - punctuation.length));
+    return match && validIssueNumber(match[2]!) ? match[1] + "#" + match[2] + punctuation : url;
+  });
+}
 
 type EligibilityOperations = EffectOperations<
   Pick<FactoryOperations, "getAgentCapabilities" | "getReportingInstallations" | "listProjects">
@@ -133,20 +155,49 @@ export const makeRunTitles = (
     const sql = yield* SqlClient.SqlClient;
     const ownedThreads = openOwnedThreads(t3);
 
-    const issueTitle = (prompt: StartPrompt, projectId: string) =>
+    const localRepository = (projectId: string) =>
       Effect.gen(function* () {
-        const issue = bareIssueReference(prompt);
-        if (!issue) return null;
-        if (issue.repository) return `${issue.repository}#${issue.number}`;
         const projects = yield* ops.listProjects();
         const project = projects.ok
           ? projects.value.projects.find((entry) => entry.id === projectId)
           : undefined;
         if (project && isLocalEndpoint(project.endpoint)) {
           const resolved = yield* Effect.promise(() => github.repository(project.workspaceRoot));
-          if (resolved.ok) return `${resolved.value.nameWithOwner}#${issue.number}`;
+          if (resolved.ok) return resolved.value.nameWithOwner;
         }
-        return `GH-${issue.number}`;
+        return null;
+      });
+
+    const deriveTitle = (prompt: StartPrompt, projectId: string) =>
+      Effect.gen(function* () {
+        const text = singleLineTitleText(prompt);
+        if (!text) return null;
+        const bare = ISSUE_URL.exec(text) ?? BARE_ISSUE_NUMBER.exec(text);
+        if (bare) {
+          const [, repository, number] = bare;
+          if (!validIssueNumber(number!)) return null;
+          const resolved = repository ?? (yield* localRepository(projectId));
+          return { title: formatIssue(resolved, number!), reason: ISSUE_TITLE_REASON };
+        }
+
+        if (/^\[Image \d+:/u.test(text) || MARKDOWN.some((pattern) => pattern.test(text)))
+          return null;
+        const withIssueUrls = normalizeIssueUrls(text);
+        if (/(?:[a-z][a-z\d+.-]*:\/\/|\bwww\.)/iu.test(withIssueUrls)) return null;
+        const issues = Array.from(withIssueUrls.matchAll(STANDALONE_ISSUE_NUMBER));
+        if (issues.some((match) => !validIssueNumber(match[1]!))) return null;
+        const repository = issues.length ? yield* localRepository(projectId) : null;
+        const title = withIssueUrls.replace(STANDALONE_ISSUE_NUMBER, (_, number: string) =>
+          formatIssue(repository, number),
+        );
+        if (Array.from(title).length > CONCISE_TITLE_LIMIT) return null;
+        return {
+          title,
+          reason:
+            title === text
+              ? CONCISE_TITLE_REASON
+              : "AgentEasel normalized GitHub issue references in the concise Run prompt without a title thread.",
+        };
       });
 
     const getRunTitleSetting = () =>
@@ -230,15 +281,15 @@ export const makeRunTitles = (
         };
         if (!setting.enabled || !setting.model) return { ...plan, capture: null };
         const model = setting.model;
-        const derived = yield* issueTitle(request.prompt, request.projectId);
+        const derived = yield* deriveTitle(request.prompt, request.projectId);
         if (derived)
           return {
             ...plan,
             capture: {
               model,
-              modelLabel: DERIVED_TITLE.modelLabel,
+              modelLabel: "AgentEasel",
               skipped: null,
-              derived: { title: derived, reason: DERIVED_TITLE.reason },
+              derived,
             },
           };
         const capabilities = yield* ops.getAgentCapabilities();
