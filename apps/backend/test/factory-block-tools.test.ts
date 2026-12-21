@@ -99,7 +99,7 @@ it("the launch message states the Block id and issues no tool ref", async (c) =>
 
   // Assert
   const message = [...fixture.t3.threads.launches.values()][0]?.payload.message;
-  expect(message).toMatch(/^\$factory-block\n\nFactory Block id: [0-9a-f-]{36}\. /);
+  expect(message).toMatch(workerMessage("Follow repository instructions."));
   expect(message).not.toContain("AgentEasel tool ref");
 });
 
@@ -282,7 +282,7 @@ it("a fresh-context revisit queues with freshContext and resends the skill heade
   expect(send?.freshContext).toBe(true);
   expect(send?.message).toBe(
     "$factory-block\n\n" +
-      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block, factory_get_run, factory_get_run_image and factory_update_block.\n\n` +
+      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block and factory_update_block.\n\n` +
       "Follow repository instructions.\n\nIncoming message:\nImplemented the requested result.",
   );
 });
@@ -305,7 +305,7 @@ it("a fresh-context revisit with a Revisit instruction includes the Agent prompt
   expect(send?.freshContext).toBe(true);
   expect(send?.message).toBe(
     "$factory-block\n\n" +
-      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block, factory_get_run, factory_get_run_image and factory_update_block.\n\n` +
+      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block and factory_update_block.\n\n` +
       "Follow repository instructions.\n\n" +
       "Revisit instruction for this later visit of your Block. It decides the scope of this visit; your Agent's role, criteria, exits and reporting rules still apply. A narrower scope never permits skipping a required check or accepting a defect that has evidence; if you cannot reconcile the two, say so in your report. Your Block's previous finished result is available from factory_get_run.\n" +
       "Verify the fixes and the newly affected scope.\n\nIncoming message:\nImplemented the requested result.",
@@ -577,16 +577,23 @@ it("a worker reports its result by naming its Block id", async (c) => {
   // Arrange
   const setup = await prepared(c);
   const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
+  const client = await factoryMcpClient(c, fixture.f);
 
   // Act
-  const result = await fixture.f.runtime.submit(workerFinal(fixture.blockId));
+  const result = await client.callTool({
+    name: "factory_update_block",
+    arguments: workerFinal(fixture.blockId).arguments,
+  });
 
   // Assert
-  expect(result).toMatchObject({
+  expect(result.isError).toBeFalsy();
+  expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
+    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
     allowedTransitions: ["working", "finished"],
-    next: expect.stringContaining("A later finished report replaces it"),
+    next: expect.stringMatching(/^(?=[^\n]*\bsettles?\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);
   assert(run.ok);
@@ -595,22 +602,29 @@ it("a worker reports its result by naming its Block id", async (c) => {
   ]);
 });
 
-it("an identical repeated final succeeds again without a second result", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-  const first = await fixture.f.runtime.submit(workerFinal(fixture.blockId));
-  assert(first.code === "ACCEPTED");
+it.for([workingReport(), finishedReport()])(
+  "an identical repeated $to report returns the original acknowledgement without recording again",
+  async (report, c) => {
+    // Arrange
+    const setup = await prepared(c);
+    const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
+    const request = { arguments: { blockId: fixture.blockId, ...report } };
+    const first = await fixture.f.runtime.submit(request);
+    assert(first.code === "ACCEPTED");
+    const before = await fixture.f.getRun(fixture.runId);
+    assert(before.ok);
 
-  // Act
-  const result = await fixture.f.runtime.submit(workerFinal(fixture.blockId));
+    // Act
+    const result = await fixture.f.runtime.submit(request);
 
-  // Assert
-  expect(result).toStrictEqual(first);
-  const run = await fixture.f.getRun(fixture.runId);
-  assert(run.ok);
-  expect(run.value.reports).toHaveLength(1);
-});
+    // Assert
+    expect(result).toStrictEqual(first);
+    const run = await fixture.f.getRun(fixture.runId);
+    assert(run.ok);
+    expect(run.value.reports).toStrictEqual(before.value.reports);
+    expect(run.value.events).toStrictEqual(before.value.events);
+  },
+);
 
 it("a retired waiting report is refused with guidance and leaves the Block's working report current", async (c) => {
   // Arrange
@@ -644,9 +658,11 @@ it("a working Block update is accepted with its message and selects no result", 
   // Arrange
   const setup = await prepared(c);
   const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
+  const client = await factoryMcpClient(c, fixture.f);
 
   // Act
-  const result = await fixture.f.runtime.submit({
+  const result = await client.callTool({
+    name: "factory_update_block",
     arguments: {
       blockId: fixture.blockId,
       to: "working",
@@ -655,11 +671,14 @@ it("a working Block update is accepted with its message and selects no result", 
   });
 
   // Assert
-  expect(result).toMatchObject({
+  expect(result.isError).toBeFalsy();
+  expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
+    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
     allowedTransitions: ["working", "finished"],
-    next: expect.stringContaining("no missing-report Problem"),
+    next: expect.stringMatching(/^(?=[^\n]*\bfinished\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);
   assert(run.ok);
@@ -755,7 +774,12 @@ it("an unknown exit names the exits captured for that Block", async (c) => {
   });
 
   // Assert
-  expect(result).toMatchObject({ code: "INVALID_EXIT", allowedExits: ["Done"] });
+  expect(result).toMatchObject({
+    code: "INVALID_EXIT",
+    allowedExits: ["Done"],
+    reason: expect.stringContaining("does not identify exactly one captured Block exit"),
+    next: expect.stringContaining("Use factory_get_block to read the allowed exits"),
+  });
 });
 
 it("a finished report without a message is accepted when that exit does not require a message", async (c) => {
@@ -783,7 +807,11 @@ it("a finished report without a message is refused when that exit requires a mes
   });
 
   // Assert
-  expect(result).toMatchObject({ code: "FEEDBACK_REQUIRED" });
+  expect(result).toMatchObject({
+    code: "FEEDBACK_REQUIRED",
+    reason: expect.stringContaining("requires a message"),
+    next: expect.stringContaining("Add the result message without repeating the task"),
+  });
 });
 
 const SHIPPED = (output: string) => ({
