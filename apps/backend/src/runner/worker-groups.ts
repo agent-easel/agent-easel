@@ -168,10 +168,13 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     });
   const confirmMembership = (runId: string, target: T3EnvironmentTarget, threadId: string) =>
     Effect.gen(function* () {
+      const observedBefore = yield* store.workerGroupOtherObservedRevision(runId, threadId);
       const found = yield* membershipNow(t3, snapshots, target, threadId, runId);
       if (leftRunGroup(found)) yield* store.leaveWorkerGroup(runId, threadId);
       if (found !== "member") return;
-      yield* store.markWorkerGroupAssigned(runId, threadId, { verified: true });
+      yield* store.markWorkerGroupAssigned(runId, threadId, {
+        verifiedObservation: observedBefore,
+      });
       yield* compactWhen(runId, target, threadId, Effect.succeed("member"));
     });
   const assignNow = (runId: string, target: T3EnvironmentTarget, threadId: string) => {
@@ -234,6 +237,7 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
             ({ threadId, awaitingAssignment, dispatched }) =>
               Effect.gen(function* () {
                 if (!(yield* supported)) return yield* Effect.fail("unsupported");
+                const observedBefore = yield* store.workerGroupOtherObservedRevision(id, threadId);
                 const current = yield* Effect.tryPromise(() => t3.readGroup(target, threadId));
                 if (awaitingAssignment && current === null)
                   return yield* assignNow(id, target, threadId);
@@ -241,7 +245,9 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
                   if (current !== null || dispatched) yield* store.leaveWorkerGroup(id, threadId);
                   return;
                 }
-                yield* store.markWorkerGroupAssigned(id, threadId, { verified: true });
+                yield* store.markWorkerGroupAssigned(id, threadId, {
+                  verifiedObservation: observedBefore,
+                });
                 yield* compactWhen(id, target, threadId, Effect.succeed("member"));
                 if (current.name === name) return;
                 if (!(yield* supported)) return yield* Effect.fail("unsupported");

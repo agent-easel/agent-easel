@@ -491,7 +491,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
   const markWorkerGroupAssigned = (
     runId: string,
     threadId: string,
-    { verified = false }: { readonly verified?: boolean } = {},
+    { verifiedObservation }: { readonly verifiedObservation?: number } = {},
   ) =>
     database.mutate(
       runId,
@@ -499,10 +499,11 @@ export function openWorkerTitles(database: RunnerDatabase) {
         Effect.forEach(
           titleKinds,
           (kind) =>
-            verified
+            verifiedObservation !== undefined
               ? sql`UPDATE ${tableOf(sql, kind)} SET group_membership='assigned',group_other_observed=0
                   WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
-                    AND title_naming!='legacy' AND group_membership IS NOT 'left'`
+                    AND title_naming!='legacy' AND group_membership IS NOT 'left'
+                    AND (group_other_observed=0 OR group_other_observed_revision=${verifiedObservation})`
               : sql`UPDATE ${tableOf(sql, kind)} SET group_membership='assigned'
                   WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
                     AND title_naming!='legacy' AND group_membership IS NULL AND group_other_observed=0`,
@@ -518,7 +519,8 @@ export function openWorkerTitles(database: RunnerDatabase) {
         Effect.forEach(
           titleKinds,
           (kind) =>
-            sql`UPDATE ${tableOf(sql, kind)} SET group_other_observed=1,title_compact_queued=0
+            sql`UPDATE ${tableOf(sql, kind)}
+              SET group_other_observed=1,group_other_observed_revision=group_other_observed_revision+1,title_compact_queued=0
               WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
                 AND title_naming!='legacy' AND group_membership IS NOT 'left'
                 AND (group_membership='assigned' OR group_assignment_sent=1)`,
@@ -952,6 +954,18 @@ export function openWorkerTitles(database: RunnerDatabase) {
           sql<GroupMembershipState>`SELECT group_membership,group_assignment_sent,group_other_observed
             FROM ${tableOf(sql, claim.kind)} WHERE id=${claim.recordId}`,
           ([row]) => (row ? recordedGroupMembership(row) : null),
+        ),
+      ),
+    workerGroupOtherObservedRevision: (runId: string, threadId: string) =>
+      database.transaction((sql) =>
+        Effect.map(
+          Effect.forEach(
+            titleKinds,
+            (kind) => sql<{ revision: number }>`SELECT group_other_observed_revision AS revision
+              FROM ${tableOf(sql, kind)} WHERE run_id=${runId} AND thread_id=${threadId}
+                AND ${scopeOf(sql, kind)} AND title_naming!='legacy'`,
+          ),
+          (records) => records.flat().reduce((max, row) => Math.max(max, row.revision), 0),
         ),
       ),
     groupAssignmentUnconfirmed: (runId: string, threadId: string) =>

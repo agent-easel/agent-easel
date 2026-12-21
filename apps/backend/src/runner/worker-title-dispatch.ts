@@ -26,15 +26,23 @@ function confirmObservedMember(
   store: RunStore,
   snapshots: ContractSnapshots,
   claimed: TitleSyncClaim,
+  verifiedObservation: number,
 ) {
   return Effect.gen(function* () {
-    yield* store.markWorkerGroupAssigned(claimed.runId, claimed.threadId, { verified: true });
-    if (canCompactIn(yield* snapshots.latest(), claimed))
-      yield* store.requestCompactWorkerTitle(claimed.runId, claimed.threadId);
+    yield* store.markWorkerGroupAssigned(claimed.runId, claimed.threadId, {
+      verifiedObservation,
+    });
     const updated = yield* store.workerTitleGroupMembership(claimed);
+    if (updated === "assigned" && canCompactIn(yield* snapshots.latest(), claimed))
+      yield* store.requestCompactWorkerTitle(claimed.runId, claimed.threadId);
     return {
       recorded: updated,
-      found: updated === "left" ? ("elsewhere" as const) : ("member" as const),
+      found:
+        updated === "left"
+          ? ("elsewhere" as const)
+          : updated === "other-observed"
+            ? ("unsettled" as const)
+            : ("member" as const),
     };
   });
 }
@@ -91,6 +99,10 @@ function syncWorkerTitle(
       const recorded = yield* store.workerTitleGroupMembership(claimed);
       if (recorded === "left") return { recorded, found: "elsewhere" as const };
       if (!claimed.compact && recorded === null) return { recorded, found: undefined };
+      const observedBeforeRead = yield* store.workerGroupOtherObservedRevision(
+        claimed.runId,
+        claimed.threadId,
+      );
       const inFlightBeforeRead = groups.assignmentInFlight(claimed.runId, claimed.threadId);
       const startedBeforeRead = groups.assignmentStarts(claimed.runId, claimed.threadId);
       const found = yield* membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId);
@@ -98,7 +110,7 @@ function syncWorkerTitle(
       const unconfirmed = recorded === "unconfirmed" || recorded === "other-observed";
       if (found === "member") {
         return unconfirmed
-          ? yield* confirmObservedMember(store, snapshots, claimed)
+          ? yield* confirmObservedMember(store, snapshots, claimed, observedBeforeRead)
           : { recorded, found };
       }
       if (!unconfirmed) {
@@ -160,7 +172,10 @@ function syncWorkerTitle(
       Effect.catchTag("TimeoutError", () => Effect.succeed({ kind: "unavailable" as const })),
     );
     yield* settleSentAssignment;
-    if (disposition.kind === "acknowledged") yield* recheckGroupMembership;
+    if (disposition.kind === "acknowledged") {
+      const after = yield* recheckGroupMembership;
+      if (after.found === "unsettled") yield* settleSentAssignment;
+    }
     return yield* store.recordWorkerTitleSync(claimed, disposition.kind);
   });
 }
