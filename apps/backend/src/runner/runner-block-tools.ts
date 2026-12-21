@@ -272,6 +272,7 @@ function blockView(
   const revisitInstruction =
     graphBlock.kind === "agent" && visits.length > 1 ? graphBlock.revisitInstruction : "";
   const exits = exitsWithEndings(graphBlock, definitions.flow.graph, definitions.agents);
+  const continuationActivationId = continuation ? current?.id : undefined;
   return {
     code: "BLOCK",
     ...blockNavigationContext(detail, block, invocation?.number),
@@ -287,14 +288,17 @@ function blockView(
     inputs: {
       input: invocation?.input ?? detail.input,
       images,
-      results: incomingResults(detail, cause, continuation ? current?.id : undefined),
+      results: incomingResults(detail, cause, continuationActivationId),
       feedback: arrivalFeedback(detail, cause, routed),
     },
-    allowedTransitions:
-      current && detail.gateOpen && (!invocation || invocation.state === "active")
-        ? OPEN_TRANSITIONS
-        : [],
+    allowedTransitions: blockTransitions(detail.gateOpen, Boolean(current), invocation),
   };
+}
+
+function blockTransitions(gateOpen: boolean, hasVisit: boolean, invocation?: { state: string }) {
+  return hasVisit && gateOpen && (!invocation || invocation.state === "active")
+    ? OPEN_TRANSITIONS
+    : [];
 }
 
 function arrivalFeedback(detail: RunDetail, cause: string, routed: string | null) {
@@ -323,8 +327,6 @@ function visitReason(cause: string) {
   return "feedback";
 }
 
-/** The Human answer that started this visit, or the message a Wait forwarded to it unchanged;
- * null once Archive cleared a Wait's message. */
 function visitFeedback(detail: RunDetail, cause: string) {
   const feedbackId = /^human:([^/]+)/.exec(cause)?.[1];
   if (feedbackId)
@@ -372,8 +374,6 @@ function sameThreadReport(
     (visit) => visit.kind === "prompt" && visit.activationId === continuationActivationId,
   );
   const delivery = detail.intents.find((intent) => intent.id === prompt?.incomingIntentId);
-  // Compare the report's recorded origin with the acknowledged prompt, even if the source
-  // Block itself has no thread (for example, another Continuation).
   return (
     delivery?.reportId === report.id &&
     delivery.origin?.activationId === report.activationId &&

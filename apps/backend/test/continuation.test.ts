@@ -351,7 +351,6 @@ it("after a Human step the prompt goes to the worker before it, followed by the 
     input: f.input.input,
     images: [],
     results: [],
-    // The acknowledged send discards the Human body. The prompt above still delivers it.
     feedback: null,
   });
   expect(block).toMatchObject({ state: "sent", visit: 1 });
@@ -455,7 +454,6 @@ it.for([
     const worker = await workerAtWork(f.world, f.input);
     await resultReported(f.world, worker);
     const prompt = await promptSent(f.world, worker);
-    // Model captured acknowledgements on another thread or without identity.
     capturedContinuationThread(f.h.databasePath, worker.runId, threadId);
     const run = await f.f.getRun(worker.runId);
     assert(run.ok);
