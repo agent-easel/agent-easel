@@ -439,6 +439,9 @@ it("a pending generation launches one top-level title thread in the Project chec
     message: expect.stringContaining("Improve search\nKeep it accessible."),
   });
   expect(launch.message).toContain("at most 120");
+  expect(launch.message).toMatch(
+    /factory_set_run_title with these JSON arguments \(both strings\)[^\n]*\n\{"titleGenerationId":"[^"]+","title":"Your Run title"\}\n/,
+  );
   expect(launch.message).toContain("Write GitHub issues as owner/repo#N or GH-N, never bare #N.");
   expect(launch.message).toContain(
     "When the prompt has no natural-language text, such as only a URL, issue reference or identifier, write the title in English.",
