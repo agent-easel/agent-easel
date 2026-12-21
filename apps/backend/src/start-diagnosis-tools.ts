@@ -21,20 +21,19 @@ const FRESH_SESSION =
 export const startDiagnosisTools: Tool[] = [
   {
     name: "factory_check_start",
-    description: `Preflight a Start: report what currently blocks starting a saved Flow in a Project, or that it is ready. It is host-local and inspect-only: it applies the same blockers as factory_start_run (Project and Flow ownership, the T3 Code connection and its launch capabilities, Flow readiness, each Agent's resolved settings and AgentEasel reporting installation, and worktree prerequisites for a worktree Flow), and creates no Run, Task, worktree or worker, writes no harness configuration and sends no prompt. It rechecks the T3 Code connection and refreshes AgentEasel's Project catalog, as Start does, so it contacts T3 Code. It does not check a prompt, images or completed GitHub issues. ${POINT_IN_TIME} Reply: status (ready or blocked), blockers [{code, path, message}], the connection state and next steps. Diagnose first; when the blocker is reporting, list the targets with factory_list_reporting_installations and install or repair only on the user's instruction, then call this tool again.`,
+    description: `Local inspect-only Start preflight refreshes T3 Code and Projects. Checks ownership, capabilities, readiness, Agent settings, reporting and worktree prerequisites, excluding prompt, images and completed issues. Start rechecks. For reporting blockers list installations, repair only on user instruction, then recheck.`,
     inputSchema: {
       type: "object",
       properties: {
         projectId: {
           type: "string",
           minLength: 1,
-          description: "A Project id from factory_list_projects.",
+          description: "Project id.",
         },
         flowId: {
           type: "string",
           minLength: 1,
-          description:
-            "A saved Flow id from factory_list_flows: a global Flow or one this Project owns.",
+          description: "Global or this Project's saved Flow.",
         },
       },
       required: ["projectId", "flowId"],
@@ -43,13 +42,13 @@ export const startDiagnosisTools: Tool[] = [
   },
   {
     name: "factory_get_t3_connection",
-    description: `Read AgentEasel's T3 Code connection status: state (ready, unavailable, authorization-required or incompatible), the explanation, endpoint, when it was last checked, whether an approval is pending, T3 Code's version and its contract problems. It is host-local and inspect-only and writes no harness configuration. By default it returns what AgentEasel last saw; with recheck true AgentEasel inspects T3 Code now, which contacts T3 Code but never opens a browser or starts an authorization. Connected does not prove Project availability, provider or model availability or reporting installation: factory_check_start checks those. Endpoint credentials, OAuth authorization and approved-client management stay in AgentEasel's Settings on the host; no tool here changes them. ${POINT_IN_TIME}`,
+    description: `Local inspect-only T3 Code status, approval and contract diagnostics. Recheck contacts T3 Code without starting authorization. Credentials, OAuth and clients stay in Settings. Verify readiness via factory_check_start.`,
     inputSchema: {
       type: "object",
       properties: {
         recheck: {
           type: "boolean",
-          description: "true: inspect T3 Code now. Default false: the last check's result.",
+          description: "Contact T3 Code now (default cached).",
         },
       },
       additionalProperties: false,
@@ -57,19 +56,19 @@ export const startDiagnosisTools: Tool[] = [
   },
   {
     name: "factory_list_reporting_installations",
-    description: `List the harness homes where AgentEasel reporting can be installed, as Settings → Agent reporting lists them, with each target's id, provider, instances, configuration path and skills folder, status (installed, not-installed, needs-attention or unsupported), message, the action this server offers (install, repair or none) and next step. It is host-local and inspect-only: it reads harness configuration files and writes nothing. Only the listed targets can be installed; a conflicting factory-runtime entry, an inaccessible home, an unsupported provider and a remote T3 Code host are diagnostics for the user to fix. ${POINT_IN_TIME}`,
+    description: `Read local harness configs for targets, status and install/repair actions. Conflicts, inaccessible homes, unsupported providers and remote hosts need manual attention. Start rechecks.`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "factory_install_reporting",
-    description: `Install or repair AgentEasel reporting in one target from factory_list_reporting_installations. This call WRITES harness configuration: AgentEasel's own factory-runtime MCP entry in the target's configuration file and AgentEasel's skills in its skills folder, through the same installation as Settings → Agent reporting, with its validation. Call it only for a target whose action is install or repair and only on the user's instruction, after diagnosing with factory_check_start. It refuses unknown targets, installed targets and targets that need a manual fix, and changes nothing then. It never touches endpoint credentials, OAuth authorization or approved clients. ${FRESH_SESSION} Afterwards call factory_check_start again.`,
+    description: `Only on user instruction after factory_check_start. Writes factory-runtime config and skills for listed install/repair target. Unknown, installed or manual-fix targets refused. Credentials, OAuth and clients unchanged. Open fresh session and repeat factory_check_start.`,
     inputSchema: {
       type: "object",
       properties: {
         targetId: {
           type: "string",
           minLength: 1,
-          description: "A target id from factory_list_reporting_installations.",
+          description: "Listed installation target id.",
         },
       },
       required: ["targetId"],

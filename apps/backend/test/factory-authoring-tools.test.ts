@@ -15,6 +15,41 @@ import {
 /** A listed definition's name and owning Project. */
 type Owned = { readonly name: string; readonly projectId: string | null };
 
+it.for(["factory_create_flow", "factory_save_flow", "factory_check_flow_draft"])(
+  "MCP advertises a concise graph reference on %s",
+  async (name, c) => {
+    // Arrange
+    const { client } = await authoringMcpClient(c);
+
+    // Act
+    const { tools } = await client.listTools();
+    const tool = tools.find((tool) => tool.name === name);
+    const graph = tool?.inputSchema.properties?.graph as { description?: string } | undefined;
+    const description = graph?.description ?? "";
+
+    // Assert
+    expect(description.length).toBeGreaterThanOrEqual(500);
+    expect(description.length).toBeLessThanOrEqual(700);
+    expect(
+      description.match(/\b(agent|human|wait|continuation|condition|subflow|join)\b/g),
+    ).toEqual(
+      expect.arrayContaining([
+        "agent",
+        "human",
+        "wait",
+        "continuation",
+        "condition",
+        "subflow",
+        "join",
+      ]),
+    );
+    expect(description).toContain("connections");
+    expect(description).toContain("flowInput");
+    expect(description).toContain("optional finish");
+    expect(description).toContain("factory-configure");
+  },
+);
+
 it("a partial-position save arranges the whole graph after creating a ready Flow at revision 1 without positions", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);
@@ -649,6 +684,99 @@ it("factory_check_flow_draft names an invalid draft's top-level arguments with o
   expect(toolReply(withCursor)).toStrictEqual(toolReply(withoutCursor));
 });
 
+it("factory_check_flow_draft identifies an unknown block kind and a fractional Condition threshold", async (c) => {
+  // Arrange
+  const { factory, client } = await authoringMcpClient(c);
+  const saved = assertOk(await factory.createFlow({ name: "Review" }));
+
+  // Act
+  const result = await client.callTool({
+    name: "factory_check_flow_draft",
+    arguments: {
+      flowId: saved.id,
+      expectedRevision: saved.revision,
+      expectedProjectId: saved.projectId,
+      name: saved.name,
+      graph: {
+        flowInput: { targetBlockIds: [] },
+        blocks: [
+          { id: "review", kind: "worker", name: "Review" },
+          {
+            id: "gate",
+            kind: "condition",
+            name: "Escalate",
+            rules: [{ id: "retry", name: "Retry", fromArrival: 2.5 }],
+            otherwise: { id: "otherwise" },
+          },
+        ],
+        connections: [],
+      },
+    },
+  });
+
+  // Assert
+  expect(result.isError).toBe(true);
+  expect(toolReply(result)).toMatchObject({
+    code: "validation",
+    issues: [
+      {
+        code: "invalid_block_kind",
+        path: "graph.blocks.0.kind",
+        message: "Use an Agent, Human, Wait, Continuation, Condition, Subflow or Join block.",
+      },
+      {
+        code: "invalid_condition_threshold",
+        path: "graph.blocks.1.rules.0.fromArrival",
+        message: "Enter a whole arrival number from 1 to 9007199254740991, or leave it empty.",
+      },
+    ],
+    next: "Fix the listed issue paths and call the tool again.",
+  });
+});
+
+it("factory_save_flow saves a draft with an unwired Finish ending and tells the caller how to connect it", async (c) => {
+  // Arrange
+  const { factory, client } = await authoringMcpClient(c);
+  const agent = assertOk(await factory.createAgent(sampleAgentInput("Reviewer")));
+  const graph = revisitGraph(agent.id, "");
+  const saved = assertOk(await factory.createFlow({ name: "Review", graph }));
+
+  // Act
+  const result = await client.callTool({
+    name: "factory_save_flow",
+    arguments: {
+      flowId: saved.id,
+      expectedRevision: saved.revision,
+      expectedProjectId: saved.projectId,
+      name: saved.name,
+      graph: {
+        ...graph,
+        finish: {
+          endings: [
+            { id: "done", name: "Done", description: "", output: "none", outputDescription: "" },
+          ],
+        },
+      },
+    },
+  });
+
+  // Assert
+  expect(result.isError).toBe(false);
+  expect(toolReply(result)).toMatchObject({
+    revision: 2,
+    readiness: {
+      ready: false,
+      issues: [
+        {
+          code: "ending_unconnected",
+          path: "graph.finish.endings.0",
+          message: 'Finish: ending 1 "Done": connect an exit or output to this ending.',
+        },
+      ],
+    },
+  });
+});
+
 it("factory_check_flow_draft reports a blocked draft's findings and leaves the saved Flow unchanged", async (c) => {
   // Arrange
   const { factory, client } = await authoringMcpClient(c);
@@ -1205,7 +1333,7 @@ it("a compact Agent list gives each Agent's model and override Projects without 
   ]);
 });
 
-it("a compact Flow list names each block's Agent or Flow and drops the graph and readiness bodies", async (c) => {
+it("Flow discovery defaults to the same summaries as compact true and supports full definitions", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);
   const agent = toolReply(
@@ -1235,13 +1363,24 @@ it("a compact Flow list names each block's Agent or Flow and drops the graph and
   );
 
   // Act
-  const result = await client.callTool({
+  const defaultList = await client.callTool({
+    name: "factory_list_flows",
+    arguments: {},
+  });
+  const compactList = await client.callTool({
     name: "factory_list_flows",
     arguments: { compact: true },
   });
+  const fullList = await client.callTool({
+    name: "factory_list_flows",
+    arguments: { compact: false },
+  });
 
   // Assert
-  expect(toolReply(result)).toStrictEqual([
+  expect(defaultList.isError).toBe(false);
+  expect(compactList.isError).toBe(false);
+  expect(fullList.isError).toBe(false);
+  expect(toolReply(defaultList)).toStrictEqual([
     {
       id: flow.id,
       name: "Change",
@@ -1255,6 +1394,8 @@ it("a compact Flow list names each block's Agent or Flow and drops the graph and
       link: flow.link,
     },
   ]);
+  expect(toolReply(compactList)).toStrictEqual(toolReply(defaultList));
+  expect(toolReply(fullList)).toStrictEqual([flow]);
 });
 
 it("the default Agent list still returns full definitions with their settings status", async (c) => {
@@ -1285,8 +1426,10 @@ it("a compact flag that is not a boolean is refused at its path", async (c) => {
 
   // Assert
   expect(result.isError).toBe(true);
-  expect(toolReply(result)).toMatchObject({
+  expect(toolReply(result)).toStrictEqual({
     code: "validation",
-    issues: [{ path: "compact" }],
+    message: "compact must be true or false.",
+    issues: [{ code: "invalid_flag", path: "compact", message: "Send true or false." }],
+    next: "Fix the listed issue paths and call the tool again.",
   });
 });

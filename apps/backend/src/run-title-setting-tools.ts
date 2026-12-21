@@ -10,7 +10,7 @@ export type RunTitleSettingOperations = Pick<
 const modelSchema = {
   type: ["object", "null"],
   description:
-    "The T3 Code provider instance, model and options for title threads, with ids from factory_get_agent_capabilities: a provider instance with reporting.supported, one of its models and the model option values (an empty list when choosing none). Use null for direct mode, which retains the stored T3 choice, or to clear the disabled T3 choice.",
+    "factory_get_agent_capabilities reporting.supported provider and model, [] if no options. Null retains the T3 Code choice in direct mode or clears it when disabling t3.",
   properties: {
     providerInstanceId: { type: "string" },
     modelId: { type: "string" },
@@ -30,13 +30,13 @@ export const runTitleSettingTools: Tool[] = [
   {
     name: "factory_get_run_title_setting",
     description:
-      "Read AgentEasel's installation-wide Generate Run titles setting from its stored records: host-local and inspect-only, it needs no Block id, changes nothing and never contacts T3 Code. The reply has mode (t3 or direct), languageModel (complete saved model name or null), enabled, model (providerInstanceId, modelId and modelOptions, or null when none is chosen; a disabled setting keeps its model) and diagnostic (the latest title generation that skipped, failed or timed out, with its Run, outcome, message and time, or null). To find a model T3 Code offers, read factory_get_agent_capabilities. A model in the setting may no longer be offered by T3 Code; only enabling checks the live catalog.",
+      "Read local installation mode, saved model, languageModel name or null and latest diagnostic. No Block id or T3 Code contact. Saved model may be unavailable.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "factory_update_run_title_setting",
     description:
-      "Change Generate Run titles, the installation-wide setting that decides whether every Run started from now on gets a generated title and which model writes it. After local derivation, direct sends one short request to the shared Language model and t3 starts a title thread; the setting is captured at each Run's Start, so Runs already started keep what they captured, and Settings → Run titles and factory_get_run_title_setting show the saved value. Call it only when the user asked for this change, using model null for direct. Enabling T3 checks the choice against the live T3 Code catalog and a provider whose harness cannot report to AgentEasel is refused; a rejected choice returns the validation issues and leaves the setting unchanged. enabled false keeps the chosen model unless model is null. The reply is the saved setting.",
+      "Only on user request. Future automatic titles use local text first, then one direct request or a T3 Code thread. Enabling validates the model. Failure leaves settings unchanged.",
     inputSchema: {
       type: "object",
       properties: {
