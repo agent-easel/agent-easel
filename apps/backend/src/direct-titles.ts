@@ -25,8 +25,9 @@ function quoteDirection(title: readonly string[], index: number) {
   const word = /[\p{L}\p{M}\p{N}]/u;
   const afterWord = word.test(title[index - 1] ?? "");
   const beforeWord = word.test(title[index + 1] ?? "");
-  if ((mark === "'" || mark === "’") && afterWord && beforeWord) return 0;
+  if (mark === "’" && afterWord && beforeWord) return 0;
   if (open !== close) return mark === open ? 1 : -1;
+  if (mark === "'" && afterWord && beforeWord) return "apostrophe";
   if (afterWord === beforeWord) return null;
   return beforeWord ? 1 : -1;
 }
@@ -35,15 +36,20 @@ function quoteStructure(title: string) {
   if (title.length < 2 || !quotePairs.has(title.charAt(0) + title.slice(-1))) return "plain";
   let depth = 1;
   let separate = false;
+  let possibleApostrophes = 0;
   const characters = Array.from(title);
   for (let i = 1; i < characters.length - 1; i++) {
     const direction = quoteDirection(characters, i);
     if (direction === null) return "invalid";
+    if (direction === "apostrophe") {
+      possibleApostrophes++;
+      continue;
+    }
     depth += direction;
     if (depth < 0) return "invalid";
     if (depth === 0) separate = true;
   }
-  if (depth !== 1) return "invalid";
+  if (depth !== 1 || possibleApostrophes > 1) return "invalid";
   return separate ? "phrases" : "wrapper";
 }
 

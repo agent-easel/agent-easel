@@ -77,6 +77,9 @@ it.for([
   ["‘Save’ and ‘Cancel’", "‘Save’ and ‘Cancel’"],
   ['«"Save" and "Cancel"»', '"Save" and "Cancel"'],
   ["'Fix the user's 'Search' button'", "Fix the user's 'Search' button"],
+  ["'Don't retry'", "Don't retry"],
+  ["‘Don’t change the user’s title’", "Don’t change the user’s title"],
+  ["'保存' / '取消'", "'保存' / '取消'"],
 ] as const)("direct titles remove only whole-title wrappers from %s", async ([text, title], c) => {
   // Arrange
   const { provider, f, input } = await direct(c);
@@ -127,6 +130,13 @@ it.for([
   { text: " " },
   { text: "‘  ’" },
   { text: '"Save" and Cancel"' },
+  { text: "'หน้านี้'และ'ยกเลิก'" },
+  { text: "'保存'と'取消'" },
+  { text: "'Cafe\u0301'et'The\u0301'" },
+  { text: "'Save'e\u0301'Cancel'" },
+  { text: "«'Save'and'Cancel'»" },
+  { text: "'A'and'B'or'C'" },
+  { text: '"保存"と"取消"' },
   { text: '"Fix class="#active" handling"' },
   { text: "“Fix the “Search button”" },
   { status: 503, body: "private provider failure" },
