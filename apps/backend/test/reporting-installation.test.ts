@@ -1014,7 +1014,7 @@ it("a missing AgentEasel Block skill stays repairable and Repair rewrites it", a
   expect(await readFile(skill, "utf8")).toContain("name: factory-block");
 });
 
-/** The skill current releases install: it passes a Factory tool ref and has no working report. */
+/** A historical release passed a Factory tool ref and had no working report. */
 const RELEASED_SKILL = `---
 name: factory-block
 description: Work one AgentEasel Block with the factory-runtime tools. Use when the thread's first message starts with $factory-block.
@@ -1050,7 +1050,7 @@ it("an AgentEasel Block skill installed by an earlier release needs attention un
   // Assert
   assert(result.ok);
   expect(result.value.status).toBe("installed");
-  expect(await readFile(skill, "utf8")).toContain('to: "working"');
+  expect(await readFile(skill, "utf8")).toBe(FACTORY_BLOCK_SKILL);
 });
 
 it("a missing optional skill leaves reporting installed and offers Reinstall", async (context) => {
