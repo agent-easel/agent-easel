@@ -80,7 +80,7 @@ it("upgrading v0.2.0 keeps clients and definitions, as global Flows and Agents, 
   ).toStrictEqual([[fixture.closed.id, "settled", fixture.closed.title, "legacy", null]]);
   expect(await factory.getRunTitleSetting()).toStrictEqual({
     ok: true,
-    value: { enabled: false, model: null, diagnostic: null },
+    value: { mode: "t3", languageModel: null, enabled: false, model: null, diagnostic: null },
   });
   const setup = await factory.getFirstRunSetup("");
   assert(setup.ok);

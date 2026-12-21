@@ -1,3 +1,4 @@
+import { savedChatModel } from "./support/chat-control.ts";
 import { assert, expect, it } from "@effect/vitest";
 import type { RunTitleSetting } from "@agent-easel/contracts";
 import { prepared } from "./support/prepared-runner.ts";
@@ -127,6 +128,8 @@ it("a title model T3 Code no longer offers skips generation with a diagnostic on
     ok: true,
     value: {
       enabled: true,
+      mode: "t3",
+      languageModel: null,
       model: cheapTitleModel,
       diagnostic: {
         runId: started.value.id,
@@ -469,7 +472,7 @@ it("enabling Generate Run titles with a model T3 Code does not offer is rejected
   });
   expect(await fixture.f.getRunTitleSetting()).toStrictEqual({
     ok: true,
-    value: { enabled: false, model: null, diagnostic: null },
+    value: { mode: "t3", languageModel: null, enabled: false, model: null, diagnostic: null },
   });
 });
 
@@ -507,7 +510,7 @@ it("an approved client cannot change Generate Run titles on the host", async (c)
   expect(reply.body.error.code).toBe("host_only");
   expect(await server.factory.getRunTitleSetting()).toStrictEqual({
     ok: true,
-    value: { enabled: false, model: null, diagnostic: null },
+    value: { mode: "t3", languageModel: null, enabled: false, model: null, diagnostic: null },
   });
 });
 
@@ -526,6 +529,8 @@ it("an approved client reads Generate Run titles with its latest diagnostic", as
   assert(reply.body.ok);
   expect(reply.body.value).toStrictEqual({
     enabled: true,
+    mode: "t3",
+    languageModel: null,
     model: cheapTitleModel,
     diagnostic: {
       runId: started.value.id,
@@ -1125,4 +1130,30 @@ it("a title thread Stop requested before a restart is not requested again after 
   expect(titleThreadStops(fixture.t3)).toStrictEqual([
     { threadId: titleThreadReference(fixture.t3).threadId, clientRequestId: expect.any(String) },
   ]);
+});
+
+it("approved devices receive only the shared model name and the retained T3 choice", async (c) => {
+  // Arrange
+  const { server, laptop } = await remotePrepared(c);
+  await enableRunTitles(server.factory);
+  await savedChatModel(server.factory, {
+    model: "tiny",
+    key: { kind: "replace", value: "private-fixture-key" },
+  });
+  assert(
+    (await server.factory.updateRunTitleSetting({ enabled: true, mode: "direct", model: null })).ok,
+  );
+
+  // Act
+  const reply = await laptop.send<RunTitleSetting>("GET", "/api/settings/run-titles");
+
+  // Assert
+  assert(reply.body.ok);
+  expect(reply.body.value).toStrictEqual({
+    enabled: true,
+    mode: "direct",
+    model: controlledTitleModel,
+    languageModel: "tiny",
+    diagnostic: null,
+  });
 });

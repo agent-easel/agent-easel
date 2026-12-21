@@ -1,3 +1,5 @@
+import type { ConversationalModelAccess } from "./chat-control/model.ts";
+import { makeDirectTitles } from "./direct-titles.ts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -150,9 +152,16 @@ export const makeRunTitles = (
   snapshots: ContractSnapshots,
   changes: LiveChanges,
   github: GitHubAdapter,
+  languageModel: ConversationalModelAccess,
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const direct = yield* makeDirectTitles(
+      sql,
+      languageModel,
+      changes,
+      (titleGenerationId, title) => submitTitle({ arguments: { titleGenerationId, title } }, true),
+    );
     const ownedThreads = openOwnedThreads(t3);
 
     const localRepository = (projectId: string) =>
@@ -200,21 +209,69 @@ export const makeRunTitles = (
         };
       });
 
+    const directCapture = (
+      prompt: StartPrompt,
+      derived: Effect.Success<ReturnType<typeof deriveTitle>>,
+    ) =>
+      Effect.gen(function* () {
+        const summary = yield* languageModel.summary;
+        const skipped = derived
+          ? null
+          : !hasMeaningfulText(prompt)
+            ? { reason: "The prompt has no text to title.", diagnostic: false }
+            : summary.model
+              ? null
+              : { reason: "The Language model needs setup.", diagnostic: true };
+        return {
+          model: {
+            providerInstanceId: summary.provider ?? "direct",
+            modelId: summary.model ?? "",
+            modelOptions: [],
+          },
+          modelLabel: derived
+            ? "AgentEasel"
+            : summary.model
+              ? `Language model · ${summary.model}`
+              : "Language model",
+          directRevision: summary.revision,
+          derived,
+          skipped,
+        };
+      });
     const getRunTitleSetting = () =>
       Effect.map(
-        store.readTitleSetting(sql),
-        ({ stored, diagnostic }): Result<RunTitleSetting> => ({
+        Effect.all([store.readTitleSetting(sql), languageModel.summary]),
+        ([{ stored, diagnostic }, summary]): Result<RunTitleSetting> => ({
           ok: true,
-          value: { enabled: stored.enabled, model: stored.model, diagnostic },
+          value: {
+            mode: stored.mode,
+            languageModel: summary.model,
+            enabled: stored.enabled,
+            model: stored.model,
+            diagnostic,
+          },
         }),
       );
 
+    const saveDirect = (enabled: boolean) =>
+      Effect.gen(function* () {
+        const updated =
+          yield* sql`UPDATE run_title_settings SET mode='direct',direct_enabled=${enabled ? 1 : 0},enabled=0,revision=revision+1 WHERE singleton=1 AND ((mode='direct' AND ${enabled ? 1 : 0}=0) OR EXISTS(SELECT 1 FROM chat_model_settings WHERE provider_kind IS NOT NULL AND base_url IS NOT NULL AND model IS NOT NULL)) RETURNING singleton`;
+        if (!updated.length) {
+          const message = "Set up the Language model first.";
+          return failure("validation", message, [
+            { code: "language_model_required", path: "mode", message },
+          ]);
+        }
+        return yield* getRunTitleSetting();
+      });
     /** Host only (enforced by the route). Enabling checks the model against the live catalog. */
     const updateRunTitleSetting = (input: unknown) =>
       Effect.gen(function* (): Effect.fn.Return<Result<RunTitleSetting>, unknown> {
         const validated = validateUpdateRunTitleSetting(input);
         if (!validated.ok) return validated;
         const { enabled, model } = validated.value;
+        if (validated.value.mode === "direct") return yield* saveDirect(enabled);
         if (enabled) {
           const capabilities = yield* ops.getAgentCapabilities();
           const problem = capabilities.ok
@@ -231,7 +288,7 @@ export const makeRunTitles = (
               [problem],
             );
         }
-        yield* sql`UPDATE run_title_settings SET enabled=${enabled ? 1 : 0},provider_instance_id=${model?.providerInstanceId ?? null},model_id=${model?.modelId ?? null},model_options_json=${model ? JSON.stringify(model.modelOptions) : null},revision=revision+1 WHERE singleton=1`;
+        yield* sql`UPDATE run_title_settings SET mode='t3',direct_enabled=0,enabled=${enabled ? 1 : 0},provider_instance_id=${model?.providerInstanceId ?? null},model_id=${model?.modelId ?? null},model_options_json=${model ? JSON.stringify(model.modelOptions) : null},revision=revision+1 WHERE singleton=1`;
         return yield* getRunTitleSetting();
       });
 
@@ -279,9 +336,11 @@ export const makeRunTitles = (
           launch: (generationId: string, model: RunTitleModel, run: TitleGenerationRun) =>
             JSON.stringify(titleLaunchPayload(generationId, model, run)),
         };
-        if (!setting.enabled || !setting.model) return { ...plan, capture: null };
-        const model = setting.model;
+        if (!setting.enabled) return { ...plan, capture: null };
         const derived = yield* deriveTitle(request.prompt, request.projectId);
+        if (setting.mode === "direct")
+          return { ...plan, capture: yield* directCapture(request.prompt, derived) };
+        const model = setting.model!;
         if (derived)
           return {
             ...plan,
@@ -321,13 +380,9 @@ export const makeRunTitles = (
 
     /** Records `state` and its diagnostic for a generation still pending; any earlier outcome is
      * final. */
-    const endPending = (
-      generation: LaunchedTitleGeneration,
-      state: "timed-out" | "failed",
-      reason: string,
-    ) =>
+    const endPending = (generation: LaunchedTitleGeneration, reason: string) =>
       Effect.gen(function* () {
-        if (yield* store.endPendingTitleGeneration(sql, generation, state, reason))
+        if (yield* store.endPendingTitleGeneration(sql, generation, reason))
           changes.runChanged(generation.run_id);
       });
 
@@ -380,8 +435,7 @@ export const makeRunTitles = (
           catch: (error) => error,
         }).pipe(Effect.result);
         if (launched._tag === "Success") yield* bindThread(generation, launched.success.threadId);
-        else if (isT3Refusal(launched.failure))
-          yield* endPending(generation, "failed", LAUNCH_REJECTED);
+        else if (isT3Refusal(launched.failure)) yield* endPending(generation, LAUNCH_REJECTED);
         else if (isT3AuthorizationRequired(launched.failure)) {
           if (yield* store.deferTitleLaunch(sql, generation.id))
             changes.runChanged(generation.run_id);
@@ -418,12 +472,12 @@ export const makeRunTitles = (
     const advancePending = (generation: LaunchedTitleGeneration) =>
       Effect.gen(function* () {
         if ((yield* Clock.currentTimeMillis) >= Date.parse(generation.deadline_at))
-          return yield* endPending(generation, "timed-out", store.TITLE_TIMED_OUT);
+          return yield* endPending(generation, store.TITLE_TIMED_OUT);
         if (!generation.launch_sent_at) return yield* dispatch(generation);
         if (!(yield* environmentLive(generation))) return;
         if (!generation.thread_id) return yield* recoverLaunch(generation);
         const thread = yield* readTitleThread(generation, generation.thread_id);
-        if (thread?.finished) yield* endPending(generation, "failed", FINISHED_WITHOUT_TITLE);
+        if (thread?.finished) yield* endPending(generation, FINISHED_WITHOUT_TITLE);
       });
 
     /**
@@ -492,6 +546,7 @@ export const makeRunTitles = (
     const reconcileTitleGeneration = (runId: string) =>
       recoverOperation(
         Effect.gen(function* () {
+          if (yield* direct(runId)) return;
           const generation = yield* store.readLaunchedTitleGeneration(sql, runId);
           if (!generation) return;
           if (generation.state === "pending") yield* advancePending(generation);
@@ -525,7 +580,7 @@ export const makeRunTitles = (
      * `factory_set_run_title`: the capability names one Run's generation. The first valid title
      * while it is pending is applied; an identical repeat returns the same success and writes nothing.
      */
-    const setRunTitle = (input: unknown) =>
+    const submitTitle = (input: unknown, direct = false) =>
       Effect.gen(function* (): Effect.fn.Return<RuntimeReply, unknown> {
         const call = titleArguments(input);
         if ("code" in call) return call;
@@ -536,7 +591,10 @@ export const makeRunTitles = (
             unknown
           > {
             const generation = yield* store.readSubmittedTitleGeneration(sql, titleGenerationId);
-            if (!generation) return { reply: titleRejection("UNKNOWN_TITLE_GENERATION") };
+            if (!generation || direct !== (generation.direct_revision !== null))
+              return { reply: titleRejection("UNKNOWN_TITLE_GENERATION") };
+            if (direct && generation.direct_revision !== (yield* languageModel.revision))
+              return { reply: titleRejection("TITLE_GENERATION_CLOSED") };
             if (generation.state === "applied")
               return {
                 reply:
@@ -571,7 +629,7 @@ export const makeRunTitles = (
       reconcileTitleGeneration,
       reconcileTitleGenerations,
       pendingTitleDeadlines,
-      setRunTitle,
+      setRunTitle: (input: unknown) => submitTitle(input),
     };
   });
 

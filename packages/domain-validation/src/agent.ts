@@ -287,6 +287,10 @@ export function validateUpdateRunTitleSetting(input: unknown): Result<UpdateRunT
     typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   if (typeof fields.enabled !== "boolean")
     return invalid("run_title_enabled", "enabled", "Say whether Generate Run titles is on.");
+  const mode = fields.mode === undefined ? "t3" : fields.mode;
+  if (mode !== "t3" && mode !== "direct")
+    return invalid("run_title_mode", "mode", "Choose T3 Code or Language model.");
+  if (mode === "direct") return { ok: true, value: { enabled: fields.enabled, mode, model: null } };
   if (fields.model === null || fields.model === undefined)
     return fields.enabled
       ? invalid(

@@ -221,6 +221,85 @@ test("pressing a Run's title line opens its title details with the title thread 
   await app.screenshot("run-title-details");
 });
 
+async function saveLanguageModel(app: App, model: string | null) {
+  const url = new URL("/api/chat-control/model", app.baseUrl);
+  const current = (await (await fetch(url)).json()) as Result<{
+    configuration: { revision: number };
+  }>;
+  assert(current.ok);
+  const saved = await fetch(url, {
+    method: "PUT",
+    headers: { "X-Factory-Request": "1", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      revision: current.value.configuration.revision,
+      providerKind: "openai-compatible",
+      baseUrl: "http://127.0.0.1:9876/v1",
+      model,
+      key: { kind: "remove" },
+    }),
+  });
+  assert(saved.ok);
+}
+
+test("an incomplete Language model leaves the active T3 choice unchanged", async ({
+  app,
+  screen,
+}) => {
+  await saveLanguageModel(app, null);
+  await runTitleSetting(app.baseUrl, { enabled: true, model: titleModel });
+  await app.open("/settings/run-titles");
+  await screen.getByRole("radio", "Language model").tap();
+  await expect(screen.getByText("Not saved yet")).toBeVisible();
+  await expect(screen.getByText("Set up the Language model first")).toBeVisible();
+  expect(await runTitleSetting(app.baseUrl)).toMatchObject({ mode: "t3", model: titleModel });
+  await app.screenshot("run-titles-not-set-up");
+  await screen.getByRole("button", "Open Language model").tap();
+  await expect(screen.getByLabel("Base URL")).toBeVisible();
+});
+
+test("the shared Language model works without a T3 selection and stays selected while off", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await saveLanguageModel(app, "claude-sonnet-4-5");
+  const { toggle, generation } = await openRunTitlesOff(app, screen);
+  await toggle.tap();
+  const choice = generation.getByRole("radio", "Language model");
+  await choice.tap();
+  await expect(generation.getByText("claude-sonnet-4-5")).toBeVisible();
+  await expect(toggle).toBeEnabled();
+  await app.screenshot("run-titles-direct");
+  await browser.setViewport({ width: 1024, height: 700 });
+  await app.screenshot("run-titles-small");
+  await browser.setViewport({ width: 1440, height: 900 });
+  await toggle.tap();
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeEnabled();
+  await expect(choice).toBeDisabled();
+  await expect(generation.getByRole("button", "Open Language model")).toBeEnabled();
+  await app.screenshot("run-titles-direct-off");
+  await toggle.tap();
+  await expect(choice).toBeEnabled();
+  await expect(toggle).toBeChecked();
+  await saveLanguageModel(app, null);
+  await browser.reload();
+  await expect(screen.getByText("Needs setup")).toBeVisible();
+  await app.screenshot("run-titles-needs-setup");
+});
+
+test("approved devices see the shared model name read-only", async ({ app, screen }) => {
+  await saveLanguageModel(app, "claude-sonnet-4-5");
+  await runTitleSetting(app.baseUrl, { enabled: true, mode: "direct", model: null });
+  await openRemoteBrowser(app);
+  await openApproved(app, "/settings/run-titles");
+  const generation = screen.getByRole("region", "Generation");
+  await expect(generation.getByText("Language model")).toBeVisible();
+  await expect(generation.getByText("claude-sonnet-4-5")).toBeVisible();
+  await expect(generation.getByRole("button")).toHaveCount(0);
+  await app.screenshot("run-titles-direct-remote");
+});
+
 test("an approved client sees Generate Run titles and its latest diagnostic read-only, managed on the AgentEasel host", async ({
   fixture,
   app,
