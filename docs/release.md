@@ -189,5 +189,43 @@ Only the owner performs or approves these steps; no workflow does them:
 - Add `MATCH_PASSWORD`, `MATCH_REPO_TOKEN` and a new random `RELEASE_ARCHIVE_PASSPHRASE` to the `ios-testflight` environment, keep the passphrase in the password manager, and approve each `ios-testflight` deployment.
 - The iOS app declares [`ITSAppUsesNonExemptEncryption`](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) as `false` in `apps/mobile/ios/NitroUI/Info.plist`. Reassess this declaration when changing cryptography or linked libraries. Resolve any outstanding export compliance prompts for previously uploaded builds in App Store Connect.
 - Add internal testers to AgentEasel Internal and keep its automatic distribution.
-- Confirm on the first live run that `store_history` reports group availability and processing states as expected; no live call has been made from this repository.
+- When reconciling a delivery, confirm that `store_history` agrees with App Store Connect on the processing state and internal group availability.
 - Record actual tester evidence for each release: an internal tester installs the build named by the `accepted` receipt from TestFlight on a physical iPhone and launches it with no development server. The workflow cannot observe installs.
+
+## Physical beta upgrade rehearsal
+
+### iOS · TestFlight builds 2 and 3
+
+The owner confirmed pairing on build 2. Baseline behavior, the pairing method, desktop compatibility and preservation across an update still need evidence. [Run 50604112887](https://github.com/agent-easel/agent-easel/actions/runs/50604112887) for mobile version 0.1.0 at `9ba8141` left an `uploaded` receipt and ended with build 2 processed but unavailable in AgentEasel Internal at the final check. The receipt is written before transfer and the run annotation describes that check at the time. Current store availability and ledger settlement still need to be recorded.
+
+The release owner performs the phone checks with disposable test data and approves any delivery. Follow this order:
+
+1. **Preserve the upgrade installation.** Keep build 2 installed and paired to the same desktop throughout the rehearsal. Use a disposable test environment for Run actions and mark those checks blocked if the paired desktop cannot safely exercise them. Record the version and build from TestFlight, the phone model and OS, and the paired desktop version. Cold-launch build 2 without a development server. Open Inbox, open a seeded Run, start a disposable Run and verify it appears. Make the paired desktop unreachable without unlinking, check the offline state and that starting a Run is disabled, then restore reachability, tap Retry and verify Inbox and Run actions recover.
+2. **Check fresh pairing separately.** Before build 2 becomes unavailable to fresh installs, use a spare phone for these checks. Start each route unpaired with its own disposable session and a new code. For QR, allow camera access, scan the code, confirm the expected desktop and open Inbox. For the pairing link, open it from outside the app, confirm the expected desktop and open Inbox. Record the routes independently. If a spare phone or build 2 is unavailable, mark the affected check blocked and preserve the upgrade installation. Keep automated journeys under [ADR 0008](adr/0008-phone-journeys-own-one-fixture-world-and-one-fresh-install.md).
+3. **Record compatibility.** Name the exact current stable and oldest supported desktop versions. On separate disposable sessions, check pairing, Inbox, opening and starting a Run, and offline recovery on each desktop version with build 2 and again with build 3. If both desktop versions are the same, record that fact once per build. Compare the build 3 results with the candidate's declared `supported-desktop-versions`. Record mismatches and untested versions explicitly.
+4. **Gate the next delivery.** The owner checks build 2's version and number in App Store Connect and reconciles the original run against the ledger using [Interrupted and ambiguous deliveries](#interrupted-and-ambiguous-deliveries). Resolve any outstanding export compliance questions for build 2 in App Store Connect. [#896](https://github.com/agent-easel/agent-easel/pull/896) adds the declaration to later binaries. Before approving the iOS-only delivery, require an authorized candidate from `main` containing #896, confirm its version and desktop list, confirm AgentEasel Internal and the tester are ready, and verify that the store and ledger marks make 3 the next available number. Approval can immediately trigger signing and upload. If the marks yield another number, stop and record the actual A-to-B plan with the owner. Proceed to the phone update only after the new build has an `accepted` receipt and TestFlight offers that same build.
+5. **Update in place.** On the preserved phone use **Update** in TestFlight. Confirm build 3, open it, then quit and relaunch. Check that the same desktop is still connected and repeat the Inbox, Run and offline recovery checks from step 1. If asked to pair again, the desktop changes, or the update path requires reinstalling, stop and record the failure or blocker before doing any recovery that would discard evidence.
+
+Copy this record for each platform and use a row per check, desktop version and mobile build. Keep codes, pairing URLs, credentials, device IDs and host addresses out of the evidence.
+
+| Date and tester role | Device model and OS | Store, version and build | Desktop version | Check | Result and redacted evidence or blocker |
+| --- | --- | --- | --- | --- | --- |
+| Owner confirmation | iPhone, details pending | TestFlight 0.1.0 (2) | Pending | Pairing, route unspecified | Owner-confirmed |
+| Pending | Pending | TestFlight builds 2 and 3 | Stable and oldest supported, exact versions pending | Baseline, isolated QR and link, compatibility, in-place update and restart | Pending owner testing |
+
+### Android · Play internal testing
+
+Android is blocked on [#838](https://github.com/agent-easel/agent-easel/issues/838). After Play internal testing is available, record its device and OS, initial and update version codes, desktop versions, the same behavioral checks and any Play-specific blockers in a separate record. Keep the paired Play installation for the in-place update and use separate disposable sessions for fresh pairing. Physical installation, upgrade and Play recovery results are pending.
+
+### Offline recovery evidence
+
+Run `node --test scripts/mobile-release-builds.test.mjs` from the repository root. The tests use disposable local Git state, fixture store history and a stubbed uploader. The build numbers below are fixture values.
+
+| Exercise | Local result |
+| --- | --- |
+| Transfer interrupted after claiming iOS build 1 | The stub records one upload invocation. The retry with no store visibility stops with zero new invocations. |
+| Store visibility arrives after interruption | A retry with an internally available fixture records one acceptance with zero new invocations. A processed build outside the group leaves state unchanged. A fresh dispatch of the same delivered commit and version is refused. |
+| Recovery while the other platform is already accepted | Reallocation of a fixture Android upload from 1 to 2 leaves the accepted iOS allocation and its receipts unchanged. This exercises the ledger without a Play uploader. |
+| Store reports processing failed for iOS build 1 | Reconciliation records rejection. The next allocation reserves build 2, preserving the rejection and superseded allocation. |
+
+For a real incident, the owner coordinates the release operator. Record the run and attempt, commit, version, platform, allocation, receipt kinds, observed store status, action and verdict. Before a claim, fix a preflight failure and retry the same allocation only if current store history leaves it unused. After a claim, stop transfers and reconcile the same run with fresh history and owner approval. If the number is absent, processing or outside the internal group, leave the claim in place and schedule a later check. If it is available internally, record acceptance through reconciliation. Escalate mismatched version or store ID, duplicate numbers, or store visibility without a receipt to the owner for manual reconciliation. For a terminal rejection, fix the cause, then use an owner-approved re-run or a newly validated corrected candidate as appropriate. Confirm the corrective allocation is higher, check the other platform's ledger before and after, and record actual internal availability and physical launch separately. Store-side recovery and corrective delivery remain pending.
