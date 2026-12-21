@@ -187,7 +187,7 @@ If signing fails, the job is cancelled before Fastlane starts, or either preflig
 Only the owner performs or approves these steps; no workflow does them:
 
 - Add `MATCH_PASSWORD`, `MATCH_REPO_TOKEN` and a new random `RELEASE_ARCHIVE_PASSPHRASE` to the `ios-testflight` environment, keep the passphrase in the password manager, and approve each `ios-testflight` deployment.
-- Decide the export compliance answer in App Store Connect. Until it is answered, processed builds are not available to testers and delivery fails closed.
+- The iOS app declares [`ITSAppUsesNonExemptEncryption`](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) as `false` in `apps/mobile/ios/NitroUI/Info.plist`. Reassess this declaration when changing cryptography or linked libraries. Resolve any outstanding export compliance prompts for previously uploaded builds in App Store Connect.
 - Add internal testers to AgentEasel Internal and keep its automatic distribution.
 - Confirm on the first live run that `store_history` reports group availability and processing states as expected; no live call has been made from this repository.
 - Record actual tester evidence for each release: an internal tester installs the build named by the `accepted` receipt from TestFlight on a physical iPhone and launches it with no development server. The workflow cannot observe installs.
