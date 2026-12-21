@@ -1053,6 +1053,46 @@ it("an AgentEasel Block skill installed by an earlier release needs attention un
   expect(await readFile(skill, "utf8")).toContain('to: "working"');
 });
 
+it("Repair upgrades an otherwise current Block skill that requires a read on every turn", async (context) => {
+  // Arrange
+  const { factory, home, targetId } = await installedReportingFixture(context);
+  const skill = join(home, "skills", "factory-block", "SKILL.md");
+  const installed = await readFile(skill, "utf8");
+  const previousProtocol = [
+    "## Every turn",
+    "",
+    "Follow these steps on every turn of this thread: the first visit, a later visit, a user reply (also after a result), a notification after CI, review, delegated or background work, and a Request report.",
+    "",
+    "1. Read the Block with `factory_get_block`. Done when it returns the current visit with its state, reason, inputs, exits and allowed reports.",
+    "",
+  ].join("\n");
+  await writeFile(
+    skill,
+    installed.replace(
+      /## (?:Every turn|Visit protocol)\n[\s\S]*?(?=2\. Except on a Request report)/,
+      previousProtocol,
+    ),
+  );
+
+  const before = await factory.getReportingInstallations();
+  assert(before.ok);
+  expect(before.value[0]).toMatchObject({ status: "needs-attention", actions: { repair: true } });
+
+  // Act
+  const repaired = await factory.installReporting({ targetId });
+
+  // Assert
+  assert(repaired.ok);
+  expect(repaired.value.status).toBe("installed");
+  const updated = await readFile(skill, "utf8");
+  expect(updated).toBe(FACTORY_BLOCK_SKILL);
+  expect(updated).toContain("Reuse the current visit snapshot");
+
+  const after = await factory.getReportingInstallations();
+  assert(after.ok);
+  expect(after.value[0]).toMatchObject({ status: "installed", actions: { repair: false } });
+});
+
 it("a missing optional skill leaves reporting installed and offers Reinstall", async (context) => {
   // Arrange
   const { factory, home } = await installedReportingFixture(context);
