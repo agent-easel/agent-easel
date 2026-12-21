@@ -205,6 +205,21 @@ await test("a first allocation starts each platform after the store's highest bu
   assert.equal(history(remote).length, 1);
 });
 
+await test("each state commit disables Vercel deployments at the landing project root", async () => {
+  // Arrange
+  const remote = disposableRemote();
+  const config = (ref) => JSON.parse(remoteGit(remote, "show", `${ref}:apps/landing/vercel.json`));
+
+  // Act
+  await allocate(remote);
+  await allocate(remote, { candidate: candidate({ runId: 9002 }) });
+
+  // Assert
+  assert.deepEqual(config(STATE_REF), { git: { deploymentEnabled: false } });
+  assert.deepEqual(config(`${STATE_REF}^`), config(STATE_REF));
+  assert.deepEqual(stateOf(remote).buildNumbers, { ios: 2, android: 2 });
+});
+
 await test("a retry with nothing to reconcile keeps its numbers and writes nothing", async () => {
   // Arrange
   const remote = disposableRemote();

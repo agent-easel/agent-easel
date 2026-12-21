@@ -138,7 +138,16 @@ export function gitStateStore({ remote, env = {} }) {
         ["hash-object", "-w", "--stdin"],
         `${JSON.stringify(state, null, 2)}\n`,
       );
-      const tree = await git(["mktree"], `100644 blob ${blob}\t${STATE_FILE}\n`);
+      const config = await git(
+        ["hash-object", "-w", "--stdin"],
+        '{"git":{"deploymentEnabled":false}}\n',
+      );
+      const landing = await git(["mktree"], `100644 blob ${config}\tvercel.json\n`);
+      const apps = await git(["mktree"], `040000 tree ${landing}\tlanding\n`);
+      const tree = await git(
+        ["mktree"],
+        `040000 tree ${apps}\tapps\n100644 blob ${blob}\t${STATE_FILE}\n`,
+      );
       const parents = tip ? ["-p", tip] : [];
       const commit = await git(["commit-tree", "--no-gpg-sign", tree, ...parents, "-m", message]);
       try {
