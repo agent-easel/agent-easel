@@ -1,9 +1,15 @@
 import { assert, expect, it, type TestContext } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import { copyFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
+import type { LiveChanges } from "../src/live-changes.ts";
+import { openWorkerTitleDispatch } from "../src/runner/worker-title-dispatch.ts";
+import type { RunStore } from "../src/runner/run-store/run-store.ts";
+import type { RunRow } from "../src/runner/runner-types.ts";
 import { T3Failure } from "../src/t3/connection.ts";
+import { ControlledT3 } from "./support/controlled-t3.ts";
 import { assertOk } from "./support/domain-setup.ts";
 import { prepared, preparedService } from "./support/prepared-runner.ts";
 import {
@@ -1896,6 +1902,146 @@ function onlySecondGroupReadSucceeds(threads: ControlledThreads) {
   return state;
 }
 
+function renameRefusedAfterSeeingMembership(
+  threads: ControlledThreads,
+  onAfterFirstAuthorization: () => void,
+) {
+  let reach = () => {};
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  const rename = threads.renameThread.bind(threads);
+  threads.renameThread = async (target, request) => {
+    threads.renameThread = rename;
+    try {
+      reach();
+      await released;
+      if (!(await target.authorizeDispatch())) return { kind: "unavailable" };
+      await target.refuseDispatch();
+      onAfterFirstAuthorization();
+      return await rename(target, request);
+    } finally {
+      finish();
+    }
+  };
+  return { reached, release, finished };
+}
+
+function makePausedMembershipDispatchHarness() {
+  const t3 = new ControlledT3();
+  t3.connection.approve();
+  const threads = t3.threads;
+  const state = {
+    membership: null as "assigned" | "left" | null,
+    assignmentSent: false,
+    membershipReads: 0,
+    leftCalls: 0,
+    dispatched: false,
+  };
+  const readStarted = Deferred.makeUnsafe<void>();
+  const readRelease = Deferred.makeUnsafe<void>();
+  const runId = "run-f3";
+  const threadId = "thread-f3";
+  const contextId = "ctx-f3";
+  const endpoint = "http://127.0.0.1:3773/mcp";
+  const environmentId = t3.connection.environmentId;
+  const authorizationIdentity = t3.connection.identity;
+  const snapshot = {
+    answered: true,
+    contextId,
+    environment: { endpoint, environmentId },
+    support: {
+      threadGroups: true,
+      rename: { supported: true, includeEnvironmentId: false },
+    },
+    lastReadyGrouping: { supported: true, environment: { endpoint, environmentId } },
+  };
+  const snapshots = {
+    latest: () => Effect.succeed(snapshot),
+    fresh: () => Effect.succeed(snapshot),
+  };
+  const recorded = () => state.membership ?? (state.assignmentSent ? "unconfirmed" : null);
+  const store = {
+    dueWorkerTitleSyncs: () =>
+      Effect.succeed(
+        state.dispatched
+          ? []
+          : [{ id: "rec-1", kind: "binding" as const, endpoint, environmentId }],
+      ),
+    claimWorkerTitleSync: () =>
+      Effect.succeed(
+        state.dispatched
+          ? null
+          : {
+              kind: "binding" as const,
+              recordId: "rec-1",
+              runId,
+              threadId,
+              revision: 1,
+              title: "EASEL-1 Entry worker · Later",
+              requestId: "req-1",
+              compact: 0,
+              attempt: 1,
+              lastDispatchedKey: null,
+              contextId,
+              authorizationIdentity,
+              endpoint,
+              environmentId,
+            },
+      ),
+    workerTitleGroupMembership: () =>
+      Effect.gen(function* () {
+        state.membershipReads += 1;
+        if (state.membershipReads === 3) {
+          yield* Deferred.succeed(readStarted, undefined);
+          yield* Deferred.await(readRelease);
+        }
+        return recorded();
+      }),
+    groupWriteAuthority: () => Effect.succeed({ number: 1, title: "Later", authorizationIdentity }),
+    authorizeGroupWrite: (_runId: string, _threadId: string, _contextId: string, claim: boolean) =>
+      Effect.sync(() => {
+        if (claim) state.assignmentSent = true;
+        return true;
+      }),
+    releaseGroupAssignment: () =>
+      Effect.sync(() => {
+        state.assignmentSent = false;
+      }),
+    markWorkerGroupAssigned: () =>
+      Effect.sync(() => {
+        if (state.membership === null) state.membership = "assigned";
+      }),
+    groupAssignmentUnconfirmed: () =>
+      Effect.sync(() => state.membership === null && state.assignmentSent),
+    compactWorkerTitleEligible: () => Effect.succeed(false),
+    requestCompactWorkerTitle: () => Effect.succeed(false),
+    leaveWorkerGroup: (
+      _runId: string,
+      _threadId: string,
+      { onlyIfClaimed = false }: { readonly onlyIfClaimed?: boolean } = {},
+    ) =>
+      Effect.sync(() => {
+        if (state.membership === "left") return false;
+        if (onlyIfClaimed && state.membership !== "assigned" && !state.assignmentSent) return false;
+        state.membership = "left";
+        state.leftCalls += 1;
+        return true;
+      }),
+    authorizeWorkerTitleDispatch: () => Effect.succeed(true),
+    refuseWorkerTitleDispatch: () => Effect.void,
+    recordWorkerTitleSync: () =>
+      Effect.sync(() => {
+        state.dispatched = true;
+        return false;
+      }),
+  } as unknown as RunStore;
+  const run = { id: runId, endpoint, environment_id: environmentId } as unknown as RunRow;
+  return { threads, state, readStarted, readRelease, run, runId, threadId, snapshots, store };
+}
+
 it("a Worker moved out of its Run group after a retried assignment applied but lost its receipt before a restart gets no full rename resumed after the restart", async (c) => {
   // Arrange
   const { fixture, worker, accept } = await workerGroupingRefused(c);
@@ -2049,6 +2195,78 @@ it.for([false, true])(
   },
 );
 
+it("a Worker seen in its Run group during first rename authorization then removed from every group before resend is preserved when receipt is lost and confirmation fails", async (c) => {
+  // Arrange
+  const { fixture, worker, accept } = await workerGroupingRefused(c);
+  const { f, t3 } = fixture;
+  accept();
+  const assignment = assignmentReceiptHeldAfterApplying(t3.threads);
+  const reads = holdGroupReads(t3.threads);
+  const rename = renameRefusedAfterSeeingMembership(t3.threads, () => {
+    removedFromEveryGroup(t3.threads, worker.threadId);
+  });
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await rename.reached;
+  reads.release();
+  await assignment.applied;
+
+  // Act
+  rename.release();
+  await rename.finished;
+  firstGroupReadFails(t3.threads);
+  assignment.answer("lost");
+  await f.awaitWorkerTitles();
+  await withdrawSupport(f, t3, "threadGroups")();
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames).toEqual([]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+  expect(t3.threads.groups.get(worker.threadId)).toBeUndefined();
+});
+
+it.live(
+  "a Worker removed from every group when an in-flight assignment loses its receipt while rename authorization awaits membership is preserved when confirmation fails",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Arrange
+        const { threads, state, readStarted, readRelease, run, runId, threadId, snapshots, store } =
+          makePausedMembershipDispatchHarness();
+        const changes = { onRunChanged: () => Effect.void } as unknown as LiveChanges;
+        const dispatch = yield* openWorkerTitleDispatch(
+          store,
+          threads,
+          snapshots as never,
+          changes,
+        );
+        const assignment = assignmentReceiptHeldAfterApplying(threads);
+        const rename = renameHeldBeforeDispatch(threads);
+        dispatch.queue(runId);
+        yield* Effect.promise(() => rename.reached);
+        dispatch.assignGroup(run, threadId);
+        yield* Effect.promise(() => assignment.applied);
+
+        // Act
+        rename.release();
+        yield* Deferred.await(readStarted);
+        assignment.answer("lost");
+        yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        removedFromEveryGroup(threads, threadId);
+        yield* Deferred.succeed(readRelease, undefined);
+        yield* Effect.promise(() => rename.finished);
+        firstGroupReadFails(threads);
+        yield* dispatch.idle.await;
+
+        // Assert
+        expect(state.membership).toBe("left");
+        expect(state.leftCalls).toBe(1);
+        expect(threads.renames).toEqual([]);
+      }),
+    ),
+);
+
 type AssignmentOutcome = "applied" | "refused";
 
 function retriedAssignmentHeldBeforeApplying(threads: ControlledThreads) {
@@ -2089,6 +2307,33 @@ function fullRenameCheckedWhileRetriedAssignmentIsUnapplied(c: TestContext) {
     return { f, t3, worker, assignment, rename };
   });
 }
+
+it.effect(
+  "a full Worker rename checked against a personal group while its retried group assignment is unapplied lets the Worker join its Run group and be compacted once it applies",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const { f, t3, worker, assignment, rename } =
+        yield* fullRenameCheckedWhileRetriedAssignmentIsUnapplied(c);
+      movedToPersonal(t3.threads, worker.threadId);
+
+      // Act
+      rename.release();
+      yield* Effect.promise(() => rename.finished);
+      assignment.decide("applied");
+      yield* f.factory.awaitWorkerTitles();
+      yield* TestClock.adjust(1000);
+      yield* f.factory.reconcileRuns();
+      yield* f.factory.awaitWorkerTitles();
+
+      // Assert
+      expect(t3.threads.groups.get(worker.threadId)).toEqual({
+        id: worker.runId,
+        name: "EASEL-1 · Later",
+      });
+      expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+    }),
+);
 
 it.effect(
   "a full Worker rename checked while its retried group assignment is unapplied lets the Worker join its Run group and be compacted once it applies",

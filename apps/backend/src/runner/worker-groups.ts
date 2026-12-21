@@ -79,7 +79,8 @@ export function membershipNow(
 
 export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: ContractSnapshots) {
   const lanes = makeOperationLanes();
-  const activeAssignments = new Set<string>();
+  const activeAssignments = new Map<string, { observedOtherGroup: boolean }>();
+  let assignmentStartCount = 0;
   const assignmentKey = (runId: string, threadId: string) => `${runId}\0${threadId}`;
   const groupsSupported = (contextId: string | null, target: T3EnvironmentTarget) =>
     Effect.map(
@@ -167,13 +168,26 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     });
   const assignNow = (runId: string, target: T3EnvironmentTarget, threadId: string) => {
     const key = assignmentKey(runId, threadId);
+    const state = { observedOtherGroup: false };
+    const settleObservedOtherGroup = Effect.gen(function* () {
+      if (!state.observedOtherGroup) return false;
+      const found = yield* membershipNow(t3, snapshots, target, threadId, runId);
+      if (found === "member") return false;
+      yield* store.leaveWorkerGroup(runId, threadId, { onlyIfClaimed: true });
+      return true;
+    });
     return Effect.acquireUseRelease(
       Effect.sync(() => {
-        activeAssignments.add(key);
+        assignmentStartCount += 1;
+        activeAssignments.set(key, state);
       }),
       () =>
         Effect.gen(function* () {
-          if (!(yield* writeGroup(runId, target, threadId, true))) return;
+          const wrote = yield* writeGroup(runId, target, threadId, true).pipe(
+            Effect.onError(() => settleObservedOtherGroup.pipe(Effect.ignore)),
+          );
+          if (!wrote) return;
+          if (yield* settleObservedOtherGroup) return;
           yield* store.markWorkerGroupAssigned(runId, threadId);
           yield* compactWhen(runId, target, threadId, readMembership(t3, target, threadId, runId));
         }),
@@ -273,6 +287,13 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     confirmSentAssignment,
     assignmentInFlight: (runId: string, threadId: string) =>
       activeAssignments.has(assignmentKey(runId, threadId)),
+    assignmentStarts: () => assignmentStartCount,
+    recordObservedOtherGroup: (runId: string, threadId: string) => {
+      const current = activeAssignments.get(assignmentKey(runId, threadId));
+      if (!current) return false;
+      current.observedOtherGroup = true;
+      return true;
+    },
     resumeInterruptedConfirmations,
   };
 }
