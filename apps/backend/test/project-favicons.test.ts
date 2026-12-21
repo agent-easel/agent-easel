@@ -65,6 +65,10 @@ const sampleSvg = Buffer.from(
 it.for([
   ["plain SVG", sampleSvg],
   [
+    "SVG with a character reference in a fragment",
+    Buffer.from('<svg><use href="&#35;mark"/></svg>'),
+  ],
+  [
     "SVG with XML prolog and comment",
     Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>\n<!-- mark -->\n${sampleSvg.toString()}`),
   ],
@@ -127,6 +131,14 @@ it.for([
     '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&xxe;</svg>',
   ],
   ["unclosed XML comment", '<svg xmlns="http://www.w3.org/2000/svg"><!-- unclosed</svg>'],
+  ["unfinished attribute after whitespace", `<svg${" ".repeat(64 * 1024)}"</svg>`],
+  ["literal tab in a URI scheme", '<svg><a href="java\tscript:"/></svg>'],
+  ["line breaks in a URI scheme", '<svg><a href="java\r\nscript:"/></svg>'],
+  ["numeric colon in href", '<svg><a href="javascript&#58;"/></svg>'],
+  [
+    "normalized xlink reference",
+    '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><use xlink:href="vb&#x9;script:"/></svg>',
+  ],
 ] as const)("an SVG favicon with %s is rejected", async ([, payload], context) => {
   // Arrange
   const { factory, project } = await faviconProject(context, {

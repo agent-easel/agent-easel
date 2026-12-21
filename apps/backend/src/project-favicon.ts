@@ -9,6 +9,7 @@ import {
   type Result,
   type T3Connection,
 } from "@agent-easel/contracts";
+import { SaxesParser } from "saxes";
 import { isLocalEndpoint } from "./endpoint-local.ts";
 import { failure as operationFailure } from "./result.ts";
 
@@ -31,88 +32,33 @@ const imageSignatures = [
 ];
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-const unsafeSvgEntityPattern = /<!entity\b/i;
-const unsafeSvgElementPattern = /<\s*(?:script|foreignobject|iframe|object|embed|applet)\b/i;
-const svgTagPattern = /<[a-zA-Z][\w:-]*((?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?)\s*\/?>/g;
-const svgAttributePattern =
-  /(?:^|[\s/])([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const unsafeSvgElementPattern = /^(?:script|foreignobject|iframe|object|embed|applet)$/i;
 const eventHandlerAttributePattern = /^on[a-z]+$/i;
 const unsafeUriPattern = /(?:javascript|vbscript)\s*:/i;
 
-const xmlSpecialDelimiters = [
-  { open: "<![CDATA[", close: "]]>" },
-  { open: "<!--", close: "-->" },
-  { open: "<?", close: "?>" },
-] as const;
-
-const consumeXmlSpecial = (source: string, index: number): number | null => {
-  for (const { open, close } of xmlSpecialDelimiters) {
-    if (!source.startsWith(open, index)) continue;
-    const end = source.indexOf(close, index + open.length);
-    return end === -1 ? -1 : end + close.length;
-  }
-  return null;
-};
-
-const stripXmlNonElements = (source: string): string | null => {
-  let out = "";
-  let index = 0;
-  while (index < source.length) {
-    const lt = source.indexOf("<", index);
-    if (lt === -1) return out + source.slice(index);
-    out += source.slice(index, lt);
-    const next = consumeXmlSpecial(source, lt);
-    if (next === -1) return null;
-    if (next !== null) {
-      index = next;
-    } else {
-      out += "<";
-      index = lt + 1;
-    }
-  }
-  return out;
-};
-
-const hasUnsafeTagAttributes = (attrs: string): boolean => {
-  for (const match of attrs.matchAll(svgAttributePattern)) {
-    const name = match[1] ?? "";
-    const value = match[2] ?? match[3] ?? match[4] ?? "";
-    if (eventHandlerAttributePattern.test(name) || unsafeUriPattern.test(value)) return true;
-  }
-  return false;
-};
-
-const hasUnsafeSvgContent = (source: string): boolean => {
-  if (unsafeSvgElementPattern.test(source)) return true;
-  for (const match of source.matchAll(svgTagPattern)) {
-    if (match[1] && hasUnsafeTagAttributes(match[1])) return true;
-  }
-  return false;
-};
-
-const stripSvgProlog = (source: string): string => {
-  let rest = source.replace(/^\uFEFF/, "").trimStart();
-  if (/^<!doctype\s+svg\b/i.test(rest)) {
-    const end = rest.indexOf(">");
-    if (end === -1 || rest.slice(0, end).includes("[")) return "";
-    rest = rest.slice(end + 1).trimStart();
-  }
-  return rest;
-};
-
 const isSafeSvg = (bytes: Uint8Array): boolean => {
   if (bytes.includes(0)) return false;
-  let text: string;
+  const parser = new SaxesParser();
+  let root: string | undefined;
+  let safe = true;
+  parser.on("doctype", (doctype) => {
+    if (!/^svg(?:\s|$)/i.test(doctype.trimStart()) || doctype.includes("[")) safe = false;
+  });
+  parser.on("opentagstart", ({ name }) => {
+    root ??= name;
+    if (unsafeSvgElementPattern.test(name.slice(name.lastIndexOf(":") + 1))) safe = false;
+  });
+  parser.on("attribute", ({ name, value }) => {
+    const withoutXmlWhitespace = value.replace(/[ \t\n\r]/g, "");
+    if (eventHandlerAttributePattern.test(name) || unsafeUriPattern.test(withoutXmlWhitespace))
+      safe = false;
+  });
   try {
-    text = utf8Decoder.decode(bytes);
+    parser.write(utf8Decoder.decode(bytes)).close();
   } catch {
     return false;
   }
-  const stripped = stripXmlNonElements(text);
-  if (stripped === null || unsafeSvgEntityPattern.test(stripped) || hasUnsafeSvgContent(stripped))
-    return false;
-  const root = stripSvgProlog(stripped);
-  return /^<svg(?=[\s/>])/i.test(root) && (/<\/svg\s*>/i.test(root) || /\/>/.test(root));
+  return safe && root?.toLowerCase() === "svg";
 };
 
 const imageContentType = (bytes: Uint8Array): string | null => {
