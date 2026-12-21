@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { assertOk } from "./support/domain-setup.ts";
+import { assertOk, sampleAgentInput } from "./support/domain-setup.ts";
 import { promptAnswered, promptSent } from "./support/continuation.ts";
 import {
   agentBlock,
@@ -24,6 +24,7 @@ import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { prepared, preparedServer } from "./support/prepared-runner.ts";
 import {
   ending,
+  doneFlow,
   composition,
   heavyWriters,
   loseStopReplyAfterInterrupt,
@@ -337,11 +338,102 @@ it("keeps a history cursor on the same window while a third arrival joins a seri
     name: "factory_get_run",
     arguments: { blockId: third!.blockId },
   });
-  expect(toolReply(runTool).subflows).toEqual(after.subflows);
+  expect(toolReply(runTool).subflows).toEqual([
+    {
+      placementBlockId: "inner-0",
+      name: "Inner 0",
+      total: 3,
+      queued: 2,
+      defaultInvocation: { id: next.invocations[0]!.id, number: 1, state: "active" },
+    },
+  ]);
   const url = new URL("/api/runs/" + started.id + "/subflows/inner-0/invocations", mcp);
   url.searchParams.set("limit", "1");
   url.searchParams.set("cursor", page.nextCursor!);
   expect(await (await fetch(url)).json()).toEqual({ ok: true, value: next });
+});
+
+it("factory_get_run exposes compact nested Subflow navigation through MCP", async (c) => {
+  // Arrange
+  const { f, input, world } = await prepared(c);
+  const prompt = "Private captured Agent prompt. ".repeat(1_000);
+  const agent = assertOk(await f.createAgent({ ...sampleAgentInput(), prompt }));
+  const leaf = await doneFlow(f, "Leaf", agentBlock("work", "Review", agent.id));
+  const middle = await savedFlow(f, { name: "Middle", graph: placingGraph(leaf.id) });
+  const parent = await savedFlow(f, { name: "Parent", graph: placingGraph(middle.id, leaf.id) });
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const {
+    workers: [worker],
+  } = await launchedWorkers(world, started.id);
+  const client = await factoryMcpClient(c, f);
+  const read = () =>
+    client.callTool({ name: "factory_get_run", arguments: { blockId: worker!.blockId } });
+
+  // Act
+  const overview = await read();
+
+  // Assert
+  expect(overview.isError).toBe(false);
+  const reply = toolReply(overview);
+  expect(reply).not.toHaveProperty("definitions");
+  expect(JSON.stringify(reply)).not.toContain("Private captured Agent prompt");
+  expect(reply.link.target).toMatchObject({ kind: "run", id: started.id });
+  const root = reply.subflows.find(
+    (placement: { placementBlockId: string }) => placement.placementBlockId === "inner-0",
+  );
+  const nested = reply.subflows.find(
+    (placement: { parentInvocationId?: string }) => placement.parentInvocationId,
+  );
+  expect(reply.subflows).toHaveLength(3);
+  expect(root).toEqual({
+    placementBlockId: "inner-0",
+    name: "Inner 0",
+    total: 1,
+    queued: 0,
+    defaultInvocation: { id: expect.any(String), number: 1, state: "active" },
+  });
+  expect(nested).toEqual({
+    placementBlockId: expect.any(String),
+    name: "Inner 0",
+    parentInvocationId: root.defaultInvocation.id,
+    total: 1,
+    queued: 0,
+    defaultInvocation: { id: expect.any(String), number: 1, state: "active" },
+  });
+  expect(nested.placementBlockId).not.toBe(root.placementBlockId);
+  expect(reply.subflows).toContainEqual({
+    placementBlockId: "inner-1",
+    name: "Inner 1",
+    total: 0,
+    queued: 0,
+    defaultInvocation: null,
+  });
+  const history = await client.callTool({
+    name: "factory_get_subflow_invocations",
+    arguments: { blockId: worker!.blockId, placementBlockId: nested.placementBlockId },
+  });
+  expect(history.isError).toBe(false);
+  expect(toolReply(history).invocations).toMatchObject([
+    {
+      id: nested.defaultInvocation.id,
+      parentInvocationId: root.defaultInvocation.id,
+      blocks: [{ name: "Review" }],
+    },
+  ]);
+
+  await resultReported(world, worker!, { message: "Review complete." });
+  await observeFor(
+    "next placement started",
+    world,
+    started.id,
+    (run) =>
+      run.subflows?.some((placement) => placement.blockId === "inner-1" && placement.total === 1) ??
+      false,
+  );
+  expect(toolReply(await read()).subflows).toContainEqual({
+    ...nested,
+    defaultInvocation: { ...nested.defaultInvocation, state: "returned", endingName: "Done" },
+  });
 });
 
 it("a closed inner Block report is informational and the same thread can report the parent Continuation", async (c) => {

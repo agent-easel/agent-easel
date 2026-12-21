@@ -16,6 +16,7 @@ import { referenceOf } from "./runner/run-reference.ts";
 import { runOverview } from "./runner/run-overview.ts";
 import { threadHref } from "./thread-link.ts";
 import type { RunListSource, RunReadSource } from "./run-read-source.ts";
+import { capped, cappedOrNull, RUN_TEXT_CAPS } from "./run-read-text.ts";
 import type { ArchivedRunRow } from "./runner/run-store/navigation.ts";
 
 export type RunReadOperations = {
@@ -36,12 +37,9 @@ const LIMIT_MAX = 50;
 const QUERY_MAX_CHARACTERS = 200;
 const READ_PAGE_ENTRIES = 10;
 const CAPS = {
-  prompt: 2_000,
   workingMessage: 1_000,
-  result: 1_500,
   humanContext: 1_500,
   waitMessage: 1_000,
-  runOutput: 3_000,
 } as const;
 
 export const runReadTools: Tool[] = [
@@ -314,22 +312,6 @@ async function listRuns(factory: RunReadOperations, args: Record<string, unknown
   });
 }
 
-type Capped = { text: string; truncated: boolean; length: number };
-
-function capped(text: string, cap: number): Capped {
-  const characters = Array.from(text);
-  return characters.length > cap
-    ? {
-        text: characters.slice(0, cap).join(""),
-        truncated: true,
-        length: characters.length,
-      }
-    : { text, truncated: false, length: characters.length };
-}
-
-const cappedOrNull = (text: string | null, cap: number) =>
-  text === null ? null : capped(text, cap);
-
 const pageOf = (value: unknown): number | ValidationIssue =>
   value === undefined
     ? 1
@@ -549,7 +531,7 @@ function readReply(source: RunReadSource) {
       origin: originOf(detail.origin),
       notInT3,
       workspace: run.workspace,
-      prompt: capped(run.prompt, CAPS.prompt),
+      prompt: capped(run.prompt, RUN_TEXT_CAPS.input),
     },
     lists: {
       blocks: lists.blocks.map((block) =>
@@ -562,7 +544,7 @@ function readReply(source: RunReadSource) {
         acceptedAt: result.acceptedAt,
         workerCompletion: result.workerCompletion,
         handoffs: result.handoffs,
-        result: cappedOrNull(result.result, CAPS.result),
+        result: cappedOrNull(result.result, RUN_TEXT_CAPS.blockResult),
       })),
       needsInput: lists.needsInput.map((matter) => ({
         ...attentionEntry(matter),
@@ -616,7 +598,7 @@ function readReply(source: RunReadSource) {
     },
     result: detail.result && {
       endingName: detail.result.endingName,
-      output: cappedOrNull(detail.result.output, CAPS.runOutput),
+      output: cappedOrNull(detail.result.output, RUN_TEXT_CAPS.runOutput),
       outputMissing: detail.result.outputMissing,
     },
   };

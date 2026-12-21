@@ -8,7 +8,11 @@ import { workerAtWork } from "./support/scenarios.ts";
 it("normal MCP Run lookup and worker reads return the same stable EASEL link without changing the Run", async (c) => {
   // Arrange
   const fixture = await prepared(c);
-  const workerRun = await workerAtWork(fixture.world, { ...fixture.input, title: "Same title" });
+  const workerRun = await workerAtWork(fixture.world, {
+    ...fixture.input,
+    title: "Same title",
+    input: "😀".repeat(2_001),
+  });
   const initial = await fixture.f.getRun(workerRun.runId);
   assert(initial.ok);
   const run = initial.value;
@@ -46,6 +50,7 @@ it("normal MCP Run lookup and worker reads return the same stable EASEL link wit
     read.run.link.url,
   );
   expect(worker.link).toEqual(read.run.link);
+  expect(worker.input).toEqual({ text: "😀".repeat(2_000), truncated: true, length: 2_001 });
   expect(block.link).toMatchObject({
     label: expect.stringContaining(`EASEL-${run.number}`),
     target: {
@@ -112,6 +117,14 @@ it("failed Run references never receive a navigation link and tool discovery exp
   expect(mismatch.isError).toBe(true);
   expect(toolReply(mismatch).code).toBe("RUN_REFERENCE_MISMATCH");
   expect(toolReply(mismatch).link).toBeUndefined();
+  const runDescription = discovery.tools.find(
+    (tool) => tool.name === "factory_get_run",
+  )?.description;
+  expect(runDescription).toContain(
+    "2,000 for input, 1,500 per Block result and 3,000 for result.output",
+  );
+  expect(runDescription).toContain("placementBlockId, name, parentInvocationId");
+  expect(runDescription).toContain("defaultInvocation");
   expect(
     discovery.tools
       .filter((tool) =>

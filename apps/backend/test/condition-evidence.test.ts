@@ -1,5 +1,6 @@
 import { assert, expect, it } from "@effect/vitest";
 import { CONDITION_TIMELINE_ARRIVALS, FINISH_BLOCK_ID } from "@agent-easel/contracts";
+import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { appliedRun, subscribe, watchRun } from "./support/live.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import {
@@ -369,7 +370,11 @@ it("factory_get_run includes each Condition's summary", async (c) => {
   );
 
   // Act
-  const reply = await f.f.runtime.run({ arguments: { blockId: first.blockId } });
+  const client = await factoryMcpClient(c, f.f);
+  const args = { blockId: first.blockId };
+  const overview = await client.callTool({ name: "factory_get_run", arguments: args });
+  expect(overview.isError).toBe(false);
+  const reply = toolReply(overview);
 
   // Assert
   expect(reply.conditions).toStrictEqual([
@@ -386,4 +391,15 @@ it("factory_get_run includes each Condition's summary", async (c) => {
       latest: { arrivalNumber: 2, outputId: "otherwise", acceptedAt: expect.any(String) },
     },
   ]);
+  const conditionBlockId = reply.conditions[0].blockId;
+  const arrivals = await client.callTool({
+    name: "factory_get_condition_arrivals",
+    arguments: { ...args, conditionBlockId, limit: 1 },
+  });
+  expect(arrivals.isError).toBe(false);
+  expect(toolReply(arrivals)).toMatchObject({
+    code: "CONDITION_ARRIVALS",
+    highWater: 2,
+    arrivals: [{ arrivalNumber: 1 }],
+  });
 });

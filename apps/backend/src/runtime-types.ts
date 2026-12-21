@@ -7,10 +7,23 @@ import type {
   FlowEnding,
   RunImageMimeType,
   RunResult,
-  RunDefinitions,
+  SubflowInvocation,
   SubflowInvocationPage,
-  SubflowPlacementSummary,
 } from "@agent-easel/contracts";
+import type { CappedText } from "./run-read-text.ts";
+
+type RuntimeRunText = string | CappedText;
+
+type RuntimeSubflowPlacement = {
+  readonly placementBlockId: string;
+  readonly name: string;
+  readonly parentInvocationId?: string;
+  readonly total: number;
+  readonly queued: number;
+  readonly defaultInvocation:
+    | (Pick<SubflowInvocation, "id" | "number" | "state"> & { readonly endingName?: string })
+    | null;
+};
 
 type RuntimeImage = {
   readonly imageId: string;
@@ -71,22 +84,21 @@ export type RuntimeReply = {
   readonly id?: string;
   readonly number?: number | null;
   readonly title?: string;
-  readonly input?: string;
+  readonly input?: RuntimeRunText;
   readonly startedAt?: string;
   readonly blocks?: readonly {
     readonly blockId: string;
     readonly name: string;
     readonly state: string;
-    readonly result: string | null;
+    readonly result: RuntimeRunText | null;
   }[];
-  /** The Run's constant-size Condition summaries, not their histories. */
-  readonly definitions?: RunDefinitions;
-  readonly subflows?: readonly SubflowPlacementSummary[];
+  readonly subflows?: readonly RuntimeSubflowPlacement[];
   readonly invocations?: SubflowInvocationPage["invocations"];
+  /** The Run's constant-size Condition summaries, not their histories. */
   readonly conditions?: readonly ConditionSummary[];
   readonly joins?: readonly JoinSummary[];
   readonly join?: JoinDetail;
-  readonly result?: RunResult | null;
+  readonly result?: (Omit<RunResult, "output"> & { readonly output: RuntimeRunText | null }) | null;
   /** One Condition evidence page: its arrivals, window high-water and next cursor. */
   readonly arrivals?: readonly ConditionArrivalEvidence[];
   readonly highWater?: number;

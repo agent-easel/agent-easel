@@ -16,6 +16,7 @@ import { OPEN_TRANSITIONS, type RuntimeReply } from "../runtime-types.ts";
 import { reportDiagnostic } from "../runtime-report-diagnostic.ts";
 import { blockIdArgument } from "../runtime-block-id.ts";
 import type { RunImages } from "../run-images.ts";
+import { capped, RUN_TEXT_CAPS } from "../run-read-text.ts";
 import { REVISIT_RULE } from "./worker-payloads.ts";
 import { referenceOf } from "./run-reference.ts";
 
@@ -360,26 +361,55 @@ function incomingResults(detail: RunDetail, cause: string) {
   ];
 }
 
+function preview(text: string, cap: number) {
+  const value = capped(text, cap);
+  return value.truncated ? value : value.text;
+}
+
+const previewOrNull = (text: string | null, cap: number) =>
+  text === null ? null : preview(text, cap);
+
 function runView(detail: RunDetail): RuntimeReply {
+  const blocksById = new Map(detail.blocks.map((block) => [block.blockId, block]));
+  const latestReports = new Map(
+    detail.reports.map((report) => [report.blockId, report.resultMessage]),
+  );
+  const subflows = detail.subflows?.map((placement) => {
+    const invocation = placement.defaultInvocation;
+    return {
+      placementBlockId: placement.blockId,
+      name: blocksById.get(placement.blockId)!.name,
+      ...(placement.parentInvocationId && { parentInvocationId: placement.parentInvocationId }),
+      total: placement.total,
+      queued: placement.queued,
+      defaultInvocation: invocation && {
+        id: invocation.id,
+        number: invocation.number,
+        state: invocation.state,
+        ...(invocation.ending && { endingName: invocation.ending.endingName }),
+      },
+    };
+  });
   return {
     code: "RUN",
     id: detail.id,
     number: detail.number,
     title: detail.title,
-    input: detail.input,
+    input: preview(detail.input, RUN_TEXT_CAPS.input),
     state: detail.lifecycle,
     startedAt: detail.startedAt,
     conditions: detail.conditions,
     joins: detail.joins,
-    ...(detail.subflows ? { definitions: detail.definitions, subflows: detail.subflows } : {}),
-    result: detail.result,
+    ...(subflows?.length ? { subflows } : {}),
+    result: detail.result && {
+      ...detail.result,
+      output: previewOrNull(detail.result.output, RUN_TEXT_CAPS.runOutput),
+    },
     blocks: detail.blocks.map((block) => ({
       blockId: block.blockId,
       name: block.name,
       state: block.state,
-      result:
-        [...detail.reports].reverse().find((report) => report.blockId === block.blockId)
-          ?.resultMessage ?? null,
+      result: previewOrNull(latestReports.get(block.blockId) ?? null, RUN_TEXT_CAPS.blockResult),
     })),
   };
 }

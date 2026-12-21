@@ -116,7 +116,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_run",
     description:
-      "Read the Run your Block belongs to (id, number, title, input, state, startedAt), with each Block's state and latest result, each Condition's summary {blockId, arrivals, pending, latest} without its arrival history, each Join's summary {blockId, round, sources, arrived, queued, latest {round, outcome forwarded or cancelled, at}} without its rounds or arrivals, and the Run result once the Run reached an ending: result {endingId, endingName, output (null when the ending takes no output), outputMissing, sourceBlockId, exitId, authorBlockId, origin, deliveryId, acceptedAt}, else null.",
+      "Read the Run your Block belongs to (id, number, title, input, state, startedAt), with each Block's state and latest result, each Condition's summary {blockId, arrivals, pending, latest}, each Join's summary {blockId, round, sources, arrived, queued, latest {round, outcome forwarded or cancelled, at}}, and the Run result once the Run reached an ending: result {endingId, endingName, output, outputMissing, sourceBlockId, exitId, authorBlockId, origin, deliveryId, acceptedAt}, else null. Text limits in Unicode code points are 2,000 for input, 1,500 per Block result and 3,000 for result.output. Full text remains a string, absent text stays null, and clipped text is {text, truncated: true, length}, where length is the original code point count. When present, subflows lists placements {placementBlockId, name, parentInvocationId (nested placements), total, queued, defaultInvocation {id, number, state, endingName (when available)} or null}. Pass placementBlockId to factory_get_subflow_invocations for history.",
     inputSchema: {
       type: "object",
       properties: {
