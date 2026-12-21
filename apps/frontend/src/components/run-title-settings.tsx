@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
-import { Unplug } from "lucide-react";
+import { SegmentedChoice } from "./segmented-choice.tsx";
+import { ChevronRight, Unplug } from "lucide-react";
 import {
   runNumberText,
   type AgentCapabilities,
@@ -93,42 +94,56 @@ export function RunTitleSettings() {
   const host = useClientScope() === "host";
   const { setting, catalog, loadError, saveError, saving, save, retry, clearSaveError } =
     useTitleSetting();
-  const [enableDraft, setEnableDraft] = useState(false);
+  const [draft, setDraft] = useState<RunTitleSetting["mode"] | null>(null);
+  const mode = draft ?? setting?.mode ?? "t3";
   const providers = catalog?.state === "ready" ? catalog.providers : null;
   const worker = titleWorker(providers, setting?.model);
-  const toggle = (enabled: boolean) => {
+  const choose = (next: RunTitleSetting["mode"], selection?: RunTitleModel) => {
+    const model = selection ?? setting?.model ?? null;
     if (!setting) return;
     clearSaveError();
-    if (enabled && !worker.model) setEnableDraft(true);
-    else {
-      setEnableDraft(false);
-      if (setting.enabled !== enabled) void save({ enabled, model: setting.model });
+    if (setting.enabled && next === setting.mode && model === setting.model) {
+      setDraft(null);
+      return;
     }
+    if (next === "direct" ? !setting.languageModel : !worker.model && model === setting.model) {
+      setDraft(next);
+      return;
+    }
+    void save({ enabled: true, mode: next, model }).then((saved) => {
+      if (saved) setDraft(null);
+    });
+  };
+  const toggle = (enabled: boolean) => {
+    if (!setting) return;
+    if (enabled) return choose(setting.mode);
+    clearSaveError();
+    setDraft(null);
+    if (setting.enabled) void save({ enabled: false, mode: setting.mode, model: setting.model });
   };
   if (loadError) return <TitleReadError error={loadError} retry={retry} />;
-  const checking = !setting || catalog === undefined;
+  const checking = !setting || (mode === "t3" && catalog === undefined);
   return (
     <SettingsPage
       title="Run titles"
       hostManaged={!host && !checking}
-      badge={<TitleSettingBadge checking={checking} unsaved={enableDraft && !setting?.enabled} />}
+      badge={<TitleSettingBadge checking={checking} unsaved={draft !== null} />}
     >
       {setting &&
         (host ? (
           <MutationGate>
             <HostTitleFields
-              enabled={setting.enabled || enableDraft}
-              saved={setting.model}
+              enabled={setting.enabled || draft !== null}
+              setting={setting}
               worker={worker}
               providers={providers}
               catalogRead={catalog !== undefined}
               saving={saving}
               onToggle={toggle}
-              onModelChange={(model) =>
-                void save({ enabled: true, model }).then((saved) => {
-                  if (saved) setEnableDraft(false);
-                })
-              }
+              mode={mode}
+
+              onModeChange={choose}
+              onModelChange={(model) => choose("t3", model)}
             />
           </MutationGate>
         ) : (
@@ -171,30 +186,57 @@ function titleWorker(
   return { provider, model: valid ? offered : undefined };
 }
 
-function HostTitleFields({
-  enabled,
-  saved,
-  worker: { provider, model },
-  providers,
-  catalogRead,
-  saving,
-  onToggle,
-  onModelChange,
-}: {
+type TitleFields = {
+  mode: RunTitleSetting["mode"];
+  setting: RunTitleSetting;
+  onModeChange: (mode: RunTitleSetting["mode"]) => void;
   enabled: boolean;
-  saved: RunTitleModel | null;
-  worker: {
-    provider: AgentProviderCapability | undefined;
-    model: AgentModelCapability | undefined;
-  };
+  worker: ReturnType<typeof titleWorker>;
   providers: readonly AgentProviderCapability[] | null;
   catalogRead: boolean;
   saving: boolean;
   onToggle: (enabled: boolean) => void;
   onModelChange: (model: RunTitleModel) => void;
-}) {
-  const showWorker = enabled || saved !== null;
-  const needsModel = Boolean(providers && saved && !model);
+};
+
+function fieldState({
+  mode,
+  setting,
+  enabled,
+  worker,
+  providers,
+  catalogRead,
+  saving,
+}: TitleFields) {
+  const direct = mode === "direct";
+  const showChoice = direct || enabled || setting.model !== null;
+  const showWorker = !direct && showChoice;
+  return {
+    direct,
+    showChoice,
+    showWorker,
+    needsModel: Boolean(showWorker && providers && setting.model && !worker.model),
+    offline: showWorker && catalogRead && !providers,
+    editable: enabled && !saving && providers !== null,
+  };
+}
+
+function HostTitleFields(props: TitleFields) {
+  const {
+    mode,
+    setting: { languageModel, model: saved },
+    onModeChange,
+    enabled,
+    worker: { provider, model },
+    providers,
+    saving,
+    onToggle,
+    onModelChange,
+  } = props;
+  const savedDirect = props.setting.mode === "direct";
+  const { direct, showChoice, showWorker, needsModel, offline, editable } = fieldState(props);
+  const openSettings = useSettingsNavigation();
+  const open = () => void openSettings({ tab: "chat-model" });
   const problemId = useId();
   return (
     <>
@@ -210,25 +252,169 @@ function HostTitleFields({
             />
           )}
         />
+        {showChoice && (
+          <GenerationMode
+            mode={mode}
+            enabled={enabled}
+            saving={saving}
+            onModeChange={onModeChange}
+          />
+        )}
+        {direct && (
+          <LanguageModelRow
+            enabled={enabled}
+            languageModel={languageModel}
+            savedDirect={savedDirect}
+            open={open}
+          />
+        )}
         {showWorker && (
           <WorkerRows
             provider={provider}
             model={model}
             saved={saved}
             providers={providers}
-            editable={enabled && !saving && providers !== null}
+            editable={editable}
             problemId={needsModel ? problemId : undefined}
             onModelChange={onModelChange}
           />
         )}
       </SettingsGroup>
-      {showWorker && catalogRead && !providers && <TitleConnectionProblem />}
+      <TitleWarnings
+        direct={direct}
+        incomplete={!languageModel}
+        savedDirect={savedDirect}
+        open={open}
+        offline={offline}
+        needsModel={needsModel}
+        problemId={problemId}
+      />
+    </>
+  );
+}
+
+function GenerationMode({
+  mode,
+  enabled,
+  saving,
+  onModeChange,
+}: {
+  mode: RunTitleSetting["mode"];
+  enabled: boolean;
+  saving: boolean;
+  onModeChange: (mode: RunTitleSetting["mode"]) => void;
+}) {
+  return (
+    <SettingsRow
+      title={workerLabel("Generate with", !enabled)}
+      description={
+        mode === "direct"
+          ? "One short request to the Chat control model"
+          : "A T3 Code thread for each title"
+      }
+      control={(text) => (
+        <SegmentedChoice
+          size="sm"
+          labelledBy={text.title}
+          options={[
+            ["t3", "T3 Code"],
+            ["direct", "Language model"],
+          ]}
+          value={mode}
+          disabled={!enabled || saving}
+          onChange={onModeChange}
+        />
+      )}
+    />
+  );
+}
+
+function TitleWarnings({
+  direct,
+  incomplete,
+  savedDirect,
+  open,
+  offline,
+  needsModel,
+  problemId,
+}: {
+  direct: boolean;
+  incomplete: boolean;
+  savedDirect: boolean;
+  open: () => void;
+  offline: boolean;
+  needsModel: boolean;
+  problemId: string;
+}) {
+  return (
+    <>
+      {" "}
+      {direct && incomplete && (
+        <ProblemCard
+          tone="attention"
+          title={
+            savedDirect ? "Run titles need the Language model" : "Set up the Language model first"
+          }
+          action={
+            <Button variant="outline" size="sm" onClick={open}>
+              Open Language model
+            </Button>
+          }
+        >
+          {savedDirect
+            ? "New Runs keep their first line as the title until the Language model has a provider, base URL and model."
+            : "This choice isn’t saved. Add a provider, base URL and model there, then choose it again."}
+        </ProblemCard>
+      )}
+      {offline && <TitleConnectionProblem />}
       {needsModel && (
         <ProblemCard id={problemId} tone="attention" title="Run titles need a model">
           New Runs keep their first line as the title until you choose one.
         </ProblemCard>
       )}
     </>
+  );
+}
+
+function LanguageModelRow({
+  enabled,
+  languageModel,
+  savedDirect,
+  open,
+}: {
+  enabled: boolean;
+  languageModel: string | null;
+  savedDirect: boolean;
+  open: () => void;
+}) {
+  return (
+    <SettingsRow
+      title={
+        <span className="flex items-center gap-2">
+          {workerLabel("Model", !enabled)}
+          {!languageModel && (
+            <StatusBadge kind={savedDirect ? "attention" : "neutral"}>
+              {savedDirect ? "Needs setup" : "Not set up"}
+            </StatusBadge>
+          )}
+        </span>
+      }
+      control={
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-3 text-sm">
+          <span className="truncate">{workerLabel(languageModel ?? "—", !enabled)}</span>
+          {languageModel && (
+            <button
+              type="button"
+              className="flex items-center gap-1 text-primary hover:underline focus-ring"
+              onClick={open}
+            >
+              Open Language model
+              <ChevronRight className="size-3" />
+            </button>
+          )}
+        </div>
+      }
+    />
   );
 }
 
@@ -441,13 +627,21 @@ function ReadOnlyTitles({
     <SettingsGroup label="Generation">
       <SettingsDetailRow label="Generate Run titles" value={setting.enabled ? "On" : "Off"} />
       <SettingsDetailRow
-        label="Worker"
-        value={
-          model
-            ? [provider?.displayName, model.label, ...names].filter(Boolean).join(" · ") || "—"
-            : "—"
-        }
+        label="Generate with"
+        value={setting.mode === "direct" ? "Language model" : "T3 Code"}
       />
+      {setting.mode === "direct" ? (
+        <SettingsDetailRow label="Model" value={setting.languageModel ?? "—"} />
+      ) : (
+        <SettingsDetailRow
+          label="Worker"
+          value={
+            model
+              ? [provider?.displayName, model.label, ...names].filter(Boolean).join(" · ") || "—"
+              : "—"
+          }
+        />
+      )}
     </SettingsGroup>
   );
 }

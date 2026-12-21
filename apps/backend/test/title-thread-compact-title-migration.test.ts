@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 
 const directory = new URL("../src/migrations/", import.meta.url);
 const COMPACT_TITLE = "140_title_thread_compact_title.sql";
+const DIRECT_TITLES = "145_direct_run_titles.sql";
 
 function apply(database: DatabaseSync, file: string) {
   for (const statement of readFileSync(new URL(file, directory), "utf8")
@@ -49,10 +50,10 @@ function seedBindings(database: DatabaseSync) {
     database.exec(sql);
 }
 
-function released() {
+function released(before = COMPACT_TITLE) {
   const database = new DatabaseSync(":memory:");
   for (const file of readdirSync(directory)
-    .filter((name) => name.endsWith(".sql") && name < COMPACT_TITLE)
+    .filter((name) => name.endsWith(".sql") && name < before)
     .sort())
     apply(database, file);
   database.exec("PRAGMA foreign_keys = OFF");
@@ -127,4 +128,32 @@ it("an upgrade marks only Worker bindings whose compact rename already left Agen
     "inflight-full": 0,
   });
   database.close();
+});
+
+it("upgrading to direct titles retains a selected T3 Worker and historical generation", () => {
+  // Arrange
+  const db = released(DIRECT_TITLES);
+  db.exec(generation("old", "old-run", "2026-12-01T08:01:00.000Z", "thread"));
+  db.exec(
+    "UPDATE run_title_settings SET enabled=1,provider_instance_id='codex',model_id='sol',model_options_json='[]',revision=9",
+  );
+  const old = db.prepare("SELECT * FROM run_title_generations").get();
+  const setting = db.prepare("SELECT * FROM run_title_settings").get();
+
+  // Act
+  apply(db, DIRECT_TITLES);
+
+  // Assert
+  expect(db.prepare("SELECT * FROM run_title_settings").get()).toEqual({
+    ...setting,
+    mode: "t3",
+    direct_enabled: 0,
+  });
+  expect(db.prepare("SELECT * FROM run_title_generations").get()).toEqual({
+    ...old,
+    direct_revision: null,
+    direct_prompt: null,
+    direct_sent_at: null,
+  });
+  db.close();
 });

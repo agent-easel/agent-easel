@@ -193,6 +193,8 @@ export const makeFactoryService = (
             ),
           );
           const setup = Context.get(setupContext, RuntimeSetup.RuntimeSetup);
+          const chatCredentials = yield* makeChatCredentials(credentialsDirectory);
+          const languageModel = conversationalModel(sql, chatCredentials);
           const runTitles = yield* makeRunTitles(
             t3.threads,
             {
@@ -203,8 +205,8 @@ export const makeFactoryService = (
             connection.snapshots,
             changes,
             github,
+            languageModel,
           );
-          const chatCredentials = yield* makeChatCredentials(credentialsDirectory);
           const discordGateway = yield* makeDiscordGateway(
             options.discordApiUrl ?? DISCORD_API_URL,
           );
@@ -255,7 +257,7 @@ export const makeFactoryService = (
             botGuards,
           );
           const discordOperation = yield* makeDiscordOperation(discordGateway, chatCredentials, {
-            model: conversationalModel(sql, chatCredentials),
+            model: languageModel,
             tools: [
               ...discoveryTools({
                 listProjects: projects.listProjects,

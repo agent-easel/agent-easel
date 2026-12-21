@@ -211,6 +211,11 @@ export interface ConversationalModel {
  * unfinished work, and the runtime problem only actual conversations set and clear.
  */
 export const conversationalModel = (sql: SqlClient.SqlClient, credentials: ChatCredentials) => ({
+  summary: Effect.map(readRow(sql), (row) => ({
+    revision: row.revision,
+    model: row.provider_kind && row.base_url ? row.model : null,
+    provider: row.provider_kind,
+  })),
   current: credentials.read(
     Effect.gen(function* (): Effect.fn.Return<Result<ConversationalModel>, unknown> {
       const row = yield* readRow(sql);

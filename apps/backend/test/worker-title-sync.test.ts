@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { prepared } from "./support/prepared-runner.ts";
 import {
   allTurnsEnd,
+  capabilityFromLaunchPrompt,
   continuationFlow,
   enableRunTitles,
   handoffFlow,
@@ -95,7 +96,7 @@ it("an applied generated title renames the Run group of the compact worker and o
   // Act
   const applied = await fixture.f.runtime.title({
     arguments: {
-      titleGenerationId: /titleGenerationId "([^"]+)"/.exec(launch.message)?.[1],
+      titleGenerationId: capabilityFromLaunchPrompt(launch),
       title: "Search ranking",
     },
   });
