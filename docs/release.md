@@ -156,7 +156,7 @@ Start **Mobile Release** manually on `main` with `platforms: ios`, `allocate: tr
 
 With `platforms: both`, history and allocation still run separately before delivery. The Xcode 27 delivery job checks the run’s `ios-testflight` approval before state changes. Uploads are serialized across runs.
 
-1. **Reconcile.** `node scripts/mobile-release-builds.mjs reconcile` reads a fresh App Store Connect history and decides from the state and the store alone. Only a number with no upload receipt that the store does not hold is uploaded. An accepted build is left alone.
+1. **Reconcile.** `node scripts/mobile-release-builds.mjs reconcile` reads a fresh App Store Connect history and decides from the state and the store alone. It can record a receipt or return an upload decision. Only the subsequent delivery steps can build and upload. An accepted build is left alone.
 2. **Build.** `fastlane ios device_ipa` archives `NitroUI` for `generic/platform=iOS` with the allocated version and build number, signs it manually with the read-only Match App Store profile and exports an App Store Connect IPA with symbols. The simulator build and its ad hoc signature are unchanged.
 3. **Verify.** `node scripts/ios-device-ipa.mjs` refuses the IPA unless it holds one `app.agenteasel.mobile` app for `iphoneos`, arm64 only, with the expected version and build number, bundled `main.hbc` (so a tester needs no development server), `Assets.car` and a declared 60-point iPhone AppIcon with a matching 2× or 3× PNG in the export. Its signature must verify under an Apple Distribution certificate, with `beta-reports-active`, no `get-task-allow` and the team's application identifier, and its profile must be an unexpired App Store profile of the same team. The profile must list the actual leaf signing certificate and grant each signed entitlement, including every keychain access group. A failure stops the job before anything is uploaded.
 4. **Retain.** The `.xcarchive` with its dSYMs is encrypted with `RELEASE_ARCHIVE_PASSPHRASE` (AES-256, PBKDF2), because artifacts of this public repository are readable by anyone. The encrypted file is kept for 90 days as `ios-archive-<build>-<attempt>`.
@@ -167,20 +167,24 @@ To restore symbols: download the artifact named by the receipt, check its SHA-25
 
 ### Interrupted and ambiguous deliveries
 
-Reconciliation, in allocation and in delivery, settles only on store evidence and otherwise fails closed without changing the state:
+First inspect fresh App Store Connect history and the original run’s ledger read-only. Match the app, version, build number, store ID where known, allocation and receipts. Stop transfers on ambiguity. With owner authorization, standalone `node scripts/mobile-release-builds.mjs reconcile` in the original run context can write a settlement receipt but cannot allocate, sign or upload. If that operation is unavailable, stop and escalate to the owner. Never approve a delivery retry just to reconcile.
+
+For the current allocation, use these decisions before considering delivery:
 
 | State and App Store Connect | Result |
 | --- | --- |
-| No upload receipt, store lacks the number | Upload. |
+| No upload receipt, store lacks the number | Eligible for an approved upload. |
 | No upload receipt, store holds the number | Fail: an attempt may have been cancelled after Apple accepted it. Reconcile by hand. |
-| Uploaded, store lacks the number | Fail: the upload may still become visible. Re-run later. |
-| Uploaded, still processing | Fail: re-run later. |
-| Uploaded, processed but not yet in AgentEasel Internal (including missing export compliance) | Fail: re-run later. |
+| Uploaded, store lacks the number | Fail: the upload may still become visible. Check again later. |
+| Uploaded, still processing | Stop and check again later. |
+| Uploaded, processed but not yet in AgentEasel Internal (including missing export compliance) | Stop and check again later. |
 | Uploaded, processed, listed in AgentEasel Internal and reporting `IN_BETA_TESTING` internally | Record `accepted`; nothing is uploaded again. |
-| Uploaded, failed, invalid or expired | Record `rejected`; a re-run allocates a new number. |
+| Uploaded, failed, invalid or expired | Record `rejected`; require a higher number for any replacement. |
 | Store number under another version, or held twice | Fail: reconcile by hand. |
 
-If signing fails, the job is cancelled before Fastlane starts, or either preflight fails, fix the cause and re-run delivery with owner approval. With no receipt and no matching store build, it rebuilds under the same allocation. Once the claim is written, even cancellation immediately before transfer is ambiguous. Re-run delivery to reconcile without rebuilding. Store absence alone never releases a claim. Re-running the whole run reconciles in allocation first, so an upload cancelled after Apple accepted it is recorded as accepted instead of receiving a new number. A new dispatch for the same commit and version gets no new iOS number while another run's build is uploaded or accepted.
+Before a claim, fix any signing or preflight failure and retry the same allocation only with owner approval for that candidate and confirmation that the number remains unused. After a claim, even cancellation immediately before transfer is ambiguous. Store absence alone never releases a claim. A new dispatch for the same commit and version gets no new iOS number while another run’s build is uploaded or accepted.
+
+Even if the rejection message suggests a re-run, check the candidate first. An iOS-only delivery retry runs allocation first. Allocation can reconcile a terminal rejection and reserve a higher number in the same invocation, then delivery can sign and upload from the original commit without another approval. Re-running a two-platform workflow can also replace a rejected allocation before delivery. Treat either retry as shipment approval. If the original candidate is obsolete, stop and require a newly authorized corrected candidate.
 
 ### Owner gates
 
@@ -189,5 +193,44 @@ Only the owner performs or approves these steps; no workflow does them:
 - Add `MATCH_PASSWORD`, `MATCH_REPO_TOKEN` and a new random `RELEASE_ARCHIVE_PASSPHRASE` to the `ios-testflight` environment, keep the passphrase in the password manager, and approve each `ios-testflight` deployment.
 - The iOS app declares [`ITSAppUsesNonExemptEncryption`](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) as `false` in `apps/mobile/ios/NitroUI/Info.plist`. Reassess this declaration when changing cryptography or linked libraries. Resolve any outstanding export compliance prompts for previously uploaded builds in App Store Connect.
 - Add internal testers to AgentEasel Internal and keep its automatic distribution.
-- Confirm on the first live run that `store_history` reports group availability and processing states as expected; no live call has been made from this repository.
+- When reconciling a delivery, confirm that `store_history` agrees with App Store Connect on the processing state and internal group availability.
 - Record actual tester evidence for each release: an internal tester installs the build named by the `accepted` receipt from TestFlight on a physical iPhone and launches it with no development server. The workflow cannot observe installs.
+
+## Physical beta upgrade rehearsal
+
+### iOS · TestFlight builds 2 and 3
+
+The owner confirmed pairing on build 2. Baseline behavior, the pairing method, desktop compatibility and preservation across an update still need evidence. [Run 50604112887](https://github.com/agent-easel/agent-easel/actions/runs/50604112887) for mobile version 0.1.0 at `9ba8141` left an `uploaded` receipt and ended with build 2 processed but unavailable in AgentEasel Internal at the final check. The receipt is written before transfer and the run annotation describes that check at the time. Current store availability and ledger settlement still need to be recorded.
+
+The release owner performs the phone checks with disposable test data and approves any delivery. Follow this order:
+
+1. **Preserve the upgrade installation.** Keep build 2 installed and paired to the same desktop throughout the rehearsal. Use a disposable test environment for Run actions and mark those checks blocked if the paired desktop cannot safely exercise them. Record the version and build from TestFlight, the phone model and OS, and the paired desktop version. Cold-launch build 2 without a development server. Open Inbox, open a seeded Run, start a disposable Run and verify it appears. Make the paired desktop unreachable without unlinking, check the offline state and that starting a Run is disabled, then restore reachability, tap Retry and verify Inbox and Run actions recover.
+2. **Check fresh pairing separately.** Before build 2 becomes unavailable to fresh installs, use a spare phone for these checks. Start each route unpaired with its own disposable session and a new code. For QR, allow camera access, scan the code, confirm the expected desktop and open Inbox. For the pairing link, open it from outside the app, confirm the expected desktop and open Inbox. Record the routes independently. If a spare phone or build 2 is unavailable, mark the affected check blocked and preserve the upgrade installation. Keep automated journeys under [ADR 0008](adr/0008-phone-journeys-own-one-fixture-world-and-one-fresh-install.md).
+3. **Complete build 2 compatibility.** Record the exact current stable and oldest supported desktop versions. In separate disposable sessions on the spare phone, test build 2 pairing, Inbox, opening and starting a Run, and offline recovery against each version. If the versions coincide, record one result per build. **Stop before delivery approval if any check in steps 1–3 is blocked, untested or failed.** Record the reason, preserve the paired installation and complete the baseline before proceeding.
+4. **Gate the next delivery.** Inspect build 2 in App Store Connect and the original ledger read-only first. Follow [Interrupted and ambiguous deliveries](#interrupted-and-ambiguous-deliveries) for standalone reconciliation. Resolve outstanding export compliance questions in App Store Connect and stop while the receipt is unsettled. Never re-run delivery for 50604112887. It could ship a replacement from `9ba8141`, which predates [#896](https://github.com/agent-easel/agent-easel/pull/896). Even after terminal rejection, require a new authorized iOS-only candidate from `main` containing #896 and any necessary correction. The owner verifies the candidate version and desktop list, AgentEasel Internal and tester readiness, and that store and ledger marks yield build 3. If the number differs, stop and agree on a revised upgrade plan with the owner. Only then may the owner approve signing and upload. Wait for an `accepted` receipt and the same build in TestFlight.
+5. **Update in place.** On the preserved phone use **Update** in TestFlight. Confirm build 3, open it, then quit and relaunch. Check that the same desktop is still connected and repeat the Inbox, Run and offline recovery checks from step 1. If asked to pair again, the desktop changes, or the update path requires reinstalling, stop and record the failure or blocker before doing any recovery that would discard evidence.
+6. **Check build 3 compatibility.** After the in-place update and restart pass, repeat step 3’s desktop checks with build 3 on the spare phone. Compare both builds’ results and check build 3 against the candidate’s `supported-desktop-versions`. Record mismatches and untested versions explicitly.
+
+Copy this record for each platform and use a row per check, desktop version and mobile build. Keep codes, pairing URLs, credentials, device IDs and host addresses out of the evidence.
+
+| Date and tester role | Device model and OS | Store, version and build | Desktop version | Check | Result and redacted evidence or blocker |
+| --- | --- | --- | --- | --- | --- |
+| Owner confirmation | iPhone, details pending | TestFlight 0.1.0 (2) | Pending | Pairing, route unspecified | Owner-confirmed |
+| Pending | Pending | TestFlight builds 2 and 3 | Stable and oldest supported, exact versions pending | Baseline, isolated QR and link, compatibility, in-place update and restart | Pending owner testing |
+
+### Android · Play internal testing
+
+Android is blocked on [#838](https://github.com/agent-easel/agent-easel/issues/838). After Play internal testing is available, record its device and OS, initial and update version codes, desktop versions, the same behavioral checks and any Play-specific blockers in a separate record. Keep the paired Play installation for the in-place update and use separate disposable sessions for fresh pairing. Physical installation, upgrade and Play recovery results are pending.
+
+### Offline recovery evidence
+
+Run `node --test scripts/mobile-release-builds.test.mjs` from the repository root. The tests use disposable local Git state, fixture store history and a stubbed uploader. The build numbers below are fixture values.
+
+| Exercise | Local result |
+| --- | --- |
+| Transfer interrupted after claiming iOS build 1 | The stub records one upload invocation. The retry with no store visibility stops with zero new invocations. |
+| Store visibility arrives after interruption | A retry with an internally available fixture records one acceptance with zero new invocations. A processed build outside the group leaves state unchanged. A fresh dispatch of the same delivered commit and version is refused. |
+| Recovery while the other platform is already accepted | Reallocation of a fixture Android upload from 1 to 2 leaves the accepted iOS allocation and its receipts unchanged. This exercises the ledger without a Play uploader. |
+| Store reports processing failed for iOS build 1 | Reconciliation records rejection. The next allocation reserves build 2, preserving the rejection and superseded allocation. |
+
+For a real incident, the owner coordinates the release operator. Record the run and attempt, commit, version, platform, allocation, receipt kinds, observed store status, action and verdict. Follow [Interrupted and ambiguous deliveries](#interrupted-and-ambiguous-deliveries) starting with read-only inspection. For mismatched versions or store IDs, duplicate numbers or store visibility without a receipt, stop and escalate to the owner for manual reconciliation. After terminal rejection, fix the cause and obtain owner approval for the authorized corrected candidate before any replacement. For build 2, all [rehearsal gates](#physical-beta-upgrade-rehearsal) still apply. Confirm the corrective allocation is higher, check the other platform's ledger before and after, and record actual internal availability and physical launch separately. Store-side recovery and corrective delivery remain pending.
