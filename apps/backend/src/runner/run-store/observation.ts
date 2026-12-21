@@ -424,7 +424,6 @@ function recordWorkerFailure(
           }>`SELECT failure_settled_by_report FROM run_executions
           WHERE run_id=${run.id} AND thread_id=${worker.thread.threadId} AND execution_id=${deciding.runId} AND failure_reason='content-filter'`
         : [];
-    if (filter?.failure_settled_by_report) return;
     if (filter) {
       const decision = yield* evaluateContentFilterFailure(
         sql,
@@ -447,6 +446,7 @@ function recordWorkerFailure(
         );
         return decision.scheduled;
       }
+      if (filter.failure_settled_by_report) return;
       if (decision.action === "exhausted") {
         yield* observeAttention(
           sql,

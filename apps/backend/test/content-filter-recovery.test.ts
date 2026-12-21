@@ -805,3 +805,41 @@ it("a report settles an upgraded filter failure without a historical failure eve
   expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
   expect(run.value.reports[0]?.completionEligibleAt).toEqual(expect.any(String));
 });
+
+it.effect("working reports during delegated waits allow both eligible filter retries", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, singleWorkerFlow, scheduledOnly);
+    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const { threadId, runId } = worker;
+    const threads = f.t3.threads;
+    const settleAfterWorkingReport = (executionId: string) =>
+      Effect.gen(function* () {
+        threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+        allTurnsEnd(f.world, worker, "failed");
+        threads.answerDelegatedWait(threadId, executionId, "pending", "failed");
+        assert((yield* f.factory.reconcileRuns()).ok);
+        yield* Effect.promise(() => workingReported(f.world, worker, "Waiting on " + executionId));
+        threads.answerDelegatedWait(threadId, executionId, "settled", "failed");
+        assert((yield* f.factory.reconcileRuns()).ok);
+      });
+
+    // Act
+    yield* settleAfterWorkingReport(worker.executionId);
+    expect(threads.sends.size).toBe(0);
+    yield* TestClock.adjust(10_000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+    expect(threads.sends.size).toBe(1);
+    const retry = [...threads.sends.values()][0]!.reference.runId;
+    sentTurnBegins(f.world, worker);
+    yield* settleAfterWorkingReport(retry);
+    yield* TestClock.adjust(60_000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+
+    // Assert
+    const run = yield* f.factory.getRun(runId);
+    assert(run.ok);
+    expect(threads.sends.size).toBe(2);
+    expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+  }),
+);
