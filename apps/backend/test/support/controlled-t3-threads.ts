@@ -7,6 +7,7 @@ import {
 import type { DelegatedSettlement } from "../../src/t3/delegated-settlement.ts";
 import type {
   AttachmentUpload,
+  ExecutionFailureReason,
   ExecutionObservation,
   LaunchCandidate,
   LaunchPayload,
@@ -333,6 +334,17 @@ export class ControlledT3Threads implements T3Threads {
   readonly executionObservations = new Map<string, ExecutionObservation>();
   executionObservation?: ExecutionObservation;
   executionReads = 0;
+  readonly failureReasons = new Map<string, ExecutionFailureReason>();
+  failureReasonReads = 0;
+  async readFailureReason(
+    _target: T3Endpoint,
+    threadId: string,
+    runId: string,
+  ): Promise<ExecutionFailureReason | null> {
+    this.connection.requireConnection();
+    this.failureReasonReads++;
+    return this.failureReasons.get(`${threadId}:${runId}`) ?? null;
+  }
   async readExecution(
     _target: T3Endpoint,
     threadId: string,

@@ -7,6 +7,7 @@ import {
   type T3Target,
 } from "./connection.ts";
 import { readDelegatedSettlement } from "./delegated-settlement.ts";
+import { readExecutionFailureReason } from "./failure-reason.ts";
 import { discoverLaunches, threadIdentityRead } from "./launch-discovery.ts";
 import { findStartCall } from "./start-call.ts";
 import { workerTitleRenameDisposition } from "./rename-disposition.ts";
@@ -341,6 +342,19 @@ export class LiveT3Threads implements T3Threads {
         throw Error("Invalid thread observation");
       return executionObservation(threadId, body);
     });
+  }
+  async readFailureReason(target: T3Endpoint, threadId: string, runId: string) {
+    try {
+      return await this.connection.authorized(target, (session) =>
+        readExecutionFailureReason(
+          async (args) => structured(await session.call("t3_thread_read", args, 10_000)),
+          threadId,
+          runId,
+        ),
+      );
+    } catch {
+      return null;
+    }
   }
   async renameThread(
     target: T3Endpoint & DispatchFence,

@@ -1,5 +1,6 @@
 import {
   awaitsReviewInT3,
+  isContentFilterProblemMessage,
   type RunAttention,
   type RunBlock,
   type RunDetail,
@@ -150,6 +151,11 @@ export function matterCopy(item: RunAttention): { title: string; next: string | 
   const block = item.blockName ?? "Run";
   switch (item.kind) {
     case "execution-failed":
+      if (isContentFilterProblemMessage(item.message))
+        return {
+          title: `${block} was stopped by the provider’s content filter`,
+          next: "AgentEasel already tried to continue. Check the error and continue in T3 Code. The Run continues when the Agent’s next turn completes or it reports.",
+        };
       return {
         title: `${block} failed in T3 Code`,
         next: "Check the error and continue in T3 Code. The Run continues when the Agent’s next turn completes or it reports.",

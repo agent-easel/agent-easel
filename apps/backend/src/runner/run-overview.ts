@@ -120,7 +120,15 @@ export function runOverview(
         block: matter.blockName,
         appearedAt: matter.appearedAt,
         observation: matter.freshness,
-        detail: matter.blockId === null ? settlementProblem() : blockProblem(matter.blockId),
+        ...(matter.kind === "execution-failed" && matter.message
+          ? { message: matter.message }
+          : {}),
+        detail:
+          matter.blockId === null
+            ? settlementProblem()
+            : matter.kind === "execution-failed" && matter.message
+              ? matter.message
+              : blockProblem(matter.blockId),
       })),
     humanOccurrences: detail.humanOccurrences
       .filter((occurrence) => occurrence.state === "pending")

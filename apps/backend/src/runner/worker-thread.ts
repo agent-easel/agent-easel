@@ -54,3 +54,24 @@ export async function readWorkerThread(
     ...(settlement.problem && { settlementProblem: settlement.problem }),
   };
 }
+
+export function failureRecoveryState(worker: WorkerThread, executionId: string) {
+  const { thread, latest } = worker;
+  if (
+    latest?.runId !== executionId ||
+    latest.status !== "failed" ||
+    thread.activeRunId ||
+    thread.pendingRequestCount > 0
+  )
+    return "superseded";
+  const ordinal = latest.ordinal;
+  if (
+    thread.recentRuns.some(
+      (entry) =>
+        entry.status === "queued" ||
+        (ordinal !== undefined && entry.ordinal !== undefined && entry.ordinal > ordinal),
+    )
+  )
+    return "superseded";
+  return worker.finished ? "ready" : "wait";
+}

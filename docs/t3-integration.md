@@ -17,6 +17,18 @@ structures are refused; unrelated content is preserved. Installation refuses det
 Installation proves configuration, not effective native trust or visibility under higher-priority project policy. A missing Cursor directory is created on install.
 An open harness session keeps the tool list it read at start; new tools reach the next session.
 
+## Worker failures
+
+When a Worker turn fails, AgentEasel checks the provider error for that turn in the Worker’s own T3 Code thread. If the provider’s content filter stopped it, the Run timeline shows when AgentEasel schedules a continuation. The first delay is 10 seconds. If the next turn hits the same filter, the second delay is 60 seconds. Both attempts use the same thread and model. The limit applies to one Block activation and survives a restart.
+
+You can continue manually in T3 Code during the delay. New activity or an accepted finished report cancels a pending attempt. If T3 Code is offline, AgentEasel checks again after reconnecting.
+
+| Ordinary failure | Content filter after two attempts |
+| --- | --- |
+| ![Generic T3 Code failure](./t3-integration/worker-failed.png) | ![Content filter stopped the Worker after both attempts](./t3-integration/filter-stopped.png) |
+
+In either case, open the thread to inspect the error. A later completed turn clears the Problem.
+
 ## Navigation links
 
 Definition MCP reads, lists (including compact lists), creates, saves, owner changes and duplicates add `link: {url, label, target}` without changing the existing fields. A Flow Duplicate carries it on `flow`; export carries the source definition's link; import carries it on each resolved created Agent or Flow and on the root Flow result. Removed or unresolved definitions have no link. Metadata failure never changes the reported outcome of a successful write.

@@ -1,3 +1,4 @@
+import { isContentFilterProblemMessage } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { newId } from "../ids.ts";
@@ -9,7 +10,9 @@ import { clip, MESSAGE_LIMIT, name, runHeading } from "./status-cards.ts";
 
 type MatterKind = RunReport["needsInput"][number]["kind"];
 /** A pending attention matter as a report lists it. */
-type Matter = Pick<RunReport["needsInput"][number], "id" | "kind" | "block" | "appearedAt">;
+type Matter = Pick<RunReport["needsInput"][number], "id" | "kind" | "block" | "appearedAt"> & {
+  readonly message?: string | null;
+};
 type MatterNoticePurpose = "attention" | "catch-up";
 type DeliveryState =
   | "owed"
@@ -83,6 +86,7 @@ type MatterRow = {
   block: string | null;
   appeared_at: string;
   resolved: number;
+  message: string | null;
 };
 
 type NoticeRow = {
@@ -100,7 +104,10 @@ type NoticeRow = {
 
 const matterLine = (matter: MatterRow) => {
   const kind = MATTERS[matter.kind];
-  const what = kind.what(name(matter.block));
+  const what =
+    matter.kind === "execution-failed" && isContentFilterProblemMessage(matter.message)
+      ? `${name(matter.block)}: stopped by provider content filter (automatic continue used up)`
+      : kind.what(name(matter.block));
   if (matter.resolved === 1) return `• ~~${what}~~ ✅`;
   return `• ${what} — ${ACT_TEXT[kind.act]}`;
 };
@@ -181,7 +188,7 @@ const refreshNotice = (sql: SqlClient.SqlClient, id: string) =>
       FROM chat_report_notices n JOIN chat_deliveries d ON d.id=n.delivery_id
       JOIN chat_run_reporting r ON r.run_id=n.run_id JOIN runs u ON u.id=n.run_id
       WHERE n.delivery_id=${id}`;
-    const all = yield* sql<MatterRow>`SELECT matter_id,kind,block,appeared_at,resolved
+    const all = yield* sql<MatterRow>`SELECT matter_id,kind,block,appeared_at,resolved,message
       FROM chat_report_matters WHERE notice_id=${id} ORDER BY appeared_at,matter_id`;
     const announced = notice!.message_id !== null || notice!.state === "sending";
     const matters = announced ? all : all.filter((matter) => matter.resolved === 0);
@@ -220,8 +227,8 @@ export const reportNotices = (sql: SqlClient.SqlClient): ReportConsumer => {
     Effect.forEach(
       matters,
       (matter) =>
-        sql`INSERT INTO chat_report_matters (matter_id,run_id,notice_id,kind,block,appeared_at)
-          VALUES (${matter.id},${runId},${noticeId},${matter.kind},${matter.block},${matter.appearedAt})`,
+        sql`INSERT INTO chat_report_matters (matter_id,run_id,notice_id,kind,block,appeared_at,message)
+          VALUES (${matter.id},${runId},${noticeId},${matter.kind},${matter.block},${matter.appearedAt},${matter.message ?? null})`,
       { discard: true },
     );
 

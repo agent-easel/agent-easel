@@ -7,6 +7,8 @@ export interface ThreadGroup {
   readonly name: string;
 }
 
+export type ExecutionFailureReason = "content-filter";
+
 /** Every call that rejects does so only with a `T3Failure`. */
 export interface T3Threads {
   readGroup(target: T3Endpoint, threadId: string): Promise<ThreadGroup | null>;
@@ -36,6 +38,11 @@ export interface T3Threads {
   findStartCall(target: T3Endpoint, threadId: string, requestId: string): Promise<boolean>;
   /** One thread read: active/latest run, recent runs and the pending native request count. */
   readExecution(target: T3Endpoint, threadId: string): Promise<ExecutionObservation>;
+  readFailureReason(
+    target: T3Endpoint,
+    threadId: string,
+    runId: string,
+  ): Promise<ExecutionFailureReason | null>;
   renameThread(
     target: T3Endpoint & DispatchFence,
     request: WorkerTitleRenameRequest,

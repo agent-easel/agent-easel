@@ -1,3 +1,4 @@
+import { isContentFilterProblemMessage } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { newId } from "../ids.ts";
@@ -57,9 +58,17 @@ const STOPPING = "⏹️ Settle confirmed: AgentEasel is stopping this Run's wor
 const UNRESOLVED = "⚠️ Settle confirmed, but some workers could not be confirmed stopped.";
 const oneLine = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, " ");
 
+function problemDetail(kind: NonNullable<Block["problem"]>, message?: string | null) {
+  return kind === "execution-failed" && isContentFilterProblemMessage(message)
+    ? "stopped by provider content filter (automatic continue used up)"
+    : (PROBLEMS[kind] ?? "problem");
+}
 function blockStatus(block: Block) {
   const label = name(oneLine(block.name));
-  if (block.problem !== null) return `⚠️ **${label}** — ${PROBLEMS[block.problem] ?? "problem"}`;
+  if (block.problem !== null) {
+    const detail = problemDetail(block.problem, block.problemMessage);
+    return `⚠️ **${label}** — ${detail}`;
+  }
   if (block.needsInput !== null)
     return `🙋 **${label}** — needs input${block.needsInput === "T3" ? " (answer in T3 Code)" : ""}`;
   if (block.wait)

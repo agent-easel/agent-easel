@@ -81,7 +81,7 @@ function releaseResult(
     const problem = worker.settlementProblem ?? null;
     if (handoff && handoff.problem !== problem) yield* store.setWaitProblem(run, handoff, problem);
     if (!worker.finished) return false;
-    return yield* store.releaseFinalResult(run, reportId);
+    return yield* store.releaseFinalResult(run, reportId, worker.latest);
   });
 }
 

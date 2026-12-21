@@ -4,6 +4,8 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { newId } from "../../ids.ts";
 import { appendTimelineEvent } from "./steps.ts";
 
+const filterRecovery = "content-filter recovery";
+
 /** A pending attention matter to settle, with the work period its settlement is recorded for. */
 type PendingMatter = {
   readonly id: string;
@@ -48,14 +50,17 @@ export function observeAttention(
   kind: RunAttention["kind"],
   present: boolean,
   time: string,
+  message: string | null = null,
 ) {
   return Effect.gen(function* () {
     const pending = yield* sql<{
       id: string;
     }>`SELECT id FROM run_attention WHERE run_id=${runId} AND block_id=${block.block_id} AND kind=${kind} AND binding_id IS ${block.bindingId ?? null} AND settled_at IS NULL AND (${kind === "native-request" ? 1 : 0}=1 OR execution_id=${executionId})`;
+    if (present && message && pending.length)
+      yield* sql`UPDATE run_attention SET message=${message} WHERE id=${pending[0]!.id} AND message IS NOT ${message}`;
     if (present && !pending.length && !(yield* settledFor(sql, runId, block, executionId, kind))) {
       const id = yield* newId;
-      yield* sql`INSERT INTO run_attention(id,run_id,block_id,execution_id,kind,source_key,appeared_at,binding_id) VALUES(${id},${runId},${block.block_id},${executionId},${kind},${"attention:" + id},${time},${block.bindingId ?? null})`;
+      yield* sql`INSERT INTO run_attention(id,run_id,block_id,execution_id,kind,source_key,appeared_at,binding_id,message) VALUES(${id},${runId},${block.block_id},${executionId},${kind},${"attention:" + id},${time},${block.bindingId ?? null},${message})`;
       yield* appendTimelineEvent(sql, {
         kind: "attention-appeared",
         runId,
@@ -68,7 +73,11 @@ export function observeAttention(
       yield* settleAttention(
         sql,
         pending.map((entry) => ({ id: entry.id, runId, blockId: block.block_id, executionId })),
-        kind === "native-request" ? "withdrawn" : "completed",
+        kind === "native-request"
+          ? "withdrawn"
+          : kind === "execution-failed"
+            ? filterRecovery
+            : "completed",
         time,
       );
   });
@@ -85,7 +94,7 @@ function settledFor(
 ) {
   if (kind === "execution-failed")
     return Effect.map(
-      sql`SELECT id FROM run_attention WHERE run_id=${runId} AND block_id=${block.block_id} AND kind='execution-failed' AND execution_id=${executionId} AND settled_at IS NOT NULL`,
+      sql`SELECT id FROM run_attention WHERE run_id=${runId} AND block_id=${block.block_id} AND kind='execution-failed' AND execution_id=${executionId} AND settled_at IS NOT NULL AND settlement_reason IS NOT ${filterRecovery}`,
       (rows) => rows.length > 0,
     );
   if (kind === "missing-report")

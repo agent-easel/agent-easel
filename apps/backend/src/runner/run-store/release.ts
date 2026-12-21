@@ -118,11 +118,21 @@ export function openRunRelease(database: RunnerDatabase) {
       }),
     );
 
-  function releaseFinalResult(run: RunRow, reportId: string) {
+  function releaseFinalResult(
+    run: RunRow,
+    reportId: string,
+    latest: { runId: string; status: string } | null,
+  ) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
         if (!(yield* releaseGuards(sql, run))) return false;
-        if (!(yield* releaseSource(sql, reportId))?.current) return false;
+        const source = yield* releaseSource(sql, reportId);
+        if (!source?.current) return false;
+        if (latest && latest.status !== "completed") {
+          const [observed] =
+            yield* sql`SELECT 1 FROM run_executions WHERE run_id=${run.id} AND thread_id=${source.thread_id} AND execution_id=${latest.runId} AND engine_status=${latest.status}`;
+          if (!observed) return false;
+        }
         const failed =
           yield* sql`SELECT a.id FROM run_attention a JOIN runtime_reports r ON r.run_id=a.run_id AND r.block_id=a.block_id WHERE r.id=${reportId} AND a.kind='execution-failed' AND a.settled_at IS NULL`;
         if (failed.length) return false;

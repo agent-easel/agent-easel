@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { RuntimeReply } from "../../runtime-types.ts";
 import { observeAttention, settlePendingAttention } from "./attention.ts";
+import { cancelBlockContentFilterRecoveries } from "./content-filter-recovery.ts";
 import type { ReportTarget } from "./records.ts";
 
 export type CurrentReport = {
@@ -87,7 +88,12 @@ export function settleForReport(
   status: CurrentReport["status"],
 ) {
   return Effect.gen(function* () {
-    yield* sql`UPDATE run_executions SET report_status=${status},problem=CASE WHEN problem='missing-report' THEN NULL ELSE problem END WHERE run_id=${runRow.id} AND block_id=${block.block_id} AND execution_id=${block.execution_id}`;
+    yield* sql`UPDATE run_executions SET
+      report_status=CASE WHEN execution_id=${block.execution_id} THEN ${status} ELSE report_status END,
+      problem=CASE WHEN execution_id=${block.execution_id} AND problem='missing-report' THEN NULL ELSE problem END,
+      failure_settled_by_report=CASE WHEN engine_status='failed' AND observed_at IS NOT NULL THEN 1 ELSE failure_settled_by_report END
+      WHERE run_id=${runRow.id} AND block_id=${block.block_id} AND (execution_id=${block.execution_id}
+        OR (engine_status='failed' AND observed_at IS NOT NULL AND failure_settled_by_report=0))`;
     yield* sql`UPDATE working_reports SET replaced_at=${time} WHERE activation_id=${activationId} AND replaced_at IS NULL`;
     yield* settlePendingAttention(
       sql,
@@ -97,6 +103,14 @@ export function settleForReport(
       "report-accepted",
       time,
     );
+    if (status === "finished" && block.engine_status === "failed")
+      yield* cancelBlockContentFilterRecoveries(
+        sql,
+        runRow.id,
+        block.block_id,
+        "finished-report",
+        time,
+      );
     yield* settleMissingReports(sql, runRow.id, block.block_id, time);
   });
 }

@@ -9,11 +9,17 @@ import * as Semaphore from "effect/Semaphore";
 import type { EffectOperations } from "../effect-operations.ts";
 import type { GitHubAdapter } from "../adapters/github.ts";
 import type { GitAdapter } from "../adapters/git.ts";
-import type { T3Threads } from "../t3/threads.ts";
+import type { ExecutionFailureReason, T3Threads } from "../t3/threads.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 import type { ContractSnapshots } from "../connection.ts";
 import { failure } from "../result.ts";
-import { runConnected, type BlockRow, type RunnerOptions, type RunRow } from "./runner-types.ts";
+import {
+  runConnected,
+  runTarget,
+  type BlockRow,
+  type RunnerOptions,
+  type RunRow,
+} from "./runner-types.ts";
 import {
   DELIVERY_AUTHORIZATION_REQUIRED,
   openRunStore,
@@ -137,7 +143,17 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
         const worker = yield* Effect.tryPromise(() =>
           readWorkerThread(t3, run, current.thread_id!),
         );
-        yield* store.recordWorkerObservation(run, current, worker);
+        let failureReason: ExecutionFailureReason | null | undefined;
+        if (
+          worker.latest?.status === "failed" &&
+          !(yield* store.executionFailureChecked(run.id, current.thread_id, worker.latest.runId))
+        ) {
+          failureReason = yield* Effect.tryPromise(() =>
+            t3.readFailureReason(runTarget(run), current.thread_id!, worker.latest!.runId),
+          ).pipe(Effect.catch(() => Effect.succeed(null)));
+        }
+        const scheduled = yield* store.recordWorkerObservation(run, current, worker, failureReason);
+        if (scheduled) yield* waitTimers.schedule(scheduled);
       }),
       () => store.markObservationUnavailable(runRow, block.block_id),
     );
@@ -372,6 +388,9 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
         yield* store.takeOwnership();
         yield* reconcileRuns();
         yield* Effect.forEach(yield* store.pendingWaits(), waitTimers.schedule, { discard: true });
+        yield* Effect.forEach(yield* store.pendingContentFilterRecoveries(), waitTimers.schedule, {
+          discard: true,
+        });
         yield* Effect.forEach(yield* titles.pendingTitleDeadlines(), titleDeadlines.schedule, {
           discard: true,
         });

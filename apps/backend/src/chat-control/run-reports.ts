@@ -31,6 +31,7 @@ interface ReportBlock {
   readonly observation: RunDetail["blocks"][number]["freshness"];
   readonly needsInput: "T3" | "Human" | null;
   readonly problem: RunAttention["kind"] | null;
+  readonly problemMessage?: string | null;
   readonly wait: { readonly deadlineAt: string; readonly count: number } | null;
   readonly join: RunDetail["joins"][number] | null;
 }
@@ -126,6 +127,7 @@ function reportBlocks(detail: RunDetail): ReportBlock[] {
         state: block?.state ?? "not-started",
         observation: block?.freshness ?? "unknown",
         problem: problem?.kind ?? null,
+        ...executionDetail(problem),
         needsInput:
           detail.settlement !== null
             ? null
@@ -274,3 +276,9 @@ export const makeReportCapture = (
       run,
     };
   });
+
+function executionDetail(problem: RunAttention | undefined) {
+  return problem?.kind === "execution-failed" && problem.message
+    ? { problemMessage: problem.message }
+    : {};
+}
