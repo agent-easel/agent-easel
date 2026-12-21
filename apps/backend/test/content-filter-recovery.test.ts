@@ -608,3 +608,99 @@ it.effect("a queued arrival does not block recovery of the current Continuation 
     );
   }),
 );
+
+it.effect(
+  "a report during delegated wait settles the observed filter failure before scheduling",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c, handoffFlow, scheduledOnly);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      const { runId, threadId, executionId } = worker;
+      const threads = f.t3.threads;
+      threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+      allTurnsEnd(f.world, worker, "failed");
+      threads.answerDelegatedWait(threadId, executionId, "pending", "failed");
+      assert((yield* f.factory.reconcileRuns()).ok);
+
+      // Act
+      yield* Effect.promise(() => resultHeld(f.world, worker));
+      threads.answerDelegatedWait(threadId, executionId, "settled", "failed");
+      assert((yield* f.factory.reconcileRuns()).ok);
+      yield* TestClock.adjust(10000);
+      assert((yield* f.factory.reconcileRuns()).ok);
+      const run = yield* f.factory.getRun(runId);
+      assert(run.ok);
+
+      // Assert
+      expect(threads.sends.size).toBe(0);
+      expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+      expect(run.value.reports[0]?.completionEligibleAt).toEqual(expect.any(String));
+    }),
+);
+
+it.effect("a filter failure after a finished report still holds the result", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, handoffFlow, scheduledOnly);
+    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const { runId, threadId, executionId } = worker;
+    const threads = f.t3.threads;
+    threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+    yield* Effect.promise(() => resultHeld(f.world, worker));
+
+    // Act
+    allTurnsEnd(f.world, worker, "failed");
+    assert((yield* f.factory.reconcileRuns()).ok);
+    yield* TestClock.adjust(10000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+    const run = yield* f.factory.getRun(runId);
+    assert(run.ok);
+
+    // Assert
+    expect(threads.sends.size).toBe(0);
+    expect(run.value.attention.filter((a) => !a.settledAt)).toMatchObject([
+      { kind: "execution-failed", executionId },
+    ]);
+    expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
+  }),
+);
+
+it.effect("a cancelled retry restores a temporarily suppressed filter Problem", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, handoffFlow, scheduledOnly);
+    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const { runId, threadId, executionId } = worker;
+    const threads = f.t3.threads;
+    threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+    allTurnsEnd(f.world, worker, "failed");
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 1 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 0 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+
+    // Act
+    const scheduled = yield* f.factory.getRun(runId);
+    assert(scheduled.ok);
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 1 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+    threads.recordThreadFacts(threadId, { pendingRequestCount: 0 });
+    assert((yield* f.factory.reconcileRuns()).ok);
+    yield* TestClock.adjust(10000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+    const run = yield* f.factory.getRun(runId);
+    assert(run.ok);
+
+    // Assert
+    expect(threads.sends.size).toBe(0);
+    expect(scheduled.value.events.some((e) => e.kind === "content-filter-retry-scheduled")).toBe(
+      true,
+    );
+    expect(scheduled.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+    expect(run.value.events.some((e) => e.kind === "operation-cancelled")).toBe(true);
+    expect(run.value.attention.filter((a) => !a.settledAt)).toMatchObject([
+      { kind: "execution-failed", executionId },
+    ]);
+  }),
+);

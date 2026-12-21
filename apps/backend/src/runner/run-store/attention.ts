@@ -4,6 +4,8 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { newId } from "../../ids.ts";
 import { appendTimelineEvent } from "./steps.ts";
 
+const filterRecovery = "content-filter recovery";
+
 /** A pending attention matter to settle, with the work period its settlement is recorded for. */
 type PendingMatter = {
   readonly id: string;
@@ -74,7 +76,7 @@ export function observeAttention(
         kind === "native-request"
           ? "withdrawn"
           : kind === "execution-failed"
-            ? "content-filter recovery"
+            ? filterRecovery
             : "completed",
         time,
       );
@@ -92,7 +94,7 @@ function settledFor(
 ) {
   if (kind === "execution-failed")
     return Effect.map(
-      sql`SELECT id FROM run_attention WHERE run_id=${runId} AND block_id=${block.block_id} AND kind='execution-failed' AND execution_id=${executionId} AND settled_at IS NOT NULL`,
+      sql`SELECT id FROM run_attention WHERE run_id=${runId} AND block_id=${block.block_id} AND kind='execution-failed' AND execution_id=${executionId} AND settled_at IS NOT NULL AND settlement_reason IS NOT ${filterRecovery}`,
       (rows) => rows.length > 0,
     );
   if (kind === "missing-report")

@@ -90,11 +90,15 @@ export function recordExecution(
     const { runId, blockId, threadId, bindingId } = scope;
     const [previous] = yield* sql<{
       engine_status: string;
-    }>`SELECT engine_status FROM run_executions WHERE run_id=${runId} AND thread_id=${threadId} AND execution_id=${execution.runId}`;
+      observed_at: string | null;
+    }>`SELECT engine_status,observed_at FROM run_executions WHERE run_id=${runId} AND thread_id=${threadId} AND execution_id=${execution.runId}`;
     const keep = problem === "keep" ? 1 : 0;
     const recorded = problem === "keep" ? null : problem;
     yield* sql`INSERT INTO run_executions(run_id,block_id,thread_id,execution_id,binding_id,engine_status,ordinal,observed_at,problem,native_request_count) VALUES(${runId},${blockId},${threadId},${execution.runId},${bindingId},${execution.status},${execution.ordinal ?? null},${time},${recorded},${nativeRequestCount}) ON CONFLICT(run_id,thread_id,execution_id) DO UPDATE SET engine_status=excluded.engine_status,ordinal=COALESCE(excluded.ordinal,run_executions.ordinal),observed_at=excluded.observed_at,problem=CASE WHEN ${keep}=1 THEN run_executions.problem ELSE excluded.problem END,native_request_count=excluded.native_request_count`;
-    if (previous?.engine_status !== execution.status)
+    if (
+      previous?.engine_status !== execution.status ||
+      (execution.status === "failed" && previous.observed_at === null)
+    )
       yield* appendTimelineEvent(sql, {
         kind: "execution-observed",
         runId,
