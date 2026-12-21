@@ -5,12 +5,19 @@ import {
 import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
+import { promptSent } from "./support/continuation.ts";
 import { preparedService } from "./support/prepared-runner.ts";
 import {
+  queuedContinuationFlow,
+  observeFor,
+  report,
+  workerHandle,
   allTurnsEnd,
   changesRequested,
   correctionReviewFlow,
   handoffFlow,
+  singleWorkerFlow,
+  resultHeld,
   nextSend,
   resultReleasedToHumanReview,
   resultReported,
@@ -224,12 +231,21 @@ it.effect("a restart during an uncertain send replays with the same key without 
     assert((yield* f.factory.reconcileRuns()).ok);
     expect(f.t3.threads.sends.size).toBe(1);
 
+    const retry = sentTurnBegins(f.world, worker);
+    f.t3.threads.failureReasons.set(retry.threadId + ":" + retry.executionId, "content-filter");
+    allTurnsEnd(f.world, retry, "failed");
     f.t3.threads.loseSendReply = false;
     yield* f.close;
     const recovered = yield* f.reopen;
     assert((yield* recovered.reconcileRuns()).ok);
 
+    const run = yield* recovered.getRun(worker.runId);
     // Assert
+    assert(run.ok);
+    expect(run.value.attention.filter((a) => a.kind === "execution-failed")).toEqual([]);
+    expect(
+      run.value.events.filter((e) => e.kind === "content-filter-retry-scheduled"),
+    ).toHaveLength(2);
     expect(f.t3.threads.sends.size).toBe(1);
   }),
 );
@@ -432,5 +448,163 @@ it.effect("a new activation of the same Block starts with a fresh limit", (c) =>
 
     // Assert
     expect(f.t3.threads.sends.size).toBe(4);
+  }),
+);
+
+it.effect("manual completion during a filter delay settles the Run", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, singleWorkerFlow, scheduledOnly);
+    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const { threadId, executionId, runId } = worker;
+    const threads = f.t3.threads;
+    threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+    allTurnsEnd(f.world, worker, "failed");
+    assert((yield* f.factory.reconcileRuns()).ok);
+
+    // Act
+    const manual = turnBegins(f.world, worker, "manual");
+    yield* Effect.promise(() => resultReported(f.world, manual));
+    yield* TestClock.adjust(10000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+    const run = yield* f.factory.getRun(runId);
+    assert(run.ok);
+
+    // Assert
+    expect(threads.sends.size).toBe(0);
+    expect(run.value.lifecycle).toBe("settled");
+  }),
+);
+
+it.effect(
+  "unknown delegated settlement holds a due retry until the same failure is verified",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c, singleWorkerFlow, scheduledOnly);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      const { threadId, executionId, runId } = worker;
+      const threads = f.t3.threads;
+      threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+      allTurnsEnd(f.world, worker, "failed");
+      assert((yield* f.factory.reconcileRuns()).ok);
+
+      // Act
+      threads.delegatedSettlements.delete(JSON.stringify([threadId, executionId]));
+      yield* TestClock.adjust(10000);
+      assert((yield* f.factory.reconcileRuns()).ok);
+      const held = threads.sends.size;
+      threads.answerDelegatedWait(threadId, executionId, "settled", "failed");
+      assert((yield* f.factory.reconcileRuns()).ok);
+      const run = yield* f.factory.getRun(runId);
+      assert(run.ok);
+
+      // Assert
+      expect(held).toBe(0);
+      expect(threads.sends.size).toBe(1);
+      expect(run.value.attention).toEqual([]);
+    }),
+);
+
+it.effect("a temporary delegated wait leaves no generic Problem during recovery", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, singleWorkerFlow, scheduledOnly);
+    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const { threadId, executionId, runId } = worker;
+    const threads = f.t3.threads;
+    threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+    allTurnsEnd(f.world, worker, "failed");
+    threads.answerDelegatedWait(threadId, executionId, "pending", "failed");
+    assert((yield* f.factory.reconcileRuns()).ok);
+
+    // Act
+    threads.answerDelegatedWait(threadId, executionId, "settled", "failed");
+    assert((yield* f.factory.reconcileRuns()).ok);
+    const run = yield* f.factory.getRun(runId);
+    assert(run.ok);
+
+    // Assert
+    expect(run.value.events.some((e) => e.kind === "content-filter-retry-scheduled")).toBe(true);
+    expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+  }),
+);
+
+it.effect("a finished report cancels recovery without reopening the same failure", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, singleWorkerFlow, scheduledOnly);
+    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const { threadId, executionId, runId } = worker;
+    const threads = f.t3.threads;
+    threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
+    allTurnsEnd(f.world, worker, "failed");
+    assert((yield* f.factory.reconcileRuns()).ok);
+
+    // Act
+    yield* Effect.promise(() => resultHeld(f.world, worker));
+    yield* TestClock.adjust(10000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+    const run = yield* f.factory.getRun(runId);
+    assert(run.ok);
+
+    // Assert
+    expect(threads.sends.size).toBe(0);
+    expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
+  }),
+);
+
+it.effect("a queued arrival does not block recovery of the current Continuation prompt", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, queuedContinuationFlow, scheduledOnly);
+    const worker = yield* Effect.promise(async () => {
+      const worker = await workerAtWork(f.world, f.input);
+      await resultReported(f.world, worker);
+      await promptSent(f.world, worker);
+      const parallelRun = await observeFor(
+        "observe Parallel work",
+        f.world,
+        worker.runId,
+        (detail) =>
+          detail.blocks.some((block) => block.blockId === "parallel-block" && block.threadId),
+      );
+      const parallel = workerHandle(f.world, parallelRun, "parallel-block");
+      await f.t3.threads.recordLaunchedThread(parallel.threadId);
+      assert(
+        (await report(f.world, parallel, {
+          to: "finished",
+          exit: "done",
+          message: "Security notes ready.",
+        })) === "ACCEPTED",
+      );
+      allTurnsEnd(f.world, parallel);
+      await observeFor("observe the wait", f.world, worker.runId, (detail) =>
+        detail.continuationVisits.some((visit) => visit.state === "queued"),
+      );
+
+      const turn = sentTurnBegins(f.world, worker);
+      f.t3.threads.failureReasons.set(turn.threadId + ":" + turn.executionId, "content-filter");
+      allTurnsEnd(f.world, turn, "failed");
+
+      return worker;
+    });
+
+    // Act
+    assert((yield* f.factory.reconcileRuns()).ok);
+    yield* TestClock.adjust(10000);
+    assert((yield* f.factory.reconcileRuns()).ok);
+    const run = yield* f.factory.getRun(worker.runId);
+
+    // Assert
+    assert(run.ok);
+    expect(
+      run.value.events.some(
+        (e) => e.kind === "content-filter-retry-scheduled" && e.blockId === "spec",
+      ),
+    ).toBe(true);
+    expect([...f.t3.threads.sends.values()].at(-1)?.payload.message).toContain(
+      "Continue the current Block",
+    );
   }),
 );

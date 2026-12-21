@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import type { T3Threads } from "../t3/threads.ts";
 import type { Delivery, RunStore } from "./run-store/run-store.ts";
 import type { RunRow } from "./runner-types.ts";
-import { canContinueFailure, readWorkerThread } from "./worker-thread.ts";
+import { failureRecoveryState, readWorkerThread } from "./worker-thread.ts";
 /** Request report assesses a finished worker thread whose latest run is the one it was asked for. */
 export function recoveryReady(t3: T3Threads, run: RunRow, threadId: string, executionId: string) {
   return Effect.tryPromise(async () => {
@@ -24,7 +24,9 @@ function contentFilterRecoveryStatus(
   return Effect.tryPromise(async () => {
     const worker = await readWorkerThread(t3, run, threadId);
     if (worker.thread.pendingRequestCount > 0) return "pending-request" as const;
-    if (!canContinueFailure(worker, executionId)) return "thread-activity" as const;
+    const state = failureRecoveryState(worker, executionId);
+    if (state === "wait") return "unavailable" as const;
+    if (state === "superseded") return "thread-activity" as const;
     return "ready" as const;
   }).pipe(Effect.catch(() => Effect.succeed("unavailable" as const)));
 }

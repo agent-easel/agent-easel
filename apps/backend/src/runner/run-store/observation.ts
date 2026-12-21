@@ -15,7 +15,7 @@ import {
 } from "../observation-rules.ts";
 import type { BlockRow, RunRow } from "../runner-types.ts";
 import { now } from "../../time.ts";
-import { canContinueFailure, type WorkerThread } from "../worker-thread.ts";
+import { failureRecoveryState, type WorkerThread } from "../worker-thread.ts";
 import { recordActivationPhase } from "./activations.ts";
 import { observeAttention, settlePendingAttention } from "./attention.ts";
 import {
@@ -429,10 +429,21 @@ function recordWorkerFailure(
         ownerScope.block_id,
         worker.thread.threadId,
         deciding.runId,
-        canContinueFailure(worker, deciding.runId),
+        failureRecoveryState(worker, deciding.runId),
         time,
       );
-      if (decision.action === "suppress") return decision.scheduled;
+      if (decision.action === "suppress") {
+        yield* observeAttention(
+          sql,
+          run.id,
+          ownerScope,
+          deciding.runId,
+          "execution-failed",
+          false,
+          time,
+        );
+        return decision.scheduled;
+      }
       if (decision.action === "exhausted") {
         yield* observeAttention(
           sql,
@@ -532,10 +543,14 @@ function cancelSupersededContentFilterRecoveries(
       if (
         !recovery.inactive_subflow &&
         !reportsByOwner.has(recovery.block_id) &&
-        canContinueFailure(worker, recovery.source_execution_id)
+        failureRecoveryState(worker, recovery.source_execution_id) !== "superseded"
       )
         continue;
-      const reason = recovery.inactive_subflow ? "subflow-inactive" : "thread-activity";
+      const reason = reportsByOwner.has(recovery.block_id)
+        ? "finished-report"
+        : recovery.inactive_subflow
+          ? "subflow-inactive"
+          : "thread-activity";
       yield* cancelPendingContentFilterIntent(
         sql,
         runId,
@@ -603,7 +618,7 @@ function recordWorkerThread(
       yield* sql`UPDATE run_executions SET failure_reason=COALESCE(failure_reason,${storedReason})
         WHERE run_id=${run.id} AND thread_id=${thread.threadId} AND execution_id=${latest.runId}`;
     }
-    if (block.engine_status === "failed")
+    if (block.engine_status === "failed" || sentContinuations.length > 0)
       yield* cancelSupersededContentFilterRecoveries(sql, run.id, worker, reportsByOwner, time);
     const latestOwner = latest ? ownerOf(latest) : block.block_id;
     const ownExecutionStatus = block.execution_id

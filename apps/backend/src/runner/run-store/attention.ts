@@ -54,6 +54,8 @@ export function observeAttention(
     const pending = yield* sql<{
       id: string;
     }>`SELECT id FROM run_attention WHERE run_id=${runId} AND block_id=${block.block_id} AND kind=${kind} AND binding_id IS ${block.bindingId ?? null} AND settled_at IS NULL AND (${kind === "native-request" ? 1 : 0}=1 OR execution_id=${executionId})`;
+    if (present && message && pending.length)
+      yield* sql`UPDATE run_attention SET message=${message} WHERE id=${pending[0]!.id} AND message IS NOT ${message}`;
     if (present && !pending.length && !(yield* settledFor(sql, runId, block, executionId, kind))) {
       const id = yield* newId;
       yield* sql`INSERT INTO run_attention(id,run_id,block_id,execution_id,kind,source_key,appeared_at,binding_id,message) VALUES(${id},${runId},${block.block_id},${executionId},${kind},${"attention:" + id},${time},${block.bindingId ?? null},${message})`;
@@ -69,7 +71,11 @@ export function observeAttention(
       yield* settleAttention(
         sql,
         pending.map((entry) => ({ id: entry.id, runId, blockId: block.block_id, executionId })),
-        kind === "native-request" ? "withdrawn" : "completed",
+        kind === "native-request"
+          ? "withdrawn"
+          : kind === "execution-failed"
+            ? "content-filter recovery"
+            : "completed",
         time,
       );
   });

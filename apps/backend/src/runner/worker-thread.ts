@@ -55,13 +55,23 @@ export async function readWorkerThread(
   };
 }
 
-export function canContinueFailure(worker: WorkerThread, executionId: string) {
+export function failureRecoveryState(worker: WorkerThread, executionId: string) {
   const { thread, latest } = worker;
-  if (!worker.finished || latest?.runId !== executionId || latest.status !== "failed") return false;
+  if (
+    latest?.runId !== executionId ||
+    latest.status !== "failed" ||
+    thread.activeRunId ||
+    thread.pendingRequestCount > 0
+  )
+    return "superseded";
   const ordinal = latest.ordinal;
-  return !thread.recentRuns.some(
-    (entry) =>
-      entry.status === "queued" ||
-      (ordinal !== undefined && entry.ordinal !== undefined && entry.ordinal > ordinal),
-  );
+  if (
+    thread.recentRuns.some(
+      (entry) =>
+        entry.status === "queued" ||
+        (ordinal !== undefined && entry.ordinal !== undefined && entry.ordinal > ordinal),
+    )
+  )
+    return "superseded";
+  return worker.finished ? "ready" : "wait";
 }

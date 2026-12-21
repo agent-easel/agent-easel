@@ -5,7 +5,7 @@ import { now } from "../../time.ts";
 import type { RunRow } from "../runner-types.ts";
 import { runTarget } from "../runner-types.ts";
 import { workerRevisitPayload } from "../worker-payloads.ts";
-import { blockHasUnresolvedWork, createDelivery } from "./deliveries.ts";
+import { createDelivery } from "./deliveries.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 
@@ -72,20 +72,20 @@ export function evaluateContentFilterFailure(
   blockId: string,
   threadId: string,
   executionId: string,
-  threadEligible: boolean,
+  state: "ready" | "wait" | "superseded",
   time: string,
 ): Effect.Effect<ContentFilterDecision, unknown> {
   return Effect.gen(function* () {
     const [existing] = yield* sql<{
       intent_id: string;
       state: string;
+      cancel_reason: string | null;
       not_before: string | null;
-    }>`SELECT r.intent_id,i.state,r.not_before
+    }>`SELECT r.intent_id,i.state,r.not_before,r.cancel_reason
       FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id
       WHERE r.run_id=${run.id} AND r.block_id=${blockId} AND r.thread_scope=${threadId} AND r.source_execution_id=${executionId} AND r.kind='content-filter'
       ORDER BY r.rowid DESC LIMIT 1`;
     if (existing) return existingDecision(run.id, existing);
-    if (!threadEligible) return { action: "raise-problem" };
 
     const [block] = yield* sql<{ public_id: string | null }>`SELECT b.public_id
       FROM run_blocks b JOIN runs u ON u.id=b.run_id
@@ -101,8 +101,6 @@ export function evaluateContentFilterFailure(
       WHERE activation_id=${activation.id} AND status='finished' LIMIT 1`;
     if (finished) return { action: "raise-problem" };
 
-    if (yield* blockHasUnresolvedWork(sql, run.id, blockId)) return { action: "raise-problem" };
-
     const [used] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
       FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id
       WHERE r.run_id=${run.id} AND r.block_id=${blockId} AND r.activation_id=${activation.id}
@@ -110,6 +108,11 @@ export function evaluateContentFilterFailure(
     const attemptIndex = used?.count ?? 0;
     if (attemptIndex >= CONTENT_FILTER_RETRY_DELAYS_MS.length) return { action: "exhausted" };
 
+    if (state === "superseded") return { action: "raise-problem" };
+    if (state === "wait") return { action: "suppress" };
+    const [delivery] =
+      yield* sql`SELECT id FROM operation_intents WHERE run_id=${run.id} AND block_id=${blockId} AND kind IN ('send','launch') AND state IN ('pending','reserved','uncertain') LIMIT 1`;
+    if (delivery) return { action: "suppress" };
     const attempt = attemptIndex + 1;
     const delayMs = CONTENT_FILTER_RETRY_DELAYS_MS[attemptIndex]!;
     const notBefore = new Date(Date.parse(time) + delayMs).toISOString();
@@ -197,8 +200,14 @@ function readPendingContentFilterRecoveries(sql: SqlClient.SqlClient) {
 
 function existingDecision(
   runId: string,
-  row: { intent_id: string; state: string; not_before: string | null },
+  row: {
+    cancel_reason: string | null;
+    intent_id: string;
+    state: string;
+    not_before: string | null;
+  },
 ): ContentFilterDecision {
+  if (row.cancel_reason === "finished-report") return { action: "suppress" };
   if (row.state === "pending" && row.not_before)
     return {
       action: "suppress",

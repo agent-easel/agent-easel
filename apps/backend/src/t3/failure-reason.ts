@@ -13,6 +13,7 @@ type FailureActivityItem = {
   readonly status?: string;
   readonly runId?: string | null;
   readonly sourceThreadId?: string;
+  readonly visibility?: string;
   readonly title?: string | null;
   readonly text?: string | null;
   readonly failure?: { readonly code?: unknown } | null;
@@ -43,7 +44,8 @@ function isOwnFailedProviderError(item: FailureActivityItem, threadId: string, r
     item.type === "error" &&
     item.status === "failed" &&
     item.runId === runId &&
-    (item.sourceThreadId === undefined || item.sourceThreadId === threadId) &&
+    item.sourceThreadId === threadId &&
+    item.visibility === "local" &&
     item.title === "Provider error"
   );
 }
