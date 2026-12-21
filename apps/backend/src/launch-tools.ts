@@ -35,13 +35,13 @@ export const launchTools: Tool[] = [
   {
     name: "factory_list_projects",
     description:
-      "List AgentEasel's Projects in the current T3 Code connection and environment after a fresh recheck, with their availability. Pass workspaceRoot, the canonical repository root of this conversation's Project (projectWorkspaceRoot from T3 Code's t3_worktree_status, also in a worktree), to match it exactly; match explains a missing, ambiguous or unavailable Project. AgentEasel never substitutes or registers a Project. generateRunTitles says whether Generate Run titles is on: a Run started now may then have its automatic title replaced by a generated title shortly after Start. It is null when AgentEasel could not read the setting, which problem explains; treat that like on, since the title may still be replaced. Only false shows the title will be kept.",
+      "Refresh T3 Projects and availability. Match exact t3_worktree_status projectWorkspaceRoot even in worktrees. Never substitute or register. Automatic titles may change unless generateRunTitles is false (null unknown).",
     inputSchema: {
       type: "object",
       properties: {
         workspaceRoot: {
           type: "string",
-          description: "Absolute repository root of the T3 Code Project to match.",
+          description: "Absolute repository root.",
         },
       },
       additionalProperties: false,
@@ -49,7 +49,7 @@ export const launchTools: Tool[] = [
   },
   {
     name: "factory_stage_run_image",
-    description: `Upload one image's bytes to AgentEasel's staging so factory_start_run can attach it by digest. Send the content itself as base64: AgentEasel reads no host path. PNG, JPEG, GIF or WebP, 1 byte to 10 MiB, sent unchanged. The reply is {sha256, mimeType, sizeBytes}; staging identical bytes again succeeds. Staged images that no Run uses are removed after a day. Call it only for images the user chose.`,
+    description: `Stage only user-selected unchanged base64 PNG/JPEG/GIF/WebP bytes (1 byte-10 MiB), never paths. Returns reusable sha256, mimeType, sizeBytes. Unused expires after one day.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -63,51 +63,47 @@ export const launchTools: Tool[] = [
   {
     name: "factory_start_run",
     description:
-      "Start a Run immediately, exactly as AgentEasel's Start form does: the same checks, including that a Project Flow starts only in its owning Project, the current saved Flow and Agent revisions and the Flow's own workspace setting. Nothing here asks the user; call it only after the user confirmed the Project, Flow, title (when set), exact prompt and ordered images. The reply is an acceptance receipt, not proof that workers started. Retry an unknown outcome with the same requestId and identical arguments: an accepted request returns its Run, and changed content under that requestId is a conflict. A new submission needs a new requestId.",
+      "Immediate Start with current revisions and Flow workspace. Require user confirmation of Project, Flow, optional title, exact prompt and ordered images first. Receipt confirms acceptance only. Retry unknown outcome identically (changed content conflicts).",
     inputSchema: {
       type: "object",
       properties: {
         requestId: {
           type: "string",
           maxLength: 256,
-          description: "A new random UUID for each confirmed submission; reuse it only to retry.",
+          description: "Fresh random UUID per confirmed Start. Reuse only on retry.",
         },
         projectId: {
           type: "string",
-          description: "A Project id from factory_list_projects.",
+          description: "Project id.",
         },
         flowId: {
           type: "string",
-          description:
-            "A Flow id from factory_list_flows with this projectId: a global Flow or a Flow this Project owns.",
+          description: "Global or this Project's Flow.",
         },
         confirmCompletedIssues: {
           type: "boolean",
           description:
-            "Only after showing the completed_issue warning and receiving explicit confirmation to start anyway.",
+            "Only after showing completed_issue warning and explicit override confirmation.",
         },
         input: {
           type: "string",
-          description:
-            "The Run's prompt text: exactly as the user wrote it, or the agent-composed text the user reviewed. Without title, its first non-empty line becomes the Run title.",
+          description: "Exact user or reviewed prompt.",
         },
         title: {
           type: "string",
           maxLength: TASK_TITLE_LIMIT,
-          description:
-            "The user's own Run title. Omit it to use the prompt's first non-empty line; a given title is kept as manual.",
+          description: "Manual user title, defaults to automatic first nonempty prompt line.",
         },
         images: {
           type: "array",
           maxItems: RUN_IMAGE_LIMIT,
-          description:
-            "The reviewed images in order, as staged by factory_stage_run_image: Image N is entry N. Workers receive them with the prompt.",
+          description: "Reviewed factory_stage_run_image entries in prompt order.",
           items: {
             type: "object",
             properties: {
               sha256: {
                 type: "string",
-                description: "The digest factory_stage_run_image returned.",
+                description: "Staged digest.",
               },
               name: { type: "string", description: "The image's display name." },
             },
@@ -123,19 +119,18 @@ export const launchTools: Tool[] = [
   {
     name: "factory_subscribe_run_updates",
     description:
-      "Send this Run's updates to the T3 Code conversation that started it, only after the user opted in during the Start review. Call it after factory_start_run accepted the Run, with the receipt's Run id and this conversation's currentThreadId from T3 Code's t3_thread_list. AgentEasel binds the updates only when T3 Code's own activity record of that conversation holds this Run's factory_start_run call, so pass your own conversation, never another thread. Afterwards AgentEasel queues a short update in that conversation when the Run newly needs input, has a new Problem or settles; each update is a new message that can start a model turn there and carries only the Run reference and the event. Updates never move to another conversation. A refusal binds nothing: tell the user updates are not available and follow the Run with factory_read_run.",
+      "Only after user opts in at Start review and Start accepted. Bind only this conversation with recorded Start call. Input, Problem and settlement messages (Run reference and event) may start model turns here. On refusal tell user updates unavailable and use factory_read_run.",
     inputSchema: {
       type: "object",
       properties: {
         run: {
           type: "string",
-          description:
-            "The Run's id, or its number as EASEL-12 (12 also works), from the Start receipt.",
+          description: "Receipt id, EASEL-N or N.",
         },
         threadId: {
           type: "string",
           maxLength: 512,
-          description: "This conversation's currentThreadId from T3 Code's t3_thread_list.",
+          description: "Own t3_thread_list currentThreadId.",
         },
       },
       required: ["run", "threadId"],

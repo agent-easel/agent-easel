@@ -39,23 +39,21 @@ const noArguments: Tool["inputSchema"] = {
   properties: {},
   additionalProperties: false,
 };
-const agentId = { type: "string", description: "An Agent id from factory_list_agents." };
-const flowId = { type: "string", description: "A Flow id from factory_list_flows." };
+const agentId = { type: "string", description: "From factory_list_agents." };
+const flowId = { type: "string", description: "From factory_list_flows." };
 const expectedRevision = {
   type: "integer",
   minimum: 1,
-  description:
-    "The revision you last read. A save on an older revision is refused with a conflict.",
+  description: "Last read revision. Stale saves conflict.",
 };
 const expectedProjectId = {
   type: ["string", "null"],
-  description:
-    "The projectId you last read: the owning Project's id, or null for a global definition. A save after the owner changed is refused with a conflict; a save never changes the owner.",
+  description: "Last projectId (null global). Owner changes conflict. Saves preserve owner.",
 };
 const projectId = {
   type: ["string", "null"],
   description:
-    "The owning Project: a Project id from factory_list_projects, or null (the default) for a global definition. A global Flow places only global Agents; a Project Flow places global Agents and its own Project's Agents.",
+    "factory_list_projects id or null (global default). Flows place global or same-Project Agents.",
 };
 /** The arguments of a Change owner tool for the definition `key` names. */
 const changeOwnerSchema = (key: "agentId" | "flowId"): Tool["inputSchema"] => ({
@@ -64,13 +62,11 @@ const changeOwnerSchema = (key: "agentId" | "flowId"): Tool["inputSchema"] => ({
     [key]: key === "agentId" ? agentId : flowId,
     expectedProjectId: {
       type: ["string", "null"],
-      description:
-        "The projectId you last read: the current owning Project's id, or null for a global definition. A change after the owner changed elsewhere is refused with a conflict.",
+      description: "Last projectId (null global). Owner changes conflict.",
     },
     projectId: {
       type: ["string", "null"],
-      description:
-        "The new owning Project: a Project id from factory_list_projects whose availability is available, or null for global.",
+      description: "Available factory_list_projects id or null (global).",
     },
   },
   required: [key, "expectedProjectId", "projectId"],
@@ -79,18 +75,18 @@ const changeOwnerSchema = (key: "agentId" | "flowId"): Tool["inputSchema"] => ({
 const duplicateTarget = {
   type: ["string", "null"],
   description:
-    "The copy's owning Project: a Project id from factory_list_projects whose availability is available, or null for global. Omit it to keep the source's owning Project, which must then be available.",
+    "Available Project id or null (global). Defaults to source owner, which must be available.",
 };
 const listFilter = (kind: "Agents" | "Flows", compactByDefault = false): Tool["inputSchema"] => ({
   type: "object",
   properties: {
     projectId: {
       type: "string",
-      description: `A Project id from factory_list_projects: list only global ${kind} and the ${kind} that Project owns. Omit it to list every ${kind.slice(0, -1)}.`,
+      description: `Global and Project ${kind} only. Omit for all.`,
     },
     compact: {
       type: "boolean",
-      description: `true returns one summary row per ${kind.slice(0, -1)} instead of the full definition. Default ${compactByDefault}.`,
+      description: `Summaries only (default ${compactByDefault}).`,
     },
   },
   additionalProperties: false,
@@ -125,7 +121,7 @@ const agentFields = {
   execution: {
     type: ["object", "null"],
     description:
-      "Required. Ids from factory_get_agent_capabilities: environment, provider instance (one with reporting.supported), model and model option values (an empty list when choosing none); or null for an Agent without a model, which saves but cannot run until a save gives it one.",
+      "factory_get_agent_capabilities ids (reporting.supported provider, [] for no options). Null saves without model and prevents Runs.",
     properties: executionProperties,
     required: executionRequired,
   },
@@ -133,7 +129,7 @@ const agentFields = {
   projectOverrides: {
     type: "array",
     description:
-      "The complete list of a global Agent's execution settings for Runs in one Project each, replacing its own settings there; name, prompt and exits stay shared. Required by factory_save_agent, an empty list for none: send the saved list unchanged to keep it; omitted on create, the Agent has none. Only a global Agent with execution settings may have overrides, at most one per Project; a newly added one names a Project available for new Runs.",
+      "Global Agents with execution only. One per Project (new overrides require available Projects). Share name, prompt and exits. Save entire list ([] none), create defaults [].",
     items: {
       type: "object",
       properties: {
@@ -197,8 +193,7 @@ const flowFields = {
   },
   workspace: {
     type: "object",
-    description:
-      'Optional: {mode: "checkout"} or {mode: "worktree", base: {kind: "default"} | {kind: "ref", ref}}. Omitted keeps the saved workspace, or defaults to a new worktree from the default branch on create.',
+    description: "Omit to keep saved workspace or create a worktree from the default branch.",
     oneOf: [
       {
         type: "object",
@@ -236,26 +231,25 @@ const flowFields = {
 
 /** Confirmation and disambiguation guidance for a removal tool; the server checks none of it. */
 const removalGuidance = (kind: "Agent" | "Flow", details: string) =>
-  `First get the user's explicit confirmation naming the ${kind}, unless the request gives its id or a name that matches exactly one current ${kind} in a fresh factory_list_${kind.toLowerCase()}s. If several match or the target is inferred, ask with each name, id and ${details}; never pick among duplicates. If none matches, say so and do not call this tool. This is guidance, not a server check: success, also for an absent or already removed id, does not prove the id existed.`;
+  `Require explicit user confirmation unless request names id or a unique name from fresh factory_list_${kind.toLowerCase()}s. Ambiguous/inferred: ask with each name, id, ${details}, never guess. No match: report and stop. Client gate only. Absent ids succeed.`;
 
 /** Definition authoring for any session with the Factory MCP; no Block id. */
 export const authoringTools: Tool[] = [
   {
     name: "factory_get_agent_capabilities",
     description:
-      "Read the live T3 Code catalog of environments, providers and models with their options, and whether AgentEasel can accept reports from each provider (reporting.supported). Choose Agent model settings from it.",
+      "Live T3 environments, providers, reporting.supported, models and options for Agent execution.",
     inputSchema: noArguments,
   },
   {
     name: "factory_list_agents",
     description:
-      "List the current Agents with their owning Project (projectId, null for a global Agent), revision and settings status. With compact true it returns summaries only (id, name, projectId, revision, model or null, overrideProjectIds, updatedAt) and does not read the T3 Code catalog; read full definitions with factory_get_agent.",
+      "Agents with owner, revision and settings status. Compact skips T3 (id, name, projectId, revision, model or null, overrideProjectIds, updatedAt). Details: factory_get_agent.",
     inputSchema: listFilter("Agents"),
   },
   {
     name: "factory_get_agent",
-    description:
-      "Read one Agent's current revision, model settings, Project overrides, exits and settings status. An Agent without a model has execution and settingsStatus null.",
+    description: "Current Agent, overrides and exits. No model: execution and settingsStatus null.",
     inputSchema: {
       type: "object",
       properties: { agentId },
@@ -266,7 +260,7 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_create_agent",
     description:
-      "Create an Agent as revision 1. Model settings are checked for shape and reporting support; availability is reported in settingsStatus.",
+      "Create revision 1. Checks shape and reporting support, returns availability in settingsStatus.",
     inputSchema: {
       type: "object",
       properties: { ...agentFields, projectId },
@@ -276,8 +270,7 @@ export const authoringTools: Tool[] = [
   },
   {
     name: "factory_save_agent",
-    description:
-      "Save an Agent's name, prompt, model settings, Project overrides and exits as its next immutable revision, exactly as a Studio save.",
+    description: "Save next immutable Agent revision.",
     inputSchema: {
       type: "object",
       properties: { agentId, expectedRevision, expectedProjectId, ...agentFields },
@@ -296,7 +289,7 @@ export const authoringTools: Tool[] = [
   },
   {
     name: "factory_remove_agent",
-    description: `Delete (remove) an Agent exactly as Studio's Delete: it leaves Studio, Flow references and Start selection with no restore, its saved revisions are kept and Runs keep the revisions they started with. Refused while the latest revision of a current Flow places it. ${removalGuidance("Agent", "its revision, last update and the Flows that place it")}`,
+    description: `Permanently remove Agent from Studio and Start. Revisions and Runs survive. Refused if placed by current Flow. ${removalGuidance("Agent", "revision, update and placing Flows")}`,
     inputSchema: {
       type: "object",
       properties: { agentId },
@@ -307,13 +300,12 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_change_agent_owner",
     description:
-      "Change owner of an Agent exactly as Studio's Change owner: move it to another Project or make it global. It appends no revision and changes nothing else. Refused when a current Flow could no longer place the Agent afterwards; the issues name those Flows. Ask the user before calling it.",
+      "Ask user first. Change only Agent owner without revision. Refuses invalidated Flow placements.",
     inputSchema: changeOwnerSchema("agentId"),
   },
   {
     name: "factory_duplicate_agent",
-    description:
-      "Duplicate an Agent exactly as Studio's Duplicate: a new Agent at revision 1 from the latest saved revision, owned by projectId. The source is unchanged.",
+    description: "Copy latest Agent to revision 1, source unchanged.",
     inputSchema: {
       type: "object",
       properties: {
@@ -331,13 +323,13 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_list_flows",
     description:
-      "List current Flow summaries (id, name, projectId, revision, workspace, ready, issueCount, updatedAt and each block's id, kind, name and agentId or flowId). A Project Flow starts only in its owning Project; a global Flow (projectId null) starts in any Project. Use factory_check_flow for readiness details and factory_get_flow for one full definition. Pass compact: false to include full graphs and readiness in the list.",
+      "Default summaries include id, name, projectId, revision, workspace, ready, issueCount, updatedAt and Block ids, kinds, names and agentId or flowId. Runs require owning Project (null allows any). compact:false includes graphs and readiness. One Flow: factory_get_flow. Issues: factory_check_flow.",
     inputSchema: listFilter("Flows", true),
   },
   {
     name: "factory_get_flow",
     description:
-      "Read one Flow's current revision, graph, workspace and readiness. To inspect saved Blocks and obtain their link {url, label, target}, pass placementPath: [] for root Blocks, or ordered Subflow Block ids from this root for one exact nested placement. Bulk blockInspection lists all saved Blocks but conservatively bounds repeated link generation: linkCoverage reports total candidate Blocks, returned/omitted link counts, emitted bytes, budgetBytes, truncated and selectedBlockId. If a Block has no bulk link, call this tool again with the same flowId and placementPath plus its exact blockId. Selected inspection returns only that Block with its complete link under the existing per-link limit, independently of the bulk budget (budgetBytes null); a missing id returns an empty blocks list. blockId without placementPath selects a root Block. The original Flow fields and root link remain unchanged. Omit both optional fields for the usual definition response. Unresolved or inaccessible placements have no blockInspection. Present link.label as a Markdown link to link.url unchanged; these links only select and reveal a Block in Studio.",
+      "Current Flow graph, workspace and readiness. Accessible placementPath adds blockInspection with bounded links (see linkCoverage). Retry omitted links with same path and exact blockId for one full link (missing: empty list). blockId without placementPath selects a root Block.",
     inputSchema: {
       type: "object",
       properties: {
@@ -347,14 +339,14 @@ export const authoringTools: Tool[] = [
           minLength: 1,
           maxLength: MCP_FLOW_BLOCK_ID_LIMIT,
           description:
-            "Optional exact saved Block id in the inspected placement, up to 2048 UTF-16 code units. Selects only that Block and obtains its full link independently of the bulk metadata budget. Exact selection reserves bounded JSON-escaped headroom for this field; flowId and placementPath must still fit their original 2 MB argument budget. Other calls retain their existing limits. Omit placementPath to select a root Block; names are never resolved.",
+            "Exact saved id only, max 2048 UTF-16 units outside flowId + placementPath 2 MB limit.",
         },
         placementPath: {
           type: "array",
           maxItems: SUBFLOW_EXPANDED_BLOCKS_LIMIT,
           items: { type: "string", minLength: 1, maxLength: 2048 },
           description:
-            "Ordered saved Subflow Block ids from this Flow; [] inspects root Blocks. Omit for a normal definition read.",
+            "Ordered Subflow Block ids ([] root). Omit both selectors for definition only.",
         },
       },
       required: ["flowId"],
@@ -364,7 +356,7 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_create_flow",
     description:
-      "Create a Flow as revision 1 atomically, optionally with its whole graph and workspace. Omit positions to auto-arrange the whole graph. A name alone creates an empty Flow.",
+      "Atomic revision 1. Name alone creates empty Flow. Missing positions auto-arrange all.",
     inputSchema: {
       type: "object",
       properties: { ...flowFields, projectId },
@@ -375,7 +367,7 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_save_flow",
     description:
-      "Save a Flow's name, whole graph and workspace as its next immutable revision, exactly as a Studio save. If any position is omitted the server auto-arranges the whole graph; otherwise positions are kept. The reply includes readiness.",
+      "Save next immutable whole Flow and return readiness. Any missing position auto-arranges all.",
     inputSchema: {
       type: "object",
       properties: { flowId, expectedRevision, expectedProjectId, ...flowFields },
@@ -386,13 +378,13 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_change_flow_owner",
     description:
-      "Change owner of a Flow exactly as Studio's Change owner: move it to another Project or make it global. It appends no revision and changes nothing else. Refused when the Flow places Agents or Flows its new owner may not place, or a Flow placing it could not place it afterwards; the issues name them. Ask the user before calling it.",
+      "Ask user first. Change only Flow owner without revision. Refuses invalid placements in either direction.",
     inputSchema: changeOwnerSchema("flowId"),
   },
   {
     name: "factory_preview_flow_duplicate",
     description:
-      "Preview a Flow Duplicate into projectId, writing nothing. flows lists the placed Flows the copy also copies because the target may not place them, found transitively; a placed Flow the target may place stays the original. agents lists each distinct Agent the copied Flows place with its default choice: keep places the same Agent, copy places a new Agent created in the target. Only Agents with changeable true may switch. Show the plan to the user, then commit it with factory_duplicate_flow.",
+      "Read-only copy plan. Recursively copies inaccessible Flows, keeps others. Agent choices keep original or copy to target, switch only if changeable. Show user before factory_duplicate_flow.",
     inputSchema: {
       type: "object",
       properties: { flowId, projectId: duplicateTarget },
@@ -403,16 +395,15 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_duplicate_flow",
     description:
-      "Commit a previewed Flow Duplicate atomically: a new Flow at revision 1 owned by the plan's projectId, with each copied Flow and Agent created once in the target and the copies retargeted to them, including references between copies and back to the source. The source Flows and Agents never change. Refused as stale when the Flow, a planned Flow or a planned Agent changed since the preview.",
+      "Commit preview atomically at revision 1. Copy each planned definition once, remap references including cycles, preserve originals. Reject changed sources.",
     inputSchema: {
       type: "object",
       properties: {
         flowId,
-        name: { type: "string", description: "The new Flow's name; omitted, the plan's name." },
+        name: { type: "string", description: "Defaults to plan name." },
         projectId: {
           type: ["string", "null"],
-          description:
-            "The plan's projectId exactly as the preview answered it: the Project id, or null for global.",
+          description: "Exact preview projectId (null global).",
         },
         expectedRevision: {
           type: "integer",
@@ -421,8 +412,7 @@ export const authoringTools: Tool[] = [
         },
         agents: {
           type: "array",
-          description:
-            "Every Agent of the plan with agentId, revision and projectId as listed and the chosen choice (keep or copy).",
+          description: "All preview Agents unchanged except chosen keep/copy.",
           items: {
             type: "object",
             properties: {
@@ -436,8 +426,7 @@ export const authoringTools: Tool[] = [
         },
         flows: {
           type: "array",
-          description:
-            "Every Flow of the plan's flows with flowId, revision and projectId as listed; omit or send [] when the plan lists none.",
+          description: "All preview flows unchanged. Omit or [] if none.",
           items: {
             type: "object",
             properties: {
@@ -456,15 +445,14 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_check_flow",
     description:
-      "Check readiness of a Flow's latest saved revision, the same live graph, saved-Agent and placed-Flow check Studio shows. It does not check an unsaved draft (use factory_check_flow_draft) and does not establish live execution readiness. For a Flow that places a Subflow, a finding inside a placed Flow carries nested {placements, flowId, revision, path}, budget findings carry exact totals and contributors, closure names the definitions judged, and at most 20 findings per code are listed: pass the reply's cursor to read the rest. Fix the listed issue paths before a Run is started.",
+      "Latest saved graph readiness with saved Agents and Flows, not live execution. Fix paths before Start. Nested findings include placements, closure identifies definitions, budgets include totals and contributors. Page via cursor (20 per code).",
     inputSchema: {
       type: "object",
       properties: {
         flowId,
         cursor: {
           type: "string",
-          description:
-            "The cursor a previous factory_check_flow reply gave, to read the findings it omitted.",
+          description: "Previous findings cursor.",
         },
       },
       required: ["flowId"],
@@ -474,7 +462,7 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_check_flow_draft",
     description:
-      "Check readiness of an unsaved edit to an existing Flow before saving it, the same draft readiness Studio shows while the Flow is edited. It takes factory_save_flow's arguments, judges the candidate under the saved Flow's owning Project against the current saved Agents and placed Flows, and writes nothing: the saved Flow and its revisions stay unchanged. The reply has ready, issues with codes and paths, and agentRevisions: the saved revision and projectId of each Agent the graph places, null for a missing Agent. Nested findings, closure and the limit of 20 findings per code work as in factory_check_flow: pass the reply's cursor with the same draft to read the rest. It does not establish live execution readiness. Save a ready draft with factory_save_flow.",
+      "Read-only factory_save_flow draft check against current owner and saved definitions, not live execution. Returns ready, issues and agentRevisions (null missing). As factory_check_flow, page via cursor with identical draft (20 per code). Save when ready.",
     inputSchema: {
       type: "object",
       properties: {
@@ -482,19 +470,16 @@ export const authoringTools: Tool[] = [
         expectedRevision: {
           type: "integer",
           minimum: 1,
-          description:
-            "The revision the draft edits. The check does not refuse an older one; factory_save_flow does.",
+          description: "Edited revision. Stale accepted only for check.",
         },
         expectedProjectId: {
           type: ["string", "null"],
-          description:
-            "The projectId you last read: the owning Project's id, or null for a global Flow. A check after the owner changed is refused with a conflict, because readiness depends on the owner.",
+          description: "Last projectId (null global). Owner changes conflict.",
         },
         ...flowFields,
         cursor: {
           type: "string",
-          description:
-            "The cursor a previous factory_check_flow_draft reply gave for this same draft, to read the findings it omitted.",
+          description: "Previous cursor for identical draft.",
         },
       },
       required: ["flowId", "expectedRevision", "expectedProjectId", "name", "graph"],
@@ -503,7 +488,7 @@ export const authoringTools: Tool[] = [
   },
   {
     name: "factory_remove_flow",
-    description: `Delete (remove) a Flow exactly as Studio's Remove: it leaves Studio and the Run composer with no restore, its saved revisions are kept and Runs, including active ones, are unaffected. ${removalGuidance("Flow", "its revision and last update")}`,
+    description: `Permanently remove Flow from Studio and Start. Revisions and Runs survive. ${removalGuidance("Flow", "revision and update")}`,
     inputSchema: {
       type: "object",
       properties: { flowId },
