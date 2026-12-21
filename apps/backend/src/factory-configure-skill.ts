@@ -20,7 +20,7 @@ Skip a collection step only when the user already supplied an unambiguous value 
 
 1. **Project.** Call T3's \`t3_worktree_status\`. When it reports a \`projectWorkspaceRoot\`, pass it as \`workspaceRoot\` to \`factory_list_projects\`: use the Project when \`match.status\` is \`matched\`, and otherwise relay \`match.explanation\`. Without a root, call \`factory_list_projects\` with no arguments. When the reply has a \`problem\`, relay it. Separate clones of one repository are separate Projects. Without a matched Project, ask the user to choose one of the reply's \`projects\`; on \`ambiguous\` or no match, never pick one yourself. Identify a Project by its \`id\` and repository path, never by its name. When the user asks to register a repository, use T3's own Project registration (\`t3_project_create\`), then call \`factory_list_projects\` again; Factory registers nothing itself. Done when one Project id is chosen, or the user wants only global definitions.
 2. **Discover.** Read only what the request needs.
-   - Agents and Flows: \`factory_list_agents\` and \`factory_list_flows\` with the Project id as \`projectId\` and \`compact: true\`. Then \`factory_get_agent\` or \`factory_get_flow\` for the items the user chose only. A compact Flow row names each block's \`agentId\` or \`flowId\`, so map a step such as "Review" to its Agent from it.
+   - Agents and Flows: Pass the Project id as \`projectId\` to \`factory_list_agents\` with \`compact: true\` and to \`factory_list_flows\`, which returns summaries by default. A Flow summary names each block's \`agentId\` or \`flowId\`, so use it to identify the definition a block references. For each chosen item, read its full definition with \`factory_get_agent\` or \`factory_get_flow\`.
    - Models: \`factory_get_agent_capabilities\`, only when a model changes.
    - Triggers: \`factory_list_triggers\` with \`projectId\`, then \`factory_get_trigger\` for the chosen ones.
 
@@ -56,4 +56,52 @@ Skip a collection step only when the user already supplied an unambiguous value 
 
    Done when every confirmed write was attempted or skipped for a reported reason.
 6. **Report.** For each changed Flow or Agent, show the returned \`link.label\` as a Markdown link to \`link.url\`; keep its readable name and Project or Global owner visible even when the client cannot open links. Use the same returned links when presenting definitions found in discovery. Links open the current saved definition, including after a rename; use returned identities rather than constructing URLs or guessing by name. Include the resulting \`revision\` and, for a Flow, the readiness from \`factory_check_flow\` with its issue messages. For a Trigger give its id, revision and whether it is enabled. When some writes succeeded and others did not, say which did, which did not and why, and what remains to do. Done when the report is sent.
+
+## Flow graph reference
+
+Send the complete \`graph\` when creating, checking or saving a Flow. A save replaces the saved graph. Use \`factory_check_flow_draft\` to check an unsaved edit to an existing Flow. Fix the issue paths in validation errors and review readiness findings before starting a Run. A graph can be valid to save as a draft while its readiness is blocked.
+
+### Structure and wiring
+
+- \`blocks\` contains the ordinary blocks. Each has a non-blank, unique \`id\`, a \`kind\`, a \`name\` of up to 200 characters, and an optional \`position\`. Give each block a non-blank name and a path from the Flow input for readiness. Author up to 500 blocks total, including Finish when present.
+- \`flowInput\` has \`targetBlockIds\` and an optional \`position\`. For readiness, wire it to at least one Agent or Subflow. Each target receives the Flow input independently, and its id appears once. A Wait target can save in a draft but blocks readiness. The Flow input cannot wire to a Human, Continuation, Condition, Join or Finish.
+- Each entry in \`connections\` has \`sourceBlockId\`, \`exitId\` and \`targetBlockId\`. A wire to an ordinary block omits \`targetEndingId\`. To wire into Finish, set \`targetBlockId\` to \`"finish"\` and \`targetEndingId\` to the ending's id. For a wire from a Subflow into Finish, use the placed Flow's ending id as \`exitId\` and this Flow's ending id as \`targetEndingId\`.
+- Positions are \`{x, y}\` with finite coordinates from −10,000 to 10,000. If any ordinary block, Flow input or Finish position is omitted, the server auto-arranges the whole graph. Finish without a position is placed to the right of the Flow input and ordinary blocks. If all positions are supplied, the server keeps them.
+
+### Block kinds
+
+- **Agent (\`agent\`).** Set \`agentId\` to a saved Agent's id or \`null\` in a draft. Use \`hiddenExitIds\` to hide up to 100 distinct inherited exit ids and \`localExits\` for Flow-only exits (\`{id, name, description, messageRequired}\`). Wire by exit id. A ready Agent block needs a saved Agent with a model and at least one effective exit. Optional \`revisitInstruction\` is plain text up to 120,000 characters, saved trimmed and empty when omitted. AgentEasel sends it on every visit to the block after the first. Optional \`revisitContext\` defaults to \`"keep"\`. Use \`"fresh"\` to start each revisit in a fresh provider session on the worker thread without earlier context. Only Agent blocks have the revisit fields.
+- **Human (\`human\`).** Uses the common block fields and the fixed exits \`"approve"\` and \`"request-changes"\`. Request changes requires a message.
+- **Wait (\`wait\`).** Set \`duration\` to \`{amount, unit}\` or \`null\` in a draft. Use a finite amount and \`"minutes"\`, \`"hours"\` or \`"days"\`. Each arrival waits for the specified duration. Readiness requires 1 minute to 7 days inclusive after unit conversion. Wire its single output by \`"output"\`.
+- **Continuation (\`continuation\`).** Set \`prompt\` to text up to 120,000 characters, saved trimmed. A ready Continuation needs a non-blank prompt and arrivals with a worker thread. It sends its prompt once per Run into the arriving message's worker thread. Wire its single output by \`"output"\`.
+- **Condition (\`condition\`).** Set \`rules\` to ordered \`{id, name, fromArrival}\` entries and \`otherwise\` to \`{id: "otherwise"}\`. Rule ids are unique within the block and distinct from \`"otherwise"\`. Each message is routed by its arrival number at this block in the Run, starting at 1. The first rule with \`fromArrival\` at or below that number wins. Wire by rule id, or by \`"otherwise"\` when no rule matches. A draft can use \`null\` or a whole number from 1 to 9,007,199,254,740,991. Readiness requires thresholds of at least 2 in strictly descending order, non-blank and distinct output names (including Otherwise), and a wire from every output. Avoid loops through only Conditions and Continuations. For example, with thresholds 5 then 2, the first rule handles arrivals 5 onward, the second handles arrivals 2–4, and Otherwise handles arrival 1.
+- **Subflow (\`subflow\`).** Set \`flowId\` to a saved Flow's id from \`factory_list_flows\`, or \`null\` in a draft. Its exits are the placed Flow's Finish endings, wired by ending id. Renaming an ending keeps its wires and removing one breaks them. A global Flow can place global Flows only. A Project Flow can also place Flows from its own Project. A placed Flow needs an ending reachable from its Flow input. Readiness checks every transitively placed Flow.
+- **Join (\`join\`).** Uses the common block fields. It waits for one arrival from each distinct immediate source block, then forwards their messages together through \`"output"\`. All exits from the same source fill the same slot. Readiness requires at least two distinct source blocks and a wired output. Avoid loops through only Joins, Conditions and Continuations. Any path from a Join to a Continuation must pass through an Agent.
+
+### Finish endings
+
+Supply at most one \`finish\` with \`endings\` and an optional \`position\`. Omit \`finish\` to save a Flow without a Finish block. Each ending has \`id\`, \`name\`, \`description\`, \`output\` (\`"none"\`, \`"optional"\` or \`"required"\`), and \`outputDescription\`. Supply up to 100 endings with unique ids. Names are up to 200 characters and saved trimmed. Each description is up to 4,000 characters. Use empty strings for unset descriptions. When \`output\` is \`"optional"\` or \`"required"\`, \`outputDescription\` tells the worker what the output should contain.
+
+Any exit or output, including Condition Otherwise, can wire to an ending. Several wires can enter one ending. A rename keeps those wires because they use the ending id. A blank or duplicate name or a missing incoming wire can save in a draft but blocks readiness. Zero endings adds no Finish readiness issue. An exit that may end its branch can remain unwired.
+
+This graph starts a saved Agent, sends its \`done\` exit to a Wait, and delivers the Wait's output to Finish. Replace \`agent-id\` and \`done\` with the saved Agent's id and exit id.
+
+\`\`\`json
+{
+  "blocks": [
+    { "id": "review", "kind": "agent", "name": "Review", "agentId": "agent-id", "hiddenExitIds": [], "localExits": [] },
+    { "id": "pause", "kind": "wait", "name": "Cool down", "duration": { "amount": 1, "unit": "hours" } }
+  ],
+  "connections": [
+    { "sourceBlockId": "review", "exitId": "done", "targetBlockId": "pause" },
+    { "sourceBlockId": "pause", "exitId": "output", "targetBlockId": "finish", "targetEndingId": "complete" }
+  ],
+  "flowInput": { "targetBlockIds": ["review"] },
+  "finish": {
+    "endings": [
+      { "id": "complete", "name": "Complete", "description": "", "output": "optional", "outputDescription": "Review findings" }
+    ]
+  }
+}
+\`\`\`
 `;

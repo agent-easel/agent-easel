@@ -138,17 +138,13 @@ it("failed Run references never receive a navigation link and tool discovery exp
   expect(mismatch.isError).toBe(true);
   expect(toolReply(mismatch).code).toBe("RUN_REFERENCE_MISMATCH");
   expect(toolReply(mismatch).link).toBeUndefined();
-  const linkedTools = [
-    "factory_list_runs",
-    "factory_read_run",
-    "factory_get_run",
-    "factory_get_block",
-  ];
-  const descriptions = linkedTools.map(
-    (name) => discovery.tools.find((tool) => tool.name === name)?.description,
-  );
-  const linkGuidance = expect.stringMatching(
-    /^(?=.*link \{url, label, target\})(?=.*link\.label as a Markdown link to link\.url)(?=.*EASEL-N)(?=.*unchanged)/,
-  );
-  expect(descriptions).toEqual(linkedTools.map(() => linkGuidance));
+  const description = (name: string) =>
+    discovery.tools.find((tool) => tool.name === name)?.description;
+  const operatorGuidance = "Render [link.label](link.url) unchanged, including EASEL-N.";
+  const workerGuidance =
+    /^(?=.*link \{url, label, target\})(?=.*link\.label as a Markdown link to link\.url)(?=.*EASEL-N)(?=.*unchanged)/;
+  expect(description("factory_list_runs")).toContain(operatorGuidance);
+  expect(description("factory_read_run")).toContain(operatorGuidance);
+  expect(description("factory_get_run")).toMatch(workerGuidance);
+  expect(description("factory_get_block")).toMatch(workerGuidance);
 });

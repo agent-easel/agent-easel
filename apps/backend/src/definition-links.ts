@@ -42,7 +42,7 @@ export function definitionLinkTool(tool: Tool): Tool {
     return tool;
   return {
     ...tool,
-    description: `${tool.description} Resolved definitions include additive link {url, label, target} metadata (on each listed/imported definition, or flow for a Flow Duplicate). Show link.label as a Markdown link to link.url, retaining its readable name and Project or Global owner. Use the returned URL unchanged; it opens the current saved definition without performing an action.`,
+    description: `${tool.description} Render each returned link as Markdown [link.label](link.url) unchanged.`,
   };
 }
 
