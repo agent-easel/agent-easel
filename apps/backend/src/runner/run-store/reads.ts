@@ -116,13 +116,24 @@ export function openRunReads(database: RunnerDatabase) {
                 WHERE v.run_id=b.run_id AND t.thread_id=b.thread_id AND v.state='sent'))`;
         }),
       ),
+    executionFailureChecked: (runId: string, threadId: string, executionId: string) =>
+      transaction((sql) =>
+        Effect.map(
+          sql`SELECT 1 FROM run_executions WHERE run_id=${runId} AND thread_id=${threadId} AND execution_id=${executionId} AND failure_reason IS NOT NULL LIMIT 1`,
+          (rows) => rows.length > 0,
+        ),
+      ),
     recoverySource: (intentId: string) =>
       run(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           return (yield* sql<{
             source_execution_id: string;
-          }>`SELECT source_execution_id FROM report_recoveries WHERE intent_id=${intentId}`)[0];
+            kind: "request-report" | "content-filter";
+            activation_id: string | null;
+            not_before: string | null;
+            cancelled_at: string | null;
+          }>`SELECT source_execution_id,kind,activation_id,not_before,cancelled_at FROM report_recoveries WHERE intent_id=${intentId}`)[0];
         }),
       ),
     blockImages: (runId: string) =>

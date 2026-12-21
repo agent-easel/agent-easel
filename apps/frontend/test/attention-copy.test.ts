@@ -1,7 +1,8 @@
-import type { RunThreadBinding } from "@agent-easel/contracts";
+import { CONTENT_FILTER_PROBLEM_MESSAGE, type RunThreadBinding } from "@agent-easel/contracts";
 import { expect, it } from "vite-plus/test";
 import {
   attentionLinkedThreads,
+  matterCopy,
   reportRecoveryState,
   settlementPrimary,
   worktreeFixHref,
@@ -155,4 +156,18 @@ it("a failed worktree with no worker or coordinator thread has no T3 Code fix li
 
   // Assert
   expect(href).toBeNull();
+});
+
+it("execution-failed shows the content-filter reason when attempts were exhausted, and stays generic otherwise", () => {
+  // Arrange
+  const failure = attention("worker", "execution-failed");
+
+  // Act
+  const ordinary = matterCopy(failure);
+  const filtered = matterCopy({ ...failure, message: CONTENT_FILTER_PROBLEM_MESSAGE });
+
+  // Assert
+  expect(ordinary.title).toBe("worker failed in T3 Code");
+  expect(filtered.title).toBe("worker was stopped by the provider’s content filter");
+  expect(filtered.next).toContain("AgentEasel already tried to continue.");
 });

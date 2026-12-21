@@ -17,6 +17,7 @@ import { isT3AuthorizationRequired } from "../t3/connection.ts";
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 import type { Delivery, Handoff, RunStore, ScheduledWait } from "./run-store/run-store.ts";
 import { intactPayload } from "../fingerprint.ts";
+import { now } from "../time.ts";
 import {
   runConnected,
   runTarget,
@@ -174,6 +175,14 @@ export function openRunnerDispatch(
       yield* store.acknowledgeSend(runRow, delivery, reference);
     });
   }
+  function delayedSend(intent: Delivery) {
+    return Effect.gen(function* () {
+      const deadlineAt = intent.recovery_not_before;
+      if (intent.state !== "pending" || !deadlineAt || deadlineAt <= (yield* now)) return false;
+      yield* scheduleWait({ id: intent.id, runId: intent.run_id, deadlineAt });
+      return true;
+    });
+  }
   function dispatchIntent(runRow: RunRow, saved: Handoff | Delivery, snapshot: T3ContractSnapshot) {
     return Effect.gen(function* () {
       const { contextId, support } = snapshot;
@@ -217,6 +226,7 @@ export function openRunnerDispatch(
         );
         return;
       }
+      if (yield* delayedSend(intent)) return;
       const checked = yield* verifyDispatch(runRow, intent, snapshot);
       if (!checked.ok) {
         yield* store.noteUnresolved(intent, checked.problem);

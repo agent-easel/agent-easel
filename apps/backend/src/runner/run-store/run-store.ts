@@ -13,6 +13,7 @@ import { openJoinEvidence } from "./join-evidence.ts";
 import { openRunConditions } from "./conditions.ts";
 import { openConditionEvidence } from "./condition-evidence.ts";
 import { openRunContinuations } from "./continuations.ts";
+import { openContentFilterRecoveries } from "./content-filter-recovery.ts";
 import { openRunDeliveries } from "./deliveries.ts";
 import { openInvocationReads } from "./invocation-reads.ts";
 import { openRunInvocations } from "./invocations.ts";
@@ -100,6 +101,7 @@ export const openRunStore = Effect.fn("RunStore.open")(function* (
     ...openConditionEvidence(database),
     ...openJoinEvidence(database),
     ...openRunDeliveries(database),
+    ...openContentFilterRecoveries(database),
     ...openWorkerTitles(database),
     ...openRunStart(database),
     ...openRunWorkspace(database),

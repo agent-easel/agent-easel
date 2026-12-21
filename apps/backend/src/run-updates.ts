@@ -2,6 +2,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import {
+  CONTENT_FILTER_PROBLEM_CODE,
   runNumberText,
   type Result,
   type RunNavigationEntry,
@@ -56,14 +57,20 @@ const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} $
 
 function updateText(
   delivery: Pick<OwedRow, "event" | "settlement" | "run_id" | "number">,
-  matters: { needsInput: number; problems: number },
+  matters: { needsInput: number; problems: number; contentFilterProblems: number },
 ) {
   const reference = delivery.number === null ? delivery.run_id : runNumberText(delivery.number);
+  const problemText =
+    matters.contentFilterProblems > 0
+      ? matters.problems === 1
+        ? "has a Problem (provider content filter stopped the Agent; automatic continue used up)"
+        : `has ${count(matters.problems, "a Problem", "Problems")} (includes provider content filter stop; automatic continue used up)`
+      : `has ${count(matters.problems, "a Problem", "Problems")}`;
   const parts = [
     ...(matters.needsInput > 0
       ? [`needs input (${count(matters.needsInput, "1 matter", "matters")})`]
       : []),
-    ...(matters.problems > 0 ? [`has ${count(matters.problems, "a Problem", "Problems")}`] : []),
+    ...(matters.problems > 0 ? [problemText] : []),
   ];
   const event =
     delivery.event === "settlement" ? SETTLED[delivery.settlement!] : parts.join(" and ");
@@ -301,10 +308,16 @@ export const makeRunUpdates = (
       for (const { id } of owed) {
         const delivery = yield* deliverable(id);
         if (!delivery) continue;
-        const [matters] = yield* sql<{ needsInput: number; problems: number }>`SELECT
-            COALESCE(SUM(presentation='needs-input'),0) AS needsInput,
-            COALESCE(SUM(presentation='problem'),0) AS problems
-          FROM run_update_matters WHERE delivery_id=${delivery.id} AND resolved=0`;
+        const [matters] = yield* sql<{
+          needsInput: number;
+          problems: number;
+          contentFilterProblems: number;
+        }>`SELECT
+            COALESCE(SUM(m.presentation='needs-input'),0) AS needsInput,
+            COALESCE(SUM(m.presentation='problem'),0) AS problems,
+            COALESCE(SUM(m.presentation='problem' AND a.kind='execution-failed' AND a.message LIKE ${CONTENT_FILTER_PROBLEM_CODE + ":%"}),0) AS contentFilterProblems
+          FROM run_update_matters m LEFT JOIN run_attention a ON a.id=m.matter_id
+          WHERE m.delivery_id=${delivery.id} AND m.resolved=0`;
         if (delivery.event === "attention" && matters!.needsInput + matters!.problems === 0) {
           yield* sql`UPDATE run_update_deliveries SET state='retired' WHERE id=${delivery.id}`;
           continue;

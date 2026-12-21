@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   CONDITION_TIMELINE_ARRIVALS,
   FINISH_BLOCK_ID,
+  isContentFilterProblemMessage,
   type RunAttention,
   type RunDetail,
 } from "@agent-easel/contracts";
@@ -243,6 +244,11 @@ function attentionOf(run: RunDetail, event: RunEvent) {
 
 function attentionAppeared(run: RunDetail, event: RunEvent): EventPhrase {
   const item = attentionOf(run, event);
+  if (item?.kind === "execution-failed" && isContentFilterProblemMessage(item.message))
+    return {
+      actorId: event.blockId,
+      text: "problem · provider content filter stopped the Agent (automatic continue used up)",
+    };
   return { actorId: event.blockId, text: item ? attentionWords[item.kind] : "needs attention" };
 }
 
@@ -342,6 +348,10 @@ const phrases: Record<string, (run: RunDetail, event: RunEvent) => EventPhrase> 
   "report-recovery-requested": (_run, event) => ({
     actorId: event.blockId,
     text: "manual report recovery requested · additional Agent turn",
+  }),
+  "content-filter-retry-scheduled": (_run, event) => ({
+    actorId: event.blockId,
+    text: `automatic continue scheduled${event.engineStatus ? ` (${event.engineStatus})` : ""} · provider content filter`,
   }),
   "attention-appeared": attentionAppeared,
   "attention-settled": attentionSettled,

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { RuntimeReply } from "../../runtime-types.ts";
 import { observeAttention, settlePendingAttention } from "./attention.ts";
+import { cancelBlockContentFilterRecoveries } from "./content-filter-recovery.ts";
 import type { ReportTarget } from "./records.ts";
 
 export type CurrentReport = {
@@ -97,6 +98,14 @@ export function settleForReport(
       "report-accepted",
       time,
     );
+    if (status === "finished" && block.engine_status === "failed")
+      yield* cancelBlockContentFilterRecoveries(
+        sql,
+        runRow.id,
+        block.block_id,
+        "finished-report",
+        time,
+      );
     yield* settleMissingReports(sql, runRow.id, block.block_id, time);
   });
 }

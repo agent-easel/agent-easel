@@ -11,7 +11,7 @@ export function recoveryRows(sql: SqlClient.SqlClient, id: string) {
       requested_at: string;
       settled_at: string | null;
       result_json: string | null;
-    }>`SELECT r.*,i.result_json FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id WHERE r.run_id=${id}`;
+    }>`SELECT r.*,i.result_json FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id WHERE r.run_id=${id} AND r.kind='request-report'`;
     return rows.map((r) => ({
       attentionId: r.attention_id,
       blockId: r.block_id,

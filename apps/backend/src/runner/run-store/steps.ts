@@ -115,6 +115,14 @@ export type TimelineEvent = { readonly runId: string; readonly observedAt: strin
       readonly intentId: string;
     }
   | {
+      readonly kind: "content-filter-retry-scheduled";
+      readonly blockId: string;
+      readonly executionId: string;
+      readonly intentId: string;
+      readonly attempt: number;
+      readonly maxAttempts: number;
+    }
+  | {
       readonly kind: "execution-observed";
       readonly blockId: string;
       readonly executionId: string;
@@ -158,6 +166,13 @@ function storedDeliveryEvent(event: DeliveryEvent) {
           ...about,
           executionId: event.executionId,
           sourceKey: "recovery:" + event.intentId,
+        };
+      case "content-filter-retry-scheduled":
+        return {
+          ...about,
+          executionId: event.executionId,
+          engineStatus: `attempt ${event.attempt} of ${event.maxAttempts}`,
+          sourceKey: "content-filter-retry:" + event.intentId,
         };
       case "continuation-queued":
       case "continuation-forwarded":

@@ -720,11 +720,14 @@ export interface RunAttention {
   readonly appearedAt: string;
   readonly settledAt: string | null;
   readonly settlementReason: string | null;
-  /**
-   * The Agent's question for `conversation-waiting`, a retired kind kept only as settled history;
-   * the recorded reason for `report-problem` and `condition-integrity`; null for every other kind.
-   */
   readonly message: string | null;
+}
+
+export const CONTENT_FILTER_PROBLEM_CODE = "CONTENT_FILTER";
+export const CONTENT_FILTER_PROBLEM_MESSAGE = `${CONTENT_FILTER_PROBLEM_CODE}: The provider's content filter stopped the Agent, and AgentEasel already tried to continue.`;
+
+export function isContentFilterProblemMessage(message: string | null | undefined): boolean {
+  return typeof message === "string" && message.startsWith(`${CONTENT_FILTER_PROBLEM_CODE}:`);
 }
 
 /** Needs input is a pending question or decision. Problem is an execution, report, Condition

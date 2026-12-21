@@ -1,4 +1,8 @@
-import type { RunAttention, RunPullRequest } from "@agent-easel/contracts";
+import {
+  CONTENT_FILTER_PROBLEM_MESSAGE,
+  type RunAttention,
+  type RunPullRequest,
+} from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -11,9 +15,14 @@ import {
 } from "../observation-rules.ts";
 import type { BlockRow, RunRow } from "../runner-types.ts";
 import { now } from "../../time.ts";
-import type { WorkerThread } from "../worker-thread.ts";
+import { canContinueFailure, type WorkerThread } from "../worker-thread.ts";
 import { recordActivationPhase } from "./activations.ts";
 import { observeAttention, settlePendingAttention } from "./attention.ts";
+import {
+  cancelPendingContentFilterIntent,
+  evaluateContentFilterFailure,
+  type ScheduledContentFilterRecovery,
+} from "./content-filter-recovery.ts";
 import { currentReports } from "./current-report.ts";
 import { refreshWorkerLink } from "./deliveries.ts";
 import { guardsHold } from "./guards.ts";
@@ -399,8 +408,61 @@ function recordContinuations(
   });
 }
 
+function recordWorkerFailure(
+  sql: SqlClient.SqlClient,
+  run: RunRow,
+  ownerScope: { block_id: string },
+  worker: WorkerThread,
+  deciding: ExecutionRead,
+  time: string,
+) {
+  return Effect.gen(function* () {
+    const [filter] =
+      deciding.status === "failed"
+        ? yield* sql`SELECT 1 FROM run_executions
+          WHERE run_id=${run.id} AND thread_id=${worker.thread.threadId} AND execution_id=${deciding.runId} AND failure_reason='content-filter'`
+        : [];
+    if (filter) {
+      const decision = yield* evaluateContentFilterFailure(
+        sql,
+        run,
+        ownerScope.block_id,
+        worker.thread.threadId,
+        deciding.runId,
+        canContinueFailure(worker, deciding.runId),
+        time,
+      );
+      if (decision.action === "suppress") return decision.scheduled;
+      if (decision.action === "exhausted") {
+        yield* observeAttention(
+          sql,
+          run.id,
+          ownerScope,
+          deciding.runId,
+          "execution-failed",
+          true,
+          time,
+          CONTENT_FILTER_PROBLEM_MESSAGE,
+        );
+        return;
+      }
+    }
+    yield* observeAttention(
+      sql,
+      run.id,
+      ownerScope,
+      deciding.runId,
+      "execution-failed",
+      true,
+      time,
+    );
+    return undefined;
+  });
+}
+
 function recordWorkerAttention(
   sql: SqlClient.SqlClient,
+  run: RunRow,
   context: {
     runId: string;
     blockId: string;
@@ -412,7 +474,7 @@ function recordWorkerAttention(
   worker: WorkerThread,
   deciding: ExecutionRead | null,
   time: string,
-) {
+): Effect.Effect<ScheduledContentFilterRecovery | undefined, unknown> {
   return Effect.gen(function* () {
     const ownerScope = { block_id: deciding ? context.decidingOwner : context.blockId };
     const ownsCurrentWork = context.ownsBlock || ownerScope.block_id !== context.blockId;
@@ -429,16 +491,9 @@ function recordWorkerAttention(
         worker.thread.pendingRequestCount > 0,
         time,
       );
-    if (ownsCurrentWork && deciding && failedRun(deciding.status))
-      yield* observeAttention(
-        sql,
-        context.runId,
-        ownerScope,
-        deciding.runId,
-        "execution-failed",
-        true,
-        time,
-      );
+    if (ownsCurrentWork && deciding && failedRun(deciding.status)) {
+      return yield* recordWorkerFailure(sql, run, ownerScope, worker, deciding, time);
+    }
     // A later run of the thread that completes recovers earlier execution failures.
     if (deciding?.status === "completed")
       yield* settlePendingAttention(
@@ -449,6 +504,47 @@ function recordWorkerAttention(
         "completed",
         time,
       );
+    return undefined;
+  });
+}
+
+function cancelSupersededContentFilterRecoveries(
+  sql: SqlClient.SqlClient,
+  runId: string,
+  worker: WorkerThread,
+  reportsByOwner: ReadonlyMap<string, FinishedReportEvidence>,
+  time: string,
+) {
+  return Effect.gen(function* () {
+    const pending = yield* sql<{
+      intent_id: string;
+      block_id: string;
+      source_execution_id: string;
+      inactive_subflow: number;
+    }>`SELECT r.intent_id,r.block_id,r.source_execution_id,
+        EXISTS(SELECT 1 FROM run_blocks b JOIN subflow_invocations si ON si.id=b.invocation_id
+          WHERE b.run_id=r.run_id AND b.block_id=r.block_id AND si.state<>'active') AS inactive_subflow
+      FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id
+      WHERE r.run_id=${runId} AND r.thread_scope=${worker.thread.threadId}
+        AND r.kind='content-filter' AND i.state='pending'`;
+    if (!pending.length) return;
+    for (const recovery of pending) {
+      if (
+        !recovery.inactive_subflow &&
+        !reportsByOwner.has(recovery.block_id) &&
+        canContinueFailure(worker, recovery.source_execution_id)
+      )
+        continue;
+      const reason = recovery.inactive_subflow ? "subflow-inactive" : "thread-activity";
+      yield* cancelPendingContentFilterIntent(
+        sql,
+        runId,
+        recovery.intent_id,
+        recovery.block_id,
+        reason,
+        time,
+      );
+    }
   });
 }
 
@@ -458,6 +554,7 @@ function recordWorkerThread(
   block: BlockRow,
   worker: WorkerThread,
   time: string,
+  failureReason?: "content-filter" | null,
 ) {
   return Effect.gen(function* () {
     const { thread, latest } = worker;
@@ -501,14 +598,22 @@ function recordWorkerThread(
       (runId) => recordOf(runId)?.engine_status === "cancelled",
       time,
     );
+    if (latest && latest.status === "failed" && failureReason !== undefined) {
+      const storedReason = failureReason === "content-filter" ? "content-filter" : "other";
+      yield* sql`UPDATE run_executions SET failure_reason=COALESCE(failure_reason,${storedReason})
+        WHERE run_id=${run.id} AND thread_id=${thread.threadId} AND execution_id=${latest.runId}`;
+    }
+    if (block.engine_status === "failed")
+      yield* cancelSupersededContentFilterRecoveries(sql, run.id, worker, reportsByOwner, time);
     const latestOwner = latest ? ownerOf(latest) : block.block_id;
     const ownExecutionStatus = block.execution_id
       ? (thread.recentRuns.find((entry) => entry.runId === block.execution_id)?.status ??
         recordOf(block.execution_id)?.engine_status ??
         null)
       : null;
-    yield* recordWorkerAttention(
+    const scheduled = yield* recordWorkerAttention(
       sql,
+      run,
       {
         runId: run.id,
         blockId: block.block_id,
@@ -525,21 +630,27 @@ function recordWorkerThread(
       yield* recordActivation(sql, run, block, worker, latestOwner, ownExecutionStatus, time);
     yield* recordContinuations(sql, run, sentContinuations, worker, latestOwner, time);
     yield* advanceGeneration(sql, run.id);
+    return scheduled;
   });
 }
 
 export function openRunObservation(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
 
-  const recordWorkerObservation = (run: RunRow, block: BlockRow, worker: WorkerThread) =>
+  const recordWorkerObservation = (
+    run: RunRow,
+    block: BlockRow,
+    worker: WorkerThread,
+    failureReason?: "content-filter" | null,
+  ) =>
     database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* database.runHeldInEnvironment(sql, run))) return;
+        if (!(yield* database.runHeldInEnvironment(sql, run))) return undefined;
         const unchanged = yield* guardsHold(sql, ownerToken, run.id, {
           generation: run.generation,
         });
-        if (!unchanged) return;
-        yield* recordWorkerThread(sql, run, block, worker, yield* now);
+        if (!unchanged) return undefined;
+        return yield* recordWorkerThread(sql, run, block, worker, yield* now, failureReason);
       }),
     );
 

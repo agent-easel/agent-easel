@@ -7,6 +7,7 @@ import { TextLink } from "@/components/ui/text-link";
 import { runResultState, stoppedVisitAt } from "../run-status.ts";
 import { useMemo, type ReactNode } from "react";
 import {
+  isContentFilterProblemMessage,
   type FlowBlock,
   type RunAttention,
   type RunBlock,
@@ -226,7 +227,11 @@ export function attentionActivityText(
   if (requested) return `Writing a report · since ${clockTime(requested.requestedAt)}`;
   const pending = run.attention.filter((item) => item.blockId === block.id && !item.settledAt);
   const matter = pending.find((item) => MATTER_LINES[item.kind]);
-  if (matter) return MATTER_LINES[matter.kind]!(clockTime(matter.appearedAt));
+  if (matter) {
+    if (matter.kind === "execution-failed" && isContentFilterProblemMessage(matter.message))
+      return `Stopped by content filter · ${clockTime(matter.appearedAt)}`;
+    return MATTER_LINES[matter.kind]!(clockTime(matter.appearedAt));
+  }
   const report = reportLine(run, recorded, pending);
   if (report) return report;
   if (!run.settlement || recorded.state !== "working") return null;

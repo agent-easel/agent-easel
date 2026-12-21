@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: worker_group_other_observed
+-- Newest applied migration: content_filter_recovery
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -327,7 +327,7 @@ CREATE TABLE "chat_report_matters" (
   block TEXT,
   appeared_at TEXT NOT NULL,
   resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1))
-);
+, message TEXT);
 
 CREATE INDEX chat_report_matters_notice ON chat_report_matters(notice_id)
 ;
@@ -856,9 +856,12 @@ CREATE TABLE "report_recoveries" (
   source_execution_id TEXT NOT NULL,
   requested_at TEXT NOT NULL,
   settled_at TEXT,
-  thread_scope TEXT,
+  thread_scope TEXT, kind TEXT NOT NULL DEFAULT 'request-report' CHECK (kind IN ('request-report', 'content-filter')), activation_id TEXT REFERENCES run_activations(id), attempt INTEGER CHECK (attempt IS NULL OR attempt >= 1), not_before TEXT, cancelled_at TEXT, cancel_reason TEXT,
   FOREIGN KEY(run_id,thread_scope,source_execution_id) REFERENCES run_executions(run_id,thread_id,execution_id)
 );
+
+CREATE INDEX report_recoveries_activation_kind ON report_recoveries(run_id, block_id, activation_id, kind) WHERE activation_id IS NOT NULL
+;
 
 CREATE TABLE result_releases (
   report_id TEXT PRIMARY KEY REFERENCES runtime_reports(id),
@@ -1052,7 +1055,7 @@ CREATE TABLE "run_executions" (
   execution_id TEXT NOT NULL,
   engine_status TEXT,
   report_status TEXT,
-  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id),
+  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id), failure_reason TEXT CHECK (failure_reason IS NULL OR failure_reason IN ('content-filter', 'other')),
   PRIMARY KEY(run_id,thread_id,execution_id),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );

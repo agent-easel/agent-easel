@@ -48,6 +48,7 @@ export function observeAttention(
   kind: RunAttention["kind"],
   present: boolean,
   time: string,
+  message: string | null = null,
 ) {
   return Effect.gen(function* () {
     const pending = yield* sql<{
@@ -55,7 +56,7 @@ export function observeAttention(
     }>`SELECT id FROM run_attention WHERE run_id=${runId} AND block_id=${block.block_id} AND kind=${kind} AND binding_id IS ${block.bindingId ?? null} AND settled_at IS NULL AND (${kind === "native-request" ? 1 : 0}=1 OR execution_id=${executionId})`;
     if (present && !pending.length && !(yield* settledFor(sql, runId, block, executionId, kind))) {
       const id = yield* newId;
-      yield* sql`INSERT INTO run_attention(id,run_id,block_id,execution_id,kind,source_key,appeared_at,binding_id) VALUES(${id},${runId},${block.block_id},${executionId},${kind},${"attention:" + id},${time},${block.bindingId ?? null})`;
+      yield* sql`INSERT INTO run_attention(id,run_id,block_id,execution_id,kind,source_key,appeared_at,binding_id,message) VALUES(${id},${runId},${block.block_id},${executionId},${kind},${"attention:" + id},${time},${block.bindingId ?? null},${message})`;
       yield* appendTimelineEvent(sql, {
         kind: "attention-appeared",
         runId,

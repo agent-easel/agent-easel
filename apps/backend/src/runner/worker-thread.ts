@@ -54,3 +54,14 @@ export async function readWorkerThread(
     ...(settlement.problem && { settlementProblem: settlement.problem }),
   };
 }
+
+export function canContinueFailure(worker: WorkerThread, executionId: string) {
+  const { thread, latest } = worker;
+  if (!worker.finished || latest?.runId !== executionId || latest.status !== "failed") return false;
+  const ordinal = latest.ordinal;
+  return !thread.recentRuns.some(
+    (entry) =>
+      entry.status === "queued" ||
+      (ordinal !== undefined && entry.ordinal !== undefined && entry.ordinal > ordinal),
+  );
+}
