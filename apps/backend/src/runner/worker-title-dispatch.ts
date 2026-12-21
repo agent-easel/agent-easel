@@ -17,7 +17,7 @@ type RenameCapability = { contextId: string; includeEnvironmentId: boolean };
 
 type WorkerGroupConfirmation = Pick<
   ReturnType<typeof openWorkerGroups>,
-  "confirmSentAssignment" | "assignmentInFlight" | "assignmentStarts" | "recordObservedOtherGroup"
+  "confirmSentAssignment" | "assignmentInFlight" | "assignmentStarts"
 >;
 
 type TitleSyncClaim = NonNullable<Effect.Success<ReturnType<RunStore["claimWorkerTitleSync"]>>>;
@@ -28,7 +28,7 @@ function confirmObservedMember(
   claimed: TitleSyncClaim,
 ) {
   return Effect.gen(function* () {
-    yield* store.markWorkerGroupAssigned(claimed.runId, claimed.threadId);
+    yield* store.markWorkerGroupAssigned(claimed.runId, claimed.threadId, { verified: true });
     if (canCompactIn(yield* snapshots.latest(), claimed))
       yield* store.requestCompactWorkerTitle(claimed.runId, claimed.threadId);
     const updated = yield* store.workerTitleGroupMembership(claimed);
@@ -50,7 +50,6 @@ function leaveIfClaimed(store: RunStore, claimed: TitleSyncClaim) {
 
 function settleUnconfirmedAbsence(
   store: RunStore,
-  groups: WorkerGroupConfirmation,
   claimed: TitleSyncClaim,
   found: "other-group" | "ungrouped",
   assignmentSettled: boolean,
@@ -65,13 +64,8 @@ function settleUnconfirmedAbsence(
         ? ("elsewhere" as const)
         : ("unsettled" as const);
     }
-    if (
-      found === "other-group" &&
-      !groups.recordObservedOtherGroup(claimed.runId, claimed.threadId) &&
-      (yield* store.workerTitleGroupMembership(claimed)) === "unconfirmed" &&
-      (yield* leaveIfClaimed(store, claimed))
-    )
-      return "elsewhere" as const;
+    if (found === "other-group")
+      yield* store.observeOtherWorkerGroup(claimed.runId, claimed.threadId);
     return "unsettled" as const;
   });
 }
@@ -89,7 +83,8 @@ function syncWorkerTitle(
     const claimed = yield* store.claimWorkerTitleSync(runId, record, capability.contextId);
     if (!claimed) return false;
     const settleSentAssignment = Effect.gen(function* () {
-      if ((yield* store.workerTitleGroupMembership(claimed)) === "unconfirmed")
+      const recorded = yield* store.workerTitleGroupMembership(claimed);
+      if (recorded === "unconfirmed" || recorded === "other-observed")
         yield* groups.confirmSentAssignment(claimed.runId, claimed, claimed.threadId);
     });
     const recheckGroupMembership = Effect.gen(function* () {
@@ -97,25 +92,26 @@ function syncWorkerTitle(
       if (recorded === "left") return { recorded, found: "elsewhere" as const };
       if (!claimed.compact && recorded === null) return { recorded, found: undefined };
       const inFlightBeforeRead = groups.assignmentInFlight(claimed.runId, claimed.threadId);
-      const startedBeforeRead = groups.assignmentStarts();
+      const startedBeforeRead = groups.assignmentStarts(claimed.runId, claimed.threadId);
       const found = yield* membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId);
       if (found === "unknown") return { recorded, found };
+      const unconfirmed = recorded === "unconfirmed" || recorded === "other-observed";
       if (found === "member") {
-        return recorded === "unconfirmed"
+        return unconfirmed
           ? yield* confirmObservedMember(store, snapshots, claimed)
           : { recorded, found };
       }
-      if (recorded !== "unconfirmed") {
+      if (!unconfirmed) {
         yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
         return { recorded, found: "elsewhere" as const };
       }
       const assignmentSettled =
         !inFlightBeforeRead &&
         !groups.assignmentInFlight(claimed.runId, claimed.threadId) &&
-        groups.assignmentStarts() === startedBeforeRead;
+        groups.assignmentStarts(claimed.runId, claimed.threadId) === startedBeforeRead;
       return {
         recorded,
-        found: yield* settleUnconfirmedAbsence(store, groups, claimed, found, assignmentSettled),
+        found: yield* settleUnconfirmedAbsence(store, claimed, found, assignmentSettled),
       };
     });
     yield* settleSentAssignment;
@@ -136,6 +132,7 @@ function syncWorkerTitle(
     const authorizeDispatch = Effect.gen(function* () {
       const { recorded, found } = yield* recheckGroupMembership;
       if (found === "elsewhere" || found === "unsettled") return false;
+      if (recorded === "other-observed" && found !== "member") return false;
       if (claimed.compact && found !== "member") return false;
       return yield* store.authorizeWorkerTitleDispatch(claimed, recorded, renameSupported);
     });

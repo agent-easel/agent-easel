@@ -60,7 +60,7 @@ const titleFieldColumns =
 const titleBindingColumns = `${titleFieldColumns},block_id,'binding' AS kind`;
 const titleThreadColumns = `${titleFieldColumns},'thread' AS kind`;
 const compactCandidateFilter =
-  "title_naming='full' AND group_membership IS NOT 'left' AND title_target_compact=0 AND title_compact_queued=0 AND title_sync_state IS NOT 'retired'";
+  "title_naming='full' AND group_membership IS NOT 'left' AND group_other_observed=0 AND title_target_compact=0 AND title_compact_queued=0 AND title_sync_state IS NOT 'retired'";
 
 export type WorkerTitleSyncClaim = {
   readonly kind: TitleKind;
@@ -299,14 +299,17 @@ export function resumeWorkerTitleClaims(sql: SqlClient.SqlClient) {
 }
 
 type StoredGroupMembership = "assigned" | "left" | null;
-type RecordedGroupMembership = StoredGroupMembership | "unconfirmed";
+type RecordedGroupMembership = StoredGroupMembership | "unconfirmed" | "other-observed";
 
 type GroupMembershipState = {
   group_membership: StoredGroupMembership;
   group_assignment_sent: number;
+  group_other_observed: number;
 };
 
 function recordedGroupMembership(row: GroupMembershipState): RecordedGroupMembership {
+  if (row.group_membership === "left") return "left";
+  if (row.group_other_observed) return "other-observed";
   return row.group_membership ?? (row.group_assignment_sent ? "unconfirmed" : null);
 }
 
@@ -485,15 +488,40 @@ export function openWorkerTitles(database: RunnerDatabase) {
       Boolean,
     );
 
-  const markWorkerGroupAssigned = (runId: string, threadId: string) =>
+  const markWorkerGroupAssigned = (
+    runId: string,
+    threadId: string,
+    { verified = false }: { readonly verified?: boolean } = {},
+  ) =>
     database.mutate(
       runId,
       (sql) =>
         Effect.forEach(
           titleKinds,
           (kind) =>
-            sql`UPDATE ${tableOf(sql, kind)} SET group_membership='assigned' WHERE run_id=${runId}
-          AND thread_id=${threadId} AND ${scopeOf(sql, kind)} AND title_naming!='legacy' AND group_membership IS NULL`,
+            verified
+              ? sql`UPDATE ${tableOf(sql, kind)} SET group_membership='assigned',group_other_observed=0
+                  WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
+                    AND title_naming!='legacy' AND group_membership IS NOT 'left'`
+              : sql`UPDATE ${tableOf(sql, kind)} SET group_membership='assigned'
+                  WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
+                    AND title_naming!='legacy' AND group_membership IS NULL AND group_other_observed=0`,
+          { discard: true },
+        ),
+      () => false,
+    );
+
+  const observeOtherWorkerGroup = (runId: string, threadId: string) =>
+    database.mutate(
+      runId,
+      (sql) =>
+        Effect.forEach(
+          titleKinds,
+          (kind) =>
+            sql`UPDATE ${tableOf(sql, kind)} SET group_other_observed=1,title_compact_queued=0
+              WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
+                AND title_naming!='legacy' AND group_membership IS NOT 'left'
+                AND (group_membership='assigned' OR group_assignment_sent=1)`,
           { discard: true },
         ),
       () => false,
@@ -514,7 +542,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
             : "";
           for (const kind of titleKinds) {
             const [left] = yield* sql<{ id: string; dispatched: number }>`
-              UPDATE ${tableOf(sql, kind)} SET group_membership='left',title_compact_queued=0
+              UPDATE ${tableOf(sql, kind)} SET group_membership='left',group_other_observed=0,title_compact_queued=0
               WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
                 AND title_naming!='legacy' AND group_membership IS NOT 'left' ${sql.literal(claimGuard)}
               RETURNING id,title_inflight_request_id IS NOT NULL AS dispatched`;
@@ -596,7 +624,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
             const records =
               yield* sql<TitleRecord>`SELECT ${sql.literal(kind === "binding" ? titleBindingColumns : titleThreadColumns)}
               FROM ${tableOf(sql, kind)} WHERE run_id=${runId} AND ${scopeOf(sql, kind)}
-                AND title_naming IN ('full','compact') AND group_membership IS NOT 'left'
+                AND title_naming IN ('full','compact') AND group_membership IS NOT 'left' AND group_other_observed=0
                 AND title_sync_state IS NOT 'retired'
                 AND (title_naming='compact' OR title_target_compact=1 OR title_compact_queued=1)`;
             for (const binding of records)
@@ -695,7 +723,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
   function currentClaim(sql: SqlClient.SqlClient, claim: WorkerTitleSyncClaim) {
     return Effect.map(
       sql<ClaimState>`
-      SELECT b.group_membership,b.group_assignment_sent,b.title_naming,b.title_target_compact,b.title_compact_queued,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM ${tableOf(sql, claim.kind)} b
+      SELECT b.group_membership,b.group_assignment_sent,b.group_other_observed,b.title_naming,b.title_target_compact,b.title_compact_queued,b.title_inflight_request_id,b.title_attempt,b.title_target_revision,b.title_target,b.title_acknowledged,b.title_disposition FROM ${tableOf(sql, claim.kind)} b
        JOIN runs r ON r.id=b.run_id JOIN runner_owner o ON o.singleton=1
       WHERE b.id=${claim.recordId} AND b.title_sync_state='inflight' AND b.title_inflight_revision=${claim.revision}
        AND r.archived_at IS NULL AND o.token=${database.owner.token}`,
@@ -838,7 +866,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
         Effect.forEach(
           titleKinds,
           (kind) =>
-            sql`UPDATE ${tableOf(sql, kind)} SET group_assignment_sent=0 WHERE run_id=${runId}
+            sql`UPDATE ${tableOf(sql, kind)} SET group_assignment_sent=0,group_other_observed=0 WHERE run_id=${runId}
               AND thread_id=${threadId} AND ${scopeOf(sql, kind)} AND group_membership IS NULL`,
           { discard: true },
         ),
@@ -868,6 +896,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
           sql`UPDATE runs SET group_restore_revision=0 WHERE id=${runId} AND group_restore_revision=${revision}`,
       ),
     markWorkerGroupAssigned,
+    observeOtherWorkerGroup,
     leaveWorkerGroup,
     runsOwingGroupWork: () =>
       database.transaction((sql) =>
@@ -884,7 +913,8 @@ export function openWorkerTitles(database: RunnerDatabase) {
                 AND ((b.title_naming='full' AND b.group_membership='assigned'
                     AND b.title_target_compact=0 AND b.title_compact_queued=0)
                   OR (b.group_membership IS NULL
-                    AND (b.group_assignment_sent=1 OR ${sql.literal(kind === "thread" ? "1" : "b.group_assignment_owed=1")})))`,
+                    AND (b.group_assignment_sent=1 OR ${sql.literal(kind === "thread" ? "1" : "b.group_assignment_owed=1")}))
+                  OR b.group_other_observed=1)`,
           );
           return [...new Set([...owed, ...members.flat()].map((row) => row.runId))];
         }),
@@ -919,7 +949,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
     workerTitleGroupMembership: (claim: WorkerTitleSyncClaim) =>
       database.transaction((sql) =>
         Effect.map(
-          sql<GroupMembershipState>`SELECT group_membership,group_assignment_sent
+          sql<GroupMembershipState>`SELECT group_membership,group_assignment_sent,group_other_observed
             FROM ${tableOf(sql, claim.kind)} WHERE id=${claim.recordId}`,
           ([row]) => (row ? recordedGroupMembership(row) : null),
         ),
@@ -931,7 +961,8 @@ export function openWorkerTitles(database: RunnerDatabase) {
             titleKinds,
             (kind) => sql<{ id: string }>`SELECT id FROM ${tableOf(sql, kind)}
               WHERE run_id=${runId} AND thread_id=${threadId} AND ${scopeOf(sql, kind)}
-                AND title_naming!='legacy' AND group_membership IS NULL AND group_assignment_sent=1`,
+                AND title_naming!='legacy' AND group_membership IS NOT 'left'
+                AND ((group_membership IS NULL AND group_assignment_sent=1) OR group_other_observed=1)`,
           ),
           (records) => records.some((rows) => rows.length > 0),
         ),
@@ -943,6 +974,7 @@ export function openWorkerTitles(database: RunnerDatabase) {
     ) =>
       database.transaction((sql) =>
         Effect.gen(function* () {
+          if (checkedMembership === "left" || checkedMembership === "other-observed") return false;
           const row = yield* currentClaim(sql, claim);
           if (row?.title_target_revision !== claim.revision || row.title_attempt !== claim.attempt)
             return false;

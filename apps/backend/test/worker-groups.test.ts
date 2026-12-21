@@ -2286,6 +2286,383 @@ function retriedAssignmentHeldBeforeApplying(threads: ControlledThreads) {
   return { authorized, decide };
 }
 
+function retriedAssignmentHeldBeforeApplyingAndReceipt(threads: ControlledThreads) {
+  let authorize = () => {};
+  const authorized = new Promise<void>((resolve) => (authorize = resolve));
+  let apply = () => {};
+  const applied = new Promise<void>((resolve) => (apply = resolve));
+  let finishReceipt = (_outcome: "delivered" | "lost") => {};
+  const receipt = new Promise<"delivered" | "lost">((resolve) => (finishReceipt = resolve));
+  let settle = () => {};
+  const settled = new Promise<void>((resolve) => (settle = resolve));
+  const write = threads.setGroup.bind(threads);
+  threads.setGroup = async (target, id, group) => {
+    threads.setGroup = write;
+    try {
+      assert(await target.authorizeDispatch());
+      authorize();
+      await applied;
+      threads.groups.set(id, group);
+      if ((await receipt) === "lost") throw new T3Failure("unavailable", "Receipt lost");
+    } finally {
+      settle();
+    }
+  };
+  return { authorized, apply, finishReceipt, settled };
+}
+
+function renameAfterRejectedAuthorization(threads: ControlledThreads, onFirstRejected: () => void) {
+  let reach = () => {};
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  const rename = threads.renameThread.bind(threads);
+  threads.renameThread = async (target, request) => {
+    threads.renameThread = rename;
+    try {
+      reach();
+      await released;
+      expect(await target.authorizeDispatch()).toBe(false);
+      onFirstRejected();
+      return await rename(target, request);
+    } finally {
+      finish();
+    }
+  };
+  return { reached, release, finished };
+}
+
+function holdFifthGroupReadAfterFourFailures(threads: ControlledThreads, threadId: string) {
+  let reach = () => {};
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const read = threads.readGroup.bind(threads);
+  const state = { count: 0 };
+  threads.readGroup = async (target, id) => {
+    if (id !== threadId) return read(target, id);
+    state.count += 1;
+    if (state.count <= 4) throw Error("Read failed");
+    if (state.count === 5) {
+      reach();
+      await released;
+    }
+    return read(target, id);
+  };
+  return { reached, release, state };
+}
+
+function renameRejectingSecondAuthorizationAfterReadFailure(threads: ControlledThreads) {
+  let reach = () => {};
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  const rename = threads.renameThread.bind(threads);
+  threads.renameThread = async (target) => {
+    threads.renameThread = rename;
+    try {
+      reach();
+      await released;
+      expect(await target.authorizeDispatch()).toBe(false);
+      firstGroupReadFails(threads);
+      expect(await target.authorizeDispatch()).toBe(false);
+      return { kind: "unavailable" };
+    } finally {
+      finish();
+    }
+  };
+  return { reached, release, finished };
+}
+
+function holdFirstGroupReadAndFailSecond(threads: ControlledThreads) {
+  let capture = () => {};
+  const captured = new Promise<void>((resolve) => (capture = resolve));
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let failSecond = () => {};
+  const secondFailed = new Promise<void>((resolve) => (failSecond = resolve));
+  const read = threads.readGroup.bind(threads);
+  let phase = 0;
+  threads.readGroup = async (target, id) => {
+    phase += 1;
+    if (phase === 1) {
+      const snapshot = await read(target, id);
+      capture();
+      await released;
+      return snapshot;
+    }
+    if (phase === 2) {
+      threads.readGroup = read;
+      failSecond();
+      throw Error("Compaction read failed");
+    }
+    return read(target, id);
+  };
+  return { captured, release, secondFailed };
+}
+
+it.effect(
+  "a personal group observed before a retried assignment applies is cleared when Run membership is confirmed before a lost receipt and failed settlement read",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c);
+      const { t3 } = f;
+      t3.contract.support.threadGroups = true;
+      let refusing = true;
+      const refused = refuseGroupWritesAfterDispatch(t3.threads, () => refusing);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      yield* Effect.promise(() => expect.poll(() => refused).toContain(worker.threadId));
+      yield* f.factory.awaitWorkerTitles();
+      refusing = false;
+      const assignment = retriedAssignmentHeldBeforeApplyingAndReceipt(t3.threads);
+      const reads = holdGroupReads(t3.threads);
+      const rename = renameAfterRejectedAuthorization(t3.threads, () => assignment.apply());
+      assert((yield* f.factory.renameRun(worker.runId, { title: "Later" })).ok);
+      yield* Effect.promise(() => rename.reached);
+      reads.release();
+      yield* Effect.promise(() => assignment.authorized);
+      movedToPersonal(t3.threads, worker.threadId);
+
+      // Act
+      rename.release();
+      yield* Effect.promise(() => rename.finished);
+      firstGroupReadFails(t3.threads);
+      assignment.finishReceipt("lost");
+      yield* Effect.promise(() => assignment.settled);
+      yield* f.factory.awaitWorkerTitles();
+      yield* TestClock.adjust(1000);
+      yield* f.factory.reconcileRuns();
+      yield* f.factory.awaitWorkerTitles();
+
+      // Assert
+      expect(t3.threads.groups.get(worker.threadId)).toEqual({
+        id: worker.runId,
+        name: "EASEL-1 · Later",
+      });
+      expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+    }),
+);
+
+it.effect(
+  "a pre-application personal group snapshot arriving after lost-receipt cleanup blocks overwrites while unreadable and still compacts once Run membership is verified",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c);
+      const { t3 } = f;
+      t3.contract.support.threadGroups = true;
+      let refusing = true;
+      const refused = refuseGroupWritesAfterDispatch(t3.threads, () => refusing);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      yield* Effect.promise(() => expect.poll(() => refused).toContain(worker.threadId));
+      yield* f.factory.awaitWorkerTitles();
+      refusing = false;
+      const assignment = retriedAssignmentHeldBeforeApplyingAndReceipt(t3.threads);
+      const reads = holdGroupReads(t3.threads);
+      const rename = renameHeldBeforeDispatch(t3.threads);
+      assert((yield* f.factory.renameRun(worker.runId, { title: "Later" })).ok);
+      yield* Effect.promise(() => rename.reached);
+      reads.release();
+      yield* Effect.promise(() => assignment.authorized);
+      movedToPersonal(t3.threads, worker.threadId);
+      let snapshotCaptured = () => {};
+      const captured = new Promise<void>((resolve) => (snapshotCaptured = resolve));
+      let releaseSnapshot = () => {};
+      const snapshotReleased = new Promise<void>((resolve) => (releaseSnapshot = resolve));
+      const read = t3.threads.readGroup.bind(t3.threads);
+      t3.threads.readGroup = async (target, id) => {
+        t3.threads.readGroup = read;
+        const snapshot = await read(target, id);
+        snapshotCaptured();
+        await snapshotReleased;
+        return snapshot;
+      };
+
+      // Act
+      rename.release();
+      yield* Effect.promise(() => captured);
+      assignment.apply();
+      assignment.finishReceipt("lost");
+      yield* Effect.promise(() => assignment.settled);
+      yield* Effect.yieldNow;
+      releaseSnapshot();
+      yield* Effect.promise(() => rename.finished);
+      yield* f.factory.awaitWorkerTitles();
+      yield* TestClock.adjust(1000);
+      yield* f.factory.reconcileRuns();
+      yield* f.factory.awaitWorkerTitles();
+
+      // Assert
+      expect(t3.threads.groups.get(worker.threadId)).toEqual({
+        id: worker.runId,
+        name: "EASEL-1 · Later",
+      });
+      expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+    }),
+);
+
+it.effect(
+  "a personal group observed before a retried assignment applies with a transiently unreadable cleanup recheck still compacts once Run membership is readable",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const { f, t3, worker, assignment, rename } =
+        yield* fullRenameCheckedWhileRetriedAssignmentIsUnapplied(c);
+      movedToPersonal(t3.threads, worker.threadId);
+
+      // Act
+      rename.release();
+      yield* Effect.promise(() => rename.finished);
+      firstGroupReadFails(t3.threads);
+      assignment.decide("applied");
+      yield* f.factory.awaitWorkerTitles();
+      yield* TestClock.adjust(1000);
+      yield* f.factory.reconcileRuns();
+      yield* f.factory.awaitWorkerTitles();
+
+      // Assert
+      expect(t3.threads.groups.get(worker.threadId)).toEqual({
+        id: worker.runId,
+        name: "EASEL-1 · Later",
+      });
+      expect(t3.threads.threadTitle(worker.threadId)).toBe(compactTitle);
+    }),
+);
+
+it("an unrelated Run's group assignment starting during another Worker's post-settlement acknowledgement read does not discard the observed removal", async (c) => {
+  // Arrange
+  const { fixture, worker: workerA, accept } = await workerGroupingRefused(c);
+  const { f, t3, world, input } = fixture;
+  await withdrawSupport(f, t3, "rename")();
+  accept();
+  const assignmentA = assignmentReceiptHeldAfterApplying(t3.threads);
+  assertOk(await f.renameRun(workerA.runId, { title: "Later" }));
+  await assignmentA.applied;
+  assignmentA.answer("lost");
+  await f.awaitWorkerTitles();
+  removedFromEveryGroup(t3.threads, workerA.threadId);
+  const ackRead = holdFifthGroupReadAfterFourFailures(t3.threads, workerA.threadId);
+
+  // Act
+  t3.contract.support.rename = true;
+  assertOk(await f.recheckConnection());
+  await f.reconcileRuns();
+  await ackRead.reached;
+  const workerB = await workerAtWork(world, { ...input, requestId: "run-b" });
+  await expect.poll(() => t3.threads.groups.get(workerB.threadId)?.id).toBe(workerB.runId);
+  ackRead.release();
+  await f.awaitWorkerTitles();
+  await withdrawSupport(f, t3, "threadGroups")();
+  assertOk(await f.renameRun(workerA.runId, { title: "Flat list" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(ackRead.state.count).toBe(5);
+  expect(
+    t3.threads.renames
+      .filter((entry) => entry.threadId === workerA.threadId)
+      .map((entry) => entry.title),
+  ).toEqual([fullTitle("Later")]);
+  expect(t3.threads.threadTitle(workerA.threadId)).toBe(fullTitle("Later"));
+  expect(t3.threads.groups.get(workerA.threadId)).toBeUndefined();
+});
+
+it("a personal group observed while an applied assignment receipt is held blocks a subsequent full rename when authorization reads fail", async (c) => {
+  // Arrange
+  const { fixture, worker, accept } = await workerGroupingRefused(c);
+  const { f, t3 } = fixture;
+  accept();
+  const assignment = assignmentReceiptHeldAfterApplying(t3.threads);
+  const reads = holdGroupReads(t3.threads);
+  const rename = renameRejectingSecondAuthorizationAfterReadFailure(t3.threads);
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await rename.reached;
+  reads.release();
+  await assignment.applied;
+  movedToPersonal(t3.threads, worker.threadId);
+
+  // Act
+  rename.release();
+  await rename.finished;
+  assignment.answer("lost");
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames).toEqual([]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+  expect(t3.threads.groups.get(worker.threadId)).toEqual(personalGroup);
+});
+
+it("a personal group observed while an applied assignment receipt is held survives a restart when grouping is unavailable", async (c) => {
+  // Arrange
+  const { fixture, worker, accept } = await workerGroupingRefused(c);
+  const { f, t3 } = fixture;
+  accept();
+  const assignment = assignmentReceiptHeldAfterApplying(t3.threads);
+  const reads = holdGroupReads(t3.threads);
+  const rename = renameHeldBeforeDispatch(t3.threads);
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await rename.reached;
+  reads.release();
+  await assignment.applied;
+  movedToPersonal(t3.threads, worker.threadId);
+  rename.release();
+  await rename.finished;
+
+  // Act
+  await f.close();
+  t3.contract.support.threadGroups = false;
+  await fixture.reopen();
+  await fixture.f.reconcileRuns();
+  await fixture.f.awaitWorkerTitles();
+  assertOk(await fixture.f.renameRun(worker.runId, { title: "Flat list" }));
+  await fixture.f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames).toEqual([]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+  expect(t3.threads.groups.get(worker.threadId)).toEqual(personalGroup);
+});
+
+it("a delayed personal group response arriving after successful assignment cleanup with a failed compaction read still blocks overwrites once grouping disappears", async (c) => {
+  // Arrange
+  const { fixture, worker, accept } = await workerGroupingRefused(c);
+  const { f, t3 } = fixture;
+  accept();
+  const assignment = assignmentReceiptHeldAfterApplying(t3.threads);
+  const reads = holdGroupReads(t3.threads);
+  const rename = renameHeldBeforeDispatch(t3.threads);
+  assertOk(await f.renameRun(worker.runId, { title: "Later" }));
+  await rename.reached;
+  reads.release();
+  await assignment.applied;
+  movedToPersonal(t3.threads, worker.threadId);
+  const delayedRead = holdFirstGroupReadAndFailSecond(t3.threads);
+
+  // Act
+  rename.release();
+  await delayedRead.captured;
+  assignment.answer("delivered late");
+  await delayedRead.secondFailed;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  delayedRead.release();
+  await rename.finished;
+  await f.awaitWorkerTitles();
+  await withdrawSupport(f, t3, "threadGroups")();
+  assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames).toEqual([]);
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(fullTitle());
+  expect(t3.threads.groups.get(worker.threadId)).toEqual(personalGroup);
+});
+
 function fullRenameCheckedWhileRetriedAssignmentIsUnapplied(c: TestContext) {
   return Effect.gen(function* () {
     const f = yield* preparedService(c);

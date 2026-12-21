@@ -79,8 +79,8 @@ export function membershipNow(
 
 export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: ContractSnapshots) {
   const lanes = makeOperationLanes();
-  const activeAssignments = new Map<string, { observedOtherGroup: boolean }>();
-  let assignmentStartCount = 0;
+  const activeAssignments = new Set<string>();
+  const assignmentStartsByKey = new Map<string, number>();
   const assignmentKey = (runId: string, threadId: string) => `${runId}\0${threadId}`;
   const groupsSupported = (contextId: string | null, target: T3EnvironmentTarget) =>
     Effect.map(
@@ -166,29 +166,28 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       );
       return true;
     });
+  const confirmMembership = (runId: string, target: T3EnvironmentTarget, threadId: string) =>
+    Effect.gen(function* () {
+      const found = yield* membershipNow(t3, snapshots, target, threadId, runId);
+      if (leftRunGroup(found)) yield* store.leaveWorkerGroup(runId, threadId);
+      if (found !== "member") return;
+      yield* store.markWorkerGroupAssigned(runId, threadId, { verified: true });
+      yield* compactWhen(runId, target, threadId, Effect.succeed("member"));
+    });
   const assignNow = (runId: string, target: T3EnvironmentTarget, threadId: string) => {
     const key = assignmentKey(runId, threadId);
-    const state = { observedOtherGroup: false };
-    const settleObservedOtherGroup = Effect.gen(function* () {
-      if (!state.observedOtherGroup) return false;
-      const found = yield* membershipNow(t3, snapshots, target, threadId, runId);
-      if (found === "member") return false;
-      yield* store.leaveWorkerGroup(runId, threadId, { onlyIfClaimed: true });
-      return true;
-    });
     return Effect.acquireUseRelease(
       Effect.sync(() => {
-        assignmentStartCount += 1;
-        activeAssignments.set(key, state);
+        assignmentStartsByKey.set(key, (assignmentStartsByKey.get(key) ?? 0) + 1);
+        activeAssignments.add(key);
       }),
       () =>
         Effect.gen(function* () {
-          const wrote = yield* writeGroup(runId, target, threadId, true).pipe(
-            Effect.onError(() => settleObservedOtherGroup.pipe(Effect.ignore)),
-          );
+          const wrote = yield* writeGroup(runId, target, threadId, true);
           if (!wrote) return;
-          if (yield* settleObservedOtherGroup) return;
           yield* store.markWorkerGroupAssigned(runId, threadId);
+          if (yield* store.groupAssignmentUnconfirmed(runId, threadId))
+            return yield* confirmMembership(runId, target, threadId);
           yield* compactWhen(runId, target, threadId, readMembership(t3, target, threadId, runId));
         }),
       () =>
@@ -242,7 +241,7 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
                   if (current !== null || dispatched) yield* store.leaveWorkerGroup(id, threadId);
                   return;
                 }
-                yield* store.markWorkerGroupAssigned(id, threadId);
+                yield* store.markWorkerGroupAssigned(id, threadId, { verified: true });
                 yield* compactWhen(id, target, threadId, Effect.succeed("member"));
                 if (current.name === name) return;
                 if (!(yield* supported)) return yield* Effect.fail("unsupported");
@@ -266,11 +265,7 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
       .serial(runId, () =>
         Effect.gen(function* () {
           if (!(yield* store.groupAssignmentUnconfirmed(runId, threadId))) return;
-          const found = yield* membershipNow(t3, snapshots, target, threadId, runId);
-          if (leftRunGroup(found)) yield* store.leaveWorkerGroup(runId, threadId);
-          if (found !== "member") return;
-          yield* store.markWorkerGroupAssigned(runId, threadId);
-          yield* compactWhen(runId, target, threadId, Effect.succeed("member"));
+          yield* confirmMembership(runId, target, threadId);
         }),
       )
       .pipe(Effect.ignore);
@@ -287,13 +282,8 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     confirmSentAssignment,
     assignmentInFlight: (runId: string, threadId: string) =>
       activeAssignments.has(assignmentKey(runId, threadId)),
-    assignmentStarts: () => assignmentStartCount,
-    recordObservedOtherGroup: (runId: string, threadId: string) => {
-      const current = activeAssignments.get(assignmentKey(runId, threadId));
-      if (!current) return false;
-      current.observedOtherGroup = true;
-      return true;
-    },
+    assignmentStarts: (runId: string, threadId: string) =>
+      assignmentStartsByKey.get(assignmentKey(runId, threadId)) ?? 0,
     resumeInterruptedConfirmations,
   };
 }
