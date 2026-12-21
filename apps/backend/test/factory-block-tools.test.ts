@@ -1,4 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
+import { DatabaseSync } from "node:sqlite";
 import { prepared } from "./support/prepared-runner.ts";
 import { expectBlockInputs, factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { launchedBlockId, workerMessage } from "./support/run-worker.ts";
@@ -105,7 +106,7 @@ it("the launch message states the Block id and issues no tool ref", async (c) =>
 
   // Assert
   const message = [...fixture.t3.threads.launches.values()][0]?.payload.message;
-  expect(message).toMatch(/^\$factory-block\n\nFactory Block id: [0-9a-f-]{36}\. /);
+  expect(message).toMatch(workerMessage("Follow repository instructions."));
   expect(message).not.toContain("AgentEasel tool ref");
 });
 
@@ -122,6 +123,103 @@ it("a call without a Block id is refused with repair guidance", async (c) => {
     code: "BLOCK_ID_REQUIRED",
     next: expect.stringContaining("Factory Block id line"),
   });
+});
+
+it("a report without a Block id tells the Worker where to find it", async (c) => {
+  // Arrange
+  const { f } = await prepared(c);
+
+  // Act
+  const result = await f.runtime.submit({ arguments: workingReport() });
+
+  // Assert
+  expect(result).toMatchObject({
+    code: "BLOCK_ID_REQUIRED",
+    reason: expect.stringContaining("need the Block id"),
+    next: expect.stringContaining("Pass blockId from the Factory Block id line"),
+  });
+});
+
+it.for([
+  { to: "done" },
+  { to: "finished", exit: 1 },
+  { to: "working", message: false },
+  { to: "working", unexpected: true },
+])(
+  "a report with invalid arguments tells the Worker to check the tool schema (%j)",
+  async (args, c) => {
+    // Arrange
+    const { f, world, input } = await prepared(c);
+    const { blockId } = await workerAtWork(world, input);
+
+    // Act
+    const result = await f.runtime.submit({ arguments: { blockId, ...args } });
+
+    // Assert
+    expect(result).toMatchObject({
+      code: "INVALID_ARGUMENT",
+      reason: expect.stringContaining("unexpected argument or argument type"),
+      next: expect.stringMatching(
+        /read the tool's input schema.*send only its documented arguments/i,
+      ),
+    });
+  },
+);
+
+const reportRecovery = {
+  reason: expect.stringContaining("could not record this report"),
+  next: expect.stringMatching(
+    /read your Block with factory_get_block before reporting again.*do not repeat the task/i,
+  ),
+};
+
+it("a report interrupted by storage failure gives the Worker recovery guidance", async (c) => {
+  // Arrange
+  const { f, h, world, input } = await prepared(c);
+  const { blockId } = await workerAtWork(world, input);
+  using database = new DatabaseSync(h.databasePath);
+  database.exec(
+    "CREATE TRIGGER interrupt_report BEFORE INSERT ON runtime_reports BEGIN SELECT RAISE(ABORT, 'storage interrupted'); END",
+  );
+
+  // Act
+  const result = await f.runtime.submit(workerFinal(blockId));
+
+  // Assert
+  expect(result).toMatchObject({ code: "RUNTIME_UNAVAILABLE", ...reportRecovery });
+});
+
+it("a report sent to a Runner that lost ownership gives the Worker recovery guidance", async (c) => {
+  // Arrange
+  const { f, h, world, input } = await prepared(c);
+  const { blockId } = await workerAtWork(world, input);
+  using database = new DatabaseSync(h.databasePath);
+  database.exec("UPDATE runner_owner SET token = 'replacement-owner' WHERE singleton = 1");
+
+  // Act
+  const result = await f.runtime.submit(workerFinal(blockId));
+
+  // Assert
+  expect(result).toMatchObject({ code: "RUNNER_UNAVAILABLE", ...reportRecovery });
+});
+
+it("a finished report whose captured route has a missing recipient gives the Worker recovery guidance", async (c) => {
+  // Arrange
+  const setup = await prepared(c);
+  const { blockId, runId } = await workerAtWork(setup.world, setup.input);
+  using database = new DatabaseSync(setup.h.databasePath, { enableForeignKeyConstraints: false });
+  database
+    .prepare(
+      "INSERT INTO flow_revision_connections (flow_revision_id, ordinal, source_block_id, exit_id, target_block_id) SELECT flow_revision_id, 0, 'worker', 'done', 'missing-recipient' FROM runs WHERE id = ?",
+    )
+    .run(runId);
+  await setup.reopen();
+
+  // Act
+  const result = await setup.f.runtime.submit(workerFinal(blockId));
+
+  // Assert
+  expect(result).toMatchObject({ code: "INVALID_RECIPIENT", ...reportRecovery });
 });
 
 it("an unknown Block id is refused with repair guidance", async (c) => {
@@ -216,7 +314,9 @@ it("a downstream worker retrieves its incoming result and the Block that produce
   const { tools } = await client.listTools();
   const description = tools.find((tool) => tool.name === "factory_get_block")?.description;
   expect(description).toContain("inputs.results with inputs.feedback null");
-  expect(description).toContain("the result keeps its provenance and its message is null");
+  expect(description).toContain(
+    "Confirmed same-thread report Continuations keep provenance with a null message",
+  );
   expect(await fixture.f.getRun(atWork.runId)).toStrictEqual(run);
 });
 
@@ -298,7 +398,7 @@ it("a fresh-context revisit queues with freshContext and resends the skill heade
   expect(send?.freshContext).toBe(true);
   expect(send?.message).toBe(
     "$factory-block\n\n" +
-      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block, factory_get_run, factory_get_run_image and factory_update_block.\n\n` +
+      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block and factory_update_block.\n\n` +
       "Follow repository instructions.\n\nIncoming message:\nImplemented the requested result.",
   );
 });
@@ -321,7 +421,7 @@ it("a fresh-context revisit with a Revisit instruction includes the Agent prompt
   expect(send?.freshContext).toBe(true);
   expect(send?.message).toBe(
     "$factory-block\n\n" +
-      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block, factory_get_run, factory_get_run_image and factory_update_block.\n\n` +
+      `Factory Block id: ${fixture.blockId}. Pass it as blockId to factory_get_block and factory_update_block.\n\n` +
       "Follow repository instructions.\n\n" +
       "Revisit instruction for this later visit of your Block. It decides the scope of this visit; your Agent's role, criteria, exits and reporting rules still apply. A narrower scope never permits skipping a required check or accepting a defect that has evidence; if you cannot reconcile the two, say so in your report. Your Block's previous finished result is available from factory_get_run.\n" +
       "Verify the fixes and the newly affected scope.\n\nIncoming message:\nImplemented the requested result.",
@@ -593,16 +693,23 @@ it("a worker reports its result by naming its Block id", async (c) => {
   // Arrange
   const setup = await prepared(c);
   const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
+  const client = await factoryMcpClient(c, fixture.f);
 
   // Act
-  const result = await fixture.f.runtime.submit(workerFinal(fixture.blockId));
+  const result = await client.callTool({
+    name: "factory_update_block",
+    arguments: workerFinal(fixture.blockId).arguments,
+  });
 
   // Assert
-  expect(result).toMatchObject({
+  expect(result.isError).toBeFalsy();
+  expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
+    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
     allowedTransitions: ["working", "finished"],
-    next: expect.stringContaining("A later finished report replaces it"),
+    next: expect.stringMatching(/^(?=[^\n]*\bsettles?\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);
   assert(run.ok);
@@ -611,22 +718,29 @@ it("a worker reports its result by naming its Block id", async (c) => {
   ]);
 });
 
-it("an identical repeated final succeeds again without a second result", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-  const first = await fixture.f.runtime.submit(workerFinal(fixture.blockId));
-  assert(first.code === "ACCEPTED");
+it.for([workingReport(), finishedReport()])(
+  "an identical repeated $to report returns the original acknowledgement without recording again",
+  async (report, c) => {
+    // Arrange
+    const setup = await prepared(c);
+    const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
+    const request = { arguments: { blockId: fixture.blockId, ...report } };
+    const first = await fixture.f.runtime.submit(request);
+    assert(first.code === "ACCEPTED");
+    const before = await fixture.f.getRun(fixture.runId);
+    assert(before.ok);
 
-  // Act
-  const result = await fixture.f.runtime.submit(workerFinal(fixture.blockId));
+    // Act
+    const result = await fixture.f.runtime.submit(request);
 
-  // Assert
-  expect(result).toStrictEqual(first);
-  const run = await fixture.f.getRun(fixture.runId);
-  assert(run.ok);
-  expect(run.value.reports).toHaveLength(1);
-});
+    // Assert
+    expect(result).toStrictEqual(first);
+    const run = await fixture.f.getRun(fixture.runId);
+    assert(run.ok);
+    expect(run.value.reports).toStrictEqual(before.value.reports);
+    expect(run.value.events).toStrictEqual(before.value.events);
+  },
+);
 
 it("a retired waiting report is refused with guidance and leaves the Block's working report current", async (c) => {
   // Arrange
@@ -660,9 +774,11 @@ it("a working Block update is accepted with its message and selects no result", 
   // Arrange
   const setup = await prepared(c);
   const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
+  const client = await factoryMcpClient(c, fixture.f);
 
   // Act
-  const result = await fixture.f.runtime.submit({
+  const result = await client.callTool({
+    name: "factory_update_block",
     arguments: {
       blockId: fixture.blockId,
       to: "working",
@@ -671,11 +787,14 @@ it("a working Block update is accepted with its message and selects no result", 
   });
 
   // Assert
-  expect(result).toMatchObject({
+  expect(result.isError).toBeFalsy();
+  expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
+    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
     allowedTransitions: ["working", "finished"],
-    next: expect.stringContaining("no missing-report Problem"),
+    next: expect.stringMatching(/^(?=[^\n]*\bfinished\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);
   assert(run.ok);
@@ -771,7 +890,12 @@ it("an unknown exit names the exits captured for that Block", async (c) => {
   });
 
   // Assert
-  expect(result).toMatchObject({ code: "INVALID_EXIT", allowedExits: ["Done"] });
+  expect(result).toMatchObject({
+    code: "INVALID_EXIT",
+    allowedExits: ["Done"],
+    reason: expect.stringContaining("does not identify exactly one captured Block exit"),
+    next: expect.stringContaining("Use factory_get_block to read the allowed exits"),
+  });
 });
 
 it("a finished report without a message is accepted when that exit does not require a message", async (c) => {
@@ -799,7 +923,11 @@ it("a finished report without a message is refused when that exit requires a mes
   });
 
   // Assert
-  expect(result).toMatchObject({ code: "FEEDBACK_REQUIRED" });
+  expect(result).toMatchObject({
+    code: "FEEDBACK_REQUIRED",
+    reason: expect.stringContaining("requires a message"),
+    next: expect.stringContaining("Add the result message without repeating the task"),
+  });
 });
 
 const SHIPPED = (output: string) => ({

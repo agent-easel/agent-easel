@@ -1014,7 +1014,6 @@ it("a missing AgentEasel Block skill stays repairable and Repair rewrites it", a
   expect(await readFile(skill, "utf8")).toContain("name: factory-block");
 });
 
-/** The skill current releases install: it passes a Factory tool ref and has no working report. */
 const RELEASED_SKILL = `---
 name: factory-block
 description: Work one AgentEasel Block with the factory-runtime tools. Use when the thread's first message starts with $factory-block.
@@ -1050,7 +1049,7 @@ it("an AgentEasel Block skill installed by an earlier release needs attention un
   // Assert
   assert(result.ok);
   expect(result.value.status).toBe("installed");
-  expect(await readFile(skill, "utf8")).toContain('to: "working"');
+  expect(await readFile(skill, "utf8")).toBe(FACTORY_BLOCK_SKILL);
 });
 
 it("Repair upgrades an otherwise current Block skill that requires a read on every turn", async (context) => {
@@ -1061,15 +1060,13 @@ it("Repair upgrades an otherwise current Block skill that requires a read on eve
   const previousProtocol = [
     "## Every turn",
     "",
-    "Follow these steps on every turn of this thread: the first visit, a later visit, a user reply (also after a result), a notification after CI, review, delegated or background work, and a Request report.",
-    "",
-    "1. Read the Block with `factory_get_block`. Done when it returns the current visit with its state, reason, inputs, exits and allowed reports.",
+    "1. Call `factory_get_block` first on every turn, including revisits, user replies after a result, outside-work notifications and Request report. Read the visit's state, reason, inputs, exits and allowed reports.",
     "",
   ].join("\n");
   await writeFile(
     skill,
     installed.replace(
-      /## (?:Every turn|Visit protocol)\n[\s\S]*?(?=2\. Except on a Request report)/,
+      /## Visit protocol\n[\s\S]*?(?=2\. Except on Request report)/,
       previousProtocol,
     ),
   );
