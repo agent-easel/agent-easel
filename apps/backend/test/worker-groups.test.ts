@@ -2649,10 +2649,10 @@ function makeDelayedAckSnapshotHarness() {
   const runId = "run-f8";
   const threadId = "thread-f8";
   const rename = threads.renameThread.bind(threads);
-  threads.renameThread = async (target) => {
+  threads.renameThread = async (target, request) => {
     threads.renameThread = rename;
     assert(await target.authorizeDispatch());
-    return { kind: "acknowledged" };
+    return { kind: "acknowledged", threadId: request.threadId, title: request.title };
   };
   const contextId = "ctx-f8";
   const endpoint = "http://127.0.0.1:3773/mcp";
