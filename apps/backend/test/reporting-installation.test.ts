@@ -1014,7 +1014,6 @@ it("a missing AgentEasel Block skill stays repairable and Repair rewrites it", a
   expect(await readFile(skill, "utf8")).toContain("name: factory-block");
 });
 
-/** A historical release passed a Factory tool ref and had no working report. */
 const RELEASED_SKILL = `---
 name: factory-block
 description: Work one AgentEasel Block with the factory-runtime tools. Use when the thread's first message starts with $factory-block.

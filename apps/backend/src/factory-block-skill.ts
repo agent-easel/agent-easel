@@ -1,7 +1,3 @@
-/**
- * The Worker skill installed beside each harness configuration. Readiness compares installed
- * copies with this exact text, so any edit makes every installed copy outdated until Repair.
- */
 export const FACTORY_BLOCK_SKILL = `---
 name: factory-block
 description: Work and report one AgentEasel Block. Use when the first message starts with $factory-block.
