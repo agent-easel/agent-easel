@@ -80,6 +80,18 @@ it.for([
       '<!-- online=true --><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg"><title>online=true</title><rect width="32" height="32" fill="#6366F1"/></svg>',
     ),
   ],
+  [
+    "SVG with CDATA containing literal <!--",
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><title><![CDATA[<!--]]></title><circle cx="8" cy="8" r="8"/></svg>',
+    ),
+  ],
+  [
+    "SVG with processing instruction containing literal <!--",
+    Buffer.from(
+      '<?label <!-- ?><svg xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="8"/></svg>',
+    ),
+  ],
 ] as const)(
   "a saved local %s project favicon returns bounded SVG bytes and MIME",
   async ([, data], context) => {
@@ -114,6 +126,7 @@ it.for([
     "DTD entity",
     '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&xxe;</svg>',
   ],
+  ["unclosed XML comment", '<svg xmlns="http://www.w3.org/2000/svg"><!-- unclosed</svg>'],
 ] as const)("an SVG favicon with %s is rejected", async ([, payload], context) => {
   // Arrange
   const { factory, project } = await faviconProject(context, {
