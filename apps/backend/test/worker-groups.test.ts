@@ -5,6 +5,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { copyFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import type { LiveChanges } from "../src/live-changes.ts";
+import { openWorkerGroups } from "../src/runner/worker-groups.ts";
 import { openWorkerTitleDispatch } from "../src/runner/worker-title-dispatch.ts";
 import type { RunStore } from "../src/runner/run-store/run-store.ts";
 import type { RunRow } from "../src/runner/runner-types.ts";
@@ -2891,6 +2892,51 @@ it.live(
         expect(state.compactQueuedAtRecord).toBe(true);
       }),
     ),
+);
+
+it.live(
+  "observeAssignmentSettled detects an assignment that starts and finishes during an awaited read and clears observer state afterwards",
+  () =>
+    Effect.gen(function* () {
+      // Arrange
+      const { threads, run, runId, threadId, snapshots, store } = makeDelayedAckSnapshotHarness();
+      const groups = openWorkerGroups(store, threads, snapshots as never);
+      const otherRun = {
+        ...run,
+        id: "run-other",
+      };
+
+      // Act
+      const target = { endpoint: run.endpoint, environmentId: run.environment_id };
+      const duringSame = yield* groups.observeAssignmentSettled(
+        runId,
+        threadId,
+        Effect.gen(function* () {
+          groups.assign(run, threadId);
+          yield* groups.confirmSentAssignment(runId, target, threadId);
+          return "ungrouped" as const;
+        }),
+      );
+      const duringOther = yield* groups.observeAssignmentSettled(
+        runId,
+        threadId,
+        Effect.gen(function* () {
+          groups.assign(otherRun, "thread-other");
+          yield* groups.confirmSentAssignment(otherRun.id, target, "thread-other");
+          return "ungrouped" as const;
+        }),
+      );
+      const afterQuiet = yield* groups.observeAssignmentSettled(
+        runId,
+        threadId,
+        Effect.succeed("ungrouped" as const),
+      );
+
+      // Assert
+      expect(duringSame).toEqual({ value: "ungrouped", assignmentSettled: false });
+      expect(duringOther).toEqual({ value: "ungrouped", assignmentSettled: true });
+      expect(afterQuiet).toEqual({ value: "ungrouped", assignmentSettled: true });
+    }),
 );
 
 it("a delayed positive group sync response started before a newer personal group observation does not clear the move when grouping disappears", async (c) => {

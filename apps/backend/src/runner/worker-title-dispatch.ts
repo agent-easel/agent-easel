@@ -17,7 +17,7 @@ type RenameCapability = { contextId: string; includeEnvironmentId: boolean };
 
 type WorkerGroupConfirmation = Pick<
   ReturnType<typeof openWorkerGroups>,
-  "confirmSentAssignment" | "assignmentInFlight" | "assignmentStarts"
+  "confirmSentAssignment" | "observeAssignmentSettled"
 >;
 
 type TitleSyncClaim = NonNullable<Effect.Success<ReturnType<RunStore["claimWorkerTitleSync"]>>>;
@@ -103,9 +103,11 @@ function syncWorkerTitle(
         claimed.runId,
         claimed.threadId,
       );
-      const inFlightBeforeRead = groups.assignmentInFlight(claimed.runId, claimed.threadId);
-      const startedBeforeRead = groups.assignmentStarts(claimed.runId, claimed.threadId);
-      const found = yield* membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId);
+      const { value: found, assignmentSettled } = yield* groups.observeAssignmentSettled(
+        claimed.runId,
+        claimed.threadId,
+        membershipNow(t3, snapshots, claimed, claimed.threadId, claimed.runId),
+      );
       if (found === "unknown") return { recorded, found };
       const unconfirmed = recorded === "unconfirmed" || recorded === "other-observed";
       if (found === "member") {
@@ -117,10 +119,6 @@ function syncWorkerTitle(
         yield* store.leaveWorkerGroup(claimed.runId, claimed.threadId);
         return { recorded, found: "elsewhere" as const };
       }
-      const assignmentSettled =
-        !inFlightBeforeRead &&
-        !groups.assignmentInFlight(claimed.runId, claimed.threadId) &&
-        groups.assignmentStarts(claimed.runId, claimed.threadId) === startedBeforeRead;
       return {
         recorded,
         found: yield* settleUnconfirmedAbsence(store, claimed, found, assignmentSettled),

@@ -80,7 +80,7 @@ export function membershipNow(
 export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: ContractSnapshots) {
   const lanes = makeOperationLanes();
   const activeAssignments = new Set<string>();
-  const assignmentStartsByKey = new Map<string, number>();
+  const assignmentObservers = new Map<string, Set<{ touched: boolean }>>();
   const assignmentKey = (runId: string, threadId: string) => `${runId}\0${threadId}`;
   const groupsSupported = (contextId: string | null, target: T3EnvironmentTarget) =>
     Effect.map(
@@ -181,8 +181,8 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     const key = assignmentKey(runId, threadId);
     return Effect.acquireUseRelease(
       Effect.sync(() => {
-        assignmentStartsByKey.set(key, (assignmentStartsByKey.get(key) ?? 0) + 1);
         activeAssignments.add(key);
+        for (const observer of assignmentObservers.get(key) ?? []) observer.touched = true;
       }),
       () =>
         Effect.gen(function* () {
@@ -282,14 +282,42 @@ export function openWorkerGroups(store: RunStore, t3: T3Threads, snapshots: Cont
     yield* Effect.forEach(owing, sync, { concurrency: 4, discard: true });
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
+  const observeAssignmentSettled = <A, E, R>(
+    runId: string,
+    threadId: string,
+    effect: Effect.Effect<A, E, R>,
+  ) => {
+    const key = assignmentKey(runId, threadId);
+    return Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const observer = { touched: activeAssignments.has(key) };
+        let observers = assignmentObservers.get(key);
+        if (!observers) {
+          observers = new Set();
+          assignmentObservers.set(key, observers);
+        }
+        observers.add(observer);
+        return observer;
+      }),
+      (observer) =>
+        Effect.map(effect, (value) => ({
+          value,
+          assignmentSettled: !observer.touched && !activeAssignments.has(key),
+        })),
+      (observer) =>
+        Effect.sync(() => {
+          const observers = assignmentObservers.get(key);
+          if (!observers) return;
+          observers.delete(observer);
+          if (observers.size === 0) assignmentObservers.delete(key);
+        }),
+    );
+  };
   return {
     assign,
     sync,
     confirmSentAssignment,
-    assignmentInFlight: (runId: string, threadId: string) =>
-      activeAssignments.has(assignmentKey(runId, threadId)),
-    assignmentStarts: (runId: string, threadId: string) =>
-      assignmentStartsByKey.get(assignmentKey(runId, threadId)) ?? 0,
+    observeAssignmentSettled,
     resumeInterruptedConfirmations,
   };
 }
