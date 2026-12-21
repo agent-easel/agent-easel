@@ -2,11 +2,11 @@
   "$schema": "./node_modules/fallow/schema.json",
   "minimumVersion": "3.45.0",
   "failOnParseError": true,
+  "supportEntry": ["tests/*.e2e.ts"],
   "entry": [
     // Only files executed by path that fallow cannot discover from package.json scripts,
     // Vitest or `new URL(..., import.meta.url)` references.
-    // e2e journeys and the app server e2e.config.ts launches by path.
-    "tests/*.e2e.ts",
+    // The app server e2e.config.ts launches by path.
     "tests/support/server.ts",
     // The phone pairing journeys start this disposable host by path.
     "tests/support/phone-pairing-host.ts",
