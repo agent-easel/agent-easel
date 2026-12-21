@@ -8,6 +8,7 @@ import type {
 import type { StartPrompt } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
+import { labelledPromptText } from "../../run-images.ts";
 import { now } from "../../time.ts";
 import { appendTimelineEvent } from "./steps.ts";
 import { queueWorkerTitleSync, type GroupingIn } from "./worker-titles.ts";
@@ -24,7 +25,9 @@ const RUN_TITLE_DEADLINE_MS = 30_000;
 export const TITLE_TIMED_OUT = "No valid title arrived within 30 seconds of Start.";
 
 type SettingRow = {
+  mode: "t3" | "direct";
   enabled: number;
+  direct_enabled: number;
   provider_instance_id: string | null;
   model_id: string | null;
   model_options_json: string | null;
@@ -38,6 +41,7 @@ type SettingRow = {
 
 /** The setting as Start decides with it; `revision` changes with every save. */
 type StoredTitleSetting = {
+  mode: SettingRow["mode"];
   enabled: boolean;
   model: RunTitleModel | null;
   revision: number;
@@ -60,7 +64,8 @@ export function readTitleSetting(sql: SqlClient.SqlClient) {
       const setting = row!;
       return {
         stored: {
-          enabled: setting.enabled === 1,
+          mode: setting.mode,
+          enabled: (setting.mode === "direct" ? setting.direct_enabled : setting.enabled) === 1,
           model: settingModel(setting),
           revision: setting.revision,
         } satisfies StoredTitleSetting,
@@ -97,6 +102,7 @@ export type TitleGenerationPlan = {
   readonly revision: number;
   /** Null when the setting was off. */
   readonly capture: {
+    readonly directRevision?: number;
     readonly model: RunTitleModel;
     readonly modelLabel: string;
     /** Why no launch will happen; a diagnostic is recorded only for a failed eligibility check. */
@@ -126,6 +132,29 @@ function recordDiagnostic(sql: SqlClient.SqlClient, runId: string, message: stri
   return sql`UPDATE run_title_settings SET diagnostic_run_id=${runId},diagnostic_message=${message},diagnostic_at=${time} WHERE singleton=1`;
 }
 
+function acceptedCapture(
+  setting: StoredTitleSetting,
+  plan: TitleGenerationPlan,
+): TitleGenerationPlan["capture"] {
+  return setting.revision === plan.revision
+    ? plan.capture
+    : {
+        model:
+          setting.mode === "direct"
+            ? { providerInstanceId: "direct", modelId: "", modelOptions: [] }
+            : setting.model!,
+        modelLabel:
+          setting.mode === "direct"
+            ? "Language model"
+            : `${setting.model!.providerInstanceId} · ${setting.model!.modelId}`,
+        skipped: {
+          reason: "Generate Run titles changed while this Run started.",
+          diagnostic: false,
+        },
+        derived: null,
+      };
+}
+
 /**
  * Records an accepted Run's title generation in its acceptance transaction; a pending one carries
  * its title thread's launch request, so the launch intent is durable before any dispatch. The
@@ -140,19 +169,8 @@ export function recordTitleGeneration(
   return Effect.gen(function* () {
     if (!plan) return;
     const { stored: setting } = yield* readTitleSetting(sql);
-    if (!setting.enabled || !setting.model) return;
-    const capture =
-      setting.revision === plan.revision
-        ? plan.capture
-        : {
-            model: setting.model,
-            modelLabel: `${setting.model.providerInstanceId} · ${setting.model.modelId}`,
-            skipped: {
-              reason: "Generate Run titles changed while this Run started.",
-              diagnostic: false,
-            },
-            derived: null,
-          };
+    if (!setting.enabled) return;
+    const capture = acceptedCapture(setting, plan);
     if (!capture) return;
     const { model, skipped, derived } = capture;
     const deadline = new Date(Date.parse(run.time) + RUN_TITLE_DEADLINE_MS).toISOString();
@@ -162,8 +180,11 @@ export function recordTitleGeneration(
       yield* sql`UPDATE runs SET title=${derived.title},title_provenance='generated' WHERE id=${run.id}`;
       return yield* titleEvent(sql, run.id, "applied", run.time);
     }
-    const launch = skipped ? null : plan.launch(id, model, run);
-    yield* sql`INSERT INTO run_title_generations(id,run_id,state,reason,provider_instance_id,model_id,model_options_json,model_label,prompt_version,deadline_at,automatic_title,launch_payload_json,created_at,ended_at) VALUES(${id},${run.id},${skipped ? "skipped" : "pending"},${skipped?.reason ?? null},${model.providerInstanceId},${model.modelId},${JSON.stringify(model.modelOptions)},${capture.modelLabel},${plan.promptVersion},${deadline},${run.title},${launch},${run.time},${skipped ? run.time : null})`;
+    const direct = capture.directRevision !== undefined;
+    const prompt =
+      direct && !skipped ? labelledPromptText(run.prompt.segments, run.prompt.images) : null;
+    const launch = skipped || direct ? null : plan.launch(id, model, run);
+    yield* sql`INSERT INTO run_title_generations(id,run_id,state,reason,provider_instance_id,model_id,model_options_json,model_label,prompt_version,deadline_at,automatic_title,direct_revision,direct_prompt,launch_payload_json,created_at,ended_at) VALUES(${id},${run.id},${skipped ? "skipped" : "pending"},${skipped?.reason ?? null},${model.providerInstanceId},${model.modelId},${JSON.stringify(model.modelOptions)},${capture.modelLabel},${plan.promptVersion},${deadline},${run.title},${capture.directRevision ?? null},${prompt},${launch},${run.time},${skipped ? run.time : null})`;
     if (!skipped) return;
     yield* titleEvent(sql, run.id, "skipped", run.time);
     if (skipped.diagnostic) yield* recordDiagnostic(sql, run.id, skipped.reason, run.time);
@@ -315,23 +336,23 @@ export function skipTitleLaunch(
  * final. Answers whether the generation changed. */
 export function endPendingTitleGeneration(
   sql: SqlClient.SqlClient,
-  generation: Pick<LaunchedTitleGeneration, "id" | "run_id">,
-  state: "timed-out" | "failed",
-  reason: string,
+  generation: Pick<LaunchedTitleGeneration, "id" | "run_id" | "deadline_at">,
+  failure: string,
 ) {
-  return Effect.gen(function* () {
-    const time = yield* now;
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const rows =
-          yield* sql`UPDATE run_title_generations SET state=${state},reason=${reason},ended_at=${time} WHERE id=${generation.id} AND state='pending' RETURNING id`;
-        if (!rows.length) return false;
-        yield* titleEvent(sql, generation.run_id, state, time);
-        yield* recordDiagnostic(sql, generation.run_id, reason, time);
-        return true;
-      }),
-    );
-  });
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      const time = yield* now;
+      const expired = time >= generation.deadline_at;
+      const state = expired ? "timed-out" : "failed";
+      const reason = expired ? TITLE_TIMED_OUT : failure;
+      const rows =
+        yield* sql`UPDATE run_title_generations SET state=${state},reason=${reason},ended_at=${time} WHERE id=${generation.id} AND state='pending' RETURNING id`;
+      if (!rows.length) return false;
+      yield* titleEvent(sql, generation.run_id, state, time);
+      yield* recordDiagnostic(sql, generation.run_id, reason, time);
+      return true;
+    }),
+  );
 }
 
 /** Marks a pending generation's launch sent, once, before T3 is asked; false when it was already
@@ -414,7 +435,8 @@ export function readSubmittedTitleGeneration(sql: SqlClient.SqlClient, generatio
       state: RunTitleGeneration["state"];
       generated_title: string | null;
       deadline_at: string;
-    }>`SELECT run_id,state,generated_title,deadline_at FROM run_title_generations WHERE id=${generationId}`,
+      direct_revision: number | null;
+    }>`SELECT run_id,state,generated_title,deadline_at,direct_revision FROM run_title_generations WHERE id=${generationId}`,
     ([row]) => row,
   );
 }
@@ -441,4 +463,31 @@ export function applyGeneratedTitle(
     yield* sql`UPDATE run_title_settings SET diagnostic_run_id=NULL,diagnostic_message=NULL,diagnostic_at=NULL WHERE singleton=1`;
     return changed;
   });
+}
+
+export function directGeneration(sql: SqlClient.SqlClient, runId: string) {
+  return Effect.map(
+    sql<{
+      id: string;
+      run_id: string;
+      state: string;
+      deadline_at: string;
+      direct_revision: number;
+      direct_prompt: string;
+      direct_sent_at: string | null;
+    }>`SELECT id,run_id,state,deadline_at,direct_revision,direct_prompt,direct_sent_at FROM run_title_generations WHERE run_id=${runId} AND direct_prompt IS NOT NULL`,
+    ([row]) => row,
+  );
+}
+
+export function claimDirect(sql: SqlClient.SqlClient, id: string, runId: string) {
+  return sql.withTransaction(
+    Effect.gen(function* () {
+      const time = yield* now;
+      const rows =
+        yield* sql`UPDATE run_title_generations SET direct_sent_at=${time} WHERE id=${id} AND state='pending' AND direct_sent_at IS NULL AND deadline_at>${time} RETURNING id`;
+      if (rows.length) yield* titleEvent(sql, runId, "started", time);
+      return rows.length > 0;
+    }),
+  );
 }

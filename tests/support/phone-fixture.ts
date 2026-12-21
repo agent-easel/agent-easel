@@ -68,7 +68,10 @@ export async function restartPhoneServer(fixture: PhoneFixture, ports: PhonePort
   fixture.context = { factory: server.factory, t3: fixture.t3, projectId: fixture.projectId };
 }
 
-export async function startPhoneFixture(prefix: string): Promise<PhoneFixture> {
+export async function startPhoneFixture(
+  prefix: string,
+  clock?: import("../../apps/backend/src/server.ts").ServerOptions["clock"],
+): Promise<PhoneFixture> {
   const home = await mkdtemp(join(tmpdir(), prefix));
   const reportingStateDirectory = join(home, "reporting-state");
   const reportingHome = join(home, "codex-home");
@@ -83,7 +86,10 @@ export async function startPhoneFixture(prefix: string): Promise<PhoneFixture> {
 
   const config = await phoneConfig(home, { host: 0, remote: 0 });
   await seedTemplateDatabase(config.databasePath);
-  const server = await startServer(config, serverDependencies(t3, reportingStateDirectory));
+  const server = await startServer(config, {
+    ...serverDependencies(t3, reportingStateDirectory),
+    ...(clock ? { clock } : {}),
+  });
   const factory = server.factory;
   await factory.configureConnection({ endpoint: "http://127.0.0.1:3773/mcp" });
   const targets = requireSuccess(await factory.getReportingInstallations());

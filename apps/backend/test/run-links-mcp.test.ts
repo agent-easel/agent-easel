@@ -5,6 +5,32 @@ import { startedRun } from "./support/chat-runs.ts";
 import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { workerAtWork } from "./support/scenarios.ts";
 
+it("advertises core Worker tools within the 600-byte description budget", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const client = await factoryMcpClient(c, fixture.f);
+  const names = [
+    "factory_get_block",
+    "factory_update_block",
+    "factory_get_run",
+    "factory_get_run_image",
+    "factory_set_run_title",
+    "factory_get_condition_arrivals",
+    "factory_get_join",
+    "factory_get_subflow_invocations",
+  ];
+
+  // Act
+  const { tools } = await client.listTools();
+
+  // Assert
+  const sizes = names.map((name) => ({
+    name,
+    bytes: Buffer.byteLength(tools.find((tool) => tool.name === name)?.description ?? "", "utf8"),
+  }));
+  expect(sizes.filter(({ bytes }) => bytes === 0 || bytes > 600)).toEqual([]);
+});
+
 it("normal MCP Run lookup and worker reads return the same stable EASEL link without changing the Run", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -117,26 +143,19 @@ it("failed Run references never receive a navigation link and tool discovery exp
   expect(mismatch.isError).toBe(true);
   expect(toolReply(mismatch).code).toBe("RUN_REFERENCE_MISMATCH");
   expect(toolReply(mismatch).link).toBeUndefined();
-  const runDescription = discovery.tools.find(
-    (tool) => tool.name === "factory_get_run",
-  )?.description;
+  const description = (name: string) =>
+    discovery.tools.find((tool) => tool.name === name)?.description;
+  const operatorGuidance = "Render [link.label](link.url) unchanged, including EASEL-N.";
+  const workerGuidance =
+    /^(?=.*link \{url, label, target\})(?=.*link\.label as a Markdown link to link\.url)(?=.*EASEL-N)(?=.*unchanged)/;
+  expect(description("factory_list_runs")).toContain(operatorGuidance);
+  expect(description("factory_read_run")).toContain(operatorGuidance);
+  const runDescription = description("factory_get_run");
+  expect(runDescription).toMatch(workerGuidance);
   expect(runDescription).toContain(
     "2,000 for input, 1,500 per Block result and 3,000 for result.output",
   );
   expect(runDescription).toContain("placementBlockId, name, parentInvocationId");
   expect(runDescription).toContain("defaultInvocation");
-  expect(
-    discovery.tools
-      .filter((tool) =>
-        ["factory_list_runs", "factory_read_run", "factory_get_run", "factory_get_block"].includes(
-          tool.name,
-        ),
-      )
-      .map((tool) => tool.description),
-  ).toEqual([
-    expect.stringContaining("link.label"),
-    expect.stringContaining("link.label"),
-    expect.stringContaining("link.label"),
-    expect.stringContaining("link.label"),
-  ]);
+  expect(description("factory_get_block")).toMatch(workerGuidance);
 });

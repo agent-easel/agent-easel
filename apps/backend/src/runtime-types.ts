@@ -106,10 +106,8 @@ export type RuntimeReply = {
 };
 
 const NEXT: Record<RuntimeReport["status"], string> = {
-  working:
-    "AgentEasel shows this message on your Block and raises no missing-report Problem while it is your latest report. It stays current across later turns of this visit, including questions to the user and their replies, so do not report again for those. Report finished when the task is complete, or working again only to replace this message.",
-  finished:
-    "This is the Block's result. AgentEasel hands it off after this thread and its delegated work settle. A later finished report replaces it: before hand-off only the newest result is passed on; afterwards the same exit only updates the result, and a different exit also starts that exit's next Blocks. If you reopen the task, report working first.",
+  working: "Report finished when the task is complete.",
+  finished: "AgentEasel hands off this result after the thread and its delegated work settle.",
 };
 
 /** Replies that report success to the harness; every other code is a tool error. */

@@ -1,4 +1,4 @@
-import type { TestContext } from "@effect/vitest";
+import { expect, type TestContext } from "@effect/vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { AgentEasel } from "../../src/index.ts";
 import { runtimeMcpHandler } from "../../src/runtime-mcp.ts";
@@ -68,5 +68,25 @@ export const setRunTitle = (client: Client, titleGenerationId: string, title: st
 /** The JSON reply in a Factory tool result's first, text content item. */
 export const toolReply = (result: { content: unknown }) =>
   JSON.parse((result.content as [{ text: string }])[0].text);
+
+export async function expectBlockInputs(
+  c: TestContext,
+  factory: AgentEasel,
+  blockId: string,
+  reason: string,
+  inputs: Awaited<ReturnType<AgentEasel["runtime"]["block"]>>["inputs"],
+) {
+  const args = { blockId };
+  const block = await factory.runtime.block({ arguments: args });
+  const client = await factoryMcpClient(c, factory);
+  const reply = await client.callTool({ name: "factory_get_block", arguments: args });
+  expect(block).toMatchObject({ code: "BLOCK", reason });
+  expect(block.inputs).toStrictEqual(inputs);
+  expect(reply.isError).toBe(false);
+  const mcpBlock = toolReply(reply);
+  expect(mcpBlock).toMatchObject({ code: "BLOCK", reason });
+  expect(mcpBlock.inputs).toStrictEqual(inputs);
+  return block;
+}
 
 export const base64 = (data: Uint8Array) => Buffer.from(data).toString("base64");

@@ -120,7 +120,7 @@ export class LiveT3Projects implements T3Projects {
       workspaceRoot: project.workspaceRoot,
       available,
       projectIcon: parseProjectIcon(project.projectIcon),
-      faviconPath: parseProjectFaviconPath(project.faviconPath),
+      faviconPath: parseProjectFaviconPath(project.faviconPath, project.workspaceRoot),
     };
   }
   async listProjects(target: T3EnvironmentTarget): Promise<readonly T3Project[]> {

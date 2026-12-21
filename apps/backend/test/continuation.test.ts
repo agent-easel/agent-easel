@@ -1,5 +1,7 @@
+import { DatabaseSync } from "node:sqlite";
 import { assert, expect, it } from "@effect/vitest";
 import { prepared } from "./support/prepared-runner.ts";
+import { expectBlockInputs, factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { promptAnswered, promptOn, promptSent, responseForwarded } from "./support/continuation.ts";
 import {
   REVISIT_INSTRUCTION,
@@ -43,6 +45,21 @@ function failNextThreadRead(
     }
     return read(target, id);
   };
+}
+
+function capturedContinuationThread(
+  databasePath: string,
+  runId: string,
+  threadId: string | null | undefined,
+) {
+  if (threadId === undefined) return;
+  using storage = new DatabaseSync(databasePath);
+  const updated = storage
+    .prepare(`UPDATE operation_intents
+      SET result_json=json_set(result_json,'$.threadId',?)
+      WHERE run_id=? AND block_id='spec' AND kind='send'`)
+    .run(threadId, runId);
+  assert(updated.changes === 1);
 }
 
 it("a Continuation without a prompt is a readiness issue", async (c) => {
@@ -321,11 +338,8 @@ it("after a Human step the prompt goes to the worker before it, followed by the 
   );
 
   // Act
-  await observeFor(
-    "observe the prompt",
-    f.world,
-    worker.runId,
-    (detail) => blockState(detail, "spec") === "sent",
+  await observeFor("observe the prompt", f.world, worker.runId, (detail) =>
+    detail.intents.some((intent) => intent.blockId === "spec" && intent.state === "acknowledged"),
   );
 
   // Assert
@@ -333,6 +347,13 @@ it("after a Human step the prompt goes to the worker before it, followed by the 
   expect(prompt.message).toContain(
     'Write the spec from what we agreed.\n\nReply from the Human step "Review" (Approve):\nShip it without SMS login.',
   );
+  const block = await expectBlockInputs(c, f.f, prompt.blockId, "continuation", {
+    input: f.input.input,
+    images: [],
+    results: [],
+    feedback: null,
+  });
+  expect(block).toMatchObject({ state: "sent", visit: 1 });
 });
 
 it("a prompt sent into a worker whose block has a Revisit instruction does not carry the instruction", async (c) => {
@@ -417,25 +438,68 @@ it("Archive stops a Continuation whose prompt is pending", async (c) => {
   expect(run.value.continuationVisits.map((visit) => visit.state)).toStrictEqual(["cancelled"]);
 });
 
-it("factory_get_block describes a Continuation's task by its prompt, without exits to name", async (c) => {
-  // Arrange
-  const f = await prepared(c, continuationFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await resultReported(f.world, worker);
-  const prompt = await promptSent(f.world, worker);
+it.for([
+  { threads: "same", threadId: undefined, message: null },
+  {
+    threads: "different",
+    threadId: "another-thread",
+    message: "Implemented the requested result.",
+  },
+  { threads: "unconfirmed", threadId: null, message: "Implemented the requested result." },
+])(
+  "factory_get_block keeps a Continuation's prompt and report provenance ($threads threads)",
+  async ({ threadId, message }, c) => {
+    // Arrange
+    const f = await prepared(c, continuationFlow);
+    const worker = await workerAtWork(f.world, f.input);
+    await resultReported(f.world, worker);
+    const prompt = await promptSent(f.world, worker);
+    capturedContinuationThread(f.h.databasePath, worker.runId, threadId);
+    const run = await f.f.getRun(worker.runId);
+    assert(run.ok);
+    const args = { blockId: prompt.blockId };
+    const client = await factoryMcpClient(c, f.f);
 
-  // Act
-  const block = await f.f.runtime.block({ arguments: { blockId: prompt.blockId } });
+    // Act
+    const block = await f.f.runtime.block({ arguments: args });
+    const reply = await client.callTool({ name: "factory_get_block", arguments: args });
 
-  // Assert
-  expect(block).toMatchObject({
-    code: "BLOCK",
-    state: "sent",
-    reason: "continuation",
-    prompt: "Write the spec from what we agreed.",
-    exits: [],
-  });
-});
+    // Assert
+    expect(block).toStrictEqual({
+      code: "BLOCK",
+      runId: worker.runId,
+      blockId: "spec",
+      blockName: "Spec",
+      invocationId: null,
+      state: "sent",
+      visit: 1,
+      reason: "continuation",
+      prompt: "Write the spec from what we agreed.",
+      exits: [],
+      output: { messageRequired: true, endings: [] },
+      inputs: {
+        input: f.input.input,
+        images: [],
+        results: [
+          {
+            reportId: run.value.reports[0]!.id,
+            blockId: "worker",
+            blockName: "Entry worker",
+            exitName: "Done",
+            message,
+            threadLink: run.value.blocks.find((block) => block.blockId === "worker")!.link,
+          },
+        ],
+        feedback: null,
+      },
+      allowedTransitions: ["working", "finished"],
+    });
+    expect(reply.isError).toBe(false);
+    expect(toolReply(reply)).toStrictEqual({ ...block, link: expect.any(Object) });
+    expect(await f.f.getRun(worker.runId)).toStrictEqual(run);
+    expect(prompt.message).not.toContain("Implemented the requested result.");
+  },
+);
 
 it("factory_get_block shows the endings a Continuation's output is wired to", async (c) => {
   // Arrange

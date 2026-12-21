@@ -64,7 +64,7 @@ const tools: Tool[] = [
   {
     name: "factory_update_block",
     description:
-      "Report your Block's state. working needs a nonempty message saying what you are doing or waiting on and no exit; report it when you start this visit's work, and again only to replace that message or when you reopen the task. It stays current across later turns of the visit, so asking the user questions and reading their replies need no report: end a questioning turn with the questions as your final message. finished needs one of the Block's exits and a message for the next Block (required when the exit requires a message); report it only when the task is complete, never while questions, CI, review, delegated or background work are still open. The newest finished report is the visit's result, so a later one replaces it (after hand-off the same exit only updates the result, and a different exit also starts that exit's next Blocks). Your latest report is the Block's current report. Repeating the same report returns the same acknowledgement.",
+      "Report your Block's current state. working requires a nonempty progress or waiting message and no exit. finished requires an exact exit name or ID (omit for a prompted Continuation) and a result message when required by the exit or Continuation output. Finish only when all work is complete. A later finished report replaces the result. After hand-off the same exit only updates the result, while a different exit also starts its next Blocks. Identical reports return the same acknowledgement (code, reportId, acceptedAt, state, allowedTransitions, next).",
     inputSchema: {
       type: "object",
       properties: {
@@ -88,7 +88,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_block",
     description:
-      "Read your Block's current visit: state, why it was activated, its inputs, exits {id, name, description, messageRequired, endings} and allowed reports. An exit's endings [{id, name, description, output, outputDescription}] are the Run endings it enters; output none, optional or required says whether the message becomes the Run result, and messageRequired already includes a required ending. A prompted Continuation lists no exits; its output {messageRequired, endings} describes the same for its result. inputs.images is an ordered manifest {imageId, ordinal, name, mimeType, sizeBytes}; ordinal N matches [Image N: name] in the Run input. Fetch an image with factory_get_run_image; this read carries no image bytes. On a later visit of a Block with a Revisit instruction, revisitInstruction and revisitRule restate it.",
+      "Visit state, reason, inputs, exits, allowed reports. Reports use inputs.results with inputs.feedback null. Confirmed same-thread report Continuations keep provenance with a null message. Other feedback: inputs.feedback. Prompted Continuations: output, no exits. Ending output (none/optional/required) governs Run result; required implies messageRequired. Map [Image N: name] by inputs.images.ordinal; fetch via factory_get_run_image. Revisits: revisitInstruction/revisitRule.",
     inputSchema: {
       type: "object",
       properties: { blockId: blockIdProperty },
@@ -99,7 +99,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_run_image",
     description:
-      "Return one original image of the Run's initial prompt as image content. Fetch only images relevant to your task. This read is read-only and safe to repeat.",
+      "Fetch one original Run prompt image as image content. Use a relevant imageId from inputs.images. Read-only and safe to repeat.",
     inputSchema: {
       type: "object",
       properties: {
@@ -116,7 +116,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_run",
     description:
-      "Read the Run your Block belongs to (id, number, title, input, state, startedAt), with each Block's state and latest result, each Condition's summary {blockId, arrivals, pending, latest}, each Join's summary {blockId, round, sources, arrived, queued, latest {round, outcome forwarded or cancelled, at}}, and the Run result once the Run reached an ending: result {endingId, endingName, output, outputMissing, sourceBlockId, exitId, authorBlockId, origin, deliveryId, acceptedAt}, else null. Text limits in Unicode code points are 2,000 for input, 1,500 per Block result and 3,000 for result.output. Full text remains a string, absent text stays null, and clipped text is {text, truncated: true, length}, where length is the original code point count. When present, subflows lists placements {placementBlockId, name, parentInvocationId (nested placements), total, queued, defaultInvocation {id, number, state, endingName (when available)} or null}. Pass placementBlockId to factory_get_subflow_invocations for history.",
+      "Run with latest Block results, Condition and Join summaries. result is null until an ending, output null for outputless endings. Unicode code point limits: 2,000 for input, 1,500 per Block result and 3,000 for result.output. String, null or {text, truncated: true, length (original)}. Optional subflows: {placementBlockId, name, parentInvocationId (nested), total, queued, defaultInvocation {id, number, state, endingName?} or null}. Use placementBlockId for history.",
     inputSchema: {
       type: "object",
       properties: {
@@ -134,7 +134,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_condition_arrivals",
     description:
-      "Read one page of a Condition's numbered arrivals in your Block's Run, oldest first: each arrival's number, acceptance time, source block and worker, matched rule {id, name} or null for Otherwise, selected output, and each recipient's blockId, targetEndingId (null for an ordinary block), and current disposition (pending, acknowledged or cancelled; none when the output is unwired). A selected route is not proof its recipient received it. The first page fixes the window at the highest arrival number then; pass its nextCursor to continue that window, and omit cursor to see newer arrivals. Read-only and safe to repeat.",
+      "Read one page of numbered Condition arrivals in your Block's Run, oldest first. Entries include acceptance time, source Block and Worker, matched rule {id, name} (null for Otherwise), selected output and recipients {blockId, targetEndingId (null for ordinary Blocks), current disposition (pending, acknowledged or cancelled)}. Unwired outputs have no recipients. Selection alone does not confirm delivery. nextCursor keeps the first page's high-water mark. Omit cursor for newer arrivals. Read-only and safe to repeat.",
     inputSchema: {
       type: "object",
       properties: {
@@ -162,7 +162,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_join",
     description:
-      "Read one Join of your Block's Run: the round it is collecting and, for each captured source in order, its name, its oldest waiting arrival {exitId, exitName, arrivedAt} or null while that source is still pending, the count of later queued arrivals and the oldest of them, plus the Join's latest outcome {round, outcome forwarded or cancelled, at}. No message text is returned: a forwarded round's combined message reaches its recipients as their feedback. Read-only and safe to repeat.",
+      "Read your Run's Join for its collecting round, ordered source names with oldest waiting arrival {exitId, exitName, arrivedAt} (null if pending), later queue count and oldest queued arrival, and latest {round, outcome (forwarded or cancelled), at}. Combined messages reach recipients as feedback and are omitted here. Read-only and safe to repeat.",
     inputSchema: {
       type: "object",
       properties: {
@@ -179,7 +179,7 @@ const tools: Tool[] = [
   {
     name: "factory_get_subflow_invocations",
     description:
-      "Read a Subflow placement’s invocation history in your Run, newest first. Use its placement Block id from factory_get_run or an invocation’s inner Blocks. A cursor continues the same placement and first page’s high-water mark.",
+      "Read a Subflow placement's invocation history in your Run, newest first. Get its Block id from factory_get_run or an invocation's inner Blocks. A cursor keeps that placement and the first page's high-water mark.",
     inputSchema: {
       type: "object",
       properties: {
@@ -195,7 +195,7 @@ const tools: Tool[] = [
   {
     name: "factory_set_run_title",
     description:
-      "Submit the Run title your Factory title message asks for. Only the title thread that received the titleGenerationId calls this; it takes no Block id. Factory trims surrounding whitespace and accepts one non-empty line of at most 120 characters (Unicode code points) without control characters; it never shortens a title. A rejected title can be corrected and submitted again while the generation is pending. The first accepted title is final; repeating it returns the same acknowledgement.",
+      "Only the title thread submits its titleGenerationId, with no Block id. Factory trims the title and accepts one nonempty line of up to 120 Unicode code points without control characters or truncation. Retry a rejection while pending. The first accepted title is final. Repeating it returns the same acknowledgement.",
     inputSchema: {
       type: "object",
       properties: {

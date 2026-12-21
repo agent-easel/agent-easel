@@ -212,9 +212,12 @@ it("installing Antigravity reporting registers MCP and skills in the selected T3
   expect(JSON.parse(await readFile(config, "utf8"))).toStrictEqual({
     mcpServers: { other: { command: "keep" }, "factory-runtime": { serverUrl: MCP_URL } },
   });
-  expect(await readFile(join(skills, "factory-block", "SKILL.md"), "utf8")).toBe(
-    FACTORY_BLOCK_SKILL,
-  );
+  const worker = await readFile(join(skills, "factory-block", "SKILL.md"), "utf8");
+  expect(worker).toMatch(/Antigravity.*factory-runtime.*schemas.*factory_get_block/);
+  expect(worker).toBe(FACTORY_BLOCK_SKILL);
+  expect(worker).toMatch(/deferred or t3-code misses.*reload factory-runtime schemas once/i);
+  expect(worker).toMatch(/once.*still unavailable.*report.*error.*stop/i);
+  expect(worker).toMatch(/never replay.*factory_update_block/i);
   expect(existsSync(join(other, "config"))).toBe(false);
   expect(existsSync(join(home, ".gemini", "config", "mcp_config.json"))).toBe(false);
 });
@@ -1014,7 +1017,6 @@ it("a missing AgentEasel Block skill stays repairable and Repair rewrites it", a
   expect(await readFile(skill, "utf8")).toContain("name: factory-block");
 });
 
-/** The skill current releases install: it passes a Factory tool ref and has no working report. */
 const RELEASED_SKILL = `---
 name: factory-block
 description: Work one AgentEasel Block with the factory-runtime tools. Use when the thread's first message starts with $factory-block.
@@ -1050,7 +1052,45 @@ it("an AgentEasel Block skill installed by an earlier release needs attention un
   // Assert
   assert(result.ok);
   expect(result.value.status).toBe("installed");
-  expect(await readFile(skill, "utf8")).toContain('to: "working"');
+  expect(await readFile(skill, "utf8")).toBe(FACTORY_BLOCK_SKILL);
+});
+
+it("Repair upgrades an otherwise current Block skill that requires a read on every turn", async (context) => {
+  // Arrange
+  const { factory, home, targetId } = await installedReportingFixture(context);
+  const skill = join(home, "skills", "factory-block", "SKILL.md");
+  const installed = await readFile(skill, "utf8");
+  const previousProtocol = [
+    "## Every turn",
+    "",
+    "1. Call `factory_get_block` first on every turn, including revisits, user replies after a result, outside-work notifications and Request report. Read the visit's state, reason, inputs, exits and allowed reports.",
+    "",
+  ].join("\n");
+  await writeFile(
+    skill,
+    installed.replace(
+      /## Visit protocol\n[\s\S]*?(?=2\. Except on Request report)/,
+      previousProtocol,
+    ),
+  );
+
+  const before = await factory.getReportingInstallations();
+  assert(before.ok);
+  expect(before.value[0]).toMatchObject({ status: "needs-attention", actions: { repair: true } });
+
+  // Act
+  const repaired = await factory.installReporting({ targetId });
+
+  // Assert
+  assert(repaired.ok);
+  expect(repaired.value.status).toBe("installed");
+  const updated = await readFile(skill, "utf8");
+  expect(updated).toBe(FACTORY_BLOCK_SKILL);
+  expect(updated).toContain("Reuse the current visit snapshot");
+
+  const after = await factory.getReportingInstallations();
+  assert(after.ok);
+  expect(after.value[0]).toMatchObject({ status: "installed", actions: { repair: false } });
 });
 
 it("a missing optional skill leaves reporting installed and offers Reinstall", async (context) => {

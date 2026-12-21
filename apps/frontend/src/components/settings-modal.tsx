@@ -153,6 +153,7 @@ const settingsSections: readonly SettingsSection[] = [
     tab: "run-titles",
     rowLabels: [
       "Generate Run titles",
+      "Generate with",
       "Generation",
       "Worker",
       "Provider",

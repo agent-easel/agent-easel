@@ -13,6 +13,7 @@ import {
   conditionRule,
   humanStep,
   flowInput,
+  launchBlockId,
   launchedWorkers,
   waitBlock,
   observeFor,
@@ -20,7 +21,7 @@ import {
   resultReported,
 } from "./support/scenarios.ts";
 import { imageRequest, screenshots } from "./support/run-images.ts";
-import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
+import { expectBlockInputs, factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { prepared, preparedServer } from "./support/prepared-runner.ts";
 import {
   ending,
@@ -51,7 +52,12 @@ it("a late inner report after Archive leaves the Run history unchanged", async (
   const reply = await f.runtime.submit(request);
 
   // Assert
-  expect(reply.code).toBe("RUN_ARCHIVED");
+  expect(reply).toStrictEqual({
+    code: "RUN_ARCHIVED",
+    state: "archived",
+    allowedTransitions: [],
+    next: expect.stringMatching(/recorded nothing.*Stop work on this Block and end the turn/),
+  });
   const run = assertOk(await f.getRun(runId));
   expect(run.events).toEqual(archived.events);
   expect(run.generation).toBe(archived.generation);
@@ -71,7 +77,12 @@ it("an inner report while manual Settle is stopping workers records nothing", as
   const reply = await f.runtime.submit(request);
 
   // Assert
-  expect(reply.code).toBe("RUN_SETTLING");
+  expect(reply).toStrictEqual({
+    code: "RUN_SETTLING",
+    state: "settling",
+    allowedTransitions: [],
+    next: expect.stringMatching(/recorded nothing.*Stop work on this Block and end the turn/),
+  });
   const run = assertOk(await f.getRun(runId));
   expect(run.events).toEqual(stopping.events);
   expect(run.generation).toBe(stopping.generation);
@@ -97,13 +108,18 @@ it("a late inner report after root Finish leaves the settled Run history unchang
 
   // Assert
   expect(finished.result?.output).toBe("Root result");
-  expect(reply.code).toBe("RUN_SETTLED");
+  expect(reply).toStrictEqual({
+    code: "RUN_SETTLED",
+    state: "settled",
+    allowedTransitions: [],
+    next: expect.stringMatching(/recorded nothing.*Stop work on this Block and end the turn/),
+  });
   const run = assertOk(await f.getRun(runId));
   expect(run.events).toEqual(finished.events);
   expect(run.generation).toBe(finished.generation);
 });
 
-it("a first Handoff to a root Agent keeps its result and feedback in a composed Run", async (c) => {
+it("a first Handoff to a root Agent delivers its result once in a composed Run", async (c) => {
   // Arrange
   const { f, t3, input, agent, world } = await prepared(c);
   const child = await savedFlow(f, { name: "Review", graph: reviewPanelGraph(agent.id) });
@@ -135,7 +151,7 @@ it("a first Handoff to a root Agent keeps its result and feedback in a composed 
   expect(launch?.payload.message).not.toContain("Flow input:");
   const block = await f.runtime.block({ arguments: { blockId: recipient.blockId } });
   expect(block.inputs).toMatchObject({
-    feedback: "Review evidence",
+    feedback: null,
     results: [{ blockId: "root", message: "Review evidence" }],
   });
 });
@@ -189,7 +205,70 @@ it("an empty Human approval becomes Flow input through nested entry placements",
   );
   expect(launched?.payload.message.endsWith("\n\nFlow input:\n")).toBe(true);
   expect(launched?.payload.attachments).toBeUndefined();
+  await expectBlockInputs(c, f, launchBlockId(launched!.payload.message), "first", {
+    input: "",
+    images: [],
+    results: [],
+    feedback: null,
+  });
 });
+
+async function directSubflowReturn(
+  { f, t3, world, input, agent }: Awaited<ReturnType<typeof prepared>>,
+  kind: "Agent" | "Continuation",
+) {
+  const child = await savedFlow(f, { name: "Review", graph: reviewPanelGraph(agent.id) });
+  const graph = placingGraph(child.id);
+  const position = { x: 200, y: 0 };
+  const recipient =
+    kind === "Agent"
+      ? agentBlock("recipient", "Summarize", agent.id, position)
+      : continuationStep("recipient", "Summarize", "Summarize the review.", position);
+  const parent = await savedFlow(f, {
+    name: "Release",
+    graph: {
+      ...graph,
+      blocks: [...graph.blocks, recipient],
+      connections: [
+        connection("inner-0", "approved", "recipient"),
+        toEnding("recipient", kind === "Agent" ? "done" : "output", "done"),
+      ],
+    },
+  });
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const {
+    workers: [first],
+  } = await launchedWorkers(world, started.id);
+  t3.threads.stopsEndThreads();
+  await resultReported(world, first!, { message: "Reviewed." });
+  const { blockId } =
+    kind === "Agent"
+      ? await blockWorkerLaunched(world, started.id, "recipient")
+      : await promptSent(world, first!, "recipient");
+  return { f, input, blockId };
+}
+
+it.for([
+  { kind: "Agent", reason: "feedback" },
+  { kind: "Continuation", reason: "continuation" },
+] as const)(
+  "factory_get_block delivers a Subflow return to a parent $kind",
+  async ({ kind, reason }, c) => {
+    // Arrange
+    const setup = await prepared(c);
+
+    // Act
+    const { f, input, blockId } = await directSubflowReturn(setup, kind);
+
+    // Assert
+    await expectBlockInputs(c, f, blockId, reason, {
+      input: input.input,
+      images: [],
+      results: [],
+      feedback: "Reviewed.",
+    });
+  },
+);
 
 it("starts a saved child on the same Run and replays Start after the child is removed", async (c) => {
   // Arrange
@@ -470,6 +549,12 @@ it("a closed inner Block report is informational and the same thread can report 
   );
   assertOk(await f.continueWaitArrival(held.waitArrivals[0]!.id));
   const prompt = await promptSent(world, first!);
+  await expectBlockInputs(c, f, prompt.blockId, "continuation", {
+    input: input.input,
+    images: [],
+    results: [],
+    feedback: null,
+  });
 
   // Act
   const late = await f.runtime.submit({
@@ -484,7 +569,11 @@ it("a closed inner Block report is informational and the same thread can report 
   );
 
   // Assert
-  expect(late.code).toBe("INVOCATION_CLOSED");
+  expect(late).toStrictEqual({
+    code: "INVOCATION_CLOSED",
+    allowedTransitions: [],
+    next: expect.stringContaining("End work on this Block"),
+  });
   expect(prompt.message).toContain("Subflow returned Approved:\nReviewed");
   expect(held.waitArrivals[0]?.message).toBe("Reviewed");
   expect(finished.intents.find((intent) => intent.blockId === "spec")).toMatchObject({

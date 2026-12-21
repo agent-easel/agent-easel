@@ -2,6 +2,7 @@ import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import { preparedService } from "./support/prepared-runner.ts";
+import { expectBlockInputs } from "./support/factory-mcp.ts";
 import {
   allTurnsEnd,
   consecutiveWaitFlow,
@@ -77,13 +78,14 @@ it.effect(
         WAIT_MINUTES * MINUTE,
       );
       expect(f.t3.threads.launches.size).toBe(2);
-      const followUp = yield* f.factory.runtime.block({
-        arguments: { blockId: launchBlockId(launched.message) },
-      });
-      expect(followUp).toMatchObject({
-        code: "BLOCK",
-        inputs: { feedback: "Ready for the follow-up." },
-      });
+      yield* Effect.promise(() =>
+        expectBlockInputs(c, f.world.factory, launchBlockId(launched.message), "Wait", {
+          input: f.input.input,
+          images: [],
+          results: [],
+          feedback: "Ready for the follow-up.",
+        }),
+      );
       expect(run.value.blocks.find((block) => block.blockId === "cool-down")).toMatchObject({
         state: "finished",
         threadId: null,
@@ -647,6 +649,14 @@ it.effect(
         threadId: worker.threadId,
         activationId: expect.any(String),
       });
+      yield* Effect.promise(() =>
+        expectBlockInputs(c, f.world.factory, launchBlockId(sent.message), "continuation", {
+          input: f.input.input,
+          images: [],
+          results: [],
+          feedback: null,
+        }),
+      );
       const run = yield* Effect.promise(() =>
         observeFor("observe the prompt", f.world, worker.runId, (detail) =>
           detail.blocks.some((block) => block.blockId === "spec" && block.state === "sent"),
