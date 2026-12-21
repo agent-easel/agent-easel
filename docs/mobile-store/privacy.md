@@ -2,6 +2,10 @@
 
 ## Public policy draft
 
+**AgentEasel mobile privacy policy**
+
+Effective [date]. Published by [legal publisher name]. For privacy questions or requests, contact [monitored privacy email].
+
 AgentEasel mobile connects to an AgentEasel computer you select. Pairing uses connection information, a device label and an access credential. The phone stores the credential in platform-protected storage. The paired computer stores approval information and can revoke access.
 
 The app retrieves information about Runs and available workflows from the paired computer. The phone keeps recent Run information and viewed status so you can check previously loaded information when the computer is unreachable. When you start a Run or respond to a prompt, the app sends your input and any images you choose to attach to the paired computer. That computer stores Run records and can pass inputs to the agent tools you configure. Those tools and their providers may have separate privacy practices.
@@ -10,7 +14,9 @@ The camera scans the pairing code shown on the computer. You can paste a pairing
 
 To remove the connection from your phone, use Disconnect. To withdraw a device's access on the computer, revoke it in the desktop connection settings. Disconnecting does not delete Runs or attachments on the computer. For help with locally stored information, retention or deletion requests, use the contact on the AgentEasel support page.
 
-Before publishing, the owner must confirm the publisher's identity/contact, effective date, retention and deletion practices, backup behavior, third-party disclosures and any public demo operations. The worksheet below is internal release material.
+## Publisher checklist (internal)
+
+Before publishing, replace the bracketed fields, link the approved support page and confirm retention and deletion practices, backup behavior, third-party disclosures and any public demo operations. Include the confirmed practices in the public policy. Keep this checklist and the worksheet out of the published page.
 
 ## Source-based disclosure worksheet
 

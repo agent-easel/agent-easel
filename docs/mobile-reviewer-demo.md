@@ -1,5 +1,7 @@
 # Disposable phone review
 
+Publishers should use the [store-specific private review channels and release checklist](mobile-store/README.md#private-review-and-release-qualification).
+
 ## Prepare one computer per reviewer
 
 Give the reviewer a clean, single-user disposable computer or VM with a private console and a bridged network the phone can reach. Use an isolated test LAN with peer traffic enabled. Allow the phone to reach the demo process on that interface only. Keep loopback private. Do not forward ports, publish a tunnel, record the console, mount host directories or reuse a developer account, existing installation, repository with secrets, or real phone profile.

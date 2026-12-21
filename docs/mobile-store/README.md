@@ -53,6 +53,10 @@ Use the [privacy draft and disclosure worksheet](privacy.md) to prepare the publ
 
 ### Support page draft
 
+**AgentEasel mobile support**
+
+Contact [monitored support email] for private help.
+
 AgentEasel mobile requires AgentEasel running on an Apple silicon Mac. Get the desktop app from the [AgentEasel website](https://agenteasel.app/). On the Mac, open Settings → Devices & access → Pair a phone. Scan the code or paste the pairing link on your phone, then approve the request on the Mac.
 
 If your phone cannot connect, check that AgentEasel is running and that the phone can reach your Mac on your network. On iPhone or iPad, check the Local Network permission in Settings. If the pairing code expired, generate a fresh one on the Mac. To remove an approved device, revoke its access in Devices & access.
@@ -73,7 +77,9 @@ See the [capture manifest](screenshots/README.md) for what is available and the 
 | Apple | App Store Connect → version → App Review Information, including Notes and any applicable sign-in fields. For external TestFlight, supply access separately in TestFlight Test Information and plan for Beta App Review. | Verify Developer Program membership, agreements, app record, rights, signed build and provisioning, export compliance, age rating, territories and applicable trader information. Record the approved candidate and physical TestFlight install. Internal testers must be eligible App Store Connect users with access to the app. |
 | Google | Play Console → App content → App access. Declare restricted functionality and provide access instructions for all gated screens. | Confirm account identity/type/date, device verification if required, package ownership, policy and content declarations, production access, signed AAB and Play App Signing. The local APK uses debug signing. Personal accounts created after November 13, 2023 need a closed test with at least 12 continuously opted-in testers for 14 days, then must apply for production access. Internal testing alone cannot satisfy that gate. |
 
-The #900 owner supplies the isolated demo and private instructions. The publisher should check the pairing, expiry/renewal, reset and contact instructions before putting them in the private fields above. Keep review access, credentials and pairing links out of public metadata and screenshots. Ask an independent tester to use only those instructions on a fresh install and record whether they can pair, open the Inbox and inspect the seeded Run, renew expired access and reset the session. That review rehearsal needs the #900 handoff and remains pending.
+Follow [host preparation](../mobile-reviewer-demo.md#prepare-one-computer-per-reviewer) for each reviewer. Provide the [private walkthrough](../mobile-reviewer-demo.md#private-reviewer-walkthrough), a working private contact and access to the prepared computer through the channel above. Keep access details and pairing material out of public metadata and screenshots.
+
+A fresh loopback rehearsal covered installation, automated pairing checks, renewal, shutdown and restart. Before submission, have an independent tester follow only the walkthrough on each physical platform. Record camera pairing over the test LAN, Inbox, sample Run, expiry, renewal, disconnect and reset. Confirm each store can use the prepared computer and accepts the read-only sample. If reviewers cannot reach it or need access to additional features, resolve that with the store before submitting.
 
 Source configuration targets iOS 16 and Android API 36 (minimum API 26). Apple currently requires Xcode 26 or later with an iOS 26 SDK or later, and a deployment target of at least iOS 13. Google currently requires API 36 for new phone apps. Confirm 16 KiB page-size support on the Google Play bundle and its native libraries. Verify the signed candidate and current store checks independently of local captures. [Apple upcoming requirements](https://developer.apple.com/support/upcoming-requirements/) · [Google target API](https://support.google.com/googleplay/android-developer/answer/11926878) · [Android page sizes](https://developer.android.com/guide/practices/page-sizes)
 
