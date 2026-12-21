@@ -279,7 +279,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
         }>`SELECT id FROM run_activations WHERE run_id=${runRow.id} AND block_id=${delivery.block_id} ORDER BY rowid DESC LIMIT 1`;
         if (!binding || !activation)
           return yield* Effect.fail(Error("Worker binding is incomplete"));
-        yield* baselineWorkerTitle(sql, runRow.id, binding.id, delivery.block_id, launchTitle);
+        yield* baselineWorkerTitle(sql, runRow.id, binding.id, launchTitle);
         yield* sql`INSERT INTO run_executions(run_id,block_id,thread_id,execution_id,binding_id,activation_id,engine_status) VALUES(${runRow.id},${delivery.block_id},${reference.threadId},${reference.runId},${binding.id},${activation.id},${reference.status}) ON CONFLICT DO NOTHING`;
         yield* writeBlockState(
           sql,

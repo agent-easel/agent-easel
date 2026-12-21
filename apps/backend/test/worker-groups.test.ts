@@ -1322,25 +1322,40 @@ async function launchedReviewer({
     started.id,
     (detail) => subflowWorkers(detail).length === 1,
   );
-  const threadId = subflowWorkers(run)[0]!.threadId!;
+  const workerBlock = subflowWorkers(run)[0]!;
+  const threadId = workerBlock.threadId!;
   await f.awaitWorkerTitles();
-  return { runId: started.id, threadId, launchTitle: t3.threads.threadTitle(threadId) };
+  return {
+    runId: started.id,
+    blockId: workerBlock.blockId,
+    threadId,
+    launchTitle: t3.threads.threadTitle(threadId),
+  };
 }
 
-it("an ungrouped Subflow Worker keeps its launch title and ignores Run renames", async (c) => {
+it("an ungrouped Subflow Worker follows Run renames with a full title keeping its blockId suffix within 200 code points", async (c) => {
   // Arrange
   const fixture = await placedReviewer(c, false);
   const { f, t3 } = fixture;
   const worker = await launchedReviewer(fixture);
+  const longTitle = "x".repeat(250);
 
   // Act
   assertOk(await f.renameRun(worker.runId, { title: "Renamed" }));
+  await expect
+    .poll(() => t3.threads.threadTitle(worker.threadId))
+    .toBe(`EASEL-1 Reviewer · Renamed · ${worker.blockId}`);
+  assertOk(await f.renameRun(worker.runId, { title: longTitle }));
   await f.awaitWorkerTitles();
 
   // Assert
-  expect(worker.launchTitle).toMatch(/^EASEL-1 Reviewer · Improve search · [0-9a-f-]{36}$/u);
-  expect(t3.threads.threadTitle(worker.threadId)).toBe(worker.launchTitle);
-  expect(t3.threads.renames).toEqual([]);
+  const finalTitle = t3.threads.threadTitle(worker.threadId)!;
+  expect(finalTitle.endsWith(` · ${worker.blockId}`)).toBe(true);
+  expect(Array.from(finalTitle).length).toBeLessThanOrEqual(200);
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+    `EASEL-1 Reviewer · Renamed · ${worker.blockId}`,
+    finalTitle,
+  ]);
 });
 
 it("a Subflow Worker the user moved out of its Run group keeps its title and location", async (c) => {
@@ -1394,7 +1409,7 @@ it("compacts a Worker whose compact rename was never sent once grouping returns 
   await f.awaitWorkerTitles();
 });
 
-it("leaves a compact Subflow Worker title alone when grouping disappears and the Run is renamed", async (c) => {
+it("restores a compact Subflow Worker on the next Run rename after grouping disappears and does not re-compact when grouping returns", async (c) => {
   // Arrange
   const fixture = await placedReviewer(c, true);
   const { f, t3 } = fixture;
@@ -1404,14 +1419,259 @@ it("leaves a compact Subflow Worker title alone when grouping disappears and the
   await f.awaitWorkerTitles();
   t3.contract.support.threadGroups = false;
   assertOk(await f.recheckConnection());
+  await f.awaitWorkerTitles();
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(compact);
 
   // Act
   assertOk(await f.renameRun(worker.runId, { title: "Flat list" }));
+  await expect
+    .poll(() => t3.threads.threadTitle(worker.threadId))
+    .toBe(`EASEL-1 Reviewer · Flat list · ${worker.blockId}`);
+  assertOk(await f.renameRun(worker.runId, { title: "Follow up" }));
+  await expect
+    .poll(() => t3.threads.threadTitle(worker.threadId))
+    .toBe(`EASEL-1 Reviewer · Follow up · ${worker.blockId}`);
+  t3.contract.support.threadGroups = true;
+  assertOk(await f.recheckConnection());
+  assertOk(await f.renameRun(worker.runId, { title: "Grouped again" }));
+  await expect
+    .poll(() => t3.threads.threadTitle(worker.threadId))
+    .toBe(`EASEL-1 Reviewer · Grouped again · ${worker.blockId}`);
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+    compact,
+    `EASEL-1 Reviewer · Flat list · ${worker.blockId}`,
+    `EASEL-1 Reviewer · Follow up · ${worker.blockId}`,
+    `EASEL-1 Reviewer · Grouped again · ${worker.blockId}`,
+  ]);
+});
+
+function sortedThreadTitles(
+  t3: Awaited<ReturnType<typeof prepared>>["t3"],
+  workers: readonly { threadId?: string | null }[],
+) {
+  return workers
+    .map((worker) => t3.threads.threadTitle(worker.threadId!) ?? "")
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function expectedNestedTitles(
+  runNumber: number,
+  title: string,
+  workers: readonly { blockId: string; threadId?: string | null }[],
+  t3: Awaited<ReturnType<typeof prepared>>["t3"],
+) {
+  return workers
+    .map((worker) => {
+      const current = t3.threads.threadTitle(worker.threadId!) ?? "";
+      const label = current.includes("Prep") ? "Prep" : "Reviewer";
+      return `EASEL-${runNumber} ${label} · ${title} · ${worker.blockId}`;
+    })
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function markBindingLegacy(databasePath: string, threadId: string) {
+  const database = new DatabaseSync(databasePath);
+  try {
+    database
+      .prepare(
+        "UPDATE run_thread_bindings SET title_naming='legacy', title_acknowledged=NULL, title_synced_revision=NULL WHERE thread_id=?",
+      )
+      .run(threadId);
+  } finally {
+    database.close();
+  }
+}
+
+it("nested Subflow Workers follow Run renames when ungrouped and restore from compact titles when grouping disappears", async (c) => {
+  // Arrange
+  const { f, t3, world, input, agent } = await prepared(c);
+  const leaf = await savedFlow(f, { name: "Leaf", graph: skippableReviewer(agent.id) });
+  const middle = placingGraph(leaf.id);
+  const outer = await savedFlow(f, {
+    name: "Outer",
+    graph: {
+      ...middle,
+      flowInput: flowInput("prep", "inner-0"),
+      blocks: [agentBlock("prep", "Prep", agent.id), ...middle.blocks],
+      connections: [toEnding("prep", "done", "done"), toEnding("inner-0", "done", "done")],
+    },
+  });
+  const parent = await savedFlow(f, { name: "Nested", graph: placingGraph(outer.id) });
+  t3.contract.support.threadGroups = false;
+  const ungroupedStart = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const ungroupedRun = await observeFor(
+    "ungrouped nested workers",
+    world,
+    ungroupedStart.id,
+    (detail) => subflowWorkers(detail).length === 2,
+  );
+  await f.awaitWorkerTitles();
+  const ungroupedWorkers = subflowWorkers(ungroupedRun);
+  const expectedUngrouped = expectedNestedTitles(1, "Renamed nested", ungroupedWorkers, t3);
+
+  t3.contract.support.threadGroups = true;
+  assertOk(await f.recheckConnection());
+  const groupedStart = assertOk(
+    await f.startRun({ ...input, flowId: parent.id, requestId: "grouped-nested" }),
+  );
+  const groupedRun = await observeFor(
+    "grouped nested workers",
+    world,
+    groupedStart.id,
+    (detail) => subflowWorkers(detail).length === 2,
+  );
+  const groupedWorkers = subflowWorkers(groupedRun);
+  await expect
+    .poll(() => sortedThreadTitles(t3, groupedWorkers))
+    .toEqual(["Prep · EASEL-2 · Inner 0 #1", "Reviewer · EASEL-2 · Inner 0 #2"]);
+  await f.awaitWorkerTitles();
+  const expectedFlat = expectedNestedTitles(2, "Nested flat", groupedWorkers, t3);
+  const expectedStaysFull = expectedNestedTitles(2, "Nested stays full", groupedWorkers, t3);
+
+  // Act
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  assertOk(await f.renameRun(ungroupedStart.id, { title: "Renamed nested" }));
+  assertOk(await f.renameRun(groupedStart.id, { title: "Nested flat" }));
+  await expect.poll(() => sortedThreadTitles(t3, ungroupedWorkers)).toEqual(expectedUngrouped);
+  await expect.poll(() => sortedThreadTitles(t3, groupedWorkers)).toEqual(expectedFlat);
+  await f.awaitWorkerTitles();
+  t3.contract.support.threadGroups = true;
+  assertOk(await f.recheckConnection());
+  assertOk(await f.renameRun(groupedStart.id, { title: "Nested stays full" }));
+  await expect.poll(() => sortedThreadTitles(t3, groupedWorkers)).toEqual(expectedStaysFull);
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(sortedThreadTitles(t3, ungroupedWorkers)).toEqual(expectedUngrouped);
+  expect(sortedThreadTitles(t3, groupedWorkers)).toEqual(expectedStaysFull);
+});
+
+it("a compact Subflow Worker the user moved out of its Run group is not restored when grouping disappears", async (c) => {
+  // Arrange
+  const fixture = await placedReviewer(c, true);
+  const { f, t3 } = fixture;
+  const worker = await launchedReviewer(fixture);
+  const compact = "Reviewer · EASEL-1 · Inner 0 #1";
+  await expect.poll(() => t3.threads.threadTitle(worker.threadId)).toBe(compact);
+  await f.awaitWorkerTitles();
+  movedToPersonal(t3.threads, worker.threadId);
+  const reads = countedGroupReads(t3.threads);
+  assertOk(await f.renameRun(worker.runId, { title: "Observe move" }));
+  await expect.poll(reads).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Act
+  t3.contract.support.threadGroups = false;
+  assertOk(await f.recheckConnection());
+  assertOk(await f.renameRun(worker.runId, { title: "After grouping lost" }));
   await f.awaitWorkerTitles();
 
   // Assert
   expect(t3.threads.threadTitle(worker.threadId)).toBe(compact);
   expect(t3.threads.renames.map((rename) => rename.title)).toEqual([compact]);
+});
+
+it.effect(
+  "a Subflow Worker full-title rename retries after backoff with the same request id and gives a later rename a new one",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const service = yield* preparedService(c);
+      const { factory, t3, world, input, agent } = service;
+      t3.contract.support.threadGroups = false;
+      const child = yield* Effect.promise(() =>
+        savedFlow(world.factory, { name: "Review", graph: skippableReviewer(agent.id) }),
+      );
+      const parent = yield* Effect.promise(() =>
+        savedFlow(world.factory, { name: "Placed", graph: placingGraph(child.id) }),
+      );
+      const started = assertOk(yield* factory.startRun({ ...input, flowId: parent.id }));
+      const run = yield* Effect.promise(() =>
+        observeFor(
+          "placed Worker",
+          world,
+          started.id,
+          (detail) => subflowWorkers(detail).length === 1,
+        ),
+      );
+      const worker = subflowWorkers(run)[0]!;
+      yield* factory.awaitWorkerTitles();
+      const firstTarget = `EASEL-1 Reviewer · Retry me · ${worker.blockId}`;
+      const secondTarget = `EASEL-1 Reviewer · Next title · ${worker.blockId}`;
+      t3.threads.refusedRenameTitles.add(firstTarget);
+
+      // Act
+      assert((yield* factory.renameRun(started.id, { title: "Retry me" })).ok);
+      yield* factory.awaitWorkerTitles();
+      yield* TestClock.adjust(999);
+      yield* factory.reconcileRuns();
+      yield* factory.awaitWorkerTitles();
+      const attemptsBeforeBackoff = t3.threads.renames.length;
+      t3.threads.refusedRenameTitles.clear();
+      yield* TestClock.adjust(1);
+      yield* factory.reconcileRuns();
+      yield* factory.awaitWorkerTitles();
+      assert((yield* factory.renameRun(started.id, { title: "Next title" })).ok);
+      yield* factory.awaitWorkerTitles();
+
+      // Assert
+      expect(attemptsBeforeBackoff).toBe(1);
+      expect(t3.threads.threadTitle(worker.threadId!)).toBe(secondTarget);
+      const [firstAttempt, retryAttempt, nextRename] = t3.threads.renames;
+      expect(t3.threads.renames.map((rename) => rename.title)).toEqual([
+        firstTarget,
+        firstTarget,
+        secondTarget,
+      ]);
+      expect(retryAttempt?.clientRequestId).toBe(firstAttempt?.clientRequestId);
+      expect(nextRename?.clientRequestId).not.toBe(firstAttempt?.clientRequestId);
+    }),
+);
+
+it("a restart with a Subflow Worker full-title rename in flight retries it with the same request id", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const { f, t3, agent } = fixture;
+  t3.contract.support.threadGroups = false;
+  const child = await savedFlow(f, { name: "Review", graph: skippableReviewer(agent.id) });
+  const parent = await savedFlow(f, { name: "Placed", graph: placingGraph(child.id) });
+  const worker = await launchedReviewer({ ...fixture, parent });
+  const expectedTitle = `EASEL-1 Reviewer · Restarted · ${worker.blockId}`;
+  t3.threads.afterRename = () => new Promise<void>(() => {});
+  const inflight = t3.threads.nextRename();
+  assertOk(await f.renameRun(worker.runId, { title: "Restarted" }));
+  const lost = await inflight;
+  expect(lost.title).toBe(expectedTitle);
+  delete t3.threads.afterRename;
+
+  // Act
+  const retried = t3.threads.nextRename();
+  await fixture.reopen();
+
+  // Assert
+  expect(await retried).toEqual(lost);
+  await fixture.f.awaitWorkerTitles();
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(expectedTitle);
+});
+
+it("a legacy Subflow Worker keeps its launch title and ignores Run renames", async (c) => {
+  // Arrange
+  const fixture = await placedReviewer(c, false);
+  const { f, t3 } = fixture;
+  const worker = await launchedReviewer(fixture);
+  markBindingLegacy(fixture.h.databasePath, worker.threadId);
+
+  // Act
+  assertOk(await f.renameRun(worker.runId, { title: "Renamed" }));
+  await f.awaitWorkerTitles();
+
+  // Assert
+  expect(t3.threads.threadTitle(worker.threadId)).toBe(worker.launchTitle);
+  expect(t3.threads.renames).toEqual([]);
 });
 
 function withdrawSupport(
