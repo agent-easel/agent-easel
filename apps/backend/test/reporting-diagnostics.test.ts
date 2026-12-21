@@ -1,6 +1,7 @@
 import { assert, expect, it } from "@effect/vitest";
-import { chmod, mkdir, realpath, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { FACTORY_BLOCK_SKILL } from "../src/factory-block-skill.ts";
 import { driverHomes, installFirstReportingTarget } from "./support/reporting.ts";
 import { throwingRecorder } from "./support/diagnostic-log.ts";
 
@@ -121,6 +122,65 @@ it("a refused required skill read identifies the affected copy in the recheck", 
     file: "<CODEX_HOME>/skills/factory-block/SKILL.md",
   });
 });
+
+it.for([
+  { copy: "harness", file: "<CODEX_HOME>/skills/factory-block/SKILL.md" },
+  { copy: "canonical", file: "<OTHER>" },
+] as const)(
+  "an outdated $copy Block skill needs attention until Repair restores current bytes",
+  async ({ copy, file }, context) => {
+    // Arrange
+    const { factory, home, harness } = await recordedCodexHome(context);
+    const targetId = await installFirstReportingTarget(factory);
+    const config = join(home, ".codex", "config.toml");
+    const originalConfig = await readFile(config);
+    const paths = {
+      harness: join(home, ".codex", "skills", "factory-block", "SKILL.md"),
+      canonical: join(harness.processHome, "reporting", "skills", "factory-block", "SKILL.md"),
+    };
+    const current = Buffer.from(FACTORY_BLOCK_SKILL, "utf8");
+    await writeFile(paths[copy], Buffer.concat([current, Buffer.from("\n")]));
+
+    // Act
+    const checked = await factory.recheckReporting();
+
+    // Assert
+    assert(checked.ok);
+    expect(checked.value.installations).toMatchObject([
+      {
+        id: targetId,
+        status: "needs-attention",
+        launchSkill: "current",
+        actions: { repair: true },
+      },
+    ]);
+    const attempts = await factory.listDiagnosticAttempts(
+      "",
+      "",
+      checked.value.diagnosticAttempts!.join(","),
+    );
+    assert(attempts.ok);
+    expect(attempts.value.attempts[0]?.entries.map(({ entry }) => entry)).toContainEqual({
+      type: "conflict_check",
+      outcome: "failed",
+      driver: "codex",
+      reason: "skill_outdated",
+      file,
+    });
+
+    const repaired = await factory.installReporting({ targetId });
+    assert(repaired.ok);
+    expect(repaired.value).toMatchObject({
+      status: "installed",
+      launchSkill: "current",
+      runtimeEvidence: "UNVERIFIED",
+      actions: { repair: false },
+    });
+    expect(await readFile(paths.harness)).toEqual(current);
+    expect(await readFile(paths.canonical)).toEqual(current);
+    expect(await readFile(config)).toEqual(originalConfig);
+  },
+);
 
 it("an unwritable skills folder fails the install as before when the recorder fails too", async (context) => {
   // Arrange

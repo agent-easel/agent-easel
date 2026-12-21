@@ -50,7 +50,12 @@ it("a late inner report after Archive leaves the Run history unchanged", async (
   const reply = await f.runtime.submit(request);
 
   // Assert
-  expect(reply.code).toBe("RUN_ARCHIVED");
+  expect(reply).toStrictEqual({
+    code: "RUN_ARCHIVED",
+    state: "archived",
+    allowedTransitions: [],
+    next: expect.stringMatching(/recorded nothing.*Stop work on this Block and end the turn/),
+  });
   const run = assertOk(await f.getRun(runId));
   expect(run.events).toEqual(archived.events);
   expect(run.generation).toBe(archived.generation);
@@ -70,7 +75,12 @@ it("an inner report while manual Settle is stopping workers records nothing", as
   const reply = await f.runtime.submit(request);
 
   // Assert
-  expect(reply.code).toBe("RUN_SETTLING");
+  expect(reply).toStrictEqual({
+    code: "RUN_SETTLING",
+    state: "settling",
+    allowedTransitions: [],
+    next: expect.stringMatching(/recorded nothing.*Stop work on this Block and end the turn/),
+  });
   const run = assertOk(await f.getRun(runId));
   expect(run.events).toEqual(stopping.events);
   expect(run.generation).toBe(stopping.generation);
@@ -96,7 +106,12 @@ it("a late inner report after root Finish leaves the settled Run history unchang
 
   // Assert
   expect(finished.result?.output).toBe("Root result");
-  expect(reply.code).toBe("RUN_SETTLED");
+  expect(reply).toStrictEqual({
+    code: "RUN_SETTLED",
+    state: "settled",
+    allowedTransitions: [],
+    next: expect.stringMatching(/recorded nothing.*Stop work on this Block and end the turn/),
+  });
   const run = assertOk(await f.getRun(runId));
   expect(run.events).toEqual(finished.events);
   expect(run.generation).toBe(finished.generation);
@@ -392,7 +407,11 @@ it("a closed inner Block report is informational and the same thread can report 
   );
 
   // Assert
-  expect(late.code).toBe("INVOCATION_CLOSED");
+  expect(late).toStrictEqual({
+    code: "INVOCATION_CLOSED",
+    allowedTransitions: [],
+    next: expect.stringContaining("End work on this Block"),
+  });
   expect(prompt.message).toContain("Subflow returned Approved:\nReviewed");
   expect(held.waitArrivals[0]?.message).toBe("Reviewed");
   expect(finished.intents.find((intent) => intent.blockId === "spec")).toMatchObject({
