@@ -25,6 +25,12 @@ const runTools = new Set([
 
 export function runLinkTool(tool: Tool): Tool {
   if (!runTools.has(tool.name)) return tool;
+  if (tool.name === "factory_get_run" || tool.name === "factory_get_block") {
+    return {
+      ...tool,
+      description: `${tool.description} Top-level link {url, label, target}. Render link.label as a Markdown link to link.url, both unchanged, retaining EASEL-N.`,
+    };
+  }
   return {
     ...tool,
     description: `${tool.description} Resolved Runs and inspected Blocks include additive link {url, label, target} metadata (on each list row, on run for factory_read_run, or at the top level for factory_get_run and factory_get_block). Present link.label as a Markdown link to link.url, retaining EASEL-N when available. Use the returned URL unchanged; it opens this exact Run and, for Block inspection, its recorded Block and invocation without performing an action.`,

@@ -5,6 +5,32 @@ import { startedRun } from "./support/chat-runs.ts";
 import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { workerAtWork } from "./support/scenarios.ts";
 
+it("advertises core Worker tools within the 600-byte description budget", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const client = await factoryMcpClient(c, fixture.f);
+  const names = [
+    "factory_get_block",
+    "factory_update_block",
+    "factory_get_run",
+    "factory_get_run_image",
+    "factory_set_run_title",
+    "factory_get_condition_arrivals",
+    "factory_get_join",
+    "factory_get_subflow_invocations",
+  ];
+
+  // Act
+  const { tools } = await client.listTools();
+
+  // Assert
+  const sizes = names.map((name) => ({
+    name,
+    bytes: Buffer.byteLength(tools.find((tool) => tool.name === name)?.description ?? "", "utf8"),
+  }));
+  expect(sizes.filter(({ bytes }) => bytes === 0 || bytes > 600)).toEqual([]);
+});
+
 it("normal MCP Run lookup and worker reads return the same stable EASEL link without changing the Run", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -112,18 +138,17 @@ it("failed Run references never receive a navigation link and tool discovery exp
   expect(mismatch.isError).toBe(true);
   expect(toolReply(mismatch).code).toBe("RUN_REFERENCE_MISMATCH");
   expect(toolReply(mismatch).link).toBeUndefined();
-  expect(
-    discovery.tools
-      .filter((tool) =>
-        ["factory_list_runs", "factory_read_run", "factory_get_run", "factory_get_block"].includes(
-          tool.name,
-        ),
-      )
-      .map((tool) => tool.description),
-  ).toEqual([
-    expect.stringContaining("link.label"),
-    expect.stringContaining("link.label"),
-    expect.stringContaining("link.label"),
-    expect.stringContaining("link.label"),
-  ]);
+  const linkedTools = [
+    "factory_list_runs",
+    "factory_read_run",
+    "factory_get_run",
+    "factory_get_block",
+  ];
+  const descriptions = linkedTools.map(
+    (name) => discovery.tools.find((tool) => tool.name === name)?.description,
+  );
+  const linkGuidance = expect.stringMatching(
+    /^(?=.*link \{url, label, target\})(?=.*link\.label as a Markdown link to link\.url)(?=.*EASEL-N)(?=.*unchanged)/,
+  );
+  expect(descriptions).toEqual(linkedTools.map(() => linkGuidance));
 });
