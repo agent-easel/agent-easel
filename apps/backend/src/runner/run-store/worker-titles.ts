@@ -85,14 +85,6 @@ function rootAgent(blocks: TitleBlocks, blockId: string) {
   return block?.kind === "agent";
 }
 
-function renderedTitle(
-  blocks: TitleBlocks,
-  run: { readonly number: number | null; readonly title: string },
-  blockId: string,
-) {
-  return rootAgent(blocks, blockId) ? workerThreadTitle(run, blocks, blockId) : undefined;
-}
-
 function targetTitleUnderNewRevision(
   sql: SqlClient.SqlClient,
   binding: Pick<TitleRecord, "id" | "kind" | "title_rename_revision">,
@@ -116,13 +108,14 @@ function targetTitleUnderNewRevision(
 function queueBinding(
   sql: SqlClient.SqlClient,
   run: TitleRun,
-  blocks: readonly Pick<FlowBlock, "id" | "kind" | "name">[],
+  blocks: TitleBlocks,
   binding: TitleBinding,
 ) {
   return Effect.gen(function* () {
     if (binding.title_sync_state === "retired") return;
     if (binding.title_naming === "compact" || movedOutOfGroup(binding)) return;
-    const desired = renderedTitle(blocks, run, binding.block_id);
+    const subject = yield* bindingSubject(sql, run, blocks, binding);
+    const desired = fullTitleOf(subject);
     if (desired === undefined) return;
     const kept = keptState(binding);
     const unchanged = binding.title_disposition === null && desired === binding.title_acknowledged;
@@ -163,10 +156,21 @@ function compactTitleOf({ run, blocks, binding, subflow }: TitleSubject) {
     : compactWorkerThreadTitle(run, blocks, binding.block_id);
 }
 
-function fullTitleOf({ run, blocks, binding }: TitleSubject) {
-  return binding.kind === "thread"
-    ? titleThreadLaunchTitle(run)
-    : renderedTitle(blocks, run, binding.block_id);
+function fullTitleOf({ run, blocks, binding, subflow }: TitleSubject) {
+  if (binding.kind === "thread") return titleThreadLaunchTitle(run);
+  if (rootAgent(blocks, binding.block_id)) return workerThreadTitle(run, blocks, binding.block_id);
+  if (
+    subflow &&
+    binding.title_naming !== "legacy" &&
+    rootAgent(subflow.blocks, subflow.templateBlockId)
+  )
+    return workerThreadTitle(
+      run,
+      subflow.blocks,
+      subflow.templateBlockId,
+      " · " + binding.block_id,
+    );
+  return undefined;
 }
 
 function compactEligible({ blocks, binding, subflow }: TitleSubject) {
@@ -257,15 +261,18 @@ export function baselineWorkerTitle(
   sql: SqlClient.SqlClient,
   runId: string,
   bindingId: string,
-  blockId: string,
   launchTitle: string,
 ) {
   return Effect.gen(function* () {
-    const [run] =
-      yield* sql<TitleRun>`SELECT id,number,title,flow_revision_id,archived_at FROM runs WHERE id=${runId}`;
-    if (!run || run.archived_at) return;
-    const flow = yield* readFlowRevision(sql, run.flow_revision_id);
-    const desired = renderedTitle(flow.graph.blocks, run, blockId);
+    const subject = yield* titleSubject(
+      sql,
+      sql<TitleBinding>`SELECT ${sql.literal(titleBindingColumns)} FROM run_thread_bindings
+        WHERE id=${bindingId} AND role='worker' AND title_synced_revision IS NULL
+          AND title_sync_state IS NULL AND title_acknowledged IS NULL`,
+      runId,
+    );
+    if (!subject) return;
+    const desired = fullTitleOf(subject);
     if (desired === undefined) return;
     const pending = desired !== launchTitle;
     const [binding] = yield* sql<Pick<TitleBinding, "id" | "kind" | "title_rename_revision">>`
@@ -367,6 +374,22 @@ function finishRename(
   });
 }
 
+function bindingSubject(
+  sql: SqlClient.SqlClient,
+  run: TitleRun,
+  blocks: TitleBlocks,
+  binding: TitleBinding,
+): Effect.Effect<TitleSubject, unknown> {
+  if (blocks.some((block) => block.id === binding.block_id))
+    return Effect.succeed({ run, binding, blocks });
+  return Effect.map(subflowTitleContext(sql, run.id, binding), (subflow) => ({
+    run,
+    binding,
+    blocks,
+    subflow,
+  }));
+}
+
 function titleSubject(
   sql: SqlClient.SqlClient,
   bindingWhere: Effect.Effect<readonly TitleBinding[], unknown>,
@@ -379,9 +402,7 @@ function titleSubject(
     const [binding] = yield* bindingWhere;
     if (!binding) return undefined;
     const flow = yield* readFlowRevision(sql, run.flow_revision_id);
-    const blocks = flow.graph.blocks;
-    if (blocks.some((block) => block.id === binding.block_id)) return { run, binding, blocks };
-    return { run, binding, blocks, subflow: yield* subflowTitleContext(sql, runId, binding) };
+    return yield* bindingSubject(sql, run, flow.graph.blocks, binding);
   });
 }
 
@@ -551,7 +572,11 @@ export function openWorkerTitles(database: RunnerDatabase) {
     binding: TitleRecord,
   ) =>
     Effect.gen(function* () {
-      const desired = fullTitleOf({ ...subject, binding });
+      const resolved =
+        binding.kind === "binding"
+          ? yield* bindingSubject(sql, subject.run, subject.blocks, binding)
+          : { ...subject, binding };
+      const desired = fullTitleOf(resolved);
       if (desired === undefined) return false;
       const kept = keptState(binding);
       const unchanged =
