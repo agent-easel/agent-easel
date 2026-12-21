@@ -90,7 +90,7 @@ export const runActionTools: Tool[] = [
   },
   {
     name: "factory_request_report",
-    description: `After T3 confirms worker finished, request one extra worker turn for a missing-report or rejected-report Problem. Report arrives later via Run using worker's own Block id. ${ACTION_NOTICE}`,
+    description: `After T3 Code confirms worker finished, request one extra worker turn for a missing-report or rejected-report Problem. Report arrives later via Run using worker's own Block id. ${ACTION_NOTICE}`,
     inputSchema: {
       type: "object",
       properties: { run: runProperty, target: targetProperty("problem", "problems") },

@@ -10,7 +10,9 @@ it("keeps the complete tools/list result within 55,000 UTF-8 bytes", async (c) =
 
   // Assert
   expect(result.tools).toHaveLength(58);
-  expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(55_000);
+  const catalog = JSON.stringify(result);
+  expect(catalog.match(/\bT3\b(?! Code)/g)).toBeNull();
+  expect(Buffer.byteLength(catalog)).toBeLessThanOrEqual(55_000);
 });
 
 it.for(["factory_answer_human", "factory_continue_wait", "factory_request_report"])(

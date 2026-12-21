@@ -35,7 +35,7 @@ export const launchTools: Tool[] = [
   {
     name: "factory_list_projects",
     description:
-      "Refresh T3 Projects and availability. Match exact t3_worktree_status projectWorkspaceRoot even in worktrees. Never substitute or register. Automatic titles may change unless generateRunTitles is false (null unknown).",
+      "Refresh T3 Code Projects and availability. Match exact t3_worktree_status projectWorkspaceRoot even in worktrees. Never substitute or register. Automatic titles may change unless generateRunTitles is false (null unknown).",
     inputSchema: {
       type: "object",
       properties: {

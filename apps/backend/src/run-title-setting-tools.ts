@@ -30,7 +30,7 @@ export const runTitleSettingTools: Tool[] = [
   {
     name: "factory_get_run_title_setting",
     description:
-      "Local read-only installation setting and latest diagnostic. No Block id or T3 contact. Saved model may be unavailable.",
+      "Local read-only installation setting and latest diagnostic. No Block id or T3 Code contact. Saved model may be unavailable.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {

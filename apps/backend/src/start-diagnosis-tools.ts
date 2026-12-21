@@ -21,7 +21,7 @@ const FRESH_SESSION =
 export const startDiagnosisTools: Tool[] = [
   {
     name: "factory_check_start",
-    description: `Local inspect-only Start preflight refreshes T3 and Projects. Checks ownership, capabilities, readiness, Agent settings, reporting and worktree prerequisites, excluding prompt, images and completed issues. Start rechecks. For reporting blockers list installations, repair only on user instruction, then recheck.`,
+    description: `Local inspect-only Start preflight refreshes T3 Code and Projects. Checks ownership, capabilities, readiness, Agent settings, reporting and worktree prerequisites, excluding prompt, images and completed issues. Start rechecks. For reporting blockers list installations, repair only on user instruction, then recheck.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -42,13 +42,13 @@ export const startDiagnosisTools: Tool[] = [
   },
   {
     name: "factory_get_t3_connection",
-    description: `Local inspect-only T3 status, approval and contract diagnostics. Recheck contacts T3 without starting authorization. Credentials, OAuth and clients stay in Settings. Verify readiness via factory_check_start.`,
+    description: `Local inspect-only T3 Code status, approval and contract diagnostics. Recheck contacts T3 Code without starting authorization. Credentials, OAuth and clients stay in Settings. Verify readiness via factory_check_start.`,
     inputSchema: {
       type: "object",
       properties: {
         recheck: {
           type: "boolean",
-          description: "Contact T3 now (default cached).",
+          description: "Contact T3 Code now (default cached).",
         },
       },
       additionalProperties: false,

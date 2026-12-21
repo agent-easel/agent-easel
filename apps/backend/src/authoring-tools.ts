@@ -238,13 +238,13 @@ export const authoringTools: Tool[] = [
   {
     name: "factory_get_agent_capabilities",
     description:
-      "Live T3 environments, providers, reporting.supported, models and options for Agent execution.",
+      "Live T3 Code environments, providers, reporting.supported, models and options for Agent execution.",
     inputSchema: noArguments,
   },
   {
     name: "factory_list_agents",
     description:
-      "Agents with owner, revision and settings status. Compact skips T3 (id, name, projectId, revision, model or null, overrideProjectIds, updatedAt). Details: factory_get_agent.",
+      "Agents with owner, revision and settings status. Compact skips T3 Code (id, name, projectId, revision, model or null, overrideProjectIds, updatedAt). Details: factory_get_agent.",
     inputSchema: listFilter("Agents"),
   },
   {
