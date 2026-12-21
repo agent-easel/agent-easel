@@ -1,4 +1,7 @@
 import { assert, expect, it } from "@effect/vitest";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseProjectFaviconPath } from "@agent-easel/domain-validation";
 import { faviconEscapeFixture, faviconProject, tinyPng } from "./support/project-favicons.ts";
 
 it("a saved local project favicon returns bounded PNG bytes and MIME", async (context) => {
@@ -64,6 +67,18 @@ it.for([
   [
     "SVG with XML prolog and comment",
     Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>\n<!-- mark -->\n${sampleSvg.toString()}`),
+  ],
+  [
+    "SVG with hyphenated data-online attribute",
+    Buffer.from(
+      '<svg width="32" height="32" data-online="true" xmlns="http://www.w3.org/2000/svg"><rect data-onhover="none" width="32" height="32" fill="#6366F1"/></svg>',
+    ),
+  ],
+  [
+    "SVG with comment and text containing online=",
+    Buffer.from(
+      '<!-- online=true --><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg"><title>online=true</title><rect width="32" height="32" fill="#6366F1"/></svg>',
+    ),
   ],
 ] as const)(
   "a saved local %s project favicon returns bounded SVG bytes and MIME",
@@ -132,7 +147,7 @@ it("an in-workspace absolute favicon path from T3 Code is normalized and served"
 
 it("an absolute favicon path outside the workspace root is rejected", async (context) => {
   // Arrange
-  const { factory, project, workspaceRoot } = await faviconProject(context, {
+  const { factory, project } = await faviconProject(context, {
     faviconPath: "/etc/passwd",
   });
   const catalog = await factory.listProjects();
@@ -145,13 +160,30 @@ it("an absolute favicon path outside the workspace root is rejected", async (con
   expect(catalog.value.projects[0]?.faviconUrl).toBe(null);
   assert(!favicon.ok);
   expect(favicon.error.code).toBe("not_found");
+});
 
-  const sibling = await faviconProject(context, {
-    faviconPath: `${workspaceRoot}-sibling/assets/icon.png`,
+it("a prefix-colliding sibling directory path is rejected at the parser and catalog boundary", async (context) => {
+  // Arrange
+  const siblingRelative = "assets/icon.png";
+  const { factory, project, workspaceRoot } = await faviconProject(context, {
+    faviconPath: (root) => join(`${root}-sibling`, siblingRelative),
   });
-  const siblingFavicon = await sibling.factory.getProjectFavicon(sibling.project.id);
-  assert(!siblingFavicon.ok);
-  expect(siblingFavicon.error.code).toBe("not_found");
+  const siblingDir = join(`${workspaceRoot}-sibling`, "assets");
+  await mkdir(siblingDir, { recursive: true });
+  const siblingFile = join(siblingDir, "icon.png");
+  await writeFile(siblingFile, tinyPng);
+
+  // Act
+  const parsed = parseProjectFaviconPath(siblingFile, workspaceRoot);
+  const catalog = await factory.listProjects();
+  const favicon = await factory.getProjectFavicon(project.id);
+
+  // Assert
+  expect(parsed).toBe(null);
+  assert(catalog.ok);
+  expect(catalog.value.projects[0]?.faviconUrl).toBe(null);
+  assert(!favicon.ok);
+  expect(favicon.error.code).toBe("not_found");
 });
 
 it("a remote T3 Code project cannot expose a file from the backend host", async (context) => {

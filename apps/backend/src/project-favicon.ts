@@ -31,17 +31,40 @@ const imageSignatures = [
 ];
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-const unsafeSvgPattern =
-  /<!entity\b|<\s*(?:script|foreignobject|iframe|object|embed|applet)\b|\bon[a-z]+\s*=|(?:javascript|vbscript)\s*:/i;
+const unsafeSvgEntityPattern = /<!entity\b/i;
+const unsafeSvgElementPattern = /<\s*(?:script|foreignobject|iframe|object|embed|applet)\b/i;
+const svgTagPattern = /<[a-zA-Z][\w:-]*((?:[\s/]+(?:[^>"']|"[^"]*"|'[^']*')*)?)\s*\/?>/g;
+const svgAttributePattern =
+  /(?:^|[\s/])([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const eventHandlerAttributePattern = /^on[a-z]+$/i;
+const unsafeUriPattern = /(?:javascript|vbscript)\s*:/i;
+
+const stripXmlComments = (source: string): string | null => {
+  const stripped = source.replace(/<!--[\s\S]*?-->/g, "");
+  return stripped.includes("<!--") ? null : stripped;
+};
+
+const hasUnsafeTagAttributes = (attrs: string): boolean => {
+  for (const match of attrs.matchAll(svgAttributePattern)) {
+    const name = match[1] ?? "";
+    const value = match[2] ?? match[3] ?? match[4] ?? "";
+    if (eventHandlerAttributePattern.test(name) || unsafeUriPattern.test(value)) return true;
+  }
+  return false;
+};
+
+const hasUnsafeSvgContent = (source: string): boolean => {
+  if (unsafeSvgElementPattern.test(source)) return true;
+  for (const match of source.matchAll(svgTagPattern)) {
+    if (match[1] && hasUnsafeTagAttributes(match[1])) return true;
+  }
+  return false;
+};
 
 const consumeSvgPrologToken = (rest: string): string | null => {
   if (rest.startsWith("<?")) {
     const end = rest.indexOf("?>");
     return end === -1 ? "" : rest.slice(end + 2).trimStart();
-  }
-  if (rest.startsWith("<!--")) {
-    const end = rest.indexOf("-->");
-    return end === -1 ? "" : rest.slice(end + 3).trimStart();
   }
   if (/^<!doctype\s+svg\b/i.test(rest)) {
     const end = rest.indexOf(">");
@@ -68,8 +91,10 @@ const isSafeSvg = (bytes: Uint8Array): boolean => {
   } catch {
     return false;
   }
-  if (unsafeSvgPattern.test(text)) return false;
-  const root = stripSvgProlog(text);
+  if (unsafeSvgEntityPattern.test(text)) return false;
+  const withoutComments = stripXmlComments(text);
+  if (withoutComments === null || hasUnsafeSvgContent(withoutComments)) return false;
+  const root = stripSvgProlog(withoutComments);
   return /^<svg(?=[\s/>])/i.test(root) && (/<\/svg\s*>/i.test(root) || /\/>/.test(root));
 };
 

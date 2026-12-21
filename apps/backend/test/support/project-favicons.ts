@@ -15,7 +15,7 @@ export async function faviconProject(
   context: TestContext,
   options: {
     relativePath?: string;
-    faviconPath?: string | null;
+    faviconPath?: string | null | ((workspaceRoot: string) => string);
     useAbsoluteFaviconPath?: boolean;
     writeIcon?: boolean;
     data?: Uint8Array;
@@ -33,11 +33,13 @@ export async function faviconProject(
   const t3 = new ControlledT3();
   t3.connection.authorized = true;
   const resolvedFaviconPath =
-    options.faviconPath !== undefined
-      ? options.faviconPath
-      : options.useAbsoluteFaviconPath
-        ? join(workspaceRoot, relativePath)
-        : relativePath;
+    typeof options.faviconPath === "function"
+      ? options.faviconPath(workspaceRoot)
+      : options.faviconPath !== undefined
+        ? options.faviconPath
+        : options.useAbsoluteFaviconPath
+          ? join(workspaceRoot, relativePath)
+          : relativePath;
   t3.projects.catalog = [
     {
       projectId: "favicon-project",
