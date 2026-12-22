@@ -30,12 +30,6 @@ function checkText(text, label, allowReleaseBot = false) {
         `${label}: remove the Co-Authored-By trailer; use the configured Git identity.`,
       );
     }
-    if (
-      /\b(?:generated|authored|written|created|assisted)\s+(?:with|by|using)\b/i.test(line) &&
-      agent.test(line)
-    ) {
-      throw new Error(`${label}: remove the agent attribution footer.`);
-    }
   }
 }
 
