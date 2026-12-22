@@ -141,6 +141,57 @@ export function createHandoffs(
   });
 }
 
+export const preservePendingArrivalMessage = (
+  sql: SqlClient.SqlClient,
+  handoff: Pick<
+    Handoff,
+    | "run_id"
+    | "occurrence_id"
+    | "wait_arrival_id"
+    | "condition_arrival_id"
+    | "join_round_id"
+    | "cause"
+  >,
+  message: string,
+) =>
+  Effect.gen(function* () {
+    const [origin] = yield* sql<{
+      occurrence_id: string | null;
+      wait_arrival_id: string | null;
+      condition_arrival_id: string | null;
+      join_round_id: string | null;
+    }>`WITH RECURSIVE chain(occurrence_id,wait_arrival_id,condition_arrival_id,join_round_id,cause) AS (
+      SELECT ${handoff.occurrence_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id},${handoff.join_round_id},${handoff.cause}
+      UNION ALL
+      SELECT prev.occurrence_id,prev.wait_arrival_id,prev.condition_arrival_id,prev.join_round_id,prev.cause
+      FROM chain c
+      JOIN continuation_visits cv ON cv.run_id=${handoff.run_id} AND cv.kind='pass-through' AND c.cause LIKE 'pass:' || cv.id || '/%'
+      JOIN operation_intents prev ON prev.id=cv.incoming_intent_id
+    )
+    SELECT occurrence_id,wait_arrival_id,condition_arrival_id,join_round_id
+    FROM chain WHERE cause NOT LIKE 'pass:%'`;
+    if (!origin) return;
+    if (origin.occurrence_id && message)
+      yield* sql`UPDATE human_occurrences SET answer_message=${message}
+        WHERE run_id=${handoff.run_id} AND id=${origin.occurrence_id} AND state='answered' AND answer_message IS NULL`;
+    if (origin.wait_arrival_id)
+      yield* sql`UPDATE wait_arrivals SET message=${message}
+        WHERE run_id=${handoff.run_id} AND id=${origin.wait_arrival_id} AND state='forwarded' AND message IS NULL`;
+    if (origin.condition_arrival_id)
+      yield* sql`UPDATE condition_arrivals SET message=${message}
+        WHERE run_id=${handoff.run_id} AND id=${origin.condition_arrival_id} AND state='selected' AND message IS NULL`;
+    if (origin.join_round_id)
+      yield* sql`UPDATE join_rounds SET message=${message}
+        WHERE run_id=${handoff.run_id} AND id=${origin.join_round_id} AND message IS NULL`;
+  });
+
+export const activeArrivalVisitPredicate = (sql: SqlClient.SqlClient) => sql`
+  r.archived_at IS NULL
+  AND r.gate_open=1
+  AND a.phase!='finished'
+  AND NOT EXISTS(SELECT 1 FROM subflow_invocations si WHERE si.id=b.invocation_id AND si.state<>'active')
+  AND (v.id IS NULL OR v.state='sent')`;
+
 /**
  * Clears the message of every Wait arrival forwarded and every Condition arrival selected in Run
  * `runId` that nothing reads any more: each outgoing Handoff carries its own copy until its
@@ -150,19 +201,39 @@ export function createHandoffs(
  */
 export function clearSpentArrivalMessages(sql: SqlClient.SqlClient, runId: string) {
   const sources = [
-    ["wait_arrivals", "wait_arrival_id", sql`state='forwarded'`],
-    ["condition_arrivals", "condition_arrival_id", sql`state='selected'`],
-    ["join_rounds", "join_round_id", sql`1`],
+    ["human_occurrences", "occurrence_id", "answer_message", sql`state='answered'`],
+    ["wait_arrivals", "wait_arrival_id", "message", sql`state='forwarded'`],
+    ["condition_arrivals", "condition_arrival_id", "message", sql`state='selected'`],
+    ["join_rounds", "join_round_id", "message", sql`1`],
   ] as const;
   return Effect.forEach(
     sources,
-    ([table, column, spent]) => {
+    ([table, foreignKey, messageColumn, spent]) => {
       const source = sql(table);
-      const matches = sql`i.${sql(column)}=${source}.id`;
-      return sql`UPDATE ${source} SET message=NULL WHERE run_id=${runId} AND ${spent} AND message IS NOT NULL
-      AND NOT EXISTS(SELECT 1 FROM operation_intents i WHERE ${matches} AND i.kind='handoff' AND i.state='pending')
-      AND NOT EXISTS(SELECT 1 FROM operation_intents i JOIN run_activations a ON a.run_id=i.run_id AND a.cause=i.cause
-        WHERE ${matches} AND a.phase!='finished' AND NOT EXISTS(SELECT 1 FROM continuation_visits v WHERE v.activation_id=a.id))`;
+      const column = sql(messageColumn);
+      const key = sql(foreignKey);
+      return sql`WITH RECURSIVE chain(source_id,id,run_id,block_id,kind,state,cause) AS (
+        SELECT ${key},id,run_id,block_id,kind,state,cause
+        FROM operation_intents
+        WHERE run_id=${runId} AND ${key} IS NOT NULL
+        UNION ALL
+        SELECT c.source_id,o.id,o.run_id,o.block_id,o.kind,o.state,o.cause
+        FROM chain c
+        JOIN continuation_visits cv ON cv.run_id=c.run_id AND cv.incoming_intent_id=c.id AND cv.kind='pass-through'
+        JOIN operation_intents o ON o.run_id=c.run_id AND o.cause LIKE 'pass:' || cv.id || '/%'
+      )
+      UPDATE ${source} SET ${column}=NULL
+      WHERE run_id=${runId} AND ${spent} AND ${column} IS NOT NULL
+      AND id NOT IN (
+        SELECT source_id FROM chain WHERE kind='handoff' AND state='pending'
+        UNION
+        SELECT c.source_id FROM chain c
+        JOIN run_activations a ON a.run_id=c.run_id AND a.block_id=c.block_id AND a.cause=c.cause
+        JOIN run_blocks b ON b.run_id=a.run_id AND b.block_id=a.block_id
+        JOIN runs r ON r.id=a.run_id
+        LEFT JOIN continuation_visits v ON v.activation_id=a.id
+        WHERE ${activeArrivalVisitPredicate(sql)}
+      )`;
     },
     { discard: true },
   );

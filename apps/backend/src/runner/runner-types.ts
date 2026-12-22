@@ -93,6 +93,7 @@ export type HumanRow = {
   exit_id: string | null;
   answer_fingerprint: string | null;
   answer_request_id: string | null;
+  answer_message: string | null;
 };
 
 export type TaskRunRow = {

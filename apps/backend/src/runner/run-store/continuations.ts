@@ -10,7 +10,12 @@ import { writeBlockState } from "./blocks.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { asDelivery } from "./deliveries.ts";
 import { guardsHold, pendingHandoffHolds } from "./guards.ts";
-import { clearSpentArrivalMessages, createHandoffs, storedProvenance } from "./handoffs.ts";
+import {
+  clearSpentArrivalMessages,
+  createHandoffs,
+  preservePendingArrivalMessage,
+  storedProvenance,
+} from "./handoffs.ts";
 import type { DeliveryRecord, Handoff } from "./records.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 
@@ -99,11 +104,13 @@ export function openRunContinuations(database: RunnerDatabase) {
         const [block] = yield* sql<{
           public_id: string;
         }>`SELECT public_id FROM run_blocks WHERE run_id=${current.id} AND block_id=${handoff.block_id}`;
+        const incomingMessage = arrivalMessage(handoff);
+        yield* preservePendingArrivalMessage(sql, handoff, incomingMessage);
         const message = continuationPromptMessage(
           current.definitions,
           handoff.block_id,
           yield* messageAuthor(sql, handoff),
-          arrivalMessage(handoff),
+          incomingMessage,
         );
         const payload = workerRevisitPayload(
           target,
@@ -162,6 +169,7 @@ export function openRunContinuations(database: RunnerDatabase) {
       Effect.gen(function* () {
         if (!(yield* pendingHandoffHolds(sql, ownerToken, current, handoff.id))) return;
         const message = arrivalMessage(handoff);
+        yield* preservePendingArrivalMessage(sql, handoff, message);
         const time = yield* now;
         const [visit] = yield* sql<{
           id: string;

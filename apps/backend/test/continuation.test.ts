@@ -351,7 +351,7 @@ it("after a Human step the prompt goes to the worker before it, followed by the 
     input: f.input.input,
     images: [],
     results: [],
-    feedback: null,
+    feedback: "Ship it without SMS login.",
   });
   expect(block).toMatchObject({ state: "sent", visit: 1 });
 });

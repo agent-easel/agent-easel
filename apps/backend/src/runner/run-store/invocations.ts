@@ -148,6 +148,7 @@ export function openRunInvocations(database: RunnerDatabase) {
           if (!quiet) return false;
           const time = yield* now;
           yield* sql`UPDATE subflow_invocations SET state='nothing-returned',completed_at=${time} WHERE id=${quiet.id}`;
+          yield* clearSpentArrivalMessages(sql, run.id);
           yield* appendTimelineEvent(sql, {
             kind: "subflow-nothing-returned",
             runId: run.id,

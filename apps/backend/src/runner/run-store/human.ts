@@ -9,7 +9,7 @@ import { now } from "../../time.ts";
 import { settleHumanAttention } from "./attention.ts";
 import { guardsHold } from "./guards.ts";
 import { readRunSettlement } from "./manual-settlement.ts";
-import { createHandoffs, storedProvenance } from "./handoffs.ts";
+import { clearSpentArrivalMessages, createHandoffs, storedProvenance } from "./handoffs.ts";
 import type { DeliveryRecord } from "./records.ts";
 import { readRunRow, type RunnerDatabase } from "./database.ts";
 import { writeBlockState } from "./blocks.ts";
@@ -94,7 +94,8 @@ export function openRunHuman(database: RunnerDatabase) {
             const definitions = yield* definitionsAtBlock(sql, runRow, occurrence.block_id);
             const graph = definitions.flow.graph;
             const recipients = handoffRecipients(graph.connections, occurrence.block_id, exit.id);
-            yield* sql`UPDATE human_occurrences SET state='answered',pending_context=NULL,settled_at=${time},exit_id=${exit.id},answer_fingerprint=${content},answer_request_id=${requestId ?? null} WHERE id=${id} AND state='pending'`;
+            const answerMessage = message || null;
+            yield* sql`UPDATE human_occurrences SET state='answered',pending_context=NULL,settled_at=${time},exit_id=${exit.id},answer_fingerprint=${content},answer_request_id=${requestId ?? null},answer_message=${answerMessage} WHERE id=${id} AND state='pending'`;
             yield* createHandoffs(
               sql,
               { ...runRow, definitions },
@@ -109,6 +110,7 @@ export function openRunHuman(database: RunnerDatabase) {
                 origin: storedProvenance(occurrence),
               },
             );
+            yield* clearSpentArrivalMessages(sql, runId);
             yield* writeBlockState(
               sql,
               { runId, blockId: occurrence.block_id },

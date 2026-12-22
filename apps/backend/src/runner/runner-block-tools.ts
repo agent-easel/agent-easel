@@ -141,7 +141,7 @@ function readBlockView(store: RunStore, detail: RunDetail, block: BlockRow) {
     const cause = visitCause(detail, block.block_id);
     const returned = /^subflow:([^/]+)/.exec(cause)?.[1];
     const routed = routedArrival(cause)
-      ? yield* store.routedMessage(block.run_id, cause)
+      ? yield* store.routedMessage(block.run_id, block.block_id, cause)
       : returned
         ? yield* store.subflowReturnMessage(block.run_id, returned)
         : null;
@@ -237,7 +237,7 @@ function visitCause(detail: RunDetail, blockId: string) {
   );
 }
 
-const routedArrival = (cause: string) => /^(join|condition):/.test(cause);
+const routedArrival = (cause: string) => /^(human|wait|join|condition|pass):/.test(cause);
 
 function blockNavigationContext(
   detail: RunDetail,
@@ -290,7 +290,7 @@ function blockView(
       input: invocation?.input ?? detail.input,
       images,
       results: incomingResults(detail, cause, continuationActivationId),
-      feedback: arrivalFeedback(detail, cause, routed),
+      feedback: routed,
     },
     allowedTransitions: blockTransitions(detail.gateOpen, Boolean(current), invocation),
   };
@@ -300,12 +300,6 @@ function blockTransitions(gateOpen: boolean, hasVisit: boolean, invocation?: { s
   return hasVisit && gateOpen && (!invocation || invocation.state === "active")
     ? OPEN_TRANSITIONS
     : [];
-}
-
-function arrivalFeedback(detail: RunDetail, cause: string, routed: string | null) {
-  return routedArrival(cause) || cause.startsWith("subflow:")
-    ? routed
-    : visitFeedback(detail, cause);
 }
 
 function workerExit(exit: ExitWithEndings) {
@@ -326,14 +320,6 @@ function visitReason(cause: string) {
   if (cause.startsWith("join:")) return "Join";
   if (cause.startsWith("condition:")) return "Condition";
   return "feedback";
-}
-
-function visitFeedback(detail: RunDetail, cause: string) {
-  const feedbackId = /^human:([^/]+)/.exec(cause)?.[1];
-  if (feedbackId)
-    return detail.reports.find((report) => report.id === feedbackId)?.resultMessage ?? null;
-  const arrivalId = /^wait:([^/]+)/.exec(cause)?.[1];
-  return detail.waitArrivals.find((arrival) => arrival.id === arrivalId)?.message ?? null;
 }
 
 /** One arrival activates one visit; graph neighbors and later reports are not its inputs. */

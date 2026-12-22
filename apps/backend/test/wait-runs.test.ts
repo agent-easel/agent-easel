@@ -654,7 +654,7 @@ it.effect(
           input: f.input.input,
           images: [],
           results: [],
-          feedback: null,
+          feedback: "Spec it without SMS login.",
         }),
       );
       const run = yield* Effect.promise(() =>
