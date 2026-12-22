@@ -13,7 +13,9 @@ while read -r _ local destination _; do
     echo "Pre-push: $destination would be updated to $local. Check out that commit before pushing." >&2
     exit 1
   fi
-  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  # A separate assignment, so that `set -e` stops the push if git status fails.
+  changes=$(git status --porcelain --untracked-files=no)
+  if [ -n "$changes" ]; then
     echo "Pre-push: commit, stash, or discard tracked changes before pushing." >&2
     exit 1
   fi
