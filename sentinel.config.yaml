@@ -5,12 +5,10 @@ issues: false
 
 review:
   thinking_effort: high
+  # Wait until a draft PR is marked ready for review.
+  drafts: false
 
 report:
   # Report blockers, majors, minors corroborated by two reviewers or a repo rule,
   # and nits only when they cite a repo rule.
   level: quiet
-
-user_settings:
-  # Wait until a draft PR is marked ready for review.
-  review_drafts: false
