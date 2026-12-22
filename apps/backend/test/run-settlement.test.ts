@@ -14,6 +14,7 @@ import {
   archived,
   continuationEndingFlow,
   continuationFlow,
+  endingBesideReviewFlow,
   fanOutFlow,
   finishedReport,
   handoffFlow,
@@ -32,6 +33,7 @@ import {
   snoozed,
   turnBegins,
   twoWorkersStarted,
+  waitFlow,
   workerAtWork,
   workerFinal,
   workerWorking,
@@ -261,7 +263,7 @@ it("whole-Run settlement settles a thread whose unnumbered turns were observed n
 
 it("manual Run settlement settles a newer completed turn without an ordinal after an earlier numbered turn settled mid-Run", async (c) => {
   // Arrange
-  const setup = await prepared(c, humanReviewFlow);
+  const setup = await prepared(c, waitFlow);
   const atWork = await workerAtWork(setup.world, setup.input);
   const worker = await resultReported(setup.world, atWork);
   await setup.f.reconcileRuns();
@@ -501,6 +503,40 @@ it("a failed per-Block T3 Code thread settlement leaves the Run unchanged", asyn
   const run = await f.f.getRun(f.runId);
   assert(run.ok);
   expect(run.value.lifecycle).toBe("active");
+});
+
+it("a Human block with ID finish does not delay the worker taking a Finish ending", async (c) => {
+  // Arrange
+  const { world, input, f, t3 } = await prepared(c, endingBesideReviewFlow);
+  const [worker, reviewer] = await twoWorkersStarted(world, input);
+  await resultReported(world, reviewer);
+  await resultReleasedToHumanReview(world, reviewer);
+  t3.threads.queueUserMessage(reviewer.threadId, "queued-run");
+  await resultHeld(world, worker);
+  await f.reconcileRuns();
+  allTurnsEnd(world, worker);
+
+  // Act
+  await f.reconcileRuns();
+
+  // Assert
+  expect(t3.threads.settlements).toStrictEqual([{ threadId: worker.threadId }]);
+});
+
+it("a pending Human review keeps the reporting worker thread open in T3 Code", async (c) => {
+  // Arrange
+  const { world, input, f, t3 } = await prepared(c, humanReviewFlow);
+  const reported = await resultReported(world, await workerAtWork(world, input));
+
+  // Act
+  const { occurrence } = await resultReleasedToHumanReview(world, reported);
+  await f.reconcileRuns();
+
+  // Assert
+  expect(t3.threads.settlements).toStrictEqual([]);
+  assert((await f.answerHumanOccurrence(occurrence.id, { exitId: "approve" })).ok);
+  await f.reconcileRuns();
+  expect(t3.threads.settlements).toStrictEqual([{ threadId: reported.threadId }]);
 });
 
 it("a finished handoff Block settles its worker thread in T3 Code while the Run stays Active", async (c) => {

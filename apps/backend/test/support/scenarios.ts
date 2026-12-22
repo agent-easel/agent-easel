@@ -1578,10 +1578,14 @@ export const racingEndingsFlow: ReadyFlowShape = (world) =>
 export const endingBesideReviewFlow: ReadyFlowShape = (world) =>
   workerShape(world, "Ending beside review", (agentId) => ({
     flowInput: flowInput("worker", "second"),
-    blocks: [entryWorker(agentId), agentBlock("second", "Second entry", agentId), reviewStep],
+    blocks: [
+      entryWorker(agentId),
+      agentBlock("second", "Second entry", agentId),
+      { ...reviewStep, id: FINISH_BLOCK_ID },
+    ],
     connections: [
       endingConnection("worker", "done", "delivered"),
-      connection("second", "done", "review"),
+      connection("second", "done", FINISH_BLOCK_ID),
     ],
     finish: finishWith(ending("delivered", "Delivered", "optional")),
   }));
