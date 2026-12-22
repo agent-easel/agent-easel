@@ -132,6 +132,66 @@ await test("the Google Play dry run identifies the approved version code while i
   });
 });
 
+for (const store of ["app-store", "google-play"]) {
+  await test(`${store} blocks a candidate attempt newer than allocation`, () => {
+    // Arrange
+    const packet = evidence(store);
+    packet.candidate.workflowRun.runAttempt = 4;
+    packet.candidate.workflowRun.url =
+      "https://github.com/fixture/agent-easel/actions/runs/314/attempts/4";
+
+    // Act
+    const result = dryRun(store, packet);
+
+    // Assert
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /candidate attempt.*allocation/i);
+  });
+
+  for (const candidateAttempt of [1, 2]) {
+    await test(`${store} approves allocation and settlement on attempt 2 for candidate attempt ${candidateAttempt}`, () => {
+      // Arrange
+      const packet = evidence(store);
+      const [platform] = packet.candidate.platforms;
+      const { allocation, receipts } = packet.candidate.builds[platform];
+      packet.candidate.workflowRun.runAttempt = candidateAttempt;
+      packet.candidate.workflowRun.url = `https://github.com/fixture/agent-easel/actions/runs/314/attempts/${candidateAttempt}`;
+      allocation.runAttempt = 2;
+      receipts[0].symbols = ["archive:actions/123"];
+      receipts[1].runAttempt = 2;
+
+      // Act
+      const result = dryRun(store, packet);
+
+      // Assert
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).approval, "approved");
+    });
+  }
+
+  for (const { label, fields } of [
+    { label: "a conflicting checksum", fields: { artifactSha256: "3".repeat(64) } },
+    { label: "a matching checksum", fields: { artifactSha256: "2".repeat(64) } },
+    { label: "symbols", fields: { symbols: ["archive:actions/123"] } },
+  ]) {
+    await test(`${store} blocks an accepted receipt carrying ${label}`, () => {
+      // Arrange
+      const packet = evidence(store);
+      const [platform] = packet.candidate.platforms;
+      Object.assign(packet.candidate.builds[platform].receipts[1], fields);
+
+      // Act
+      const result = dryRun(store, packet);
+
+      // Assert
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /accepted receipt.*no artifact checksum or symbols/i);
+    });
+  }
+}
+
 await test("Play blocks a receipt for a different version code even if every attestation repeats it", () => {
   // Arrange
   const packet = evidence("google-play");

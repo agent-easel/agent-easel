@@ -58,6 +58,10 @@ function selectedReceipts(candidate, platform) {
     "The selected platform needs a valid build allocation.",
   );
   requireEvidence(
+    candidate.workflowRun.runAttempt <= runAttempt,
+    "The candidate attempt must be at or before the selected build allocation attempt.",
+  );
+  requireEvidence(
     Array.isArray(receipts) &&
       receipts.every(
         (entry) => validNumber(entry?.buildNumber) && entry.buildNumber <= buildNumber,
@@ -70,6 +74,10 @@ function selectedReceipts(candidate, platform) {
     "The selected build needs one uploaded receipt followed by one accepted receipt.",
   );
   const [uploaded, accepted] = current;
+  requireEvidence(
+    !Object.hasOwn(accepted, "artifactSha256") && !Object.hasOwn(accepted, "symbols"),
+    "An accepted receipt carries no artifact checksum or symbols.",
+  );
   requireEvidence(
     [uploaded.runAttempt, accepted.runAttempt].every(validNumber) &&
       runAttempt <= uploaded.runAttempt &&
