@@ -32,7 +32,9 @@ test("a Waiting Run's sidebar row uses the Waiting activity", async ({ app, scre
   const open = screen.getByRole("navigation", "Open Runs");
 
   // Assert
+  const review = await findRun(app.baseUrl, "Demo · Waiting for your review");
   await expect(open.getByRole("link", /Demo · Waiting for your review.*Waiting$/)).toBeVisible();
+  await expect(browser.locator(`#run-row-${review.id} [data-run-activity]`)).toHaveCount(0);
   await app.screenshot("sidebar-activity-glyphs");
 });
 
@@ -279,7 +281,22 @@ test("the working Run's marker pulses until motion is reduced", async ({ app, br
   expect(await browser.evaluate(markerStyle(working.id, "animationName", current))).toBe("none");
 });
 
-test("the attention owner's dot takes its colour and its row keeps its Needs input and Problem badges", async ({
+async function expectStateNamedOnce(browser: Browser, id: string, marker: string, kind: string) {
+  const row = `#run-row-${id}`;
+  await expect(
+    browser.locator(`${row} [data-step-marker="${marker}"][data-step-attention]`),
+  ).toBeVisible();
+  await expect(browser.locator(`${row} [data-step-label]`)).toHaveAttribute(
+    "data-step-label",
+    "default",
+  );
+  await expect(
+    browser.locator(`${row} [data-slot="status-badge"][data-kind="${kind}"]`),
+  ).toHaveCount(1);
+  await expect(browser.locator(`${row} [data-run-activity]`)).toHaveCount(0);
+}
+
+test("an attention row names its state in one badge beside a neutral label and a coloured dot", async ({
   app,
   browser,
 }) => {
@@ -290,22 +307,8 @@ test("the attention owner's dot takes its colour and its row keeps its Needs inp
   await app.open("/runs/new");
 
   // Assert
-  await expect(
-    browser.locator(`#run-row-${review.id} [data-step-marker="needsInput"][data-step-attention]`),
-  ).toBeVisible();
-  await expect(browser.locator(`#run-row-${review.id} [data-step-label]`)).toHaveAttribute(
-    "data-step-label",
-    "attention",
-  );
-  await expect(browser.locator(`#run-row-${review.id}`)).toContainText("Needs input");
-  await expect(
-    browser.locator(`#run-row-${problem.id} [data-step-marker="problem"][data-step-attention]`),
-  ).toBeVisible();
-  await expect(browser.locator(`#run-row-${problem.id} [data-step-label]`)).toHaveAttribute(
-    "data-step-label",
-    "error",
-  );
-  await expect(browser.locator(`#run-row-${problem.id}`)).toContainText("Problem");
+  await expectStateNamedOnce(browser, review.id, "needsInput", "needs-input");
+  await expectStateNamedOnce(browser, problem.id, "problem", "problem");
   await app.screenshot("sidebar-attention-strip");
   await browser.emulateMedia({ colorScheme: "dark" });
   await app.screenshot("sidebar-attention-strip-dark");
@@ -1168,4 +1171,44 @@ test("at the 300 px sidebar a crowded Settled row keeps its whole EASEL number a
   fixture,
 }) => {
   await expectCrowdedSettledRowAt({ app, screen, browser, fixture }, 300);
+});
+
+test("at the 224 px sidebar a Needs input row keeps its badge and whole Run number", async ({
+  app,
+  browser,
+}) => {
+  // Arrange
+  const review = await findRun(app.baseUrl, "Demo · Waiting for your review");
+  await browser.setViewport({ width: 720, height: 900 });
+  await app.open("/runs/new");
+
+  // Act
+  await stripContainerWidth(browser, 224);
+
+  // Assert
+  const row = `#run-row-${review.id}`;
+  await expect(browser.locator(`${row} [data-kind="needs-input"]`)).toBeVisible();
+  const clipped = await browser.evaluate(
+    `[...document.querySelectorAll('${row} [data-kind="needs-input"] > span, ${row} [data-run-row-meta] > .bg-accent')].map(node => node.scrollWidth - node.clientWidth)`,
+  );
+  expect(clipped).toEqual([0, 0]);
+  await app.screenshot("sidebar-needs-input-224");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-needs-input-224-dark");
+});
+
+test("the Woke badge is neutral in the row and the preview", async ({ app, screen, browser }) => {
+  // Arrange
+  const title = "Demo · Woke · A question about keyboard shortcuts";
+  const { row } = await prepareSidebarPreview({ app, screen, browser }, title);
+  const id = (await findRun(app.baseUrl, title)).id;
+
+  // Act
+  await row.hover();
+
+  // Assert
+  const woke = '[data-slot="status-badge"][data-kind="neutral"]';
+  await expect(browser.locator(`#run-row-${id} ${woke}`)).toHaveText("Woke");
+  await expect(browser.locator(`[data-slot="tooltip-content"] ${woke}`)).toHaveText("Woke");
+  await app.screenshot("sidebar-woke-preview");
 });

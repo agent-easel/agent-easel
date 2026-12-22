@@ -1,4 +1,6 @@
 import type { RunDetail, RunNavigationEntry } from "@agent-easel/contracts";
+import type { StepMarker } from "./step-marker.ts";
+import { stepStrip } from "./step-strip.ts";
 
 /** Null for history that predates the corresponding lifecycle event. */
 export function lifecycleAt(run: RunDetail, kind: "run-settled" | "run-archived") {
@@ -28,7 +30,7 @@ export function waitsForWorkerConfirmation(run: RunNavigationEntry) {
  * waits, and the neutral Idle ring when nothing is working or waiting — including a finished
  * Block whose handoff is still pending. Idle is the icon only.
  */
-type RunActivity = "settled" | "finished" | "stale" | "working" | "waiting" | "idle";
+export type RunActivity = "settled" | "finished" | "stale" | "working" | "waiting" | "idle";
 
 export function runActivity(run: RunNavigationEntry): RunActivity {
   if (run.lifecycle === "settled") return "settled";
@@ -39,6 +41,24 @@ export function runActivity(run: RunNavigationEntry): RunActivity {
     return "working";
   if (run.blocks.some((block) => block.state === "waiting")) return "waiting";
   return "idle";
+}
+
+const ACTIVITY_MARKERS: ReadonlySet<StepMarker> = new Set([
+  "working",
+  "waiting",
+  "joinWaiting",
+  "needsInput",
+  "problem",
+]);
+
+export function rowIcon(run: RunNavigationEntry): RunActivity | null {
+  const activity = runActivity(run);
+  if (activity === "settled" || activity === "finished" || activity === "stale") return activity;
+  const named =
+    run.attention.needsInput ||
+    run.attention.problem ||
+    stepStrip(run).markers.some(({ marker }) => ACTIVITY_MARKERS.has(marker));
+  return named ? null : activity;
 }
 
 export function isQuietRun(run: Pick<RunNavigationEntry, "presentation" | "lifecycle">) {
