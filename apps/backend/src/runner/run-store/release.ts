@@ -6,7 +6,7 @@ import { guardsHold } from "./guards.ts";
 import type { RunnerDatabase } from "./database.ts";
 import type { Delivery, Handoff } from "./records.ts";
 import { writeBlockState } from "./blocks.ts";
-import { resultBinding } from "./handoffs.ts";
+import { clearSpentArrivalMessages, resultBinding } from "./handoffs.ts";
 import { appendTimelineEvent } from "./steps.ts";
 
 /** A Continuation forwards a passed-through message as it arrived: its Handoffs (cause `pass:`)
@@ -144,6 +144,7 @@ export function openRunRelease(database: RunnerDatabase) {
         yield* sql`UPDATE operation_intents SET problem=NULL WHERE report_id=${reportId}
           AND kind='handoff' AND state='pending' AND problem IS NOT NULL`;
         yield* forwardContinuationResponse(sql, run.id, reportId, time);
+        yield* clearSpentArrivalMessages(sql, run.id);
         const handoffs = yield* sql<{
           id: string;
           block_id: string;

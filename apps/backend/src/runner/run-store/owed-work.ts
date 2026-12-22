@@ -103,6 +103,7 @@ export function cancelOwedWork(
       { problem: null },
     );
     if (cutoff === "archive") {
+      yield* sql`UPDATE human_occurrences SET answer_message=NULL WHERE run_id=${id}`;
       yield* sql`UPDATE wait_arrivals SET message=NULL WHERE run_id=${id}`;
       yield* sql`UPDATE condition_arrivals SET message=NULL WHERE run_id=${id}`;
       yield* sql`UPDATE join_rounds SET message=NULL WHERE run_id=${id}`;

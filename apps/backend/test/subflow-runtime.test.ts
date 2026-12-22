@@ -553,7 +553,7 @@ it("a closed inner Block report is informational and the same thread can report 
     input: input.input,
     images: [],
     results: [],
-    feedback: null,
+    feedback: "Reviewed",
   });
 
   // Act

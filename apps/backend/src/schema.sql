@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: reported_execution_failures
+-- Newest applied migration: human_answer_message
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -744,7 +744,7 @@ CREATE TABLE human_occurrences (
   appeared_at TEXT NOT NULL,
   settled_at TEXT,
   exit_id TEXT,
-  answer_fingerprint TEXT, answer_request_id TEXT,
+  answer_fingerprint TEXT, answer_request_id TEXT, answer_message TEXT,
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
 

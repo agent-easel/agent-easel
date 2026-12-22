@@ -141,6 +141,13 @@ export function createHandoffs(
   });
 }
 
+export const activeArrivalVisitPredicate = (sql: SqlClient.SqlClient) => sql`
+  r.archived_at IS NULL
+  AND r.gate_open=1
+  AND a.phase!='finished'
+  AND NOT EXISTS(SELECT 1 FROM subflow_invocations si WHERE si.id=b.invocation_id AND si.state<>'active')
+  AND (v.id IS NULL OR v.state='sent')`;
+
 /**
  * Clears the message of every Wait arrival forwarded and every Condition arrival selected in Run
  * `runId` that nothing reads any more: each outgoing Handoff carries its own copy until its
@@ -150,19 +157,25 @@ export function createHandoffs(
  */
 export function clearSpentArrivalMessages(sql: SqlClient.SqlClient, runId: string) {
   const sources = [
-    ["wait_arrivals", "wait_arrival_id", sql`state='forwarded'`],
-    ["condition_arrivals", "condition_arrival_id", sql`state='selected'`],
-    ["join_rounds", "join_round_id", sql`1`],
+    ["human_occurrences", "occurrence_id", "answer_message", sql`state='answered'`],
+    ["wait_arrivals", "wait_arrival_id", "message", sql`state='forwarded'`],
+    ["condition_arrivals", "condition_arrival_id", "message", sql`state='selected'`],
+    ["join_rounds", "join_round_id", "message", sql`1`],
   ] as const;
   return Effect.forEach(
     sources,
-    ([table, column, spent]) => {
+    ([table, foreignKey, messageColumn, spent]) => {
       const source = sql(table);
-      const matches = sql`i.${sql(column)}=${source}.id`;
-      return sql`UPDATE ${source} SET message=NULL WHERE run_id=${runId} AND ${spent} AND message IS NOT NULL
+      const column = sql(messageColumn);
+      const matches = sql`i.${sql(foreignKey)}=${source}.id`;
+      return sql`UPDATE ${source} SET ${column}=NULL WHERE run_id=${runId} AND ${spent} AND ${column} IS NOT NULL
       AND NOT EXISTS(SELECT 1 FROM operation_intents i WHERE ${matches} AND i.kind='handoff' AND i.state='pending')
-      AND NOT EXISTS(SELECT 1 FROM operation_intents i JOIN run_activations a ON a.run_id=i.run_id AND a.cause=i.cause
-        WHERE ${matches} AND a.phase!='finished' AND NOT EXISTS(SELECT 1 FROM continuation_visits v WHERE v.activation_id=a.id))`;
+      AND NOT EXISTS(SELECT 1 FROM operation_intents i
+        JOIN run_activations a ON a.run_id=i.run_id AND a.block_id=i.block_id AND a.cause=i.cause
+        JOIN run_blocks b ON b.run_id=a.run_id AND b.block_id=a.block_id
+        JOIN runs r ON r.id=a.run_id
+        LEFT JOIN continuation_visits v ON v.activation_id=a.id
+        WHERE ${matches} AND ${activeArrivalVisitPredicate(sql)})`;
     },
     { discard: true },
   );

@@ -165,7 +165,7 @@ it("a worktree Block's worker launched at its first arrival after a Human step r
         identity("green", 3, screenshots.green),
       ],
       results: [],
-      feedback: null,
+      feedback: "Approved the screenshot update.",
     },
   );
   expect(block).toMatchObject({ state: "working", visit: 1 });
