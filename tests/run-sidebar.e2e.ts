@@ -24,17 +24,28 @@ const workingTitle = "Demo · Working · Improve the project picker";
 // Earlier journeys replace the T3 authorization the Demo Runs started under, and Settle refuses
 // such a Run, so Settle journeys use the scenario copy started under the current authorization.
 const settleTitle = "UI worker · Snoozed · Navigation research";
+const attentionBadge =
+  '[data-slot="status-badge"]:is([data-kind="needs-input"], [data-kind="problem"])';
 
-test("a Waiting Run's sidebar row uses the Waiting activity", async ({ app, screen, browser }) => {
+test("a Waiting Run with a waiting marker and no attention badge has no sidebar activity icon", async ({
+  app,
+  screen,
+  browser,
+}) => {
   // Arrange
-  await browser.setViewport({ width: 1440, height: 900 });
+  const { id } = await findRun(app.baseUrl, "Demo · Waiting · Release notes settle before review");
+  await browser.setViewport({ width: 1440, height: 1100 });
   await app.open("/runs/new");
   const open = screen.getByRole("navigation", "Open Runs");
 
   // Assert
-  const review = await findRun(app.baseUrl, "Demo · Waiting for your review");
-  await expect(open.getByRole("link", /Demo · Waiting for your review.*Waiting$/)).toBeVisible();
-  await expect(browser.locator(`#run-row-${review.id} [data-run-activity]`)).toHaveCount(0);
+  const row = `#run-row-${id}`;
+  await expect(
+    open.getByRole("link", /Release notes settle before review.*Waiting$/),
+  ).toBeVisible();
+  await expect(browser.locator(`${row} [data-step-marker="waiting"]`)).toBeVisible();
+  await expect(browser.locator(`${row} ${attentionBadge}`)).toHaveCount(0);
+  await expect(browser.locator(`${row} [data-run-activity]`)).toHaveCount(0);
   await app.screenshot("sidebar-activity-glyphs");
 });
 
@@ -226,6 +237,8 @@ test("a Settled row's strip label replaces the ending badge", async ({ app, scre
 
   // Assert
   const row = browser.locator(`#run-row-${id}`);
+  await expect(browser.locator(`#run-row-${id} [data-step-marker="endReached"]`)).toBeVisible();
+  await expect(browser.locator(`#run-row-${id} [data-run-activity="settled"]`)).toBeVisible();
   await expect(browser.locator(`#run-row-${id} [data-step-label]`)).toHaveText("Approved");
   await expect(browser.locator(`#run-row-${id} [data-step-label]`)).toHaveAttribute(
     "data-step-label",
@@ -271,8 +284,9 @@ test("the working dot rotates in the strip and the preview until motion is reduc
     true,
   );
   const { id } = await findRun(app.baseUrl, workingTitle);
+  const workingDot = `#run-row-${id} [data-step-marker="working"]`;
   const dots = [
-    `#run-row-${id} [data-step-marker="working"]`,
+    workingDot,
     '[data-slot="tooltip-content"] [data-step-preview] [data-step-marker="working"]',
   ];
   const animations = () =>
@@ -280,6 +294,10 @@ test("the working dot rotates in the strip and the preview until motion is reduc
       `${JSON.stringify(dots)}.map((dot) => getComputedStyle(document.querySelector(dot)).animationName)`,
     );
   await expect(row).toBeVisible();
+  await expect(row).toHaveAccessibleName(/Working$/);
+  await expect(browser.locator(workingDot)).toBeVisible();
+  await expect(browser.locator(`#run-row-${id} ${attentionBadge}`)).toHaveCount(0);
+  await expect(browser.locator(`#run-row-${id} [data-run-activity]`)).toHaveCount(0);
   await expect(preview).toBeVisible();
 
   // Act
@@ -329,6 +347,9 @@ test("an attention row names its state in one badge beside a neutral label and a
   await app.open("/runs/new");
 
   // Assert
+  await expect(browser.locator(`#run-row-${review.id}`)).toHaveAccessibleName(
+    /Demo · Waiting for your review.*Waiting$/,
+  );
   await expectStateNamedOnce(browser, review.id, "needsInput", "needs-input");
   await expectStateNamedOnce(browser, problem.id, "problem", "problem");
   await app.screenshot("sidebar-attention-strip");
