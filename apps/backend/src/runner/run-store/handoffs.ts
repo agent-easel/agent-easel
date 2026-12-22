@@ -154,36 +154,38 @@ export const preservePendingArrivalMessage = (
   >,
   message: string,
 ) =>
-  Effect.gen(function* () {
-    const [origin] = yield* sql<{
-      occurrence_id: string | null;
-      wait_arrival_id: string | null;
-      condition_arrival_id: string | null;
-      join_round_id: string | null;
-    }>`WITH RECURSIVE chain(occurrence_id,wait_arrival_id,condition_arrival_id,join_round_id,cause) AS (
-      SELECT ${handoff.occurrence_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id},${handoff.join_round_id},${handoff.cause}
-      UNION ALL
-      SELECT prev.occurrence_id,prev.wait_arrival_id,prev.condition_arrival_id,prev.join_round_id,prev.cause
-      FROM chain c
-      JOIN continuation_visits cv ON cv.run_id=${handoff.run_id} AND cv.kind='pass-through' AND c.cause LIKE 'pass:' || cv.id || '/%'
-      JOIN operation_intents prev ON prev.id=cv.incoming_intent_id
-    )
-    SELECT occurrence_id,wait_arrival_id,condition_arrival_id,join_round_id
-    FROM chain WHERE cause NOT LIKE 'pass:%'`;
-    if (!origin) return;
-    if (origin.occurrence_id)
-      yield* sql`UPDATE human_occurrences SET answer_message=${message}
-        WHERE run_id=${handoff.run_id} AND id=${origin.occurrence_id} AND state='answered' AND answer_message IS NULL`;
-    if (origin.wait_arrival_id)
-      yield* sql`UPDATE wait_arrivals SET message=${message}
-        WHERE run_id=${handoff.run_id} AND id=${origin.wait_arrival_id} AND state='forwarded' AND message IS NULL`;
-    if (origin.condition_arrival_id)
-      yield* sql`UPDATE condition_arrivals SET message=${message}
-        WHERE run_id=${handoff.run_id} AND id=${origin.condition_arrival_id} AND state='selected' AND message IS NULL`;
-    if (origin.join_round_id)
-      yield* sql`UPDATE join_rounds SET message=${message}
-        WHERE run_id=${handoff.run_id} AND id=${origin.join_round_id} AND message IS NULL`;
-  });
+  !message
+    ? Effect.void
+    : Effect.gen(function* () {
+        const [origin] = yield* sql<{
+          occurrence_id: string | null;
+          wait_arrival_id: string | null;
+          condition_arrival_id: string | null;
+          join_round_id: string | null;
+        }>`WITH RECURSIVE chain(occurrence_id,wait_arrival_id,condition_arrival_id,join_round_id,cause) AS (
+          SELECT ${handoff.occurrence_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id},${handoff.join_round_id},${handoff.cause}
+          UNION ALL
+          SELECT prev.occurrence_id,prev.wait_arrival_id,prev.condition_arrival_id,prev.join_round_id,prev.cause
+          FROM chain c
+          JOIN continuation_visits cv ON cv.run_id=${handoff.run_id} AND cv.kind='pass-through' AND c.cause LIKE 'pass:' || cv.id || '/%'
+          JOIN operation_intents prev ON prev.id=cv.incoming_intent_id
+        )
+        SELECT occurrence_id,wait_arrival_id,condition_arrival_id,join_round_id
+        FROM chain WHERE cause NOT LIKE 'pass:%'`;
+        if (!origin) return;
+        if (origin.occurrence_id)
+          yield* sql`UPDATE human_occurrences SET answer_message=${message}
+            WHERE run_id=${handoff.run_id} AND id=${origin.occurrence_id} AND state='answered' AND answer_message IS NULL`;
+        if (origin.wait_arrival_id)
+          yield* sql`UPDATE wait_arrivals SET message=${message}
+            WHERE run_id=${handoff.run_id} AND id=${origin.wait_arrival_id} AND state='forwarded' AND message IS NULL`;
+        if (origin.condition_arrival_id)
+          yield* sql`UPDATE condition_arrivals SET message=${message}
+            WHERE run_id=${handoff.run_id} AND id=${origin.condition_arrival_id} AND state='selected' AND message IS NULL`;
+        if (origin.join_round_id)
+          yield* sql`UPDATE join_rounds SET message=${message}
+            WHERE run_id=${handoff.run_id} AND id=${origin.join_round_id} AND message IS NULL`;
+      });
 
 export const activeArrivalVisitPredicate = (sql: SqlClient.SqlClient) => sql`
   r.archived_at IS NULL

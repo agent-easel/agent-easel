@@ -1304,3 +1304,92 @@ it.effect(
       ).toBeNull();
     }),
 );
+
+it("omitted Human answer message stays null through Agent delivery and pending-handoff recovery", async (c) => {
+  // Arrange
+  const f = await prepared(c, humanReviewFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  const review = await resultReleasedToHumanReview(f.world, worker);
+  assert(
+    (
+      await f.f.answerHumanOccurrence(review.occurrence.id, {
+        exitId: "approve",
+      })
+    ).ok,
+  );
+  expect(
+    readStoredColumn(f.h.databasePath, "human_occurrences", "answer_message", review.occurrence.id),
+  ).toBeNull();
+
+  // Act
+  await f.f.close();
+  const restarted = await f.h.open({ t3: f.t3 });
+  await observeFor(
+    "observe recovered parallel launch without message",
+    { ...f.world, factory: restarted },
+    worker.runId,
+    (detail) =>
+      detail.intents.some(
+        (intent) => intent.blockId === "parallel-block" && intent.state === "acknowledged",
+      ),
+  );
+
+  // Assert
+  expect(
+    readStoredColumn(f.h.databasePath, "human_occurrences", "answer_message", review.occurrence.id),
+  ).toBeNull();
+  const parallelBlockId = launchedBlockId(f.t3, "Parallel work");
+  const expected = {
+    input: f.input.input,
+    images: [],
+    results: [],
+    feedback: null,
+  };
+  await expectBlockInputs(c, restarted, parallelBlockId, "Human answer", expected);
+  await expectBlockInputs(c, restarted, parallelBlockId, "Human answer", expected);
+});
+
+it("omitted Human answer message stays null through Continuation delivery and pending-handoff recovery", async (c) => {
+  // Arrange
+  const f = await prepared(c, humanContinuationFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  const review = await resultReleasedToHumanReview(f.world, worker);
+  assert(
+    (
+      await f.f.answerHumanOccurrence(review.occurrence.id, {
+        exitId: "approve",
+      })
+    ).ok,
+  );
+  expect(
+    readStoredColumn(f.h.databasePath, "human_occurrences", "answer_message", review.occurrence.id),
+  ).toBeNull();
+
+  // Act
+  await f.f.close();
+  const restarted = await f.h.open({ t3: f.t3 });
+  const restartedWorld = { ...f.world, factory: restarted };
+  await observeFor(
+    "observe recovered continuation prompt without message",
+    restartedWorld,
+    worker.runId,
+    (detail) =>
+      detail.intents.some((intent) => intent.blockId === "spec" && intent.state === "acknowledged"),
+  );
+
+  // Assert
+  expect(
+    readStoredColumn(f.h.databasePath, "human_occurrences", "answer_message", review.occurrence.id),
+  ).toBeNull();
+  const prompt = promptOn(restartedWorld, worker);
+  const expected = {
+    input: f.input.input,
+    images: [],
+    results: [],
+    feedback: null,
+  };
+  await expectBlockInputs(c, restarted, prompt.blockId, "continuation", expected);
+  await expectBlockInputs(c, restarted, prompt.blockId, "continuation", expected);
+});

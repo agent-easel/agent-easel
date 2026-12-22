@@ -94,7 +94,7 @@ export function openRunHuman(database: RunnerDatabase) {
             const definitions = yield* definitionsAtBlock(sql, runRow, occurrence.block_id);
             const graph = definitions.flow.graph;
             const recipients = handoffRecipients(graph.connections, occurrence.block_id, exit.id);
-            const answerMessage = message ?? "";
+            const answerMessage = message || null;
             yield* sql`UPDATE human_occurrences SET state='answered',pending_context=NULL,settled_at=${time},exit_id=${exit.id},answer_fingerprint=${content},answer_request_id=${requestId ?? null},answer_message=${answerMessage} WHERE id=${id} AND state='pending'`;
             yield* createHandoffs(
               sql,
@@ -105,7 +105,7 @@ export function openRunHuman(database: RunnerDatabase) {
                 blockId: occurrence.block_id,
                 exitId: exit.id,
                 recipients,
-                message: answerMessage,
+                message: message ?? "",
                 at: time,
                 origin: storedProvenance(occurrence),
               },
