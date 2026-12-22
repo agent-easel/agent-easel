@@ -46,7 +46,7 @@ Use the following fields in each `build` object. The values illustrate an iOS fi
 
 Use the upload receipt's attempt and artifact SHA-256. Settlement can occur on a later attempt. For iOS, `storeId` is the App Store Connect build ID from the accepted receipt. For Android, use the Play version code as a decimal string in `storeId` and as a number in `buildNumber`. The app for both stores is `app.agenteasel.mobile`.
 
-Exit 0 prints a JSON summary with the selected store, mobile version, build number, commit, run ID and public approval state. Use the evidence file to look up the App Store Connect build ID. Exit 1 blocks promotion and prints the prerequisite to resolve. The command reads the supplied JSON locally. It checks consistency, and the owner must establish the evidence's provenance and current validity before submission.
+Exit 0 prints a JSON summary with the selected store, mobile version, build number, store ID, commit, run ID and public approval state. Exit 1 blocks promotion and prints the prerequisite to resolve. The command reads the supplied JSON locally. It checks consistency, and the owner must establish the evidence's provenance and current validity before submission.
 
 ## Submit and track the existing upload
 

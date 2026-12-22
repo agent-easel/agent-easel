@@ -166,7 +166,15 @@ function main([store, path, ...extra]) {
   };
   checkStoreEvidence(stores?.[store] ?? undefined, build, supportedDesktopVersions);
   console.log(
-    JSON.stringify({ store, mobileVersion, buildNumber, sha, runId, approval: "approved" }),
+    JSON.stringify({
+      store,
+      mobileVersion,
+      buildNumber,
+      storeId: build.storeId,
+      sha,
+      runId,
+      approval: "approved",
+    }),
   );
 }
 
