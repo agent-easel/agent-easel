@@ -44,18 +44,29 @@ export function openRunReads(database: RunnerDatabase) {
         Effect.map(
           sql<{
             message: string | null;
-          }>`SELECT COALESCE(h.answer_message,w.message,j.message,c.message) AS message FROM operation_intents i
+          }>`WITH RECURSIVE chain(occurrence_id,wait_arrival_id,condition_arrival_id,join_round_id,cause) AS (
+        SELECT i.occurrence_id,i.wait_arrival_id,i.condition_arrival_id,i.join_round_id,i.cause
+        FROM operation_intents i
         JOIN run_activations a ON a.run_id=i.run_id AND a.block_id=i.block_id AND a.cause=i.cause
         JOIN run_blocks b ON b.run_id=a.run_id AND b.block_id=a.block_id
         JOIN runs r ON r.id=a.run_id
         LEFT JOIN continuation_visits v ON v.activation_id=a.id
-        LEFT JOIN human_occurrences h ON h.id=i.occurrence_id AND h.run_id=i.run_id
-        LEFT JOIN wait_arrivals w ON w.id=i.wait_arrival_id AND w.run_id=i.run_id
-        LEFT JOIN join_rounds j ON j.id=i.join_round_id AND j.run_id=i.run_id
-        LEFT JOIN condition_arrivals c ON c.id=i.condition_arrival_id AND c.run_id=i.run_id
         WHERE i.run_id=${runId} AND i.block_id=${blockId} AND i.cause=${cause}
         AND a.rowid=(SELECT MAX(l.rowid) FROM run_activations l WHERE l.run_id=a.run_id AND l.block_id=a.block_id)
-        AND ${activeArrivalVisitPredicate(sql)}`,
+        AND ${activeArrivalVisitPredicate(sql)}
+        UNION ALL
+        SELECT prev.occurrence_id,prev.wait_arrival_id,prev.condition_arrival_id,prev.join_round_id,prev.cause
+        FROM chain c
+        JOIN continuation_visits cv ON cv.run_id=${runId} AND cv.kind='pass-through' AND c.cause LIKE 'pass:' || cv.id || '/%'
+        JOIN operation_intents prev ON prev.id=cv.incoming_intent_id
+      )
+      SELECT COALESCE(h.answer_message,w.message,j.message,c.message) AS message
+      FROM chain
+      LEFT JOIN human_occurrences h ON h.id=chain.occurrence_id AND h.run_id=${runId}
+      LEFT JOIN wait_arrivals w ON w.id=chain.wait_arrival_id AND w.run_id=${runId}
+      LEFT JOIN join_rounds j ON j.id=chain.join_round_id AND j.run_id=${runId}
+      LEFT JOIN condition_arrivals c ON c.id=chain.condition_arrival_id AND c.run_id=${runId}
+      WHERE chain.cause NOT LIKE 'pass:%'`,
           ([row]) => row?.message ?? null,
         ),
       ),

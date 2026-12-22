@@ -141,6 +141,17 @@ export function createHandoffs(
   });
 }
 
+export const preservePendingHumanAnswer = (
+  sql: SqlClient.SqlClient,
+  runId: string,
+  occurrenceId: string | null,
+  message: string,
+) =>
+  occurrenceId
+    ? sql`UPDATE human_occurrences SET answer_message=${message}
+        WHERE run_id=${runId} AND id=${occurrenceId} AND state='answered' AND answer_message IS NULL`
+    : Effect.void;
+
 export const activeArrivalVisitPredicate = (sql: SqlClient.SqlClient) => sql`
   r.archived_at IS NULL
   AND r.gate_open=1
@@ -167,15 +178,29 @@ export function clearSpentArrivalMessages(sql: SqlClient.SqlClient, runId: strin
     ([table, foreignKey, messageColumn, spent]) => {
       const source = sql(table);
       const column = sql(messageColumn);
-      const matches = sql`i.${sql(foreignKey)}=${source}.id`;
-      return sql`UPDATE ${source} SET ${column}=NULL WHERE run_id=${runId} AND ${spent} AND ${column} IS NOT NULL
-      AND NOT EXISTS(SELECT 1 FROM operation_intents i WHERE ${matches} AND i.kind='handoff' AND i.state='pending')
-      AND NOT EXISTS(SELECT 1 FROM operation_intents i
-        JOIN run_activations a ON a.run_id=i.run_id AND a.block_id=i.block_id AND a.cause=i.cause
+      const key = sql(foreignKey);
+      return sql`WITH RECURSIVE chain(source_id,id,run_id,block_id,kind,state,cause) AS (
+        SELECT ${key},id,run_id,block_id,kind,state,cause
+        FROM operation_intents
+        WHERE run_id=${runId} AND ${key} IS NOT NULL
+        UNION ALL
+        SELECT c.source_id,o.id,o.run_id,o.block_id,o.kind,o.state,o.cause
+        FROM chain c
+        JOIN continuation_visits cv ON cv.run_id=c.run_id AND cv.incoming_intent_id=c.id AND cv.kind='pass-through'
+        JOIN operation_intents o ON o.run_id=c.run_id AND o.cause LIKE 'pass:' || cv.id || '/%'
+      )
+      UPDATE ${source} SET ${column}=NULL
+      WHERE run_id=${runId} AND ${spent} AND ${column} IS NOT NULL
+      AND id NOT IN (
+        SELECT source_id FROM chain WHERE kind='handoff' AND state='pending'
+        UNION
+        SELECT c.source_id FROM chain c
+        JOIN run_activations a ON a.run_id=c.run_id AND a.block_id=c.block_id AND a.cause=c.cause
         JOIN run_blocks b ON b.run_id=a.run_id AND b.block_id=a.block_id
         JOIN runs r ON r.id=a.run_id
         LEFT JOIN continuation_visits v ON v.activation_id=a.id
-        WHERE ${matches} AND ${activeArrivalVisitPredicate(sql)})`;
+        WHERE ${activeArrivalVisitPredicate(sql)}
+      )`;
     },
     { discard: true },
   );

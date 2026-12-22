@@ -237,7 +237,7 @@ function visitCause(detail: RunDetail, blockId: string) {
   );
 }
 
-const routedArrival = (cause: string) => /^(human|wait|join|condition):/.test(cause);
+const routedArrival = (cause: string) => /^(human|wait|join|condition|pass):/.test(cause);
 
 function blockNavigationContext(
   detail: RunDetail,
