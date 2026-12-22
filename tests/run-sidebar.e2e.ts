@@ -6,7 +6,7 @@ import { expect, type App, type Screen } from "e2e";
 import { findArchivedRun, findRun, readHistoryRun } from "./support/run-history.ts";
 import { liveRun } from "./support/live.ts";
 import { shortcutMod } from "./support/keyboard-shortcuts.ts";
-import { prepareScenario } from "./support/scenarios.ts";
+import { applyRunState, prepareScenario } from "./support/scenarios.ts";
 import type { Fixture } from "./support/fixture/handle.ts";
 import {
   openSidebarAction,
@@ -334,6 +334,112 @@ test("the Run preview opens to the right of its row", async ({ app, screen, brow
   await expect(preview).toContainText("Demo · Focused change");
 });
 
+const previewRoot = '[data-slot="tooltip-content"]';
+
+test("the Run preview names Needs input once and folds the steps not reached into one last line", async ({
+  app,
+  screen,
+  browser,
+  fixture,
+}) => {
+  // Arrange
+  const { id } = await fixture.stripOverflow.create();
+  await applyRunState(app, id, "working reported and idle", "Which label should I keep?");
+  const { row, preview } = await prepareSidebarPreview(
+    { app, screen, browser },
+    "Strip overflow 857",
+  );
+  await expect(browser.locator(`#run-row-${id} [data-step-marker="needsInput"]`)).toBeVisible();
+
+  // Act
+  await row.hover();
+
+  // Assert
+  await expect(preview).toBeVisible();
+  await expect(browser.locator(`${previewRoot} [data-run-preview-status]`)).toHaveText(
+    "Needs input",
+  );
+  const steps = browser.locator(`${previewRoot} [data-step-preview]`);
+  const rows = browser.locator(`${previewRoot} [data-step-preview] li`);
+  await expect(steps).not.toContainText("Needs input");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.last()).toHaveText("24 steps not reached");
+  await app.screenshot("sidebar-preview-needs-input");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-preview-needs-input-dark");
+});
+
+test("the Run preview names Problem once and leaves no empty state on its step", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  const { row } = await prepareSidebarPreview(
+    { app, screen, browser },
+    "Demo · Problem · Search checks failed",
+  );
+
+  // Act
+  await row.hover();
+
+  // Assert
+  await expect(browser.locator(`${previewRoot} [data-run-preview-status]`)).toHaveText("Problem");
+  await expect(
+    browser.locator(`${previewRoot} [data-step-marker="problem"][data-step-attention]`),
+  ).toBeVisible();
+  await expect(browser.locator(`${previewRoot} [data-step-preview-state]`)).toHaveCount(0);
+  await app.screenshot("sidebar-preview-problem");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-preview-problem-dark");
+});
+
+function pullRequestStatePosition(browser: Browser, root: string, name: string) {
+  return browser.evaluate<{ sameLine: boolean; after: boolean }>(
+    `(() => {
+      const nodes = [...document.querySelectorAll('${root} *')];
+      const number = nodes.find(node => !node.children.length && node.textContent === '${name}')
+        ?? nodes.find(node => node.matches('a') && node.textContent === '${name}');
+      const state = number.nextElementSibling;
+      if (!/open/.test(state.textContent)) throw new Error('No state beside ${name}');
+      const a = number.getBoundingClientRect(), b = state.getBoundingClientRect();
+      return {
+        sameLine: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 4,
+        after: b.left >= a.right - 1,
+      };
+    })()`,
+  );
+}
+
+test("a pull request's number and state share a line in the preview and the Run inspector", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  const title = "Demo · Parallel review from one prompt";
+  const { row, preview } = await prepareSidebarPreview({ app, screen, browser }, title);
+
+  // Act
+  await row.hover();
+
+  // Assert
+  await expect(preview).toContainText("example/atlas #42 · open");
+  const shared = { sameLine: true, after: true };
+  expect(await pullRequestStatePosition(browser, previewRoot, "example/atlas #42")).toEqual(shared);
+  await app.screenshot("sidebar-preview-pull-requests");
+  await row.tap();
+  const repositories = screen.getByRole("region", "Run repositories");
+  await expect(repositories).toContainText("example/atlas #42 · open");
+  await expect(
+    repositories.getByRole("link", "example/atlas #42", { exact: true }),
+  ).toHaveAttribute("href", "https://github.com/example/atlas/pull/42");
+  expect(
+    await pullRequestStatePosition(browser, '[aria-label="Run repositories"]', "example/atlas #42"),
+  ).toEqual(shared);
+  await app.screenshot("run-inspector-pull-requests");
+});
+
 test("hovering a Demo Run row shows its Steps list and the row's name carries the step summary", async ({
   app,
   screen,
@@ -349,13 +455,14 @@ test("hovering a Demo Run row shows its Steps list and the row's name carries th
   await row.hover();
 
   // Assert
-  const list = '[data-slot="tooltip-content"] [data-step-preview]';
+  const list = `${previewRoot} [data-step-preview]`;
   const steps = browser.locator(list);
   const first = browser.locator(`${list} li:first-child`);
   await expect(steps).toBeVisible();
   await expect(steps).toContainText(/steps/i);
   await expect(first).toContainText(current.name);
-  await expect(first).toContainText("Working");
+  await expect(first).not.toContainText("Working");
+  await expect(browser.locator(`${previewRoot} [data-run-preview-status]`)).toHaveText("Working");
   await expect(browser.locator(`${list} [data-step-marker]`).first()).toBeVisible();
   await expect(browser.locator(`${list} :is(a, button, [tabindex])`)).toHaveCount(0);
   await expect(steps).not.toContainText(/step \d+ of \d+|\b\d+\/\d+\b/i);

@@ -17,7 +17,7 @@ export function stripOverflowFixture(host: Host) {
       async create() {
         const key = `strip-overflow-857-${randomUUID()}`;
         const ids = [
-          "step-0",
+          "worker",
           "end",
           ...Array.from({ length: 22 }, (_, index) => `step-${index + 2}`),
         ];

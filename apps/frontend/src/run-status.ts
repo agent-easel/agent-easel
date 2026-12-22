@@ -28,7 +28,7 @@ export function waitsForWorkerConfirmation(run: RunNavigationEntry) {
  * waits, and the neutral Idle ring when nothing is working or waiting — including a finished
  * Block whose handoff is still pending. Idle is the icon only.
  */
-type RunActivity = "settled" | "finished" | "stale" | "working" | "waiting" | "idle";
+export type RunActivity = "settled" | "finished" | "stale" | "working" | "waiting" | "idle";
 
 export function runActivity(run: RunNavigationEntry): RunActivity {
   if (run.lifecycle === "settled") return "settled";

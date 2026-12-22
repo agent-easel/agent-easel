@@ -59,7 +59,7 @@ import { ActivityAge, SidebarRow, SidebarRowsProvider } from "./sidebar-row.tsx"
 import { ProjectIcon } from "./project-icon.tsx";
 import { RunNumber } from "./run-number.tsx";
 import { GeneratingTitle } from "./run-title-generation.tsx";
-import { stepSummary } from "../step-preview.ts";
+import { previewStatus, stepSummary } from "../step-preview.ts";
 import { StepPreviewList } from "./step-preview.tsx";
 import { StepStrip } from "./step-strip.tsx";
 import { RunOriginPreview } from "./run-origin.tsx";
@@ -814,6 +814,7 @@ function RunPreviewResult({ run }: { run: RunNavigationEntry }) {
 
 function RunPreview({ run }: { run: RunNavigationEntry }) {
   const state = execution(run);
+  const { showActivity, named } = previewStatus(runActivity(run), run.attention);
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <p className="text-sm leading-5 font-medium break-words">{run.title}</p>
@@ -826,13 +827,17 @@ function RunPreview({ run }: { run: RunNavigationEntry }) {
         <span className="break-words">{run.flowName}</span>
       </div>
       {run.origin && <RunOriginPreview origin={run.origin} />}
-      <div className="flex flex-wrap items-center gap-2">
-        <state.Icon aria-hidden className={cn("size-3.5", state.className)} />
-        <span>{state.label}</span>
+      <div data-run-preview-status className="flex flex-wrap items-center gap-2">
+        {showActivity && (
+          <>
+            <state.Icon aria-hidden className={cn("size-3.5", state.className)} />
+            <span>{state.label}</span>
+          </>
+        )}
         <RunRowIndicators run={run} />
       </div>
       <RunPreviewResult run={run} />
-      <StepPreviewList run={run} />
+      <StepPreviewList run={run} statusNames={named} />
       {run.blocks
         .filter((block) => block.workingMessage)
         .map((block, index) => (
