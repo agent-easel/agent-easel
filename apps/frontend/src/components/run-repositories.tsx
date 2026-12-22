@@ -74,9 +74,9 @@ export function RunRepositories({
                 {pr.repository} #{pr.number}
               </TextLink>
             ) : (
-              <p className="break-all text-foreground">
+              <span className="break-all text-foreground">
                 {pr.repository} #{pr.number}
-              </p>
+              </span>
             )}
             {pr.state && <span className="text-xs text-muted-foreground"> · {pr.state}</span>}
           </div>

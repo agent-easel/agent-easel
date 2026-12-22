@@ -6,7 +6,7 @@ import type {
   RunStepSummary,
 } from "@agent-easel/contracts";
 import type { StepLabelRun } from "../src/step-label.ts";
-import { stepPreview, stepSummary } from "../src/step-preview.ts";
+import { previewStatus, stepPreview, stepSummary } from "../src/step-preview.ts";
 
 const step = (name: string, state: RunStep["state"], extra: Partial<RunStep> = {}): RunStep => ({
   blockId: name.toLowerCase().replaceAll(" ", "-"),
@@ -44,7 +44,7 @@ const run = (
 
 const names = (source: StepLabelRun) => stepPreview(source).entries.map((entry) => entry.name);
 
-it("active and attention steps come first, then the others in traversal order, then the ending", () => {
+it("active and attention steps come first, then the others in traversal order, without the steps not reached", () => {
   // Arrange
   const items = [
     step("Griller", "finished"),
@@ -58,7 +58,7 @@ it("active and attention steps come first, then the others in traversal order, t
   const result = names(run(items, { attentionOwner: { index: 3, state: "needsInput" } }));
 
   // Assert
-  expect(result).toStrictEqual(["Spec", "Tickets", "Griller", "Designer", "Docs", "Ending"]);
+  expect(result).toStrictEqual(["Spec", "Tickets", "Griller", "Docs"]);
 });
 
 it("a Join mark in progress counts as active and shows its arrivals", () => {
@@ -72,21 +72,12 @@ it("a Join mark in progress counts as active and shows its arrivals", () => {
   expect(entries.map(({ name, state }) => [name, state])).toStrictEqual([
     ["Review", "1 of 2 arrived"],
     ["Finish", "Finished"],
-    ["Ending", "Not reached"],
   ]);
 });
 
 it("each state reads in words", () => {
   // Arrange
-  const states = [
-    "finished",
-    "notReached",
-    "working",
-    "waiting",
-    "needsInput",
-    "problem",
-    "stopped",
-  ];
+  const states = ["finished", "working", "waiting", "needsInput", "problem", "stopped"];
   const items = states.map((state) => step(`S ${state}`, state as RunStep["state"]));
 
   // Act
@@ -95,7 +86,6 @@ it("each state reads in words", () => {
   // Assert
   expect(Object.fromEntries(entries.map((entry) => [entry.marker, entry.state]))).toStrictEqual({
     finished: "Finished",
-    notReached: "Not reached",
     working: "Working",
     waiting: "Waiting",
     needsInput: "Needs input",
@@ -141,31 +131,163 @@ it("a Subflow step shows its active path and the inner visit count", () => {
   ]);
 });
 
-it("the list is capped at 8 entries and counts the rest as +N more", () => {
+const finishedSteps = (length: number) =>
+  Array.from({ length }, (_, index) => step(`Step ${index}`, "finished"));
+
+it("the list is capped at 8 rows, and +N more leaves out the steps not reached", () => {
   // Arrange
-  const items = Array.from({ length: 12 }, (_, index) => step(`Step ${index}`, "notReached"));
-  const source = run([...items.slice(0, 11), step("Late", "working")]);
+  const items = [step("Unreached", "notReached"), ...finishedSteps(11), step("Late", "working")];
 
   // Act
-  const { entries, more } = stepPreview(source);
+  const { entries, more, notReached } = stepPreview(run(items));
 
   // Assert
   expect(entries).toHaveLength(8);
-  expect(more).toBe(5);
   expect(entries[0]?.name).toBe("Late");
-  expect(entries.at(-1)?.name).toBe("Ending");
+  expect(entries.at(-1)?.name).toBe("Step 6");
+  expect(more).toBe(4);
+  expect(notReached).toBe("2 steps not reached");
 });
 
-it("exactly 8 entries show no +N more", () => {
+it("an open ending takes no place in the limit of 8, and a closed one does and stays last", () => {
   // Arrange
-  const items = Array.from({ length: 7 }, (_, index) => step(`Step ${index}`, "finished"));
+  const open = run(finishedSteps(8));
+  const reached = run(finishedSteps(8), { end: { state: "reached" }, endingName: "merged" });
 
   // Act
-  const { entries, more } = stepPreview(run(items));
+  const previews = [open, reached].map((source) => stepPreview(source));
 
   // Assert
-  expect(entries).toHaveLength(8);
-  expect(more).toBe(0);
+  expect(
+    previews.map(({ entries, more }) => [entries.length, entries.at(-1)?.name, more]),
+  ).toStrictEqual([
+    [8, "Step 7", 0],
+    [8, "merged", 1],
+  ]);
+});
+
+it("steps not reached and an open ending fold into one count", () => {
+  // Arrange
+  const unreached = [step("Docs", "notReached"), step("Release", "notReached")];
+  const sources = [
+    run([step("Spec", "working"), ...unreached]),
+    run([step("Spec", "working"), ...unreached], { end: null }),
+    run([step("Spec", "working")]),
+    run([step("Spec", "working")], { end: null }),
+    run([step("Spec", "finished"), ...unreached], {
+      lifecycle: "settled",
+      end: { state: "noResult" },
+    }),
+    run([step("Docs", "notReached")], { end: null }),
+  ];
+
+  // Act
+  const folded = sources.map((source) => {
+    const { entries, notReached } = stepPreview(source);
+    return [entries.map((entry) => entry.name), notReached];
+  });
+
+  // Assert
+  expect(folded).toStrictEqual([
+    [["Spec"], "3 steps not reached"],
+    [["Spec"], "2 steps not reached"],
+    [["Spec"], "1 step not reached"],
+    [["Spec"], null],
+    [["Spec", "No result"], "2 steps not reached"],
+    [[], "1 step not reached"],
+  ]);
+});
+
+it("a row drops a state word the status line shows and keeps its visit and queued count", () => {
+  // Arrange
+  const source = run(
+    [
+      step("Review", "needsInput", { visits: 12 }),
+      step("Docs", "needsInput"),
+      step("Spec", "working", { visits: 2 }),
+      step("Checks", "problem"),
+      step("Griller", "finished", { visits: 3 }),
+      step("Release", "stopped"),
+      join("Merge", 1, 2),
+    ],
+    { attentionOwner: { index: 0, state: "needsInput" } },
+  );
+
+  // Act
+  const rows = stepPreview(source, ["needsInput"]).entries.map((entry) => [
+    entry.name,
+    entry.state,
+    entry.showsWord,
+  ]);
+
+  // Assert
+  expect(rows).toStrictEqual([
+    ["Review", "visit 12", false],
+    ["Docs", "", false],
+    ["Spec", "Working · visit 2", true],
+    ["Checks", "Problem", true],
+    ["Merge", "1 of 2 arrived", true],
+    ["Griller", "Finished · visit 3", true],
+    ["Release", "Stopped", true],
+  ]);
+});
+
+it("Problem, Working and Waiting are dropped the same way", () => {
+  // Arrange
+  const items = [
+    step("Checks", "problem", { visits: 2 }),
+    step("Spec", "working", { queued: 2 }),
+    step("Release", "waiting"),
+  ];
+
+  // Act
+  const states = (["problem", "working", "waiting"] as const).map((named) =>
+    stepPreview(run(items), [named]).entries.map((entry) => entry.state),
+  );
+
+  // Assert
+  expect(states).toStrictEqual([
+    ["visit 2", "Working · 2 queued", "Waiting"],
+    ["Problem · visit 2", "2 queued", "Waiting"],
+    ["Problem · visit 2", "Working · 2 queued", ""],
+  ]);
+});
+
+it("an attention badge replaces Working, Waiting and Idle but not Settled, finished or stale", () => {
+  // Arrange
+  const calm = { needsInput: false, problem: false };
+  const needsInput = { needsInput: true, problem: false };
+  const both = { needsInput: true, problem: true };
+  const activities = ["working", "waiting", "idle", "settled", "finished", "stale"] as const;
+
+  // Act
+  const shown = (attention: typeof calm) =>
+    activities.map((activity) => {
+      const status = previewStatus(activity, attention);
+      return [status.showActivity, status.named];
+    });
+
+  // Assert
+  expect(shown(calm)).toStrictEqual([
+    [true, ["working"]],
+    [true, ["waiting"]],
+    [true, []],
+    [true, []],
+    [true, []],
+    [true, []],
+  ]);
+  expect(shown(needsInput)).toStrictEqual([
+    [false, ["needsInput"]],
+    [false, ["needsInput"]],
+    [false, ["needsInput"]],
+    [true, ["needsInput"]],
+    [true, ["needsInput"]],
+    [true, ["needsInput"]],
+  ]);
+  expect(previewStatus("waiting", both)).toStrictEqual({
+    showActivity: false,
+    named: ["needsInput", "problem"],
+  });
 });
 
 it("the attention owner is marked as owned", () => {
@@ -197,27 +319,32 @@ it("a Problem step owning a Needs input badge is listed and summarized by the in
     owned: true,
     name: "Stage › Review",
     state: "Needs input",
+    showsWord: true,
   });
   expect(summary).toBe("Needs input: Review. 1 needs input");
 });
 
-it("the ending shows its name when reached and the settled manually and no result cases", () => {
+it("a closed ending keeps its row, and an open one has none", () => {
   // Arrange
   const items = [step("Spec", "finished")];
   const reached = run(items, { end: { state: "reached" }, endingName: "merged" });
   const manual = run(items, { end: { state: "settledManually" } });
   const none = run(items, { end: { state: "noResult" } });
+  const unnamed = run(items, { end: { state: "reached" } });
   const open = run(items);
 
   // Act
-  const endings = [reached, manual, none, open].map((source) => stepPreview(source).entries.at(-1));
+  const endings = [reached, manual, none, unnamed, open].map((source) =>
+    stepPreview(source).entries.at(-1),
+  );
 
   // Assert
   expect(endings.map((entry) => [entry?.marker, entry?.name, entry?.state])).toStrictEqual([
     ["endReached", "merged", "Ending"],
     ["endSettledManually", "Settled manually", "Ending"],
     ["endOpen", "No result", "Ending"],
-    ["endOpen", "Ending", "Not reached"],
+    ["endReached", "Ending", "Ending"],
+    ["finished", "Spec", "Finished"],
   ]);
 });
 
@@ -237,7 +364,7 @@ it("a Run without steps has an empty preview", () => {
   const result = stepPreview(run([], { end: null }));
 
   // Assert
-  expect(result).toStrictEqual({ entries: [], more: 0 });
+  expect(result).toStrictEqual({ entries: [], more: 0, notReached: null });
 });
 
 it("the summary names the current step and counts the finished and attention steps", () => {
