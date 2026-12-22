@@ -3,7 +3,23 @@
 # Never bypass it with --no-verify; fix the failure instead.
 set -eu
 
-node scripts/check-git-attribution.mjs --pre-push "$1"
+# The gate validates the working tree, so it must be the commit being pushed.
+head=$(git rev-parse HEAD)
+while read -r _ local destination _; do
+  case "$destination" in refs/heads/*) ;; *) continue ;; esac
+  # An all-zero SHA deletes the branch.
+  case "$local" in *[!0]*) ;; *) continue ;; esac
+  if [ "$local" != "$head" ]; then
+    echo "Pre-push: $destination would be updated to $local. Check out that commit before pushing." >&2
+    exit 1
+  fi
+  # A separate assignment, so that `set -e` stops the push if git status fails.
+  changes=$(git status --porcelain --untracked-files=no)
+  if [ -n "$changes" ]; then
+    echo "Pre-push: commit, stash, or discard tracked changes before pushing." >&2
+    exit 1
+  fi
+done
 
 # Git exports repository variables (GIT_DIR, GIT_INDEX_FILE, ...) to hooks. Tests spawn
 # git and the backend inspects repositories, so clear them to keep checks hermetic.
