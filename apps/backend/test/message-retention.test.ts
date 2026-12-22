@@ -1393,3 +1393,92 @@ it("omitted Human answer message stays null through Continuation delivery and pe
   await expectBlockInputs(c, restarted, prompt.blockId, "continuation", expected);
   await expectBlockInputs(c, restarted, prompt.blockId, "continuation", expected);
 });
+
+it("pre-upgrade pending pass-through handoff preserves empty Condition message on recovery delivery", async (c) => {
+  // Arrange
+  const f = await prepared(c, passThroughConditionFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  const ready = await observeFor(
+    "observe prompt and human waiting",
+    f.world,
+    worker.runId,
+    (detail) =>
+      detail.intents.some(
+        (intent) => intent.blockId === "spec" && intent.state === "acknowledged",
+      ) && detail.humanOccurrences.some((occurrence) => occurrence.state === "pending"),
+  );
+  const reviewId = ready.humanOccurrences.find((occurrence) => occurrence.state === "pending")?.id;
+  assert(reviewId);
+  const prompt = promptOn(f.world, worker);
+  await responseForwarded(f.world, worker, prompt);
+  await observeFor("observe initial follow-up launch", f.world, worker.runId, (detail) =>
+    detail.intents.some(
+      (intent) => intent.blockId === "follow-up" && intent.state === "acknowledged",
+    ),
+  );
+  assert(
+    (
+      await f.f.answerHumanOccurrence(reviewId, {
+        exitId: "approve",
+      })
+    ).ok,
+  );
+  const pending = await observeFor(
+    "observe pending empty condition pass-through handoff",
+    f.world,
+    worker.runId,
+    (detail) =>
+      detail.intents.some(
+        (intent) =>
+          intent.blockId === "follow-up" && intent.kind === "handoff" && intent.state === "pending",
+      ),
+  );
+  const conditionArrivalId = pending.intents.find(
+    (intent) => intent.blockId === "spec" && intent.conditionArrivalId !== null,
+  )?.conditionArrivalId;
+  assert(conditionArrivalId);
+  using storage = new DatabaseSync(f.h.databasePath);
+  assert(
+    storage.prepare("UPDATE condition_arrivals SET message=NULL WHERE id=?").run(conditionArrivalId)
+      .changes === 1,
+  );
+
+  // Act
+  await f.f.close();
+  const restarted = await f.h.open({ t3: f.t3 });
+  const restartedWorld = { ...f.world, factory: restarted };
+  const followUpBlockId = await finishLaunchedBlock(
+    restartedWorld,
+    "Follow-up",
+    "done",
+    "First pass done.",
+  );
+  await observeFor(
+    "observe recovered empty condition pass-through revisit",
+    restartedWorld,
+    worker.runId,
+    (detail) =>
+      detail.activations.some(
+        (activation) => activation.blockId === "follow-up" && activation.cause.startsWith("pass:"),
+      ) &&
+      detail.intents.filter(
+        (intent) => intent.blockId === "follow-up" && intent.state === "acknowledged",
+      ).length === 2,
+  );
+
+  // Assert
+  const expected = {
+    input: f.input.input,
+    images: [],
+    results: [],
+    feedback: "",
+  };
+  await expectBlockInputs(c, restarted, followUpBlockId, "feedback", expected);
+  await expectBlockInputs(c, restarted, followUpBlockId, "feedback", expected);
+
+  assert((await restarted.archiveRun(worker.runId)).ok);
+  expect(
+    readStoredColumn(f.h.databasePath, "condition_arrivals", "message", conditionArrivalId),
+  ).toBeNull();
+});
