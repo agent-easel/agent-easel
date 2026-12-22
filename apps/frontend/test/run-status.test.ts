@@ -4,8 +4,9 @@ import {
   lifecycleAt,
   runActivity,
   runFreshness,
-  pulsesWorking,
+  rowIcon,
   runResultState,
+  spinsWorking,
   waitsForWorkerConfirmation,
 } from "../src/run-status.ts";
 import { block, event, runDetail, runEntry } from "./support/run.ts";
@@ -161,7 +162,7 @@ it("a Run whose gate closed without a result ended without one", () => {
   expect(state).toBe("not-reached");
 });
 
-it("the working marker pulses only while the Run's activity is working and its row is not quiet", () => {
+it("the working dot spins only while the Run's activity is working and its row is not quiet", () => {
   // Arrange
   const working = { ...runEntry(), blocks: [{ ...block("worker"), state: "working" as const }] };
   const stale = {
@@ -173,10 +174,10 @@ it("the working marker pulses only while the Run's activity is working and its r
   const waiting = { ...working, blocks: [{ ...block("worker"), state: "waiting" as const }] };
 
   // Act
-  const pulses = [working, stale, snoozed, settled, waiting].map(pulsesWorking);
+  const spins = [working, stale, snoozed, settled, waiting].map(spinsWorking);
 
   // Assert
-  expect(pulses).toStrictEqual([true, false, false, false, false]);
+  expect(spins).toStrictEqual([true, false, false, false, false]);
 });
 
 it("Snoozed and Settled Runs are quiet", () => {
@@ -192,4 +193,117 @@ it("Snoozed and Settled Runs are quiet", () => {
 
   // Assert
   expect(quiet).toStrictEqual([false, true, true]);
+});
+
+type Steps = ReturnType<typeof runEntry>["steps"];
+
+const rowRun = (state: ReturnType<typeof block>["state"], ...items: Steps["items"]) => ({
+  ...runEntry(),
+  blocks: [{ ...block("worker"), state }],
+  steps: { items, end: null },
+});
+
+const stepIn = (state: "working" | "waiting" | "needsInput" | "problem" | "finished") => ({
+  blockId: "worker",
+  name: "Worker",
+  state,
+});
+
+const joinStep = {
+  blockId: "join",
+  name: "Join",
+  state: "joinWaiting" as const,
+  arrived: 1,
+  expected: 2,
+};
+
+it("an open Run has no row icon while its strip shows where the work or attention is", () => {
+  // Arrange
+  const runs = [
+    rowRun("working", stepIn("working")),
+    rowRun("waiting", stepIn("waiting")),
+    rowRun("waiting", joinStep),
+    rowRun("waiting", stepIn("needsInput")),
+    rowRun("not-started", stepIn("problem")),
+  ];
+
+  // Act
+  const icons = runs.map(rowIcon);
+
+  // Assert
+  expect(icons).toStrictEqual([null, null, null, null, null]);
+});
+
+it("an open Run keeps its row icon when its strip cannot show the activity", () => {
+  // Arrange
+  const runs = [
+    rowRun("working", stepIn("finished")),
+    rowRun("waiting"),
+    { ...rowRun("finished", stepIn("finished")), pendingWork: true },
+  ];
+
+  // Act
+  const icons = runs.map(rowIcon);
+
+  // Assert
+  expect(icons).toStrictEqual(["working", "waiting", "idle"]);
+});
+
+it("a Run idle by activity has no row icon while its first step shows as working", () => {
+  // Arrange
+  const run = rowRun("not-started", stepIn("working"));
+
+  // Act
+  const icon = rowIcon(run);
+
+  // Assert
+  expect(icon).toBeNull();
+});
+
+it("an attention badge replaces the row icon even without a strip marker", () => {
+  // Arrange
+  const idle = rowRun("not-started");
+  const runs = [
+    { ...idle, attention: { ...idle.attention, needsInput: true } },
+    { ...idle, attention: { ...idle.attention, problem: true } },
+  ];
+
+  // Act
+  const icons = runs.map(rowIcon);
+
+  // Assert
+  expect(icons).toStrictEqual([null, null]);
+});
+
+it("the strip's attention owner counts as a marker", () => {
+  // Arrange
+  const run = rowRun("not-started", stepIn("finished"));
+
+  // Act
+  const icon = rowIcon({
+    ...run,
+    steps: { ...run.steps, attentionOwner: { index: 0, state: "needsInput" } },
+  });
+
+  // Assert
+  expect(icon).toBeNull();
+});
+
+it("Settled, finished and stale Runs keep their row icon beside markers and badges", () => {
+  // Arrange
+  const marked = rowRun("working", stepIn("working"));
+  const attention = { ...marked.attention, needsInput: true };
+  const stale = {
+    ...marked,
+    attention,
+    blocks: [{ ...block("worker"), freshness: "stale" as const }],
+  };
+  const settled = { ...marked, attention, lifecycle: "settled" as const };
+  const finished = rowRun("finished", stepIn("working"));
+
+  // Act
+  const icons = [settled, finished, stale].map(rowIcon);
+
+  // Assert
+  expect(icons).toStrictEqual(["settled", "finished", "stale"]);
 });

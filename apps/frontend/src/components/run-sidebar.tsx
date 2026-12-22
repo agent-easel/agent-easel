@@ -14,7 +14,7 @@ import {
 } from "../run-list-view.ts";
 import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
 import { parseRunReference } from "../run-reference.ts";
-import { isQuietRun, pulsesWorking, runActivity } from "../run-status.ts";
+import { isQuietRun, rowIcon, runActivity, spinsWorking, type RunActivity } from "../run-status.ts";
 import {
   ChevronDown,
   ChevronRight,
@@ -59,7 +59,7 @@ import { ActivityAge, SidebarRow, SidebarRowsProvider } from "./sidebar-row.tsx"
 import { ProjectIcon } from "./project-icon.tsx";
 import { RunNumber } from "./run-number.tsx";
 import { GeneratingTitle } from "./run-title-generation.tsx";
-import { stepSummary } from "../step-preview.ts";
+import { previewStatus, stepSummary } from "../step-preview.ts";
 import { StepPreviewList } from "./step-preview.tsx";
 import { StepStrip } from "./step-strip.tsx";
 import { RunOriginPreview } from "./run-origin.tsx";
@@ -77,8 +77,7 @@ import { fullDateTime } from "../time-format.ts";
  * the state. A spinner while an Agent works, a pause while it waits, and the neutral Idle ring when
  * nothing works but something is pending.
  */
-function execution(run: RunNavigationEntry) {
-  const activity = runActivity(run);
+function execution(activity: RunActivity) {
   if (activity === "settled")
     return { Icon: CircleCheck, label: "Settled", className: "text-success" };
   if (activity === "finished")
@@ -687,7 +686,7 @@ function RunRow({ run, selected }: { run: RunNavigationEntry; selected: boolean 
         </span>
         <GeneratingTitle generation={run.titleGeneration} />
       </span>
-      <StepStrip run={run} muted={muted} pulse={pulsesWorking(run)} className={clearOfActions} />
+      <StepStrip run={run} muted={muted} spin={spinsWorking(run)} className={clearOfActions} />
       <RunRowMeta run={run} />
       <RunRowDetails run={run} />
       <RunRowAnnouncement run={run} ending={ending} />
@@ -704,7 +703,8 @@ const notInT3Narrow = {
 };
 
 function RunRowMeta({ run }: { run: RunNavigationEntry }) {
-  const state = execution(run);
+  const activity = rowIcon(run);
+  const state = activity && execution(activity);
   const notInT3 = run.lifecycle === "settled" && run.project.availability !== "available";
   return (
     <span
@@ -734,11 +734,14 @@ function RunRowMeta({ run }: { run: RunNavigationEntry }) {
       <span
         className={cn("ml-auto flex shrink-0 items-center gap-2", notInT3 && notInT3Narrow.hidden)}
       >
-        <state.Icon
-          aria-hidden
-          strokeWidth={1.5}
-          className={cn("size-3.5 shrink-0", state.className)}
-        />
+        {state && (
+          <state.Icon
+            aria-hidden
+            data-run-activity={activity}
+            strokeWidth={1.5}
+            className={cn("size-3.5 shrink-0", state.className)}
+          />
+        )}
         <ActivityAge at={run.lastActivityAt} />
       </span>
     </span>
@@ -784,7 +787,7 @@ function RunRowAnnouncement({ run, ending }: { run: RunNavigationEntry; ending: 
   const summary = stepSummary(run);
   return (
     <span className="sr-only">
-      {summary && `, ${summary}`}, {execution(run).label}
+      {summary && `, ${summary}`}, {execution(runActivity(run)).label}
       {ending && `, ended ${ending.endingName}`}
       {run.lifecycle === "settled" &&
         run.project.availability !== "available" &&
@@ -813,7 +816,9 @@ function RunPreviewResult({ run }: { run: RunNavigationEntry }) {
 }
 
 function RunPreview({ run }: { run: RunNavigationEntry }) {
-  const state = execution(run);
+  const activity = runActivity(run);
+  const state = execution(activity);
+  const { showActivity, named } = previewStatus(activity, run.attention);
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <p className="text-sm leading-5 font-medium break-words">{run.title}</p>
@@ -826,13 +831,17 @@ function RunPreview({ run }: { run: RunNavigationEntry }) {
         <span className="break-words">{run.flowName}</span>
       </div>
       {run.origin && <RunOriginPreview origin={run.origin} />}
-      <div className="flex flex-wrap items-center gap-2">
-        <state.Icon aria-hidden className={cn("size-3.5", state.className)} />
-        <span>{state.label}</span>
+      <div data-run-preview-status className="flex flex-wrap items-center gap-2">
+        {showActivity && (
+          <>
+            <state.Icon aria-hidden className={cn("size-3.5", state.className)} />
+            <span>{state.label}</span>
+          </>
+        )}
         <RunRowIndicators run={run} />
       </div>
       <RunPreviewResult run={run} />
-      <StepPreviewList run={run} />
+      <StepPreviewList run={run} spin={spinsWorking(run)} statusNames={named} />
       {run.blocks
         .filter((block) => block.workingMessage)
         .map((block, index) => (
@@ -876,7 +885,7 @@ function RunRowIndicators({
         <span className="text-2xs text-muted-foreground">Stopping</span>
       )}
       {run.presentation.woke && (
-        <StatusBadge kind="attention" icon={BellRing}>
+        <StatusBadge kind="neutral" icon={BellRing}>
           Woke
         </StatusBadge>
       )}

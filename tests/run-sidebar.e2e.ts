@@ -6,7 +6,7 @@ import { expect, type App, type Screen } from "e2e";
 import { findArchivedRun, findRun, readHistoryRun } from "./support/run-history.ts";
 import { liveRun } from "./support/live.ts";
 import { shortcutMod } from "./support/keyboard-shortcuts.ts";
-import { prepareScenario } from "./support/scenarios.ts";
+import { applyRunState, prepareScenario } from "./support/scenarios.ts";
 import type { Fixture } from "./support/fixture/handle.ts";
 import {
   openSidebarAction,
@@ -24,15 +24,28 @@ const workingTitle = "Demo · Working · Improve the project picker";
 // Earlier journeys replace the T3 authorization the Demo Runs started under, and Settle refuses
 // such a Run, so Settle journeys use the scenario copy started under the current authorization.
 const settleTitle = "UI worker · Snoozed · Navigation research";
+const attentionBadge =
+  '[data-slot="status-badge"]:is([data-kind="needs-input"], [data-kind="problem"])';
 
-test("a Waiting Run's sidebar row uses the Waiting activity", async ({ app, screen, browser }) => {
+test("a Waiting Run with a waiting marker and no attention badge has no sidebar activity icon", async ({
+  app,
+  screen,
+  browser,
+}) => {
   // Arrange
-  await browser.setViewport({ width: 1440, height: 900 });
+  const { id } = await findRun(app.baseUrl, "Demo · Waiting · Release notes settle before review");
+  await browser.setViewport({ width: 1440, height: 1100 });
   await app.open("/runs/new");
   const open = screen.getByRole("navigation", "Open Runs");
 
   // Assert
-  await expect(open.getByRole("link", /Demo · Waiting for your review.*Waiting$/)).toBeVisible();
+  const row = `#run-row-${id}`;
+  await expect(
+    open.getByRole("link", /Release notes settle before review.*Waiting$/),
+  ).toBeVisible();
+  await expect(browser.locator(`${row} [data-step-marker="waiting"]`)).toBeVisible();
+  await expect(browser.locator(`${row} ${attentionBadge}`)).toHaveCount(0);
+  await expect(browser.locator(`${row} [data-run-activity]`)).toHaveCount(0);
   await app.screenshot("sidebar-activity-glyphs");
 });
 
@@ -224,6 +237,8 @@ test("a Settled row's strip label replaces the ending badge", async ({ app, scre
 
   // Assert
   const row = browser.locator(`#run-row-${id}`);
+  await expect(browser.locator(`#run-row-${id} [data-step-marker="endReached"]`)).toBeVisible();
+  await expect(browser.locator(`#run-row-${id} [data-run-activity="settled"]`)).toBeVisible();
   await expect(browser.locator(`#run-row-${id} [data-step-label]`)).toHaveText("Approved");
   await expect(browser.locator(`#run-row-${id} [data-step-label]`)).toHaveAttribute(
     "data-step-label",
@@ -236,11 +251,7 @@ test("a Settled row's strip label replaces the ending badge", async ({ app, scre
   await app.screenshot("sidebar-settled-strip-label-dark");
 });
 
-test("Snoozed and Settled rows dim their dots and never pulse", async ({
-  app,
-  screen,
-  browser,
-}) => {
+test("Snoozed and Settled rows dim their dots and never spin", async ({ app, screen, browser }) => {
   // Arrange
   await prepareSidebarRun(app.baseUrl, snoozedTitle, "snooze");
   const snoozed = await findRun(app.baseUrl, snoozedTitle);
@@ -261,25 +272,71 @@ test("Snoozed and Settled rows dim their dots and never pulse", async ({
   await app.screenshot("sidebar-muted-rows-dark");
 });
 
-test("the working Run's marker pulses until motion is reduced", async ({ app, browser }) => {
+test("the working dot rotates in the strip and the preview until motion is reduced", async ({
+  app,
+  screen,
+  browser,
+}) => {
   // Arrange
-  const working = await findRun(app.baseUrl, workingTitle);
-  const current = '[data-step-marker="working"]';
-  await browser.setViewport({ width: 1440, height: 900 });
-  await browser.emulateMedia({ reducedMotion: "no-preference" });
-  await app.open("/runs/new");
-  await expect(browser.locator(`#run-row-${working.id} ${current}`)).toBeVisible();
+  const { row, preview } = await prepareSidebarPreview(
+    { app, screen, browser },
+    workingTitle,
+    true,
+  );
+  const { id } = await findRun(app.baseUrl, workingTitle);
+  const workingDot = `#run-row-${id} [data-step-marker="working"]`;
+  const dots = [
+    workingDot,
+    '[data-slot="tooltip-content"] [data-step-preview] [data-step-marker="working"]',
+  ];
+  const animations = () =>
+    browser.evaluate(
+      `${JSON.stringify(dots)}.map((dot) => getComputedStyle(document.querySelector(dot)).animationName)`,
+    );
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAccessibleName(/Working$/);
+  await expect(browser.locator(workingDot)).toBeVisible();
+  await expect(browser.locator(`#run-row-${id} ${attentionBadge}`)).toHaveCount(0);
+  await expect(browser.locator(`#run-row-${id} [data-run-activity]`)).toHaveCount(0);
+  await expect(preview).toBeVisible();
 
   // Act
-  const pulsing = await browser.evaluate(markerStyle(working.id, "animationName", current));
+  await browser.emulateMedia({ reducedMotion: "no-preference" });
+  const moving = await animations();
   await browser.emulateMedia({ reducedMotion: "reduce" });
+  const still = await animations();
+  const boxes = await browser.evaluate(
+    `${JSON.stringify(dots)}.map((dot) => { const { width, height } = document.querySelector(dot).getBoundingClientRect(); return [width, height]; })`,
+  );
 
   // Assert
-  expect(pulsing).toBe("pulse");
-  expect(await browser.evaluate(markerStyle(working.id, "animationName", current))).toBe("none");
+  expect(moving).toEqual(["spin", "spin"]);
+  expect(still).toEqual(["none", "none"]);
+  expect(boxes).toEqual([
+    [8, 8],
+    [8, 8],
+  ]);
+  await app.screenshot("sidebar-working-spinner");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-working-spinner-dark");
 });
 
-test("the attention owner's dot takes its colour and its row keeps its Needs input and Problem badges", async ({
+async function expectStateNamedOnce(browser: Browser, id: string, marker: string, kind: string) {
+  const row = `#run-row-${id}`;
+  await expect(
+    browser.locator(`${row} [data-step-marker="${marker}"][data-step-attention]`),
+  ).toBeVisible();
+  await expect(browser.locator(`${row} [data-step-label]`)).toHaveAttribute(
+    "data-step-label",
+    "default",
+  );
+  await expect(
+    browser.locator(`${row} [data-slot="status-badge"][data-kind="${kind}"]`),
+  ).toHaveCount(1);
+  await expect(browser.locator(`${row} [data-run-activity]`)).toHaveCount(0);
+}
+
+test("an attention row names its state in one badge beside a neutral label and a coloured dot", async ({
   app,
   browser,
 }) => {
@@ -290,22 +347,11 @@ test("the attention owner's dot takes its colour and its row keeps its Needs inp
   await app.open("/runs/new");
 
   // Assert
-  await expect(
-    browser.locator(`#run-row-${review.id} [data-step-marker="needsInput"][data-step-attention]`),
-  ).toBeVisible();
-  await expect(browser.locator(`#run-row-${review.id} [data-step-label]`)).toHaveAttribute(
-    "data-step-label",
-    "attention",
+  await expect(browser.locator(`#run-row-${review.id}`)).toHaveAccessibleName(
+    /Demo · Waiting for your review.*Waiting$/,
   );
-  await expect(browser.locator(`#run-row-${review.id}`)).toContainText("Needs input");
-  await expect(
-    browser.locator(`#run-row-${problem.id} [data-step-marker="problem"][data-step-attention]`),
-  ).toBeVisible();
-  await expect(browser.locator(`#run-row-${problem.id} [data-step-label]`)).toHaveAttribute(
-    "data-step-label",
-    "error",
-  );
-  await expect(browser.locator(`#run-row-${problem.id}`)).toContainText("Problem");
+  await expectStateNamedOnce(browser, review.id, "needsInput", "needs-input");
+  await expectStateNamedOnce(browser, problem.id, "problem", "problem");
   await app.screenshot("sidebar-attention-strip");
   await browser.emulateMedia({ colorScheme: "dark" });
   await app.screenshot("sidebar-attention-strip-dark");
@@ -334,6 +380,112 @@ test("the Run preview opens to the right of its row", async ({ app, screen, brow
   await expect(preview).toContainText("Demo · Focused change");
 });
 
+const previewRoot = '[data-slot="tooltip-content"]';
+
+test("the Run preview names Needs input once and folds the steps not reached into one last line", async ({
+  app,
+  screen,
+  browser,
+  fixture,
+}) => {
+  // Arrange
+  const { id } = await fixture.stripOverflow.create();
+  await applyRunState(app, id, "working reported and idle", "Which label should I keep?");
+  const { row, preview } = await prepareSidebarPreview(
+    { app, screen, browser },
+    "Strip overflow 857",
+  );
+  await expect(browser.locator(`#run-row-${id} [data-step-marker="needsInput"]`)).toBeVisible();
+
+  // Act
+  await row.hover();
+
+  // Assert
+  await expect(preview).toBeVisible();
+  await expect(browser.locator(`${previewRoot} [data-run-preview-status]`)).toHaveText(
+    "Needs input",
+  );
+  const steps = browser.locator(`${previewRoot} [data-step-preview]`);
+  const rows = browser.locator(`${previewRoot} [data-step-preview] li`);
+  await expect(steps).not.toContainText("Needs input");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.last()).toHaveText("24 steps not reached");
+  await app.screenshot("sidebar-preview-needs-input");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-preview-needs-input-dark");
+});
+
+test("the Run preview names Problem once and leaves no empty state on its step", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  const { row } = await prepareSidebarPreview(
+    { app, screen, browser },
+    "Demo · Problem · Search checks failed",
+  );
+
+  // Act
+  await row.hover();
+
+  // Assert
+  await expect(browser.locator(`${previewRoot} [data-run-preview-status]`)).toHaveText("Problem");
+  await expect(
+    browser.locator(`${previewRoot} [data-step-marker="problem"][data-step-attention]`),
+  ).toBeVisible();
+  await expect(browser.locator(`${previewRoot} [data-step-preview-state]`)).toHaveCount(0);
+  await app.screenshot("sidebar-preview-problem");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-preview-problem-dark");
+});
+
+function pullRequestStatePosition(browser: Browser, root: string, name: string) {
+  return browser.evaluate<{ sameLine: boolean; after: boolean }>(
+    `(() => {
+      const nodes = [...document.querySelectorAll('${root} *')];
+      const number = nodes.find(node => !node.children.length && node.textContent === '${name}')
+        ?? nodes.find(node => node.matches('a') && node.textContent === '${name}');
+      const state = number.nextElementSibling;
+      if (!/open/.test(state.textContent)) throw new Error('No state beside ${name}');
+      const a = number.getBoundingClientRect(), b = state.getBoundingClientRect();
+      return {
+        sameLine: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 4,
+        after: b.left >= a.right - 1,
+      };
+    })()`,
+  );
+}
+
+test("a pull request's number and state share a line in the preview and the Run inspector", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  const title = "Demo · Parallel review from one prompt";
+  const { row, preview } = await prepareSidebarPreview({ app, screen, browser }, title);
+
+  // Act
+  await row.hover();
+
+  // Assert
+  await expect(preview).toContainText("example/atlas #42 · open");
+  const shared = { sameLine: true, after: true };
+  expect(await pullRequestStatePosition(browser, previewRoot, "example/atlas #42")).toEqual(shared);
+  await app.screenshot("sidebar-preview-pull-requests");
+  await row.tap();
+  const repositories = screen.getByRole("region", "Run repositories");
+  await expect(repositories).toContainText("example/atlas #42 · open");
+  await expect(
+    repositories.getByRole("link", "example/atlas #42", { exact: true }),
+  ).toHaveAttribute("href", "https://github.com/example/atlas/pull/42");
+  expect(
+    await pullRequestStatePosition(browser, '[aria-label="Run repositories"]', "example/atlas #42"),
+  ).toEqual(shared);
+  await app.screenshot("run-inspector-pull-requests");
+});
+
 test("hovering a Demo Run row shows its Steps list and the row's name carries the step summary", async ({
   app,
   screen,
@@ -349,13 +501,14 @@ test("hovering a Demo Run row shows its Steps list and the row's name carries th
   await row.hover();
 
   // Assert
-  const list = '[data-slot="tooltip-content"] [data-step-preview]';
+  const list = `${previewRoot} [data-step-preview]`;
   const steps = browser.locator(list);
   const first = browser.locator(`${list} li:first-child`);
   await expect(steps).toBeVisible();
   await expect(steps).toContainText(/steps/i);
   await expect(first).toContainText(current.name);
-  await expect(first).toContainText("Working");
+  await expect(first).not.toContainText("Working");
+  await expect(browser.locator(`${previewRoot} [data-run-preview-status]`)).toHaveText("Working");
   await expect(browser.locator(`${list} [data-step-marker]`).first()).toBeVisible();
   await expect(browser.locator(`${list} :is(a, button, [tabindex])`)).toHaveCount(0);
   await expect(steps).not.toContainText(/step \d+ of \d+|\b\d+\/\d+\b/i);
@@ -1168,4 +1321,44 @@ test("at the 300 px sidebar a crowded Settled row keeps its whole EASEL number a
   fixture,
 }) => {
   await expectCrowdedSettledRowAt({ app, screen, browser, fixture }, 300);
+});
+
+test("at the 224 px sidebar a Needs input row keeps its badge and whole Run number", async ({
+  app,
+  browser,
+}) => {
+  // Arrange
+  const review = await findRun(app.baseUrl, "Demo · Waiting for your review");
+  await browser.setViewport({ width: 720, height: 900 });
+  await app.open("/runs/new");
+
+  // Act
+  await stripContainerWidth(browser, 224);
+
+  // Assert
+  const row = `#run-row-${review.id}`;
+  await expect(browser.locator(`${row} [data-kind="needs-input"]`)).toBeVisible();
+  const clipped = await browser.evaluate(
+    `[...document.querySelectorAll('${row} [data-kind="needs-input"] > span, ${row} [data-run-row-meta] > .bg-accent')].map(node => node.scrollWidth - node.clientWidth)`,
+  );
+  expect(clipped).toEqual([0, 0]);
+  await app.screenshot("sidebar-needs-input-224");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-needs-input-224-dark");
+});
+
+test("the Woke badge is neutral in the row and the preview", async ({ app, screen, browser }) => {
+  // Arrange
+  const title = "Demo · Woke · A question about keyboard shortcuts";
+  const { row } = await prepareSidebarPreview({ app, screen, browser }, title);
+  const id = (await findRun(app.baseUrl, title)).id;
+
+  // Act
+  await row.hover();
+
+  // Assert
+  const woke = '[data-slot="status-badge"][data-kind="neutral"]';
+  await expect(browser.locator(`#run-row-${id} ${woke}`)).toHaveText("Woke");
+  await expect(browser.locator(`[data-slot="tooltip-content"] ${woke}`)).toHaveText("Woke");
+  await app.screenshot("sidebar-woke-preview");
 });

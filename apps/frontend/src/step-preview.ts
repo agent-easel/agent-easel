@@ -1,4 +1,10 @@
-import type { RunJoinMark, RunStep, RunStepState } from "@agent-easel/contracts";
+import type {
+  RunJoinMark,
+  RunNavigationEntry,
+  RunStep,
+  RunStepState,
+} from "@agent-easel/contracts";
+import type { RunActivity } from "./run-status.ts";
 import { currentStep, stepText, type StepLabelRun } from "./step-label.ts";
 import { endMarker, shownSteps, stepMarker, type StepMarker } from "./step-marker.ts";
 
@@ -10,11 +16,30 @@ interface StepPreviewEntry {
   readonly owned: boolean;
   readonly name: string;
   readonly state: string;
+  readonly showsWord: boolean;
 }
 
 interface StepPreview {
   readonly entries: readonly StepPreviewEntry[];
   readonly more: number;
+  readonly notReached: string | null;
+}
+
+export type NamedState = Extract<RunStepState, "needsInput" | "problem" | "working" | "waiting">;
+
+interface PreviewStatus {
+  readonly showActivity: boolean;
+  readonly named: readonly NamedState[];
+}
+
+export function previewStatus(
+  activity: RunActivity,
+  attention: Pick<RunNavigationEntry["attention"], "needsInput" | "problem">,
+): PreviewStatus {
+  const badges = (["needsInput", "problem"] as const).filter((state) => attention[state]);
+  const moving = activity === "working" || activity === "waiting";
+  if (badges.length) return { showActivity: !moving && activity !== "idle", named: badges };
+  return { showActivity: true, named: moving ? [activity] : [] };
 }
 
 const STATE_WORDS: Record<RunStepState, string> = {
@@ -34,11 +59,11 @@ function entryName(item: RunStep | RunJoinMark) {
   return [item.name, ...item.inner.path].join(" › ");
 }
 
-function entryState(item: RunStep | RunJoinMark) {
+function entryState(item: RunStep | RunJoinMark, showsWord: boolean) {
   if (item.state === "joinWaiting") return `${item.arrived} of ${item.expected} arrived`;
   const visits = (item.inner ? item.inner.visits : item.visits) ?? 1;
   return [
-    STATE_WORDS[item.state],
+    showsWord ? STATE_WORDS[item.state] : null,
     visits > 1 ? `visit ${visits}` : null,
     item.queued ? `${item.queued} queued` : null,
   ]
@@ -47,7 +72,7 @@ function entryState(item: RunStep | RunJoinMark) {
 }
 
 function endingEntry({ steps, result }: StepLabelRun): StepPreviewEntry | null {
-  if (!steps.end) return null;
+  if (!steps.end || steps.end.state === "open") return null;
   const { state } = steps.end;
   const named =
     state === "reached" && result
@@ -62,19 +87,37 @@ function endingEntry({ steps, result }: StepLabelRun): StepPreviewEntry | null {
     marker: endMarker(state),
     owned: false,
     name: named,
-    state: state === "open" ? "Not reached" : "Ending",
+    state: "Ending",
+    showsWord: true,
   };
 }
 
-export function stepPreview(run: StepLabelRun): StepPreview {
+function notReachedText({ steps }: StepLabelRun) {
+  const { items } = shownSteps(steps);
+  const count =
+    items.filter((item) => item.state === "notReached").length +
+    Number(steps.end?.state === "open");
+  return count ? `${count} ${count === 1 ? "step" : "steps"} not reached` : null;
+}
+
+export function stepPreview(
+  run: StepLabelRun,
+  statusNames: readonly NamedState[] = [],
+): StepPreview {
   const { items, owner } = shownSteps(run.steps);
-  const entries = items.map((item) => ({
-    key: item.blockId,
-    marker: stepMarker(item),
-    owned: item === owner,
-    name: entryName(item),
-    state: entryState(item),
-  }));
+  const entries = items
+    .filter((item) => item.state !== "notReached")
+    .map((item) => {
+      const showsWord = !statusNames.some((state) => state === item.state);
+      return {
+        key: item.blockId,
+        marker: stepMarker(item),
+        owned: item === owner,
+        name: entryName(item),
+        state: entryState(item, showsWord),
+        showsWord,
+      };
+    });
   const ordered = [
     ...entries.filter((entry) => ACTIVE.has(entry.marker)),
     ...entries.filter((entry) => !ACTIVE.has(entry.marker)),
@@ -84,6 +127,7 @@ export function stepPreview(run: StepLabelRun): StepPreview {
   return {
     entries: [...ordered.slice(0, room), ...(ending ? [ending] : [])],
     more: Math.max(0, ordered.length - room),
+    notReached: notReachedText(run),
   };
 }
 

@@ -7,7 +7,7 @@ export type StepLabelRun = Pick<RunNavigationEntry, "lifecycle" | "settledReason
 
 export interface StepLabel {
   readonly text: string;
-  readonly tone: "default" | "attention" | "error" | "success";
+  readonly tone: "default" | "success";
 }
 
 const plain = (text: string): StepLabel => ({ text, tone: "default" });
@@ -60,7 +60,6 @@ export function stepLabel(run: StepLabelRun): StepLabel | null {
   const settled = settledLabel(run);
   if (settled) return settled;
   const { owner } = shownSteps(run.steps);
-  if (owner)
-    return { text: stepText(owner), tone: owner.state === "problem" ? "error" : "attention" };
+  if (owner) return plain(stepText(owner));
   return currentLabel(run);
 }
