@@ -54,10 +54,10 @@ it("the label names the attention step before the current step", () => {
   const label = stepLabel(run(items, { attentionOwner: { index: 1, state: "needsInput" } }));
 
   // Assert
-  expect(label).toStrictEqual({ text: "Designer", tone: "attention" });
+  expect(label).toStrictEqual({ text: "Designer", tone: "default" });
 });
 
-it("a Problem owner takes the error tone", () => {
+it("a Problem owner is named in the neutral tone", () => {
   // Arrange
   const items = [step("Griller", "finished"), step("Tickets", "problem")];
 
@@ -65,7 +65,7 @@ it("a Problem owner takes the error tone", () => {
   const label = stepLabel(run(items, { attentionOwner: { index: 1, state: "problem" } }));
 
   // Assert
-  expect(label).toStrictEqual({ text: "Tickets", tone: "error" });
+  expect(label).toStrictEqual({ text: "Tickets", tone: "default" });
 });
 
 it("a Problem step owning a Needs input badge is labelled by the inner Block needing input", () => {
@@ -76,7 +76,7 @@ it("a Problem step owning a Needs input badge is labelled by the inner Block nee
   const label = stepLabel(run(items, { attentionOwner: { index: 0, state: "needsInput" } }));
 
   // Assert
-  expect(label).toStrictEqual({ text: "Review", tone: "attention" });
+  expect(label).toStrictEqual({ text: "Review", tone: "default" });
 });
 
 it("the attention owner is the item at its index, with a Join mark counted among the items", () => {

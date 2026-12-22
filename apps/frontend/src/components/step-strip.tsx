@@ -7,13 +7,13 @@ import { cn } from "@/lib/utils";
 
 const labelTone = {
   default: "text-subtle-foreground",
-  attention: "text-attention",
-  error: "text-destructive",
   success: "text-success",
 } as const;
 
 const overflowTone = {
   ...labelTone,
+  attention: "text-attention",
+  error: "text-destructive",
   working: "text-status-working",
   waiting: "text-status-waiting",
 } as const;
