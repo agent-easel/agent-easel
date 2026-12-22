@@ -8,6 +8,8 @@
     // Vitest or `new URL(..., import.meta.url)` references.
     // The app server e2e.config.ts launches by path.
     "tests/support/server.ts",
+    // The mobile store promotion runbook launches the offline check by path.
+    "scripts/mobile-store-promotion.mjs",
     // The phone pairing journeys start this disposable host by path.
     "tests/support/phone-pairing-host.ts",
     // The Inbox journeys start this disposable seeded phone world by path.

@@ -222,6 +222,8 @@ Copy this record for each platform and use a row per check, desktop version and 
 
 Android is blocked on [#838](https://github.com/agent-easel/agent-easel/issues/838). After Play internal testing is available, record its device and OS, initial and update version codes, desktop versions, the same behavioral checks and any Play-specific blockers in a separate record. Keep the paired Play installation for the in-place update and use separate disposable sessions for fresh pairing. Physical installation, upgrade and Play recovery results are pending.
 
+For the public release gate and operating procedure, see [Public mobile store promotion](mobile-store/promotion.md).
+
 ### Offline recovery evidence
 
 Run `node --test scripts/mobile-release-builds.test.mjs` from the repository root. The tests use disposable local Git state, fixture store history and a stubbed uploader. The build numbers below are fixture values.

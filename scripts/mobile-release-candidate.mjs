@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 const PLATFORM_SELECTIONS = { both: ["ios", "android"], ios: ["ios"], android: ["android"] };
 const SHA = /^[0-9a-f]{40}$/;
 const NUMBER = "(?:0|[1-9][0-9]{0,4})";
-const MOBILE_VERSION = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}$`);
-const DESKTOP_VERSION = new RegExp(
+export const MOBILE_VERSION = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}$`);
+export const DESKTOP_VERSION = new RegExp(
   `^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-beta\\.[1-9][0-9]{0,8})?$`,
 );
 const MAX_DESKTOP_VERSIONS = 32;
@@ -149,7 +149,7 @@ function buildCandidate(dispatch, workflowRun, env) {
   };
 }
 
-function isAuthorizedCandidate(record) {
+export function isAuthorizedCandidate(record) {
   const { checks, platforms } = record;
   return (
     record.authorized === true &&
