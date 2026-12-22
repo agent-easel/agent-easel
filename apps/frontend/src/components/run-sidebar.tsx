@@ -14,7 +14,7 @@ import {
 } from "../run-list-view.ts";
 import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
 import { parseRunReference } from "../run-reference.ts";
-import { isQuietRun, pulsesWorking, runActivity } from "../run-status.ts";
+import { isQuietRun, runActivity, spinsWorking } from "../run-status.ts";
 import {
   ChevronDown,
   ChevronRight,
@@ -687,7 +687,7 @@ function RunRow({ run, selected }: { run: RunNavigationEntry; selected: boolean 
         </span>
         <GeneratingTitle generation={run.titleGeneration} />
       </span>
-      <StepStrip run={run} muted={muted} pulse={pulsesWorking(run)} className={clearOfActions} />
+      <StepStrip run={run} muted={muted} spin={spinsWorking(run)} className={clearOfActions} />
       <RunRowMeta run={run} />
       <RunRowDetails run={run} />
       <RunRowAnnouncement run={run} ending={ending} />
@@ -832,7 +832,7 @@ function RunPreview({ run }: { run: RunNavigationEntry }) {
         <RunRowIndicators run={run} />
       </div>
       <RunPreviewResult run={run} />
-      <StepPreviewList run={run} />
+      <StepPreviewList run={run} spin={spinsWorking(run)} />
       {run.blocks
         .filter((block) => block.workingMessage)
         .map((block, index) => (

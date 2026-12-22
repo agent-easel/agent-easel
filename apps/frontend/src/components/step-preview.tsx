@@ -10,7 +10,7 @@ const STATE_TONE: Partial<Record<StepMarker, string>> = {
   problem: "text-destructive",
 };
 
-export function StepPreviewList({ run }: { run: StepLabelRun }) {
+export function StepPreviewList({ run, spin }: { run: StepLabelRun; spin: boolean }) {
   const { entries, more } = stepPreview(run);
   if (entries.length === 0) return null;
   return (
@@ -20,7 +20,7 @@ export function StepPreviewList({ run }: { run: StepLabelRun }) {
         {entries.map(({ key, marker, owned, name, state }) => (
           <li key={key} className="flex min-w-0 items-start gap-2">
             <span aria-hidden className="flex h-5 w-2.5 shrink-0 items-center justify-center">
-              <StepMarkerDot marker={marker} owned={owned} />
+              <StepMarkerDot marker={marker} owned={owned} spin={spin} />
             </span>
             <span className="min-w-0 flex-1 break-words">{name}</span>
             <span

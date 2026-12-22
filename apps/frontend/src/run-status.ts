@@ -45,7 +45,7 @@ export function isQuietRun(run: Pick<RunNavigationEntry, "presentation" | "lifec
   return run.presentation.snoozed || run.lifecycle === "settled";
 }
 
-export function pulsesWorking(run: RunNavigationEntry) {
+export function spinsWorking(run: RunNavigationEntry) {
   return !isQuietRun(run) && runActivity(run) === "working";
 }
 

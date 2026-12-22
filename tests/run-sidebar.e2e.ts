@@ -236,11 +236,7 @@ test("a Settled row's strip label replaces the ending badge", async ({ app, scre
   await app.screenshot("sidebar-settled-strip-label-dark");
 });
 
-test("Snoozed and Settled rows dim their dots and never pulse", async ({
-  app,
-  screen,
-  browser,
-}) => {
+test("Snoozed and Settled rows dim their dots and never spin", async ({ app, screen, browser }) => {
   // Arrange
   await prepareSidebarRun(app.baseUrl, snoozedTitle, "snooze");
   const snoozed = await findRun(app.baseUrl, snoozedTitle);
@@ -261,22 +257,48 @@ test("Snoozed and Settled rows dim their dots and never pulse", async ({
   await app.screenshot("sidebar-muted-rows-dark");
 });
 
-test("the working Run's marker pulses until motion is reduced", async ({ app, browser }) => {
+test("the working dot rotates in the strip and the preview until motion is reduced", async ({
+  app,
+  screen,
+  browser,
+}) => {
   // Arrange
-  const working = await findRun(app.baseUrl, workingTitle);
-  const current = '[data-step-marker="working"]';
-  await browser.setViewport({ width: 1440, height: 900 });
-  await browser.emulateMedia({ reducedMotion: "no-preference" });
-  await app.open("/runs/new");
-  await expect(browser.locator(`#run-row-${working.id} ${current}`)).toBeVisible();
+  const { row, preview } = await prepareSidebarPreview(
+    { app, screen, browser },
+    workingTitle,
+    true,
+  );
+  const { id } = await findRun(app.baseUrl, workingTitle);
+  const dots = [
+    `#run-row-${id} [data-step-marker="working"]`,
+    '[data-slot="tooltip-content"] [data-step-preview] [data-step-marker="working"]',
+  ];
+  const animations = () =>
+    browser.evaluate(
+      `${JSON.stringify(dots)}.map((dot) => getComputedStyle(document.querySelector(dot)).animationName)`,
+    );
+  await expect(row).toBeVisible();
+  await expect(preview).toBeVisible();
 
   // Act
-  const pulsing = await browser.evaluate(markerStyle(working.id, "animationName", current));
+  await browser.emulateMedia({ reducedMotion: "no-preference" });
+  const moving = await animations();
   await browser.emulateMedia({ reducedMotion: "reduce" });
+  const still = await animations();
+  const boxes = await browser.evaluate(
+    `${JSON.stringify(dots)}.map((dot) => { const { width, height } = document.querySelector(dot).getBoundingClientRect(); return [width, height]; })`,
+  );
 
   // Assert
-  expect(pulsing).toBe("pulse");
-  expect(await browser.evaluate(markerStyle(working.id, "animationName", current))).toBe("none");
+  expect(moving).toEqual(["spin", "spin"]);
+  expect(still).toEqual(["none", "none"]);
+  expect(boxes).toEqual([
+    [8, 8],
+    [8, 8],
+  ]);
+  await app.screenshot("sidebar-working-spinner");
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.screenshot("sidebar-working-spinner-dark");
 });
 
 test("the attention owner's dot takes its colour and its row keeps its Needs input and Problem badges", async ({

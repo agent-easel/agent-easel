@@ -21,12 +21,12 @@ const overflowTone = {
 export function StepStrip({
   run,
   muted = false,
-  pulse = false,
+  spin = false,
   className,
 }: {
   run: StepLabelRun;
   muted?: boolean;
-  pulse?: boolean;
+  spin?: boolean;
   className?: string;
 }) {
   const { markers, label } = stepStrip(run);
@@ -62,12 +62,7 @@ export function StepStrip({
             >
               {index > 0 && <span className="h-px w-0.5 shrink-0 bg-subtle-foreground/40" />}
               {"marker" in item ? (
-                <StepMarkerDot
-                  marker={item.marker}
-                  owned={item.owned}
-                  muted={muted}
-                  pulse={pulse}
-                />
+                <StepMarkerDot marker={item.marker} owned={item.owned} muted={muted} spin={spin} />
               ) : (
                 <span
                   data-step-overflow={item.active ? "active" : "passive"}

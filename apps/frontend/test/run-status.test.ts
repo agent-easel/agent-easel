@@ -4,7 +4,7 @@ import {
   lifecycleAt,
   runActivity,
   runFreshness,
-  pulsesWorking,
+  spinsWorking,
   runResultState,
   waitsForWorkerConfirmation,
 } from "../src/run-status.ts";
@@ -161,7 +161,7 @@ it("a Run whose gate closed without a result ended without one", () => {
   expect(state).toBe("not-reached");
 });
 
-it("the working marker pulses only while the Run's activity is working and its row is not quiet", () => {
+it("the working dot spins only while the Run's activity is working and its row is not quiet", () => {
   // Arrange
   const working = { ...runEntry(), blocks: [{ ...block("worker"), state: "working" as const }] };
   const stale = {
@@ -173,10 +173,10 @@ it("the working marker pulses only while the Run's activity is working and its r
   const waiting = { ...working, blocks: [{ ...block("worker"), state: "waiting" as const }] };
 
   // Act
-  const pulses = [working, stale, snoozed, settled, waiting].map(pulsesWorking);
+  const spins = [working, stale, snoozed, settled, waiting].map(spinsWorking);
 
   // Assert
-  expect(pulses).toStrictEqual([true, false, false, false, false]);
+  expect(spins).toStrictEqual([true, false, false, false, false]);
 });
 
 it("Snoozed and Settled Runs are quiet", () => {
