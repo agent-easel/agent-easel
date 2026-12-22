@@ -14,6 +14,7 @@ import {
   archived,
   continuationEndingFlow,
   continuationFlow,
+  endingBesideReviewFlow,
   fanOutFlow,
   finishedReport,
   handoffFlow,
@@ -502,6 +503,24 @@ it("a failed per-Block T3 Code thread settlement leaves the Run unchanged", asyn
   const run = await f.f.getRun(f.runId);
   assert(run.ok);
   expect(run.value.lifecycle).toBe("active");
+});
+
+it("a Human block with ID finish does not delay the worker taking a Finish ending", async (c) => {
+  // Arrange
+  const { world, input, f, t3 } = await prepared(c, endingBesideReviewFlow);
+  const [worker, reviewer] = await twoWorkersStarted(world, input);
+  await resultReported(world, reviewer);
+  await resultReleasedToHumanReview(world, reviewer);
+  t3.threads.queueUserMessage(reviewer.threadId, "queued-run");
+  await resultHeld(world, worker);
+  await f.reconcileRuns();
+  allTurnsEnd(world, worker);
+
+  // Act
+  await f.reconcileRuns();
+
+  // Assert
+  expect(t3.threads.settlements).toStrictEqual([{ threadId: worker.threadId }]);
 });
 
 it("a pending Human review keeps the reporting worker thread open in T3 Code", async (c) => {

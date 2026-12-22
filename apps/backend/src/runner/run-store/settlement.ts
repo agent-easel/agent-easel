@@ -134,6 +134,7 @@ function finishedBlockCandidates(sql: SqlClient.SqlClient, runId: string) {
       JOIN flow_revision_blocks target ON target.flow_revision_id=COALESCE(s.flow_revision_id,r.flow_revision_id)
         AND target.block_id=COALESCE(b.template_block_id,b.block_id) AND target.kind='human'
       WHERE t.run_id=c.run_id AND t.thread_id=c.thread_id AND i.kind='handoff'
+        AND json_extract(i.target_json,'$.endingId') IS NULL
         AND (i.state='pending' OR EXISTS (
           SELECT 1 FROM human_occurrences h WHERE h.incoming_intent_id=i.id AND h.state='pending'
         ))
