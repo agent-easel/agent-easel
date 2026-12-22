@@ -1118,3 +1118,189 @@ it("Subflow completion without a return clears spent Human answer immediately", 
     feedback: null,
   });
 });
+
+it("pre-upgrade pending pass-through handoff preserves Human answer on recovery delivery", async (c) => {
+  // Arrange
+  const f = await prepared(c, passThroughHumanFlow);
+  const worker = await workerAtWork(f.world, f.input);
+  await resultReported(f.world, worker);
+  const ready = await observeFor(
+    "observe prompt and human waiting",
+    f.world,
+    worker.runId,
+    (detail) =>
+      detail.intents.some(
+        (intent) => intent.blockId === "spec" && intent.state === "acknowledged",
+      ) && detail.humanOccurrences.some((occurrence) => occurrence.state === "pending"),
+  );
+  const reviewId = ready.humanOccurrences.find((occurrence) => occurrence.state === "pending")?.id;
+  assert(reviewId);
+  const prompt = promptOn(f.world, worker);
+  await responseForwarded(f.world, worker, prompt);
+  await observeFor("observe initial follow-up launch", f.world, worker.runId, (detail) =>
+    detail.intents.some(
+      (intent) => intent.blockId === "follow-up" && intent.state === "acknowledged",
+    ),
+  );
+  assert(
+    (
+      await f.f.answerHumanOccurrence(reviewId, {
+        exitId: "approve",
+        message: "Pass-through answer across upgrade.",
+      })
+    ).ok,
+  );
+  await observeFor("observe pending pass-through handoff", f.world, worker.runId, (detail) =>
+    detail.intents.some(
+      (intent) =>
+        intent.blockId === "follow-up" && intent.kind === "handoff" && intent.state === "pending",
+    ),
+  );
+  using storage = new DatabaseSync(f.h.databasePath);
+  const pendingPass = storage
+    .prepare(
+      "SELECT COUNT(*) AS count FROM operation_intents WHERE run_id=? AND block_id='follow-up' AND kind='handoff' AND state='pending' AND cause LIKE 'pass:%'",
+    )
+    .get(worker.runId) as { count: number };
+  assert(pendingPass.count === 1);
+  assert(
+    storage.prepare("UPDATE human_occurrences SET answer_message=NULL WHERE id=?").run(reviewId)
+      .changes === 1,
+  );
+
+  // Act
+  await f.f.close();
+  const restarted = await f.h.open({ t3: f.t3 });
+  const restartedWorld = { ...f.world, factory: restarted };
+  const followUpBlockId = await finishLaunchedBlock(
+    restartedWorld,
+    "Follow-up",
+    "done",
+    "First pass done.",
+  );
+  await observeFor(
+    "observe recovered pass-through revisit",
+    restartedWorld,
+    worker.runId,
+    (detail) =>
+      detail.activations.some(
+        (activation) => activation.blockId === "follow-up" && activation.cause.startsWith("pass:"),
+      ) &&
+      detail.intents.filter(
+        (intent) => intent.blockId === "follow-up" && intent.state === "acknowledged",
+      ).length === 2,
+  );
+
+  // Assert
+  const expected = {
+    input: f.input.input,
+    images: [],
+    results: [],
+    feedback: "Pass-through answer across upgrade.",
+  };
+  await expectBlockInputs(c, restarted, followUpBlockId, "feedback", expected);
+  await expectBlockInputs(c, restarted, followUpBlockId, "feedback", expected);
+
+  assert((await restarted.archiveRun(worker.runId)).ok);
+  expect(
+    readStoredColumn(f.h.databasePath, "human_occurrences", "answer_message", reviewId),
+  ).toBeNull();
+});
+
+it.effect(
+  "pre-upgrade pending pass-through handoff preserves cleared Wait message on recovery delivery",
+  (c) =>
+    Effect.gen(function* () {
+      // Arrange
+      const f = yield* preparedService(c, passThroughWaitFlow);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      yield* Effect.promise(() => resultReported(f.world, worker));
+      const ready = yield* Effect.promise(() =>
+        observeFor(
+          "observe prompt and human waiting",
+          f.world,
+          worker.runId,
+          (detail) =>
+            detail.intents.some(
+              (intent) => intent.blockId === "spec" && intent.state === "acknowledged",
+            ) && detail.humanOccurrences.some((occurrence) => occurrence.state === "pending"),
+        ),
+      );
+      const reviewId = ready.humanOccurrences.find(
+        (occurrence) => occurrence.state === "pending",
+      )?.id;
+      assert(reviewId);
+      const prompt = promptOn(f.world, worker);
+      yield* Effect.promise(() => responseForwarded(f.world, worker, prompt));
+      yield* Effect.promise(() =>
+        observeFor("observe initial follow-up launch", f.world, worker.runId, (detail) =>
+          detail.intents.some(
+            (intent) => intent.blockId === "follow-up" && intent.state === "acknowledged",
+          ),
+        ),
+      );
+      const answered = yield* f.factory.answerHumanOccurrence(reviewId, {
+        exitId: "approve",
+        message: "Wait pass-through across upgrade.",
+      });
+      assert(answered.ok);
+      yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
+      yield* TestClock.adjust(WAIT_MINUTES * MINUTE);
+      const pending = yield* Effect.promise(() =>
+        observeFor("observe pending wait pass-through handoff", f.world, worker.runId, (detail) =>
+          detail.intents.some(
+            (intent) =>
+              intent.blockId === "follow-up" &&
+              intent.kind === "handoff" &&
+              intent.state === "pending",
+          ),
+        ),
+      );
+      const waitArrivalId = pending.waitArrivals[0]?.id;
+      assert(waitArrivalId);
+      using storage = new DatabaseSync(f.h.databasePath);
+      assert(
+        storage.prepare("UPDATE wait_arrivals SET message=NULL WHERE id=?").run(waitArrivalId)
+          .changes === 1,
+      );
+
+      // Act
+      const followUpBlockId = yield* Effect.promise(() =>
+        finishLaunchedBlock(f.world, "Follow-up", "done", "First pass done."),
+      );
+      yield* Effect.promise(() =>
+        observeFor(
+          "observe recovered wait pass-through revisit",
+          f.world,
+          worker.runId,
+          (detail) =>
+            detail.activations.some(
+              (activation) =>
+                activation.blockId === "follow-up" && activation.cause.startsWith("pass:"),
+            ) &&
+            detail.intents.filter(
+              (intent) => intent.blockId === "follow-up" && intent.state === "acknowledged",
+            ).length === 2,
+        ),
+      );
+
+      // Assert
+      const expected = {
+        input: f.input.input,
+        images: [],
+        results: [],
+        feedback: "Wait pass-through across upgrade.",
+      };
+      yield* Effect.promise(() =>
+        expectBlockInputs(c, f.world.factory, followUpBlockId, "feedback", expected),
+      );
+      yield* Effect.promise(() =>
+        expectBlockInputs(c, f.world.factory, followUpBlockId, "feedback", expected),
+      );
+      const archived = yield* f.factory.archiveRun(worker.runId);
+      assert(archived.ok);
+      expect(
+        readStoredColumn(f.h.databasePath, "wait_arrivals", "message", waitArrivalId),
+      ).toBeNull();
+    }),
+);

@@ -17,7 +17,7 @@ import { asDelivery, createDelivery } from "./deliveries.ts";
 import {
   arrivingHandoff,
   clearSpentArrivalMessages,
-  preservePendingHumanAnswer,
+  preservePendingArrivalMessage,
 } from "./handoffs.ts";
 import { pendingHandoffHolds } from "./guards.ts";
 import type { DeliveryRecord, Handoff } from "./records.ts";
@@ -157,7 +157,7 @@ export function openRunActivations(database: RunnerDatabase) {
         if (!intactPayload(handoff)) throw Error("Invalid handoff payload");
         const target = JSON.parse(handoff.target_json) as StoredTarget;
         const message = (JSON.parse(handoff.payload_json) as { message: string }).message;
-        yield* preservePendingHumanAnswer(sql, current.id, handoff.occurrence_id, message);
+        yield* preservePendingArrivalMessage(sql, handoff, message);
         const activationId = yield* newId;
         const [block] = yield* sql<{
           public_id: string;

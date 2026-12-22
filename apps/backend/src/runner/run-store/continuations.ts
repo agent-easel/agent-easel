@@ -13,7 +13,7 @@ import { guardsHold, pendingHandoffHolds } from "./guards.ts";
 import {
   clearSpentArrivalMessages,
   createHandoffs,
-  preservePendingHumanAnswer,
+  preservePendingArrivalMessage,
   storedProvenance,
 } from "./handoffs.ts";
 import type { DeliveryRecord, Handoff } from "./records.ts";
@@ -105,7 +105,7 @@ export function openRunContinuations(database: RunnerDatabase) {
           public_id: string;
         }>`SELECT public_id FROM run_blocks WHERE run_id=${current.id} AND block_id=${handoff.block_id}`;
         const incomingMessage = arrivalMessage(handoff);
-        yield* preservePendingHumanAnswer(sql, current.id, handoff.occurrence_id, incomingMessage);
+        yield* preservePendingArrivalMessage(sql, handoff, incomingMessage);
         const message = continuationPromptMessage(
           current.definitions,
           handoff.block_id,
@@ -169,7 +169,7 @@ export function openRunContinuations(database: RunnerDatabase) {
       Effect.gen(function* () {
         if (!(yield* pendingHandoffHolds(sql, ownerToken, current, handoff.id))) return;
         const message = arrivalMessage(handoff);
-        yield* preservePendingHumanAnswer(sql, current.id, handoff.occurrence_id, message);
+        yield* preservePendingArrivalMessage(sql, handoff, message);
         const time = yield* now;
         const [visit] = yield* sql<{
           id: string;
