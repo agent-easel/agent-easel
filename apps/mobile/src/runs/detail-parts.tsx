@@ -74,7 +74,8 @@ function CopyButton({ text }: { text: string }) {
       label={copied ? "Copied" : "Copy"}
       icon={copied ? ControlIcon.copied : ControlIcon.copy}
       onPress={() => {
-        void nativeClipboard.copy(text).then(() => setCopied(true));
+        nativeClipboard.copy(text);
+        setCopied(true);
       }}
     />
   );

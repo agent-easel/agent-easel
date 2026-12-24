@@ -36,11 +36,14 @@ export function ConnectionScreen() {
   const navigation = useNavigation<RunStack>();
   const check = useConnectionCheck();
   const [leaving, setLeaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const disconnect = useCallback(() => {
     if (leaving) return;
     setLeaving(true);
+    setFailed(false);
     void confirmDestructive(DISCONNECT)
       .then((confirmed) => (confirmed ? session.disconnect() : undefined))
+      .catch(() => setFailed(true))
       .finally(() => setLeaving(false));
   }, [leaving, session]);
   if (state.step !== "paired") return null;
@@ -77,6 +80,11 @@ export function ConnectionScreen() {
               onPress={disconnect}
             />
           </Card>
+          {failed ? (
+            <Text fontSize={14} lineHeight={19} color={Color.destructive}>
+              Couldn’t disconnect this phone. Try again.
+            </Text>
+          ) : null}
         </ScrollViewContent>
       </ScrollView>
     </View>

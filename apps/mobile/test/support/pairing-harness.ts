@@ -12,7 +12,7 @@ export const TAILNET = "https://studio-mac.local:4312";
 export const link = (addresses: readonly string[], token = TOKEN) =>
   `agenteasel://pair?${addresses.map((address) => `address=${encodeURIComponent(address)}`).join("&")}&fingerprint=${PINNED.replaceAll(":", "")}&token=${token}`;
 
-export const settled = () => new Promise((resolve) => setImmediate(resolve));
+export const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 export async function until(pairing: PairingSession, step: PairingState["step"]) {
   for (let attempt = 0; attempt < 50 && pairing.state.step !== step; attempt++) await settled();
