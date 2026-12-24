@@ -102,3 +102,21 @@ for (const { ios, android, iosResult, androidResult, passes } of [
     assert.equal(result.status, Number(!passes));
   });
 }
+
+for (const name of [
+  "phone-e2e.yml",
+  "phone-journeys.yml",
+  "run-ui-journeys.yml",
+  "ui-journeys.yml",
+]) {
+  await test(`${name} runs pull request code without repository secrets`, () => {
+    // Arrange
+    const url = new URL(`../.github/workflows/${name}`, import.meta.url);
+
+    // Act
+    const text = readFileSync(url, "utf8");
+
+    // Assert
+    assert.doesNotMatch(text, /secrets\.|secrets:\s*inherit/);
+  });
+}
