@@ -1,23 +1,14 @@
 import { useState } from "react";
 import { RUN_NUMBER_PREFIX } from "@agent-easel/contracts";
-import { SegmentedControl } from "app-platformchrome";
-import { Platform } from "nitro-ui-core";
+import { SegmentedControl, type ScreenHeaderAction } from "app-platformchrome";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import ellipsis from "../assets/icons/ellipsis.svg";
 import { Dimmed, ServerUnreachableBanner } from "../components/ServerUnreachableBanner.tsx";
-import { RunNumber } from "../components/RunNumber.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
 import type { RunStack } from "../screens/run-routes.ts";
 import { InputPanel, ProgressPanel, ResultPanel } from "./detail-panels.tsx";
 import { OpenLink } from "./detail-parts.tsx";
-import {
-  DetailHeading,
-  DetailPlaceholder,
-  DetailShell,
-  StaleNotice,
-  backNavigation,
-  unopenedText,
-} from "./detail-shell.tsx";
+import { DetailHeading, DetailShell, StaleNotice, Unopened } from "./detail-shell.tsx";
 import { runDetailMeta, runDetailPresentation } from "./detail-summary.ts";
 import { startAgainDraft } from "./start-draft.ts";
 import { refreshRunDetail } from "./native-run-detail.ts";
@@ -29,17 +20,29 @@ import { useRunDetail } from "./use-run-detail.ts";
 import { useRunServerStatus } from "./use-run-server-status.ts";
 import { useRuns } from "./use-runs.ts";
 
-const ios = Platform.OS === "ios";
-
 const SEGMENTS = [
   { id: "progress", label: "Progress" },
   { id: "result", label: "Result" },
   { id: "input", label: "Input" },
 ];
 
-const REFRESH_ACTION = ios
-  ? [{ id: "refresh", label: "Refresh now", sfSymbol: "arrow.clockwise" }]
-  : [{ id: "refresh", label: "Refresh now", icon: ellipsis }];
+const moreActions = (canStartAgain: boolean): ScreenHeaderAction[] => [
+  {
+    id: "more",
+    label: "More",
+    sfSymbol: "ellipsis",
+    icon: ellipsis,
+    menu: [
+      { id: "refresh", label: "Refresh now", sfSymbol: "arrow.clockwise" },
+      {
+        id: "start-again",
+        label: "Start again",
+        sfSymbol: "arrow.counterclockwise",
+        enabled: canStartAgain,
+      },
+    ],
+  },
+];
 
 const numberLabel = (number: number | null) =>
   number === null ? "Run" : `${RUN_NUMBER_PREFIX}${String(number)}`;
@@ -65,13 +68,12 @@ function RunDetailBody({
   return (
     <>
       <DetailHeading
-        leading={run.number === null ? undefined : <RunNumber number={run.number} />}
-        trailing={<StatusBadge kind={status} />}
+        status={<StatusBadge kind={status} />}
         title={run.title}
         meta={runDetailMeta(run, projectTitle)}
       />
       {error ? <StaleNotice error={error} /> : null}
-      {needsInputLink ? <OpenLink label="Open in T3 Code ↗" url={needsInputLink} /> : null}
+      {needsInputLink ? <OpenLink label="Open in T3 Code" url={needsInputLink} /> : null}
       <SegmentedControl segments={SEGMENTS} selectedId={tab} onSelect={setTab} />
       {tab === "progress" ? (
         <ProgressPanel
@@ -105,19 +107,24 @@ export function RunDetailScreen() {
   const { rows } = useRuns();
   useMarkRunViewed(runId);
   const projectTitle = rows.find((row) => row.id === runId)?.project.title ?? null;
+  const canStartAgain = bundle !== null && !unreachable;
+  const startAgain = () => {
+    if (!bundle) return;
+    navigation.navigate("NewRun", { draft: startAgainDraft(bundle.detail), again: true });
+  };
   return (
     <DetailShell
-      title={ios ? "Run" : numberLabel(bundle?.detail.number ?? null)}
-      actions={REFRESH_ACTION}
-      navigation={ios ? undefined : backNavigation}
+      title={numberLabel(bundle?.detail.number ?? null)}
+      actions={moreActions(canStartAgain)}
+      onBack={() => navigation.goBack()}
       onAction={(id) => {
-        if (id === backNavigation.id) navigation.goBack();
         if (id === "refresh") void refreshRunDetail(runId);
+        if (id === "start-again") startAgain();
       }}
     >
       {unreachable ? <ServerUnreachableBanner fetchedAt={fetchedAt} onRetry={retry} /> : null}
       {bundle ? (
-        <Dimmed dim={unreachable} gap={Spacing[3]}>
+        <Dimmed dim={unreachable} gap={Spacing[4]}>
           <RunDetailBody
             bundle={bundle}
             error={error}
@@ -125,17 +132,12 @@ export function RunDetailScreen() {
             onOpenSubflow={(invocationId) =>
               navigation.navigate("SubflowTimeline", { runId, scope: invocationId })
             }
-            onStartAgain={() =>
-              navigation.navigate("NewRun", {
-                draft: startAgainDraft(bundle.detail),
-                again: true,
-              })
-            }
-            canStartAgain={!unreachable}
+            onStartAgain={startAgain}
+            canStartAgain={canStartAgain}
           />
         </Dimmed>
       ) : (
-        <DetailPlaceholder text={unopenedText("Run", error, unreachable)} />
+        <Unopened subject="Run" error={error} unreachable={unreachable} />
       )}
     </DetailShell>
   );

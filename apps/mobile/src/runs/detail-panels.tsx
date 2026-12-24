@@ -1,20 +1,20 @@
-import { useState } from "react";
 import type { RunDetail } from "@agent-easel/contracts";
 import type { ProgressRow, ProgressSubflow } from "@agent-easel/domain-validation";
 import { Text, View } from "nitro-ui-renderer";
-import { useTap } from "../components/use-tap.ts";
-import { nativeClipboard } from "../access/native-clipboard.ts";
-import { Color, Radius, Spacing } from "../theme/tokens.ts";
+import { Button } from "../components/Button.tsx";
+import { Card, CardRows } from "../components/Card.tsx";
+import { ControlIcon } from "../components/icons.ts";
+import { ValueRow } from "../components/Row.tsx";
+import { SectionHeading } from "../components/SectionHeading.tsx";
+import { StatusIcon } from "../components/StatusIcon.tsx";
+import { Color, Spacing } from "../theme/tokens.ts";
 import {
+  CardBody,
   CardHeading,
-  CardLabel,
   CardText,
-  DetailCard,
-  GhostButton,
-  LabelledRow,
   Notice,
   OpenLink,
-  RowDivider,
+  openExternally,
 } from "./detail-parts.tsx";
 import { ImageTile } from "./ImageTile.tsx";
 import { inputView, type InputViewOptions } from "./input-view.ts";
@@ -28,18 +28,11 @@ export function ProgressPanel({
   empty,
   onOpenSubflow,
 }: {
-  bundle: RunDetailBundle | null;
+  bundle: RunDetailBundle;
   scope: readonly string[];
   empty: string;
   onOpenSubflow: (row: ProgressSubflow) => void;
 }) {
-  if (!bundle) {
-    return (
-      <Text fontSize={14} color={Color.mutedForeground}>
-        Loading Run…
-      </Text>
-    );
-  }
   let rows: readonly ProgressRow[] = [];
   let failure: string | null = null;
   try {
@@ -48,17 +41,26 @@ export function ProgressPanel({
     failure = cause instanceof Error ? cause.message : "This timeline is unavailable.";
   }
   if (failure) return <Notice text={failure} tone="problem" />;
-  return <TimelineView rows={rows} empty={empty} onOpenSubflow={onOpenSubflow} />;
+  if (rows.length === 0) return <Notice text={empty} />;
+  return <TimelineView rows={rows} onOpenSubflow={onOpenSubflow} />;
 }
 
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+function LinkedValueRow({
+  label,
+  value,
+  url,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly url: string | null;
+}) {
+  if (url === null) return <ValueRow label={label} value={value} />;
   return (
-    <GhostButton
-      label={copied ? "Copied" : "Copy"}
-      onPress={() => {
-        void nativeClipboard.copy(text).then(() => setCopied(true));
-      }}
+    <ValueRow
+      label={label}
+      value={value}
+      valueColor={Color.statusWaiting}
+      onPress={() => openExternally(url)}
     />
   );
 }
@@ -68,82 +70,41 @@ export function ResultPanel({ run }: { run: RunDetail }) {
   if (view.state !== "reached") {
     return (
       <View layout={{ alignSelf: "stretch", gap: Spacing[1] }}>
-        <Text fontSize={15} lineHeight={20} fontWeight="semibold" color={Color.mutedForeground}>
+        <Text fontSize={17} lineHeight={22} fontWeight="semibold" color={Color.foreground}>
           {view.title}
         </Text>
-        <Text fontSize={13} lineHeight={18} color={Color.subtleForeground}>
-          {view.body ?? ""}
-        </Text>
+        {view.body ? <Notice text={view.body} /> : null}
       </View>
     );
   }
   return (
-    <View layout={{ alignSelf: "stretch", gap: Spacing[3] }}>
-      <DetailCard>
-        <CardHeading
-          title={view.title}
-          trailing={view.copyText ? <CopyButton text={view.copyText} /> : null}
-        />
-        {view.flag ? (
-          <View layout={{ paddingHorizontal: Spacing[4] }}>
-            <Notice text={view.flag} tone="problem" />
-          </View>
-        ) : null}
-        {view.body ? <CardText text={view.body} /> : null}
-        {view.openUrl ? (
-          <View layout={{ paddingHorizontal: Spacing[4], paddingBottom: Spacing[4] }}>
-            <OpenLink label="Open in T3 Code ↗" url={view.openUrl} />
-          </View>
-        ) : null}
-      </DetailCard>
+    <View layout={{ alignSelf: "stretch", gap: Spacing[4] }}>
+      <Card>
+        <CardHeading copyText={view.copyText}>
+          <StatusIcon kind={view.flag ? "problem" : "finished"} size={18} />
+          <Text
+            layout={{ flex: 1 }}
+            fontSize={17}
+            lineHeight={22}
+            fontWeight="semibold"
+            color={Color.foreground}
+          >
+            {view.title}
+          </Text>
+        </CardHeading>
+        <CardBody>
+          {view.flag ? <Notice text={view.flag} tone="problem" /> : null}
+          {view.body ? <CardText text={view.body} color={Color.mutedForeground} /> : null}
+          {view.openUrl ? <OpenLink label="Open in T3 Code" url={view.openUrl} /> : null}
+        </CardBody>
+      </Card>
       {view.artefacts.length > 0 ? (
-        <DetailCard>
-          {view.artefacts.map((artefact, index) => (
-            <View key={`${artefact.label}-${artefact.value}`}>
-              {index > 0 ? <RowDivider /> : null}
-              <LabelledRow label={artefact.label} value={artefact.value} url={artefact.url} />
-            </View>
-          ))}
-        </DetailCard>
+        <CardRows
+          items={view.artefacts}
+          keyOf={(artefact) => `${artefact.label}-${artefact.value}`}
+          render={(artefact) => <LinkedValueRow {...artefact} />}
+        />
       ) : null}
-    </View>
-  );
-}
-
-const DISABLED_OPACITY = 0.4;
-
-const noop = () => undefined;
-
-function StartAgainButton({
-  enabled,
-  onPress,
-}: {
-  readonly enabled: boolean;
-  readonly onPress: () => void;
-}) {
-  const tap = useTap(enabled ? onPress : noop);
-  return (
-    <View
-      gestureRecognizers={tap}
-      layout={{
-        alignSelf: "stretch",
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: Spacing[2],
-        height: 48,
-        borderWidth: 1,
-      }}
-      style={{
-        background: Color.accent,
-        borderColor: Color.border,
-        cornerRadius: Radius.pill,
-        opacity: enabled ? 1 : DISABLED_OPACITY,
-      }}
-    >
-      <Text fontSize={15} lineHeight={20} fontWeight="semibold" color={Color.foreground}>
-        ↺ Start again with this input
-      </Text>
     </View>
   );
 }
@@ -161,53 +122,34 @@ export function InputPanel({
 }) {
   const view = inputView(run, options);
   return (
-    <View layout={{ alignSelf: "stretch", gap: Spacing[3] }}>
-      <DetailCard>
-        <View
-          layout={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: Spacing[2],
-            paddingTop: Spacing[2],
-          }}
-        >
-          <View layout={{ flex: 1 }}>
-            <CardLabel text="Prompt" />
-          </View>
-          <View layout={{ paddingRight: Spacing[4] }}>
-            <CopyButton text={view.prompt} />
-          </View>
-        </View>
-        <CardText text={view.prompt} />
-        {view.images.length > 0 ? (
-          <View
-            layout={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: Spacing[2],
-              paddingHorizontal: Spacing[4],
-            }}
-          >
-            {view.images.map((image) => (
-              <ImageTile key={image.label} sha256={image.sha256} size={96} />
-            ))}
-          </View>
-        ) : null}
-      </DetailCard>
-      <DetailCard>
-        {view.rows.map((row, index) => (
-          <View key={row.label}>
-            {index > 0 ? <RowDivider /> : null}
-            <LabelledRow label={row.label} value={row.value} accent={row.accent} url={null} />
-          </View>
-        ))}
-        {view.originUrl ? (
-          <View layout={{ paddingHorizontal: Spacing[4], paddingBottom: Spacing[4] }}>
-            <OpenLink label="Open the issue ↗" url={view.originUrl} />
-          </View>
-        ) : null}
-      </DetailCard>
-      <StartAgainButton enabled={canStartAgain} onPress={onStartAgain} />
+    <View layout={{ alignSelf: "stretch", gap: Spacing[4] }}>
+      <Card>
+        <CardHeading copyText={view.prompt}>
+          <SectionHeading label="Prompt" />
+        </CardHeading>
+        <CardBody>
+          <CardText text={view.prompt} />
+          {view.images.length > 0 ? (
+            <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: Spacing[2] }}>
+              {view.images.map((image) => (
+                <ImageTile key={image.label} sha256={image.sha256} size={96} />
+              ))}
+            </View>
+          ) : null}
+        </CardBody>
+      </Card>
+      <CardRows
+        items={view.rows}
+        keyOf={(row) => row.label}
+        render={(row) => <LinkedValueRow {...row} />}
+      />
+      <Button
+        variant="secondary"
+        label="Start again with this input"
+        icon={ControlIcon.startAgain}
+        enabled={canStartAgain}
+        onPress={onStartAgain}
+      />
     </View>
   );
 }

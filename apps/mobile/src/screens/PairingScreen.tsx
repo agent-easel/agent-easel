@@ -1,4 +1,4 @@
-import { Platform } from "nitro-ui-core";
+import { Spinner } from "app-platformchrome";
 import { Image, Text, View, type ImageProps } from "nitro-ui-renderer";
 import { usePairing } from "../access/pairing-context.ts";
 import type { PairedServer } from "../access/pairing-record.ts";
@@ -9,12 +9,10 @@ import monitor from "../assets/icons/monitor.svg";
 import smartphone from "../assets/icons/smartphone.svg";
 import { Button } from "../components/Button.tsx";
 import { CenteredScreen, ScreenBody, ScreenTitle } from "../components/CenteredScreen.tsx";
-import { ProgressDots } from "../components/ProgressDots.tsx";
-import { Color, Spacing } from "../theme/tokens.ts";
+import { Card } from "../components/Card.tsx";
+import { ControlIcon } from "../components/icons.ts";
+import { Color, Radius, Spacing } from "../theme/tokens.ts";
 import { useFollowPairing } from "./routes.ts";
-
-const ios = Platform.OS === "ios";
-const cardRadius = ios ? 22 : Spacing[4];
 
 function Tile({ icon }: { icon: ImageProps["image"] }) {
   return (
@@ -26,7 +24,7 @@ function Tile({ icon }: { icon: ImageProps["image"] }) {
         justifyContent: "center",
         borderWidth: 1,
       }}
-      style={{ background: Color.card, borderColor: Color.border, cornerRadius: 18 }}
+      style={{ background: Color.card, borderColor: Color.border, cornerRadius: Radius.card }}
     >
       <Image
         image={icon}
@@ -47,31 +45,30 @@ function ServerCard({
   verified: boolean;
 }) {
   return (
-    <View
-      layout={{
-        alignSelf: "stretch",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: Spacing[3],
-        padding: Spacing[4],
-        borderWidth: 1,
-      }}
-      style={{ background: Color.card, borderColor: Color.border, cornerRadius: cardRadius }}
-    >
-      <Image
-        image={lock}
-        layout={{ width: 20, height: 20 }}
-        style={{ tintColor: verified ? Color.success : Color.mutedForeground }}
-      />
-      <View layout={{ flex: 1, gap: 2 }}>
-        <Text fontSize={16} fontWeight="semibold" color={Color.foreground} numberOfLines={1}>
-          {server.name}
-        </Text>
-        <Text fontSize={14} color={Color.mutedForeground} numberOfLines={1}>
-          {detail}
-        </Text>
+    <Card>
+      <View
+        layout={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: Spacing[3],
+          padding: Spacing[4],
+        }}
+      >
+        <Image
+          image={lock}
+          layout={{ width: 20, height: 20 }}
+          style={{ tintColor: verified ? Color.success : Color.mutedForeground }}
+        />
+        <View layout={{ flex: 1, gap: 2 }}>
+          <Text fontSize={16} fontWeight="semibold" color={Color.foreground} numberOfLines={1}>
+            {server.name}
+          </Text>
+          <Text fontSize={14} color={Color.mutedForeground} numberOfLines={1}>
+            {detail}
+          </Text>
+        </View>
       </View>
-    </View>
+    </Card>
   );
 }
 
@@ -94,16 +91,11 @@ function Confirm({ state }: { state: Extract<PairingState, { step: "confirm" }> 
             <Button
               variant="primary"
               label="Fingerprints match"
-              icon={lock}
+              icon={ControlIcon.lock}
               onPress={() => session.confirm()}
             />
           )}
-          <Button
-            variant="secondary"
-            label="Cancel"
-
-            onPress={() => void session.cancel()}
-          />
+          <Button variant="secondary" label="Cancel" onPress={() => void session.cancel()} />
         </>
       }
     >
@@ -115,20 +107,15 @@ function Confirm({ state }: { state: Extract<PairingState, { step: "confirm" }> 
           : "Check that these characters match Settings → Devices & access on your computer. Nothing is sent until you confirm."}
       </ScreenBody>
       <ServerCard server={state.server} detail={state.server.address} verified={false} />
-      <View
-        layout={{ alignSelf: "stretch", gap: Spacing[1], padding: Spacing[4], borderWidth: 1 }}
-        style={{
-          background: Color.card,
-          borderColor: mismatch ? Color.destructive : Color.border,
-          cornerRadius: cardRadius,
-        }}
-      >
-        {groups(state.fingerprint).map((line) => (
-          <Text key={line} fontSize={15} textAlign="center" color={Color.foreground}>
-            {line}
-          </Text>
-        ))}
-      </View>
+      <Card borderColor={mismatch ? Color.destructive : Color.border}>
+        <View layout={{ gap: Spacing[1], padding: Spacing[4] }}>
+          {groups(state.fingerprint).map((line) => (
+            <Text key={line} fontSize={15} textAlign="center" color={Color.foreground}>
+              {line}
+            </Text>
+          ))}
+        </View>
+      </Card>
     </CenteredScreen>
   );
 }
@@ -156,7 +143,7 @@ function Waiting({ state }: { state: Extract<PairingState, { step: "waiting" }> 
         verified
       />
       <View layout={{ flexDirection: "row", alignItems: "center", gap: Spacing[3] }}>
-        <ProgressDots />
+        <Spinner color={Color.statusWaiting} />
         <Text fontSize={15} color={Color.statusWaiting}>
           Waiting for approval…
         </Text>
@@ -172,12 +159,7 @@ function Failed({ state }: { state: Extract<PairingState, { step: "failed" }> })
       actions={
         <>
           {state.canRetry ? (
-            <Button
-              variant="primary"
-              label="Try again"
-              icon={lock}
-              onPress={() => session.retry()}
-            />
+            <Button variant="primary" label="Try again" onPress={() => session.retry()} />
           ) : null}
           <Button variant="secondary" label="Back" onPress={() => void session.cancel()} />
         </>
@@ -196,7 +178,7 @@ function Checking() {
     <CenteredScreen
       actions={<Button variant="secondary" label="Cancel" onPress={() => void session.cancel()} />}
     >
-      <ProgressDots />
+      <Spinner color={Color.mutedForeground} />
       <ScreenBody>Checking the server…</ScreenBody>
     </CenteredScreen>
   );

@@ -201,6 +201,43 @@ index 2a0023b4dd77ffa14bec59ab2cd2d76bc5f9a027..8477205ad648f059207d04378c36bc1b
    internal var tabBarIconDrawable: Drawable? = null
      private set
  
+diff --git a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
+index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..711e4ad8702152f13e1f7d410228cdc20118d76c 100644
+--- a/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
++++ b/android/src/main/java/com/margelo/nitro/navigation/HybridNavigationTabs.kt
+@@ -1,7 +1,6 @@
+ package com.margelo.nitro.navigation
+ 
+ import android.content.Context
+-import android.view.ContextThemeWrapper
+ import android.view.Menu
+ import android.view.View
+ import android.view.ViewGroup
+@@ -248,9 +247,7 @@ private constructor(
+       return HybridNavigationTabs(root, content, bar, state)
+     }
+ 
+-    private fun makeBar(context: Context): BottomNavigationView {
+-      val theme = com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar
+-      return BottomNavigationView(ContextThemeWrapper(context, theme))
+-    }
++    // The app theme is a Material 3 one, and its colors apply here only when no other theme covers it.
++    private fun makeBar(context: Context): BottomNavigationView = BottomNavigationView(context)
+   }
+ }
+diff --git a/android/src/main/java/com/margelo/nitro/navigation/ModalSheet.kt b/android/src/main/java/com/margelo/nitro/navigation/ModalSheet.kt
+index b9f7918..20f9c9b 100644
+--- a/android/src/main/java/com/margelo/nitro/navigation/ModalSheet.kt
++++ b/android/src/main/java/com/margelo/nitro/navigation/ModalSheet.kt
+@@ -104,6 +104,8 @@ class ModalSheet : BottomSheetDialogFragment() {
+       background.elevation = 0f
+       it.elevation = 0f
+     }
++    // The screen's own background is square, and would cover the sheet's rounded corners when no handle is above it.
++    screen.nativeState.setBackgroundColor(null)
+     updateSheet()
+     dialog.behavior.state = openingState()
+   }
 diff --git a/nitrogen/generated/android/NitroUINavigation+autolinking.cmake b/nitrogen/generated/android/NitroUINavigation+autolinking.cmake
 index d8b9f36aa16c0b26e17ac3aea67a6436f15cfa35..3d2fa2c011f3b64e4b752cbc37329e8c676940d4 100644
 --- a/nitrogen/generated/android/NitroUINavigation+autolinking.cmake

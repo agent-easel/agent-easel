@@ -1,5 +1,5 @@
 import { expect } from "e2e";
-import { openPhoneApp, phoneOnly } from "./support/mobile.ts";
+import { openPhoneApp, phoneBackButton, phoneOnly, rowText } from "./support/mobile.ts";
 import { pairingTest as test } from "./support/phone-pairing.ts";
 
 const libraryTimeout = { ...phoneOnly, timeout: 240_000 };
@@ -27,33 +27,33 @@ test(
     if (platform === "android") {
       await expect(screen.getByRole("button", { name: "Search" })).toBeHidden();
     }
-    await expect(screen.getByText("Library Flow")).toBeVisible({ timeout: 20_000 });
-    await expect(screen.getByText("Simple Flow")).toBeVisible();
-    await expect(screen.getByText("3 blocks · branches · Join")).toBeVisible();
-    await expect(screen.getByText("Library Agent")).toBeHidden();
+    await expect(rowText(screen, "Library Flow")).toBeVisible({ timeout: 20_000 });
+    await expect(rowText(screen, "Simple Flow")).toBeVisible();
+    await expect(rowText(screen, "3 blocks · branches · Join")).toBeVisible();
+    await expect(rowText(screen, "Library Agent")).toBeHidden();
 
-    await screen.getByText("Library Flow").tap();
+    await rowText(screen, "Library Flow").tap();
     await expect(screen.getByText("BLOCKS")).toBeVisible({ timeout: 10_000 });
     await expect(screen.getByText("Agent · Left")).toBeVisible();
     await expect(screen.getByText("Join · Join")).toBeVisible();
-    await screen.getByRole("button", { name: "Back" }).tap();
+    await phoneBackButton(screen, "Library").tap();
 
     await segment("Agents").tap();
     await expectChosen("Agents");
-    await expect(screen.getByText("Library Agent")).toBeVisible({ timeout: 10_000 });
-    await expect(screen.getByText("Library Flow")).toBeHidden();
-    await expect(screen.getByText("Simple Flow")).toBeHidden();
+    await expect(rowText(screen, "Library Agent")).toBeVisible({ timeout: 10_000 });
+    await expect(rowText(screen, "Library Flow")).toBeHidden();
+    await expect(rowText(screen, "Simple Flow")).toBeHidden();
 
-    await screen.getByText("Library Agent").tap();
+    await rowText(screen, "Library Agent").tap();
     await expect(screen.getByText("EXECUTION")).toBeVisible({ timeout: 10_000 });
     await expect(screen.getByText("Approved")).toBeVisible();
     await expect(screen.getByText("Changes")).toBeVisible();
-    await screen.getByRole("button", { name: "Back" }).tap();
+    await phoneBackButton(screen, "Library").tap();
 
     await expectChosen("Agents");
     await segment("Flows").tap();
     await expectChosen("Flows");
-    await expect(screen.getByText("Simple Flow")).toBeVisible({ timeout: 10_000 });
-    await expect(screen.getByText("Library Agent")).toBeHidden();
+    await expect(rowText(screen, "Simple Flow")).toBeVisible({ timeout: 10_000 });
+    await expect(rowText(screen, "Library Agent")).toBeHidden();
   },
 );

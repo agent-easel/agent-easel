@@ -22,7 +22,7 @@ export type AgentListRow = {
   readonly meta: string;
 };
 
-export type DetailRow = { readonly id: string; readonly title: string };
+type DetailRow = { readonly id: string; readonly title: string };
 
 type AgentDetailSections = {
   readonly execution: readonly { readonly label: string; readonly value: string }[];

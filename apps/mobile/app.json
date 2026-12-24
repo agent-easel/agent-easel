@@ -1,4 +1,4 @@
 {
   "name": "AgentEasel",
-  "modules": ["Modules/*", "node_modules/nitro-ui-glass"]
+  "modules": ["Modules/*"]
 }

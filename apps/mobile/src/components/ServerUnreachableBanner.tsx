@@ -3,26 +3,7 @@ import { Image, Text, View } from "nitro-ui-renderer";
 import unplug from "../assets/icons/unplug.svg";
 import { clockTime } from "../runs/time-labels.ts";
 import { Color, Radius, STALE_OPACITY, Spacing } from "../theme/tokens.ts";
-import { useTap } from "./use-tap.ts";
-
-function RetryButton({ onPress }: { readonly onPress: () => void }) {
-  const tap = useTap(onPress);
-  return (
-    <View
-      gestureRecognizers={tap}
-      layout={{ paddingHorizontal: 14, paddingVertical: Spacing[2], borderWidth: 1 }}
-      style={{
-        background: Color.secondaryFill,
-        borderColor: Color.secondaryOutline,
-        cornerRadius: Radius.pill,
-      }}
-    >
-      <Text fontSize={14} fontWeight="semibold" color={Color.foreground}>
-        Retry
-      </Text>
-    </View>
-  );
-}
+import { SmallButton } from "./Button.tsx";
 
 export function ServerUnreachableBanner({
   fetchedAt,
@@ -49,22 +30,20 @@ export function ServerUnreachableBanner({
         cornerRadius: Radius.pill,
       }}
     >
-      <View layout={{ width: 18, height: 18 }}>
-        <Image
-          image={unplug}
-          layout={{ width: 16, height: 16 }}
-          style={{ tintColor: Color.attention }}
-        />
-      </View>
+      <Image
+        image={unplug}
+        layout={{ width: 18, height: 18 }}
+        style={{ tintColor: Color.attention }}
+      />
       <View layout={{ flex: 1, gap: 1 }}>
-        <Text fontSize={14} fontWeight="semibold" color={Color.attention}>
+        <Text fontSize={15} fontWeight="semibold" color={Color.attention}>
           Server unreachable
         </Text>
-        <Text fontSize={12} color={Color.mutedForeground}>
+        <Text fontSize={13} color={Color.mutedForeground}>
           {fetchedAt === null ? "Nothing loaded yet" : `Showing data from ${clockTime(fetchedAt)}`}
         </Text>
       </View>
-      <RetryButton onPress={onRetry} />
+      <SmallButton label="Retry" onPress={onRetry} />
     </View>
   );
 }

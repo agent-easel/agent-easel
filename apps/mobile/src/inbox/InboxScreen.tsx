@@ -1,13 +1,14 @@
 import { useMemo } from "react";
 import type { ScreenHeaderAction } from "app-platformchrome";
 import type { RunNavigationEntry } from "@agent-easel/contracts";
-import { Text, View } from "nitro-ui-renderer";
+import { View } from "nitro-ui-renderer";
 import { RunListCard } from "../components/RunRow.tsx";
 import { RunListScreen } from "../components/RunListScreen.tsx";
+import { SectionHeading } from "../components/SectionHeading.tsx";
 import { groupInboxRuns } from "../runs/inbox-groups.ts";
 import { startAvailableActions } from "../runs/start-availability.ts";
 import { useRunRows } from "../runs/use-run-rows.ts";
-import { Color, Spacing } from "../theme/tokens.ts";
+import { Spacing } from "../theme/tokens.ts";
 import { useLastViewed } from "./use-last-viewed.ts";
 
 export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
@@ -17,6 +18,7 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
     () => groupInboxRuns(rows, { now, lastViewedAt: (runId) => viewed.at.get(runId) }),
     [rows, viewed, fetchedAt],
   );
+  const caughtUp = groups.needsYou.length + groups.working.length + groups.newResults.length === 0;
   return (
     <RunListScreen
       title="Inbox"
@@ -25,6 +27,7 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
       onAction={onAction}
       newRun={newRun}
       server={server}
+      empty={caughtUp ? "You’re all caught up" : null}
       gap={Spacing[5]}
     >
       <InboxGroup title="Needs you" runs={groups.needsYou} now={now} openRun={openRun} />
@@ -48,9 +51,7 @@ function InboxGroup({
   if (runs.length === 0) return null;
   return (
     <View layout={{ alignSelf: "stretch", gap: Spacing[2] }}>
-      <Text fontSize={12} fontWeight="semibold" color={Color.subtleForeground}>
-        {`${title.toUpperCase()} · ${String(runs.length)}`}
-      </Text>
+      <SectionHeading label={`${title} · ${String(runs.length)}`} />
       <RunListCard runs={runs} now={now} openRun={openRun} />
     </View>
   );

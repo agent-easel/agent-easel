@@ -35,9 +35,8 @@ test(
 
     await app.screenshot("run-detail-progress");
     await openPhoneSubflow(platform, screen, "Security panel");
-    await expect(screen.getByText("SUBFLOW")).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByText(/^Visit 1/)).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByText("Security reviewer")).toBeVisible();
-    await expect(screen.getByText(/^Visit 1/)).toBeVisible();
 
     await app.screenshot("run-detail-subflow-visit");
     await backFromDetail(screen);
@@ -65,8 +64,10 @@ test(
     for (const resultLink of [/Open in T3 Code/, "#41 · merged", "fix/copy-button"]) {
       await expect(await revealPhoneText(screen, resultLink)).toBeVisible();
     }
-    await (await revealPhoneText(screen, /^Copy$/, "up")).tap();
-    await expect(screen.getByText("Copied")).toBeVisible();
+    const copy = screen.getByRole("button", { name: "Copy" }).first();
+    await screen.scrollUntilVisible(copy, { direction: "up" });
+    await copy.tap();
+    await expect(screen.getByRole("button", { name: "Copied" })).toBeVisible();
 
     await app.screenshot("run-detail-result");
     const input = detailSegment(platform, screen, "Input");

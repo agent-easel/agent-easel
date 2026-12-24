@@ -1,6 +1,37 @@
 <resources>
-  <style name="NitroUITheme" parent="Theme.Material3.DayNight.NoActionBar">
-    <item name="android:windowLightStatusBar">true</item>
-    <item name="android:windowLightNavigationBar">true</item>
+  <!-- The app is dark only, so every native Material component takes the dark roles in the brand colors. -->
+  <style name="NitroUITheme" parent="Theme.Material3.Dark.NoActionBar">
+    <item name="colorPrimary">@color/primary</item>
+    <item name="colorOnPrimary">@color/primary_foreground</item>
+    <item name="colorPrimaryContainer">@color/primary</item>
+    <item name="colorOnPrimaryContainer">@color/primary_foreground</item>
+    <item name="colorSecondary">@color/status_waiting</item>
+    <item name="colorOnSecondary">@color/background</item>
+    <item name="colorSecondaryContainer">@color/border</item>
+    <item name="colorOnSecondaryContainer">@color/foreground</item>
+    <item name="colorError">@color/destructive</item>
+    <item name="colorOnError">@color/primary_foreground</item>
+    <item name="colorSurface">@color/background</item>
+    <item name="colorOnSurface">@color/foreground</item>
+    <item name="colorOnSurfaceVariant">@color/muted_foreground</item>
+    <item name="colorSurfaceContainerLowest">@color/background</item>
+    <item name="colorSurfaceContainerLow">@color/surface_low</item>
+    <item name="colorSurfaceContainer">@color/border</item>
+    <item name="colorSurfaceContainerHigh">@color/border</item>
+    <item name="colorSurfaceContainerHighest">@color/outline</item>
+    <item name="colorOutline">@color/outline</item>
+    <item name="colorOutlineVariant">@color/border</item>
+    <!-- Surfaces have their own steps, so a raised one is not tinted with the primary color as well. -->
+    <item name="elevationOverlayEnabled">false</item>
+    <item name="bottomNavigationStyle">@style/TabBar</item>
+    <!-- Screens paint their own background. Sheets take this color, one step above the screen they cover. -->
+    <item name="android:colorBackground">@color/card</item>
+    <item name="android:windowBackground">@color/background</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowLightNavigationBar">false</item>
+  </style>
+
+  <style name="TabBar" parent="Widget.Material3.BottomNavigationView">
+    <item name="backgroundTint">@color/surface_low</item>
   </style>
 </resources>

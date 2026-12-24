@@ -80,9 +80,9 @@ test("a Run state badge tints its colour at 16% like the desktop", () => {
 test("spacing follows the Figma 4-point scale and radius the Figma corner tokens", () => {
   // Act
   const spacing = [Spacing[1], Spacing[2], Spacing[3], Spacing[4], Spacing[6]];
-  const radius = [Radius.sm, Radius.md, Radius.lg, Radius.xl];
+  const radius = [Radius.sm, Radius.md, Radius.lg, Radius.xl, Radius.card];
 
   // Assert
   assert.deepEqual(spacing, [4, 8, 12, 16, 24]);
-  assert.deepEqual(radius, [4, 7, 8, 12]);
+  assert.deepEqual(radius, [4, 7, 8, 12, 16]);
 });

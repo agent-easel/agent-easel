@@ -63,12 +63,19 @@ const detailProgressSegment = (screen: Screen) =>
     .or(screen.getByRole("radio", { name: "Progress" }))
     .first();
 
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export const rowText = (screen: Screen, text: string) =>
+  screen.getByText(new RegExp(`(?:^|, )${literal(text)}(?:, |$)`));
+
 export const revealPhoneText = async (
   screen: Screen,
   text: string | RegExp,
   direction: "up" | "down" = "down",
 ) => {
-  const locator = screen.getByText(text).first();
+  const locator = (
+    typeof text === "string" ? rowText(screen, text) : screen.getByText(text)
+  ).first();
   await screen.scrollUntilVisible(locator, { direction, timeout: 30_000 });
   return locator;
 };
@@ -95,13 +102,12 @@ export const detailSegment = (platform: string, screen: Screen, name: string) =>
   screen.getByRole(platform === "ios" ? "tab" : "radio", { name });
 
 export const openPhoneSubflow = async (platform: string, screen: Screen, title: string) => {
-  const row = screen.getByText(title, { exact: true }).first();
+  const row = rowText(screen, title).first();
   if (platform !== "ios") return row.tap();
-  const runNavigationBar = screen.getByTestId("Run");
-  await tapIosControl(row, runNavigationBar, screen.getByText("SUBFLOW"));
+  await tapIosControl(row, detailProgressSegment(screen), screen.getByText(/^Visit \d/));
 };
 
-export const phoneBackButton = (screen: Screen, destination: "Run" | "Runs") =>
+export const phoneBackButton = (screen: Screen, destination: "Run" | "Runs" | "Library") =>
   screen
     .getByTestId("BackButton")
     .or(screen.getByRole("button", { name: "Back" }))
@@ -130,19 +136,17 @@ export const phoneTab = (screen: Screen, name: string) =>
 export const openPhoneList = async (screen: Screen) => {
   const tab = phoneTab(screen, "Inbox").or(screen.getByText("Inbox")).first();
   await tab.tap();
-  const startsAList = screen
-    .getByText("+ New Run")
-    .or(screen.getByRole("button", { name: "New Run" }))
-    .first();
-  await expect(startsAList).toBeVisible({ timeout: 15_000 });
+  await expect(newRunButton(screen)).toBeVisible({ timeout: 15_000 });
 };
 
-export const openNewRunSheet = async (platform: string, screen: Screen) => {
-  const control =
-    platform === "ios"
-      ? screen.getByRole("button", { name: "New Run" })
-      : screen.getByText("+ New Run");
-  await control.first().tap();
+export const newRunButton = (screen: Screen) =>
+  screen.getByRole("button", { name: "New Run" }).first();
+
+export const startRunButton = (screen: Screen) =>
+  screen.getByRole("button", { name: "Start Run" }).first();
+
+export const openNewRunSheet = async (screen: Screen) => {
+  await newRunButton(screen).tap();
   await expect(screen.getByText("FLOW")).toBeVisible({ timeout: 15_000 });
 };
 

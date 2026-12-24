@@ -1,5 +1,16 @@
 <resources>
-  <!-- Dark tokens: background (zinc-950) and card (zinc-900). -->
+  <!-- Dark tokens from src/theme/tokens.ts. -->
   <color name="background">#FF09090B</color>
+  <color name="foreground">#FFFAFAFA</color>
   <color name="card">#FF18181B</color>
+  <color name="border">#FF27272A</color>
+  <color name="muted_foreground">#FFA1A1AA</color>
+  <color name="primary">#FF6366F1</color>
+  <color name="primary_foreground">#FFFFFFFF</color>
+  <color name="destructive">#FFEF4444</color>
+  <color name="status_waiting">#FF818CF8</color>
+
+  <!-- Material roles between the tokens: the first surface step and the control outline. -->
+  <color name="surface_low">#FF111113</color>
+  <color name="outline">#FF3F3F46</color>
 </resources>

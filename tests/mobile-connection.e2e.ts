@@ -36,7 +36,14 @@ test(
   async ({ app, phoneWorld, pairPhone, platform, screen }) => {
     await pairPhone();
     await openPhoneSettings(platform, screen);
-    await (await revealPhoneText(screen, "Disconnect this phone")).tap();
+    const disconnect = await revealPhoneText(screen, "Disconnect this phone");
+    await disconnect.tap();
+    await screen.getByRole("button", { name: "Cancel" }).tap();
+    await expect(disconnect).toBeVisible();
+    expect(await phoneWorld.phoneStatus()).toBe("approved");
+
+    await disconnect.tap();
+    await screen.getByRole("button", { name: "Disconnect", exact: true }).tap();
 
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 40_000 });
     await expect(screen.getByText(REVOKED)).toBeHidden();

@@ -3,7 +3,7 @@ internal import NitroUIRenderer
 internal import UIKit
 
 // Configures the native UINavigationBar of the stack screen that contains this view.
-// The bar, its large title and its bar button items stay UIKit's own, so iOS 26 renders them as Liquid Glass.
+// The bar, its title, its items and its search field stay UIKit's own, so iOS 26 renders them as Liquid Glass.
 final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
   typealias AllowedChildrenType = Never
 
@@ -14,13 +14,17 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
 
   private weak var configuredScreen: UIViewController?
   private var needsUpdate = true
+  private let searchUpdates = SearchUpdates()
 
   override init() throws {
     try super.init()
     view.onHierarchyChange = { [weak self] in self?.applyToScreen() }
+    searchUpdates.onQuery = { [weak self] query in self?.report(query, to: self?.onSearch) }
   }
 
-  var title = ""
+  var title = "" {
+    didSet { needsUpdate = true }
+  }
 
   var largeTitle = false {
     didSet { needsUpdate = true }
@@ -38,7 +42,12 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
     didSet { needsUpdate = true }
   }
 
+  var searchPlaceholder: String? {
+    didSet { needsUpdate = true }
+  }
+
   var onAction: (any Callback<String, Void>)?
+  var onSearch: (any Callback<String, Void>)?
 
   func afterUpdate() throws {
     applyToScreen()
@@ -50,24 +59,36 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
     configuredScreen = screen
     needsUpdate = false
     let item = screen.navigationItem
+    item.title = title
     item.largeTitleDisplayMode = largeTitle ? .always : .never
     if largeTitle {
       screen.navigationController?.navigationBar.prefersLargeTitles = true
     }
     item.rightBarButtonItems = actions.reversed().map(barButtonItem)
     item.leftBarButtonItem = navigation.map(barButtonItem)
+    applySearch(to: screen)
+  }
+
+  private func applySearch(to screen: UIViewController) {
+    guard let searchPlaceholder else {
+      screen.navigationItem.searchController = nil
+      return
+    }
+    let search = screen.navigationItem.searchController ?? UISearchController(searchResultsController: nil)
+    search.obscuresBackgroundDuringPresentation = false
+    search.searchResultsUpdater = searchUpdates
+    search.searchBar.placeholder = searchPlaceholder
+    search.searchBar.autocapitalizationType = .none
+    screen.navigationItem.searchController = search
+    screen.navigationItem.hidesSearchBarWhenScrolling = false
+    // The field belongs to this screen, so it does not stay over a Run opened from the results.
+    screen.definesPresentationContext = true
   }
 
   private func barButtonItem(for action: HeaderAction) -> UIBarButtonItem {
-    let id = action.id
-    let image = action.sfSymbol.flatMap { UIImage(systemName: $0) }
-    let press = UIAction(title: action.label, image: image) { [weak self] _ in
-      self?.press(id)
-    }
-    let button = UIBarButtonItem(primaryAction: press)
-    if image != nil { button.title = nil }
+    let button = makeButton(for: action)
     button.accessibilityLabel = action.label
-    button.accessibilityIdentifier = id
+    button.accessibilityIdentifier = action.id
     button.isEnabled = action.enabled ?? true
     if let color = action.tintColor ?? tintColor, let rgba = UInt32(exactly: color) {
       button.tintColor = UIColor(rgba: rgba)
@@ -75,12 +96,60 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
     return button
   }
 
-  private func press(_ id: String) {
-    guard let onAction else { return }
+  private func makeButton(for action: HeaderAction) -> UIBarButtonItem {
+    let id = action.id
+    let image = action.sfSymbol.flatMap { UIImage(systemName: $0) }
+    if let menu = action.menu {
+      return UIBarButtonItem(title: image == nil ? action.label : nil, image: image, menu: menuOf(menu))
+    }
+    let press = UIAction(title: action.label, image: image) { [weak self] _ in
+      self?.report(id, to: self?.onAction)
+    }
+    switch action.role {
+    case .close:
+      return UIBarButtonItem(systemItem: .close, primaryAction: press)
+    case .confirm:
+      if #available(iOS 26, *) { return UIBarButtonItem(systemItem: .done, primaryAction: press) }
+      let button = UIBarButtonItem(primaryAction: press)
+      button.style = .done
+      return button
+    case .back, nil:
+      let button = UIBarButtonItem(primaryAction: press)
+      if image != nil { button.title = nil }
+      return button
+    }
+  }
+
+  private func menuOf(_ items: [HeaderMenuItem]) -> UIMenu {
+    UIMenu(
+      children: items.map { item in
+        UIAction(
+          title: item.label,
+          image: item.sfSymbol.flatMap { UIImage(systemName: $0) },
+          attributes: item.enabled == false ? .disabled : []
+        ) { [weak self] _ in self?.report(item.id, to: self?.onAction) }
+      }
+    )
+  }
+
+  private func report(_ value: String, to callback: (any Callback<String, Void>)?) {
+    guard let callback else { return }
     do {
-      try onAction.callSync(id)
+      try callback.callSync(value)
     } catch {
       UIErrorHandler.report(error)
     }
+  }
+}
+
+private final class SearchUpdates: NSObject, UISearchResultsUpdating {
+  var onQuery: ((String) -> Void)?
+  private var query = ""
+
+  func updateSearchResults(for searchController: UISearchController) {
+    let next = searchController.searchBar.text ?? ""
+    guard next != query else { return }
+    query = next
+    onQuery?(next)
   }
 }

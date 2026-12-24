@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { DeviceAccess } from "app-deviceaccess";
 import { NavigationContainer, createStackNavigator } from "nitro-ui-navigation";
-import { Platform } from "nitro-ui-core";
 import { Appearance } from "nitro-ui-renderer";
 import { nativeServerAccess } from "./access/native-server-access.ts";
 import { serverReachability } from "./access/native-offline.ts";
@@ -11,13 +10,13 @@ import { PairingContext } from "./access/pairing-context.ts";
 import { PairingSession } from "./access/pairing-session.ts";
 import { watchRecovery } from "./connection/retry-server.ts";
 import { lastViewed } from "./inbox/native-last-viewed.ts";
+import { barOptions } from "./screens/bar-options.ts";
 import { ConnectScreen } from "./screens/ConnectScreen.tsx";
 import { EnterAddressScreen } from "./screens/EnterAddressScreen.tsx";
 import { MainTabs } from "./screens/MainTabs.tsx";
 import { PairingScreen } from "./screens/PairingScreen.tsx";
 import { ScanScreen } from "./screens/ScanScreen.tsx";
 import { routeFor, type Routes } from "./screens/routes.ts";
-import { Color } from "./theme/tokens.ts";
 
 Appearance.setColorScheme("dark");
 
@@ -82,15 +81,15 @@ export function App({ onReady }: { onReady: () => void }) {
         <NavigationContainer key="pairing">
           <Root.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
             <Root.Screen name="Connect" component={ConnectScreen} />
-            <Root.Screen name="Scan" component={ScanScreen} />
+            <Root.Screen
+              name="Scan"
+              component={ScanScreen}
+              options={barOptions("Scan pairing code")}
+            />
             <Root.Screen
               name="EnterAddress"
               component={EnterAddressScreen}
-              options={{
-                headerShown: Platform.OS === "ios",
-                title: "Enter address",
-                headerTintColor: Color.foreground,
-              }}
+              options={barOptions("Enter address")}
             />
             <Root.Screen name="Pairing" component={PairingScreen} />
           </Root.Navigator>

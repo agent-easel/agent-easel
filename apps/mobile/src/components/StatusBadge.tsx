@@ -1,21 +1,7 @@
-import { Image, Text, View } from "nitro-ui-renderer";
-import finished from "../assets/icons/status-finished.svg";
-import needsInput from "../assets/icons/status-needs-input.svg";
-import problem from "../assets/icons/status-problem.svg";
-import stopped from "../assets/icons/status-stopped.svg";
-import waiting from "../assets/icons/status-waiting.svg";
-import working from "../assets/icons/status-working.svg";
+import { Text, View } from "nitro-ui-renderer";
 import { phone } from "../theme/scale.ts";
 import { Radius, runState, type RunStateKind } from "../theme/tokens.ts";
-
-const icons = {
-  working,
-  waiting,
-  "needs-input": needsInput,
-  problem,
-  finished,
-  stopped,
-} satisfies Record<RunStateKind, unknown>;
+import { StatusIcon } from "./StatusIcon.tsx";
 
 export function StatusBadge({ kind }: { kind: RunStateKind }) {
   const { label, color, tint } = runState(kind);
@@ -31,11 +17,7 @@ export function StatusBadge({ kind }: { kind: RunStateKind }) {
       }}
       style={{ background: tint, cornerRadius: phone(Radius.sm) }}
     >
-      <Image
-        image={icons[kind]}
-        layout={{ width: phone(12), height: phone(12) }}
-        style={{ tintColor: color }}
-      />
+      <StatusIcon kind={kind} size={phone(12)} />
       <Text
         fontSize={phone(11)}
         lineHeight={phone(14)}

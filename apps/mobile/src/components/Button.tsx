@@ -1,80 +1,41 @@
-import { useMemo } from "react";
-import { Platform } from "nitro-ui-core";
-import { isLiquidGlassSupported, LiquidGlassView } from "nitro-ui-glass";
-import {
-  Image,
-  TapGestureRecognizer,
-  Text,
-  View,
-  type ColorValue,
-  type ImageProps,
-} from "nitro-ui-renderer";
+import { PlatformButton } from "app-platformchrome";
 import { Color, Spacing } from "../theme/tokens.ts";
+import type { ControlIcon } from "./icons.ts";
 
-const HEIGHT = 52;
-const LIQUID_GLASS_CAPSULE_RADIUS = HEIGHT / 2;
+type Icon = (typeof ControlIcon)[keyof typeof ControlIcon];
 
-type ButtonProps = {
-  label: string;
-  icon?: ImageProps["image"];
-  iconSize?: number;
-  variant: "primary" | "secondary";
-  onPress?: () => void;
-};
+interface ButtonProps {
+  readonly label: string;
+  readonly icon?: Icon;
+  readonly enabled?: boolean;
+  readonly onPress: () => void;
+}
 
-export function Button({ label, icon, iconSize = 18, variant, onPress }: ButtonProps) {
-  const tap = useMemo(() => {
-    const gesture = new TapGestureRecognizer();
-    gesture.onTap = () => onPress?.();
-    return [gesture];
-  }, [onPress]);
-  const primary = variant === "primary";
-  const ios = Platform.OS === "ios";
-  const fill = primary ? Color.primary : ios ? Color.secondaryFill : undefined;
-  const background = ios && isLiquidGlassSupported ? undefined : fill;
-  const foreground = primary ? Color.primaryForeground : Color.foreground;
+export function Button({
+  variant,
+  ...button
+}: ButtonProps & { readonly variant: "primary" | "secondary" }) {
+  const { icon, ...props } = button;
+  return <PlatformButton kind={variant} {...props} {...icon} layout={{ alignSelf: "stretch" }} />;
+}
+
+export function SmallButton({ icon, ...props }: ButtonProps) {
+  return <PlatformButton kind="small" {...props} {...icon} />;
+}
+
+export function LinkButton({ icon, ...props }: ButtonProps) {
   return (
-    <LiquidGlassView
-      interactive
-      effect={ios ? "regular" : "none"}
-      tintColor={primary && ios ? Color.primary : undefined}
-      colorScheme="dark"
-      gestureRecognizers={tap}
-      layout={{
-        alignSelf: "stretch",
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: Spacing[2],
-        height: HEIGHT,
-        borderWidth: primary ? 0 : 1,
-      }}
-      style={{
-        cornerRadius: ios ? LIQUID_GLASS_CAPSULE_RADIUS : Spacing[5],
-        borderColor: ios ? Color.secondaryOutline : Color.border,
-        background,
-      }}
-    >
-      {icon ? <ButtonIcon icon={icon} size={iconSize} tint={foreground} /> : null}
-      <Text fontSize={17} fontWeight="semibold" color={foreground} numberOfLines={1}>
-        {label}
-      </Text>
-    </LiquidGlassView>
+    <PlatformButton
+      kind="plain"
+      {...props}
+      {...icon}
+      iconTrailing={icon !== undefined}
+      tintColor={Color.statusWaiting}
+      layout={{ alignSelf: "flex-start", marginVertical: -Spacing[2] }}
+    />
   );
 }
 
-function ButtonIcon({
-  icon,
-  size,
-  tint,
-}: {
-  icon: ImageProps["image"];
-  size: number;
-  tint: ColorValue;
-}) {
-  return (
-    <View layout={{ width: 18, height: 18 }}>
-      <Image image={icon} layout={{ width: size, height: size }} style={{ tintColor: tint }} />
-    </View>
-  );
+export function IconButton({ icon, ...props }: ButtonProps & { readonly icon: Icon }) {
+  return <PlatformButton kind="icon" {...props} {...icon} tintColor={Color.mutedForeground} />;
 }

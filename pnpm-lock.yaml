@@ -170,7 +170,8 @@ overrides:
 
 patchedDependencies:
   nitro-ui-bundler@0.4.0: bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532
-  nitro-ui-navigation@0.4.0: 9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450
+  nitro-ui-navigation@0.4.0: b5f8c01dcdaeaf829b83d4289c81c690cecb4216567902d9cdde8ae6ebb5df41
+  nitro-ui-renderer@0.4.0: 2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339
 
 importers:
 
@@ -485,15 +486,12 @@ importers:
       nitro-ui-core:
         specifier: 0.4.0
         version: 0.4.0
-      nitro-ui-glass:
-        specifier: 0.4.0
-        version: 0.4.0(@types/react@19.3.3)
       nitro-ui-navigation:
         specifier: 0.4.0
-        version: 0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.3)
+        version: 0.4.0(patch_hash=b5f8c01dcdaeaf829b83d4289c81c690cecb4216567902d9cdde8ae6ebb5df41)(@types/react@19.3.3)
       nitro-ui-renderer:
         specifier: 0.4.0
-        version: 0.4.0(@types/react@19.3.3)
+        version: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       react:
         specifier: 19.3.0
         version: 19.3.0
@@ -503,7 +501,7 @@ importers:
         version: 19.3.3
       nitro-ui-testing-library:
         specifier: 0.1.0
-        version: 0.1.0(@types/react@19.3.3)(nitro-ui-renderer@0.4.0(@types/react@19.3.3))(react@19.3.0)
+        version: 0.1.0(@types/react@19.3.3)(nitro-ui-renderer@0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3))(react@19.3.0)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -521,7 +519,7 @@ importers:
         version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
       nitro-ui-renderer:
         specifier: 0.4.0
-        version: 0.4.0(@types/react@19.3.3)
+        version: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       react:
         specifier: 19.3.0
         version: 19.3.0
@@ -536,7 +534,7 @@ importers:
         version: 0.4.0
       nitro-ui-renderer:
         specifier: 0.4.0
-        version: 0.4.0(@types/react@19.3.3)
+        version: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       react:
         specifier: 19.3.0
         version: 19.3.0
@@ -4848,9 +4846,6 @@ packages:
 
   nitro-ui-dev@0.4.0:
     resolution: {integrity: sha512-ZUyCgMpcJXcJCpxTYx3t9LBWfg2neRx/oobqrQzkJqO5jUPGMheUXpHtoEvAtH2jaFhF88TM7JfNqZLb297jPg==}
-
-  nitro-ui-glass@0.4.0:
-    resolution: {integrity: sha512-VGtBUOjzRmP7AcZWpfHWB5NNC0VWCPHBeDOSA7+PvY7YZqI6gt03wV2hJqRFrVS+ZLd9uW/XMQDWGpMak7GWpA==}
 
   nitro-ui-harness@0.4.0:
     resolution: {integrity: sha512-yGSM/9T2W3xnK3b9ENhICrf6HjZPv6xsG7UYqxXXPxNhmLa4yetuKDGGi9PSnfQzqU1l9pptdo/uToYZh+PVcg==}
@@ -10037,7 +10032,7 @@ snapshots:
       nitro-networking: 0.4.0
       nitro-ui-core: 0.4.0
       nitro-ui-dev: 0.4.0
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
+      nitro-ui-renderer: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       nitro-ui-runtime: 0.4.0
       oxc-transform-react: 0.156.0
       oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.161.0)(rolldown@1.4.0)
@@ -10084,8 +10079,8 @@ snapshots:
       nitro-ui-harness: 0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
       nitro-ui-layout: 0.4.0
       nitro-ui-layout-starlight: 0.4.0
-      nitro-ui-navigation: 0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.3)
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
+      nitro-ui-navigation: 0.4.0(patch_hash=b5f8c01dcdaeaf829b83d4289c81c690cecb4216567902d9cdde8ae6ebb5df41)(@types/react@19.3.3)
+      nitro-ui-renderer: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       nitro-ui-runtime: 0.4.0
       nitrogen: 1.0.0-alpha.nightly.137.gd4793c40b8b8
       zod: 4.6.7
@@ -10125,21 +10120,13 @@ snapshots:
     dependencies:
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
 
-  nitro-ui-glass@0.4.0(@types/react@19.3.3):
-    dependencies:
-      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
-      react: 19.3.0
-    transitivePeerDependencies:
-      - '@types/react'
-
   nitro-ui-harness@0.4.0(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1):
     dependencies:
       nitro-networking: 0.4.0
       nitro-ui-bundler: 0.4.0(patch_hash=bea94a96d9a72da21289eb584fcf3d69b555ed67993ee57ab76ceadba32ec532)(@oxc-project/types@0.162.0)(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.13(supports-color@11.0.0))(@babel/runtime@7.29.10)(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.4.0)(typescript@7.0.2)(yaml@2.9.1))(@types/node@24.19.5)(@types/react@19.3.3)(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.161.0)(typescript@7.0.2)(yaml@2.9.1)
       nitro-ui-core: 0.4.0
       nitro-ui-dev: 0.4.0
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
+      nitro-ui-renderer: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       nitro-ui-runtime: 0.4.0
       react: 19.3.0
       rolldown: 1.4.0
@@ -10178,18 +10165,18 @@ snapshots:
 
   nitro-ui-layout@0.4.0: {}
 
-  nitro-ui-navigation@0.4.0(patch_hash=9e530a8abd47894985be57a8888cb30cfb171d0d58e31f0b41d9ebf0fb314450)(@types/react@19.3.3):
+  nitro-ui-navigation@0.4.0(patch_hash=b5f8c01dcdaeaf829b83d4289c81c690cecb4216567902d9cdde8ae6ebb5df41)(@types/react@19.3.3):
     dependencies:
       '@react-navigation/core': 7.24.0(react@19.3.0)
       '@react-navigation/routers': 7.6.5
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
+      nitro-ui-renderer: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       react: 19.3.0
       sf-symbols-typescript: 2.2.0
     transitivePeerDependencies:
       - '@types/react'
 
-  nitro-ui-renderer@0.4.0(@types/react@19.3.3):
+  nitro-ui-renderer@0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3):
     dependencies:
       '@types/react-reconciler': 0.34.1(@types/react@19.3.3)
       nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
@@ -10207,9 +10194,9 @@ snapshots:
       nitro-networking: 0.4.0
       nitro-ui-core: 0.4.0
 
-  nitro-ui-testing-library@0.1.0(@types/react@19.3.3)(nitro-ui-renderer@0.4.0(@types/react@19.3.3))(react@19.3.0):
+  nitro-ui-testing-library@0.1.0(@types/react@19.3.3)(nitro-ui-renderer@0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3))(react@19.3.0):
     dependencies:
-      nitro-ui-renderer: 0.4.0(@types/react@19.3.3)
+      nitro-ui-renderer: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       pretty-format: 30.5.1
       react: 19.3.0
       test-renderer: 1.3.3(@types/react@19.3.3)(react@19.3.0)

@@ -28,8 +28,8 @@ const viewOf = (overrides: Parameters<typeof detailRun>[0] = {}) =>
 
 const rowLabels = (rows: readonly { label: string }[]) => rows.map((row) => row.label);
 
-const rowTexts = (rows: readonly { label: string; value: string; accent: boolean }[]) =>
-  rows.map((row) => `${row.label} ${row.value} ${row.accent}`);
+const rowTexts = (rows: readonly { label: string; value: string; url: string | null }[]) =>
+  rows.map((row) => `${row.label} ${row.value}${row.url === null ? "" : ` → ${row.url}`}`);
 
 test("a prompt with no images is shown as written", () => {
   // Act
@@ -71,23 +71,19 @@ test("the input rows name the Flow, Project and when it started", () => {
   const rows = viewOf().rows;
 
   // Assert
-  assert.deepEqual(rowTexts(rows), [
-    "Flow Spec → Ship false",
-    "Project agent-easel false",
-    "Started 13:02 false",
-  ]);
+  assert.deepEqual(rowTexts(rows), ["Flow Spec → Ship", "Project agent-easel", "Started 13:02"]);
 });
 
-test("a Trigger-started Run names the Trigger and its issue", () => {
+test("a Trigger-started Run names the Trigger and opens its issue", () => {
   // Act
   const rows = viewOf({ origin: ORIGIN }).rows;
 
   // Assert
   assert.deepEqual(rowTexts(rows), [
-    "Flow Spec → Ship false",
-    "Project agent-easel false",
-    "Started by Trigger · agent-easel#799 true",
-    "Started 13:02 false",
+    "Flow Spec → Ship",
+    "Project agent-easel",
+    `Started by Trigger · agent-easel#799 → ${ORIGIN.url}`,
+    "Started 13:02",
   ]);
 });
 

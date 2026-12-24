@@ -1,57 +1,37 @@
 import type { ReactNode } from "react";
-import { ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
+import { PlatformButton, ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
-import { useTap } from "./use-tap.ts";
-import { Color, Radius, Spacing } from "../theme/tokens.ts";
+import { Color, Spacing } from "../theme/tokens.ts";
+import { EmptyState, LoadingState } from "./ListState.tsx";
+import { ControlIcon } from "./icons.ts";
 import { Dimmed, ServerUnreachableBanner } from "./ServerUnreachableBanner.tsx";
 
 const ios = Platform.OS === "ios";
 
 const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
 
-const DISABLED_OPACITY = 0.4;
-
-function NewRunButton({
-  enabled,
-  onPress,
-}: {
-  readonly enabled: boolean;
-  readonly onPress: () => void;
-}) {
-  const tap = useTap(enabled ? onPress : noop);
-  return (
-    <View
-      gestureRecognizers={tap}
-      layout={{
-        position: "absolute",
-        right: Spacing[4],
-        bottom: Spacing[6],
-        flexDirection: "row",
-        alignItems: "center",
-        gap: Spacing[2],
-        paddingHorizontal: Spacing[5],
-        height: 52,
-      }}
-      style={{
-        background: Color.primary,
-        cornerRadius: Radius.pill,
-        opacity: enabled ? 1 : DISABLED_OPACITY,
-      }}
-    >
-      <Text fontSize={17} lineHeight={22} fontWeight="semibold" color={Color.primaryForeground}>
-        + New Run
-      </Text>
-    </View>
-  );
-}
-
-const noop = () => undefined;
+const FLOATING_BUTTON_CLEARANCE = 56 + 2 * Spacing[4];
 
 export interface ServerStatus {
   readonly unreachable: boolean;
   readonly fetchedAt: string | null;
   readonly retry: () => void;
+}
+
+function ListBody({
+  empty,
+  server,
+  failed,
+  children,
+}: {
+  readonly empty: string | null;
+  readonly server: ServerStatus;
+  readonly failed: boolean;
+  readonly children: ReactNode;
+}) {
+  if (server.fetchedAt === null) return server.unreachable || failed ? null : <LoadingState />;
+  return empty === null ? children : <EmptyState text={empty} />;
 }
 
 export function RunListScreen({
@@ -61,6 +41,7 @@ export function RunListScreen({
   onAction,
   newRun,
   server,
+  empty,
   gap = Spacing[3],
   children,
 }: {
@@ -68,8 +49,9 @@ export function RunListScreen({
   readonly actions?: ScreenHeaderAction[];
   readonly error: string | null;
   readonly onAction?: (id: string) => void;
-  readonly newRun?: () => void;
+  readonly newRun: () => void;
   readonly server: ServerStatus;
+  readonly empty: string | null;
   readonly gap?: number;
   readonly children: ReactNode;
 }) {
@@ -86,39 +68,40 @@ export function RunListScreen({
         layout={{ flex: 1 }}
         contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
       >
-        <ScrollViewContent layout={{ alignSelf: "stretch" }}>
-          <View
-            layout={{
-              gap,
-              paddingTop: ios ? Spacing[2] : 0,
-              paddingHorizontal: Spacing[4],
-              paddingBottom: Spacing[8],
-            }}
-          >
-            {server.unreachable ? (
-              <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
-            ) : null}
-            {error ? (
-              <Text
-                fontSize={13}
-                color={Color.attention}
-                layout={{ alignSelf: "stretch", padding: Spacing[3], borderWidth: 1 }}
-                style={{
-                  background: Color.card,
-                  borderColor: Color.border,
-                  cornerRadius: Radius.lg,
-                }}
-              >
-                {error}
-              </Text>
-            ) : null}
-            <Dimmed dim={server.unreachable} gap={gap}>
+        <ScrollViewContent
+          layout={{
+            alignSelf: "stretch",
+            gap,
+            paddingTop: ios ? Spacing[2] : 0,
+            paddingHorizontal: Spacing[4],
+            paddingBottom: ios ? Spacing[8] : FLOATING_BUTTON_CLEARANCE,
+          }}
+        >
+          {server.unreachable ? (
+            <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
+          ) : null}
+          {error ? (
+            <Text fontSize={14} lineHeight={20} color={Color.attention}>
+              {error}
+            </Text>
+          ) : null}
+          <Dimmed dim={server.unreachable} gap={gap}>
+            <ListBody empty={empty} server={server} failed={error !== null}>
               {children}
-            </Dimmed>
-          </View>
+            </ListBody>
+          </Dimmed>
         </ScrollViewContent>
       </ScrollView>
-      {newRun && !ios ? <NewRunButton enabled={!server.unreachable} onPress={newRun} /> : null}
+      {ios ? null : (
+        <PlatformButton
+          kind="floating"
+          label="New Run"
+          {...ControlIcon.newRun}
+          enabled={!server.unreachable}
+          onPress={newRun}
+          layout={{ position: "absolute", right: Spacing[4], bottom: Spacing[4] }}
+        />
+      )}
     </View>
   );
 }

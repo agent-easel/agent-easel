@@ -1,18 +1,11 @@
 import { useMemo, useState } from "react";
 import { ScreenHeader } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
-import {
-  ScrollView,
-  ScrollViewContent,
-  Text,
-  TextInput,
-  View,
-  useSafeAreaInsets,
-} from "nitro-ui-renderer";
-import back from "../assets/icons/arrow-left.svg";
+import { ScrollView, ScrollViewContent, View } from "nitro-ui-renderer";
+import { EmptyState } from "../components/ListState.tsx";
 import { RunListCard } from "../components/RunRow.tsx";
 import { Dimmed, ServerUnreachableBanner } from "../components/ServerUnreachableBanner.tsx";
-import { Color, Radius, Spacing } from "../theme/tokens.ts";
+import { Color, Spacing } from "../theme/tokens.ts";
 import { searchRuns } from "./search-runs.ts";
 import { useRunRows } from "./use-run-rows.ts";
 
@@ -20,60 +13,38 @@ const ios = Platform.OS === "ios";
 
 export function RunSearchScreen() {
   const { rows, now, openRun, goBack, server } = useRunRows();
-  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const found = useMemo(() => searchRuns(rows, query), [rows, query]);
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <ScreenHeader
-        title="Search Runs"
+        title="Search"
+        largeTitle={ios}
         tintColor={Color.foreground}
-        navigation={ios ? undefined : { id: "back", label: "Back", icon: back }}
-        onAction={goBack}
+        onBack={goBack}
+        search={{ placeholder: "Title, Flow or EASEL-N", onChange: setQuery }}
       />
-      <View
-        layout={{
-          gap: Spacing[3],
-          paddingTop: ios ? insets.top + 56 : Spacing[3],
-          paddingHorizontal: Spacing[4],
-        }}
-      >
-        <TextInput
-          placeholder="Title, Flow or EASEL-N"
-          onTextChanged={(change) => setQuery(change.text)}
+      <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="always">
+        <ScrollViewContent
           layout={{
             alignSelf: "stretch",
-            height: 44,
-            paddingHorizontal: Spacing[3],
-            borderWidth: 1,
+            gap: Spacing[3],
+            paddingTop: ios ? Spacing[2] : 0,
+            paddingHorizontal: Spacing[4],
+            paddingBottom: Spacing[8],
           }}
-          style={{ background: Color.card, borderColor: Color.border, cornerRadius: Radius.lg }}
-        />
-        {server.unreachable ? (
-          <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
-        ) : null}
-      </View>
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent layout={{ alignSelf: "stretch" }}>
-          <View
-            layout={{
-              gap: Spacing[3],
-              paddingTop: Spacing[3],
-              paddingHorizontal: Spacing[4],
-              paddingBottom: Spacing[8],
-            }}
-          >
-            <Dimmed dim={server.unreachable} gap={Spacing[3]}>
-              {found.map((run) => (
-                <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />
-              ))}
-            </Dimmed>
-            {query !== "" && found.length === 0 ? (
-              <Text fontSize={13} color={Color.mutedForeground}>
-                No Run matches that search.
-              </Text>
-            ) : null}
-          </View>
+        >
+          {server.unreachable ? (
+            <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
+          ) : null}
+          <Dimmed dim={server.unreachable} gap={Spacing[3]}>
+            {found.map((run) => (
+              <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />
+            ))}
+          </Dimmed>
+          {query !== "" && found.length === 0 ? (
+            <EmptyState text="No Run matches that search" />
+          ) : null}
         </ScrollViewContent>
       </ScrollView>
     </View>

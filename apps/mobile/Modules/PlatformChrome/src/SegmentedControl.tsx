@@ -1,4 +1,5 @@
 import { NitroModules } from "nitro-core";
+import { Platform } from "nitro-ui-core";
 import { View, registerView, viewPropsSetters, type SharedViewProps } from "nitro-ui-renderer";
 import type {
   NativeSegmentedControl as NativeSegmentedControlSpec,
@@ -49,7 +50,7 @@ export interface SegmentedControlProps {
   onSelect?: (id: string) => void;
 }
 
-const HEIGHT = 36;
+const HEIGHT = Platform.OS === "ios" ? 36 : 40;
 
 export function SegmentedControl({ segments, selectedId, onSelect }: SegmentedControlProps) {
   return (

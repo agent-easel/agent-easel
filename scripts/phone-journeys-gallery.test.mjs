@@ -266,11 +266,13 @@ function iosTransition({
   return {
     taps: () => taps,
     screen: {
-      getByRole: () => control,
+      getByRole: (_role, { name } = {}) =>
+        name === "Progress" ? fakeLocator(name === from) : control,
       getByTestId: (id) => fakeLocator(id === from),
       getByText: (text) => {
-        if (text === "Security panel") return control;
-        assert.equal(text, to);
+        if (text instanceof RegExp && text.test("Security panel")) return control;
+        if (text instanceof RegExp) assert.match(to, text);
+        else assert.equal(text, to);
         return destination;
       },
     },
@@ -326,7 +328,7 @@ await test("iOS can tap Settings again while still on the Inbox", async () => {
 
 await test("iOS opens the Subflow after a tap leaves the Run and its row unchanged", async () => {
   // Arrange
-  const { screen, taps } = iosTransition({ from: "Run", to: "SUBFLOW", opensAfter: 2 });
+  const { screen, taps } = iosTransition({ from: "Progress", to: "Visit 1", opensAfter: 2 });
 
   // Act
   await openPhoneSubflow("ios", screen, "Security panel");
@@ -337,7 +339,7 @@ await test("iOS opens the Subflow after a tap leaves the Run and its row unchang
 
 await test("iOS never taps the Subflow title again after leaving the Run", async () => {
   // Arrange
-  const { screen, taps } = iosTransition({ from: "Subflow", to: "SUBFLOW", opensAfter: 2 });
+  const { screen, taps } = iosTransition({ from: "Subflow", to: "Visit 1", opensAfter: 2 });
 
   // Act
   const result = openPhoneSubflow("ios", screen, "Security panel");
