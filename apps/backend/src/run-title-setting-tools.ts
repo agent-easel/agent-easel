@@ -10,41 +10,26 @@ export type RunTitleSettingOperations = Pick<
 const modelSchema = {
   type: ["object", "null"],
   description:
-    "factory_get_agent_capabilities reporting.supported provider and model, [] if no options. Null retains the T3 Code choice in direct mode or clears it when disabling t3.",
-  properties: {
-    providerInstanceId: { type: "string" },
-    modelId: { type: "string" },
-    modelOptions: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { id: { type: "string" }, value: { type: ["string", "boolean"] } },
-        required: ["id", "value"],
-      },
-    },
-  },
-  required: ["providerInstanceId", "modelId", "modelOptions"],
+    "{providerInstanceId, modelId, modelOptions: [{id, value}]} from factory_get_agent_capabilities, with reporting.supported. Null keeps the choice in direct mode or clears it when disabling t3.",
 };
 
 export const runTitleSettingTools: Tool[] = [
   {
     name: "factory_get_run_title_setting",
-    description:
-      "Read local installation mode, saved model, languageModel name or null and latest diagnostic. No Block id or T3 Code contact. Saved model may be unavailable.",
+    description: "Automatic Run title mode, models and latest diagnostic.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "factory_update_run_title_setting",
-    description:
-      "Only on user request. Future automatic titles use local text first, then one direct request or a T3 Code thread. Enabling validates the model. Failure leaves settings unchanged.",
+    description: "Only on user request, for future Runs.",
     inputSchema: {
       type: "object",
       properties: {
-        enabled: { type: "boolean", description: "Whether future Runs get a generated title." },
+        enabled: { type: "boolean" },
         mode: {
           type: "string",
           enum: ["t3", "direct"],
-          description: "Defaults to t3. Direct uses the saved Chat control Language model.",
+          description: "Default t3. direct: the Chat control Language model.",
         },
         model: modelSchema,
       },

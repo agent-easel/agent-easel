@@ -311,13 +311,18 @@ it("a downstream worker retrieves its incoming result and the Block that produce
     feedback: null,
   });
   expect(reply.isError).toBe(false);
-  expect(toolReply(reply)).toStrictEqual({ ...result, link: expect.any(Object) });
+  const { runId: _run, blockId: _block, invocationId: _invocation, ...visit } = result;
+  const { reportId: _report, blockId: _source, ...delivered } = result.inputs!.results[0]!;
+  expect(toolReply(reply)).toStrictEqual({
+    ...visit,
+    link: { label: expect.any(String), url: expect.any(String) },
+    exits: [{ name: "Done", messageRequired: false, description: "Completed" }],
+    inputs: { ...result.inputs, results: [delivered] },
+  });
   const { tools } = await client.listTools();
   const description = tools.find((tool) => tool.name === "factory_get_block")?.description;
-  expect(description).toContain("inputs.results with inputs.feedback null");
-  expect(description).toContain(
-    "Confirmed same-thread report Continuations keep provenance with a null message",
-  );
+  expect(description).toContain("Block reports are in inputs.results");
+  expect(description).toContain("a null message is already in this thread");
   expect(await fixture.f.getRun(atWork.runId)).toStrictEqual(run);
 });
 
@@ -761,10 +766,7 @@ it("a worker reports its result by naming its Block id", async (c) => {
   expect(result.isError).toBeFalsy();
   expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
-    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
-    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
-    allowedTransitions: ["working", "finished"],
     next: expect.stringMatching(/^(?=[^\n]*\bsettles?\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);
@@ -846,10 +848,7 @@ it("a working Block update is accepted with its message and selects no result", 
   expect(result.isError).toBeFalsy();
   expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
-    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
-    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
-    allowedTransitions: ["working", "finished"],
     next: expect.stringMatching(/^(?=[^\n]*\bfinished\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);

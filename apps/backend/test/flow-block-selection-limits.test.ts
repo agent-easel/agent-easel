@@ -44,7 +44,7 @@ it("an accepted bulk path at the argument boundary remains exactly retrievable o
   // Assert
   expect(bulkResult.isError).toBe(false);
   const bulk = toolReply(bulkResult);
-  expect(bulk.link.target.id).toBe(flowId);
+  expect(parseDefinitionLink(bulk.link.url)).toMatchObject({ kind: "flow", id: flowId });
   expect(bulk.blockInspection.blocks).toHaveLength(1);
   expect(bulk.blockInspection.linkCoverage).toMatchObject({
     returned: 0,

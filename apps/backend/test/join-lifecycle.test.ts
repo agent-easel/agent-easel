@@ -128,7 +128,7 @@ it("a partial round shows Waiting with arrived and pending sources in Run reads 
   const reply = toolReply(overview);
   expect(reply).toMatchObject({
     code: "RUN",
-    joins: queued.joins,
+    joins: [{ blockId: "merge", round: 1, sources: 2, arrived: 1, queued: 1 }],
   });
   const join = await client.callTool({
     name: "factory_get_join",
