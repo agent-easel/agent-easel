@@ -848,9 +848,10 @@ export interface ServerOptions {
   readonly protocol?: Pick<ProtocolDescriptor, "protocol" | "minimumPeerProtocol">;
   /** The desktop server's updater, which approved clients may operate. */
   readonly applicationUpdates?: ApplicationUpdates;
+  readonly accessRequestsPerPeerPerMinute?: number;
 }
 
-const accessRequestsPerMinute = 5;
+const DEFAULT_ACCESS_REQUESTS_PER_PEER_PER_MINUTE = 5;
 
 /** Optional caller choices forwarded unchanged to `openFactory`. */
 function factoryOptions(config: Configuration, options: ServerOptions): FactoryOptions {
@@ -890,7 +891,10 @@ export async function startServer(config: Configuration, options: ServerOptions 
   if (uiDirectory !== null) await stat(resolve(uiDirectory, "index.html"));
   const factory = await openFactory(factoryOptions(config, options));
   const protocol = serverProtocol(options);
-  const limiter = new RequestLimiter(accessRequestsPerMinute, 60_000);
+  const limiter = new RequestLimiter(
+    options.accessRequestsPerPeerPerMinute ?? DEFAULT_ACCESS_REQUESTS_PER_PEER_PER_MINUTE,
+    60_000,
+  );
   const mcp = runtimeMcpHandler(factory.runtime, factory);
   const live = await startLiveTransport(factory.live);
   let routes: RouteTable = () => undefined;
