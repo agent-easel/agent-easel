@@ -116,10 +116,7 @@ const runList: View = (reply) => {
     const key = keys.get(project.id) ?? `P${keys.size + 1}`;
     keys.set(project.id, key);
     projects[key] = project;
-    return present({
-      ...without(numbered(run), ["startedAt"]),
-      project: key,
-    });
+    return present({ ...numbered(run), project: key });
   });
   return { ...without(reply, isAbsent(reply.hint) ? ["hint"] : []), projects, runs };
 };

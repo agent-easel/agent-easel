@@ -106,6 +106,7 @@ it("a session lists the Runs of every Project newest first with the matching tot
       flow: "Single worker",
       lifecycle: "active",
       createdAt: "2026-11-07T08:05:00.000Z",
+      startedAt: newer.startedAt,
     },
     {
       link: { label: expect.any(String), url: expect.any(String) },
@@ -115,6 +116,7 @@ it("a session lists the Runs of every Project newest first with the matching tot
       flow: "Single worker",
       lifecycle: "active",
       createdAt: "2026-11-07T08:00:00.000Z",
+      startedAt: older.startedAt,
     },
   ]);
   expect(
@@ -427,7 +429,11 @@ it("requested Archived Runs merge with the others newest first under one total",
   // Assert
   const reply = toolReply(result);
   expect(titles(result)).toStrictEqual(["Archived new", "Open middle"]);
-  expect(reply.runs[0]).toMatchObject({ number: newerArchived.number, lifecycle: "archived" });
+  expect(reply.runs[0]).toMatchObject({
+    number: newerArchived.number,
+    lifecycle: "archived",
+    startedAt: newerArchived.startedAt,
+  });
   expect(reply.runs[0]).not.toHaveProperty("needsYou");
   expect(reply.runs[0]).not.toHaveProperty("notInT3");
   expect(reply.total).toBe(3);
