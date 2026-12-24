@@ -15,12 +15,12 @@ jobs:
   shard:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Each shard runs two of the suite's 16 slices side by side, since one leaves most of the
+    # Each shard runs two of the suite's 24 slices side by side, since one leaves most of the
     # runner idle. Every slice has its own seeded fixture; workers within a slice share it.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,9 +62,9 @@ jobs:
           TMPDIR: /dev/shm
         run: |
           run_slice() {
-            E2E_FIXTURE_LOG=".e2e/logs/fixture-$1.log" pnpm exec e2e run --target web --shard "$1/16" --retries 0 --trace retain-on-failure --output ".e2e/ci/journeys-$1"
+            E2E_FIXTURE_LOG=".e2e/logs/fixture-$1.log" pnpm exec e2e run --target web --shard "$1/24" --retries 0 --trace retain-on-failure --output ".e2e/ci/journeys-$1"
           }
-          second=$((SHARD + 8))
+          second=$((SHARD + 12))
           run_slice "$second" > "$RUNNER_TEMP/slice.log" 2>&1 &
           status=0
           run_slice "$SHARD" || status=1
