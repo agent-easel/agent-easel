@@ -18,11 +18,15 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
     () => groupInboxRuns(rows, { now, lastViewedAt: (runId) => viewed.at.get(runId) }),
     [rows, viewed, fetchedAt],
   );
+  const available = useMemo(
+    () => startAvailableActions(actions, !server.unreachable) as ScreenHeaderAction[],
+    [actions, server.unreachable],
+  );
   const caughtUp = groups.needsYou.length + groups.working.length + groups.newResults.length === 0;
   return (
     <RunListScreen
       title="Inbox"
-      actions={startAvailableActions(actions, !server.unreachable) as ScreenHeaderAction[]}
+      actions={available}
       error={error}
       onAction={onAction}
       newRun={newRun}

@@ -41,13 +41,16 @@ class ControlHost(private val control: View) : FrameLayout(control.context) {
 
   companion object {
     private const val EXACTLY = 1
+    private const val AT_MOST = 2
 
     /** Sizes a layout node by the control's own measurement. */
     fun measureOf(control: View) = LayoutNode.Measure { width, widthMode, height, heightMode ->
       val density = control.resources.displayMetrics.density
-      control.measure(spec(width, widthMode, density), spec(height, heightMode, density))
+      val widthSpec = spec(width, widthMode, density)
+      control.measure(widthSpec, spec(height, heightMode, density))
       // Layout rounds the origin and the size separately, which can take one pixel and cut the label.
-      val spare = if (widthMode == EXACTLY) 0 else 1
+      val filled = widthMode == AT_MOST && control.measuredWidth >= MeasureSpec.getSize(widthSpec)
+      val spare = if (widthMode == EXACTLY || filled) 0 else 1
       val measuredWidth = ((control.measuredWidth + spare) / density).toRawBits().toLong()
       val measuredHeight = (control.measuredHeight / density).toRawBits().toLong() and 0xffffffffL
       (measuredWidth shl 32) or measuredHeight

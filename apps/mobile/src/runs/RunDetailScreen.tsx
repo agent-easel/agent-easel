@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { RUN_NUMBER_PREFIX } from "@agent-easel/contracts";
 import { SegmentedControl, type ScreenHeaderAction } from "app-platformchrome";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
@@ -108,6 +108,7 @@ export function RunDetailScreen() {
   useMarkRunViewed(runId);
   const projectTitle = rows.find((row) => row.id === runId)?.project.title ?? null;
   const canStartAgain = bundle !== null && !unreachable;
+  const actions = useMemo(() => moreActions(canStartAgain), [canStartAgain]);
   const startAgain = () => {
     if (!bundle) return;
     navigation.navigate("NewRun", { draft: startAgainDraft(bundle.detail), again: true });
@@ -115,7 +116,7 @@ export function RunDetailScreen() {
   return (
     <DetailShell
       title={numberLabel(bundle?.detail.number ?? null)}
-      actions={moreActions(canStartAgain)}
+      actions={actions}
       onBack={() => navigation.goBack()}
       onAction={(id) => {
         if (id === "refresh") void refreshRunDetail(runId);

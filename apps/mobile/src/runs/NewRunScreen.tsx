@@ -1,4 +1,5 @@
-import { PlatformButton, ScreenHeader } from "app-platformchrome";
+import { useMemo } from "react";
+import { PlatformButton, ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, Text, TextInput, View } from "nitro-ui-renderer";
@@ -14,6 +15,10 @@ import { useStartSheet, type StartSheet } from "./use-start-sheet.ts";
 const TILE = 96;
 
 const START = "start";
+
+const startActions = (enabled: boolean): ScreenHeaderAction[] => [
+  { id: START, label: "Start Run", role: "confirm", tintColor: Color.primary, enabled },
+];
 
 const CHIP_ROW_GAP = Platform.OS === "ios" ? Spacing[2] : 0;
 
@@ -77,6 +82,7 @@ function ProjectRow({
   projectId: string;
   onChoose: (id: string) => void;
 }) {
+  const options = useMemo(() => projects.map(({ id, name: label }) => ({ id, label })), [projects]);
   return (
     <View
       layout={{
@@ -95,7 +101,7 @@ function ProjectRow({
       <PlatformButton
         kind="menu"
         label={name}
-        options={projects.map(({ id, name: label }) => ({ id, label }))}
+        options={options}
         selectedOption={projectId}
         tintColor={Color.foreground}
         onOption={onChoose}
@@ -169,6 +175,7 @@ export function NewRunScreen() {
   const navigation = useNavigation<RunStack>();
   const { draft, again } = paramsOf(useRoute().params);
   const sheet = useStartSheet(draft, again === true);
+  const actions = useMemo(() => startActions(sheet.canStart), [sheet.canStart]);
 
   const start = () => {
     void sheet.start().then((run) => {
@@ -184,15 +191,7 @@ export function NewRunScreen() {
         title={again === true ? "New Run again" : "New Run"}
         tintColor={Color.foreground}
         onClose={() => navigation.pop()}
-        actions={[
-          {
-            id: START,
-            label: "Start Run",
-            role: "confirm",
-            tintColor: Color.primary,
-            enabled: sheet.canStart,
-          },
-        ]}
+        actions={actions}
         onAction={(id) => {
           if (id === START) start();
         }}
