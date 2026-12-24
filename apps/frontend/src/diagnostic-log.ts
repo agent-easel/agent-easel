@@ -7,7 +7,6 @@ import {
 } from "@agent-easel/contracts";
 import { DIAGNOSTIC_ATTEMPT_PAGE_LIMIT } from "@agent-easel/domain-validation";
 import { api, ApiError } from "./api.ts";
-import { useClientScope } from "./client-scope.ts";
 import { useRefreshSchedule } from "./refresh-schedule.ts";
 
 export const diagnosticExportPath = operationPath(diagnosticOperations.exportDiagnosticLog);
@@ -162,11 +161,10 @@ export function useDiagnosticRetry() {
   const attempts = useSyncExternalStore(retry.subscribe, retry.getSnapshot);
   const [busy, setBusy] = useState(false);
   const status = useDiagnosticLogStatus(busy);
-  const host = useClientScope() === "host";
   const [error, setError] = useState("");
   return {
     attempts: attempts?.length ? attempts : null,
-    offer: host && !busy && status !== null && !status.enabled,
+    offer: !busy && status !== null && !status.enabled,
     busy,
     error,
     start(recover: (signal: AbortSignal) => Promise<readonly string[]>) {

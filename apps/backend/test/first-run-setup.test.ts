@@ -228,7 +228,7 @@ it("an approved client reads the host's setup status", async (c) => {
   });
 });
 
-it("an approved client cannot record completion, and setup stays incomplete", async (c) => {
+it("an approved client records completion for the host", async (c) => {
   // Arrange
   const { server, laptop } = await approvedClientOfFreshHost(c);
 
@@ -236,10 +236,8 @@ it("an approved client cannot record completion, and setup stays incomplete", as
   const complete = await laptop.send("POST", "/api/setup/complete");
 
   // Assert
-  expect(complete.status).toBe(403);
-  assert(!complete.body.ok);
-  expect(complete.body.error.code).toBe("host_only");
+  assert(complete.body.ok, JSON.stringify(complete.body));
   const after = await server.factory.getFirstRunSetup("");
   assert(after.ok);
-  expect(after.value.completed).toBe(false);
+  expect(after.value.completed).toBe(true);
 });

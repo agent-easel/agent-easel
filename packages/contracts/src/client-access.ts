@@ -62,7 +62,6 @@ export interface HostLifecycle {
   readonly openRunCount: number;
 }
 
-/** Remote access settings and certificate identity shown only on the host-local panel. */
 export interface RemoteAccessStatus {
   readonly enabled: boolean;
   readonly port: number;

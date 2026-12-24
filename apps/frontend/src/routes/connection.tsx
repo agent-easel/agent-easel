@@ -2,7 +2,6 @@ import { MutationGate } from "@/client-gate";
 import { useState, useSyncExternalStore } from "react";
 import type { T3Connection, T3ConnectionRecovery } from "@agent-easel/contracts";
 import { KeyRound, LoaderCircle, Unplug } from "lucide-react";
-import { useClientScope } from "../client-scope.ts";
 import { Button } from "@/components/ui/button";
 import { TextLink } from "@/components/ui/text-link";
 import { DiagnosticLogViewer } from "@/components/diagnostic-log-view";
@@ -55,14 +54,13 @@ function useConnectionRecovery(setConnection: (value: T3Connection) => void) {
 export function ConnectionSettingsPanel() {
   const { connection, loadError, presentation: status, setConnection } = useConnectionState();
   const presentation = settingsConnectionPresentation(connection, status);
-  const host = useClientScope() === "host";
   const { act, attempts, busy, diagnosticStatus, operationError } =
     useConnectionRecovery(setConnection);
   const disabled = busy !== null || presentation === "loading";
   const pending = presentation === "authorization-required" && connection?.authorizationPending;
-  const authorize = host && !pending ? api.authorizeConnection : api.openConnectionAuthorization;
+  const authorize = pending ? api.openConnectionAuthorization : api.authorizeConnection;
   const authorizing = presentation === "authorization-required";
-  const recordedRetry = host && diagnosticStatus?.enabled === false && (
+  const recordedRetry = diagnosticStatus?.enabled === false && (
     <MutationGate>
       <TextLink
         disabled={disabled}
@@ -82,7 +80,6 @@ export function ConnectionSettingsPanel() {
     <SettingsPage
       title="T3 Code connection"
       badge={<ConnectionStateBadge presentation={busy === "checking" ? "loading" : presentation} />}
-      hostManaged={!host}
       action={
         <ConnectionHeaderActions
           attempts={attempts}
@@ -120,7 +117,6 @@ export function ConnectionSettingsPanel() {
         <ConnectionRows
           connection={connection}
           presentation={presentation}
-          host={host}
           disabled={disabled}
           act={act}
         />
@@ -166,19 +162,17 @@ function ConnectionHeaderActions({
 function ConnectionRows({
   connection,
   presentation,
-  host,
   disabled,
   act,
 }: {
   connection: T3Connection | null;
   presentation: SettingsConnectionPresentation;
-  host: boolean;
   disabled: boolean;
   act: (operation: () => Promise<T3Connection>) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string>();
   const saved = connection?.endpoint ?? "";
-  const editing = host && connection !== null && (draft !== undefined || !saved);
+  const editing = connection !== null && (draft !== undefined || !saved);
   const endpoint = draft ?? saved;
   const invalid = editing && !!endpoint.trim() && !allowedAddress(endpoint);
   const save = async () => {
@@ -206,7 +200,6 @@ function ConnectionRows({
             )
           }
           action={
-            host &&
             !editing && (
               <Button
                 variant="outline"
@@ -238,14 +231,12 @@ function ConnectionRows({
           label="Authorization"
           value={authorization(connection, presentation)}
           action={
-            host && (
-              <AuthorizationAction
-                connection={connection}
-                presentation={presentation}
-                disabled={disabled}
-                onAuthorize={() => void act(api.authorizeConnection)}
-              />
-            )
+            <AuthorizationAction
+              connection={connection}
+              presentation={presentation}
+              disabled={disabled}
+              onAuthorize={() => void act(api.authorizeConnection)}
+            />
           }
         />
         <SettingsDetailRow

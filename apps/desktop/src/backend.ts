@@ -1,5 +1,5 @@
 import { utilityProcess, type UtilityProcess } from "electron";
-import type { ServerUpdateAction } from "@agent-easel/contracts";
+import type { ServerUpdateAction, UpdateChannel } from "@agent-easel/contracts";
 import type { ApplicationUpdates } from "@agent-easel/backend/server";
 
 type BackendState = {
@@ -7,11 +7,15 @@ type BackendState = {
   readonly message: string | null;
 };
 
+export type UpdateRequest =
+  | { readonly type: "update-action"; readonly action: ServerUpdateAction }
+  | { readonly type: "update-channel"; readonly channel: UpdateChannel };
+
 type HostMessage =
   | { readonly type: "ready"; readonly port: number; readonly home: string }
   | { readonly type: "failed"; readonly message: string }
   | { readonly type: "stopped" }
-  | { readonly type: "update-action"; readonly id: number; readonly action: ServerUpdateAction };
+  | (UpdateRequest & { readonly id: number });
 
 const shutdownTimeoutMs = 30_000;
 
@@ -55,10 +59,12 @@ export class BackendSupervisor {
         this.set({ state: "running", message: null });
       }
       if (message.type === "failed") this.set({ state: "failed", message: message.message });
-      if (message.type === "update-action")
-        void this.updates
-          .run(message.action)
-          .then((result) => child.postMessage({ type: "update-result", id: message.id, result }));
+      if (message.type === "update-action" || message.type === "update-channel")
+        void (
+          message.type === "update-action"
+            ? this.updates.run(message.action)
+            : this.updates.setChannel(message.channel)
+        ).then((result) => child.postMessage({ type: "update-result", id: message.id, result }));
     });
     child.on("exit", () => {
       const expected = this.current.state === "stopped";

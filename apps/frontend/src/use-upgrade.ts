@@ -126,7 +126,7 @@ function useServerUpdate(enabled: boolean, fast: boolean) {
  * one target; a desktop client upgrades its remote server first and restarts only once the
  * server is back on the new release; a browser upgrades the server, then reloads its UI.
  */
-export function useUpgrade({ includeServer = true }: { includeServer?: boolean } = {}) {
+export function useUpgrade(installations: "all" | "app" | "server" = "all") {
   const desktop = desktopBridge();
   const state = useDesktopState();
   const scope = useClientScope();
@@ -135,7 +135,7 @@ export function useUpgrade({ includeServer = true }: { includeServer?: boolean }
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const serverRole = state?.role === "server";
   const [server, setServer] = useServerUpdate(
-    includeServer && !serverRole && (!desktop || state !== null),
+    installations !== "app" && !serverRole && (!desktop || state !== null),
     upgrading || ["checking", "downloading"].includes(state?.update.state ?? ""),
   );
   useEffect(() => {
@@ -144,7 +144,7 @@ export function useUpgrade({ includeServer = true }: { includeServer?: boolean }
     return () => clearTimeout(timer);
   }, [checkedAt]);
 
-  const app = appTarget(state);
+  const app = installations === "server" ? null : appTarget(state);
   const remote = apiTarget(server, state, scope);
   const targets = [app, remote].filter((target) => target !== null);
   const phase = phaseOf(targets, upgrading, failure, checkedAt !== null);
@@ -213,5 +213,15 @@ export function useUpgrade({ includeServer = true }: { includeServer?: boolean }
     }
   };
 
-  return { targets, phase, failure, check, download, upgrade };
+  const setServerChannel = async (channel: UpdateChannel) => {
+    setFailure(null);
+    await api
+      .setServerUpdateChannel({ channel })
+      .then(setServer)
+      .catch((cause: unknown) => {
+        setFailure({ title: "Couldn’t change the release channel", message: describe(cause) });
+      });
+  };
+
+  return { server, targets, phase, failure, check, download, upgrade, setServerChannel };
 }

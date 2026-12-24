@@ -13,6 +13,7 @@ import type {
   FactoryClient,
   Result,
   ServerUpdateAction,
+  UpdateChannel,
 } from "../../../packages/contracts/src/index.ts";
 import {
   FACTORY_MINIMUM_SERVER_PROTOCOL,
@@ -37,11 +38,12 @@ import {
 /** The desktop server's updater holding a downloaded beta; approved clients' requests are recorded. */
 export function recordedServerUpdates() {
   const actions: ServerUpdateAction[] = [];
+  let channel: UpdateChannel = "beta";
   return {
     actions,
     applicationUpdates: {
       status: () => ({
-        channel: "beta" as const,
+        channel,
         update: {
           state: "downloaded" as const,
           version: "0.1.1-beta.3",
@@ -55,6 +57,10 @@ export function recordedServerUpdates() {
       }),
       run: (action: ServerUpdateAction) => {
         actions.push(action);
+        return Promise.resolve({ ok: true as const, value: null });
+      },
+      setChannel: (next: UpdateChannel) => {
+        channel = next;
         return Promise.resolve({ ok: true as const, value: null });
       },
     },
@@ -90,6 +96,8 @@ export async function remoteFactory(options: Pick<ServerOptions, "protocol" | "u
     },
   };
 }
+
+const hostEndpoint = "http://127.0.0.1:0/demo-only/mcp";
 
 /** The host opens T3 authorization for remote browsers at most this often (connection.ts). */
 const authorizationOpenCooldownMs = 5_000;
@@ -236,7 +244,7 @@ export async function remoteAccessFixture(
       /** The owner saved a T3 endpoint on the host; T3 approval happens in the host's browser. */
       async t3Endpoint() {
         t3.connection.authorized = false;
-        await factory.configureConnection({ endpoint: "http://127.0.0.1:0/demo-only/mcp" });
+        await factory.configureConnection({ endpoint: hostEndpoint });
       },
       /** T3 stops answering on the host; live connection status follows the recheck. */
       async t3Unavailable() {
@@ -268,6 +276,14 @@ export async function remoteAccessFixture(
       connectionReads = 0;
       t3.connection.authorizationStarts = 0;
       t3.connection.reopenedApprovals = 0;
+      await serverUpdates.applicationUpdates.setChannel("beta");
+      if (!host.server.remoteAddress())
+        requireSuccess(await host.server.remoteAccess.setEnabled(true));
+      const connection = await factory.getConnection();
+      if (connection.ok && connection.value.endpoint !== hostEndpoint) {
+        t3.connection.authorized = false;
+        requireSuccess(await factory.configureConnection({ endpoint: hostEndpoint }));
+      }
       host.time.advanceTo(authorizationOpenedAt + authorizationOpenCooldownMs);
       if (!t3.connection.available || !t3.connection.authorized || t3.connection.pendingApproval) {
         t3.connection.available = true;
@@ -315,29 +331,25 @@ export async function remoteAccessFixture(
         return true;
       }
       // An unreachable server: the connection drops without any reply.
-      if (offline) {
+      const address = target.server.remoteAddress();
+      if (offline || !address) {
         incoming.socket.destroy();
         return true;
       }
-      proxyFixture(incoming, outgoing, target.server.remoteAddress()!.port, { ca: target.anchor });
+      proxyFixture(incoming, outgoing, address.port, { ca: target.anchor });
       return true;
     },
     /** Relays a remote browser's live socket to the target server. Returns false for the host's. */
     relayUpgrade(incoming: IncomingMessage, socket: Duplex) {
       if (!isRemote(incoming)) return false;
-      if (offline) {
+      const address = target.server.remoteAddress();
+      if (offline || !address) {
         socket.destroy();
         return true;
       }
       liveSockets.add(socket);
       socket.on("close", () => liveSockets.delete(socket));
-      proxyFixtureUpgrade(
-        incoming,
-        socket,
-        target.server.remoteAddress()!.port,
-        { ca: target.anchor },
-        snapshotDelayMs(),
-      );
+      proxyFixtureUpgrade(incoming, socket, address.port, { ca: target.anchor }, snapshotDelayMs());
       return true;
     },
     async close() {

@@ -13,7 +13,7 @@ import { Surface } from "@/components/ui/surface";
 import { fieldLabelClass } from "@/components/page";
 import { GateScreen } from "@/components/gate-screen";
 import { api, ApiError } from "./api.ts";
-import { ScopeContext, ServerIdContext } from "./client-scope.ts";
+import { ClientIdContext, ScopeContext, ServerIdContext } from "./client-scope.ts";
 import { useRefreshSchedule } from "./refresh-schedule.ts";
 import { desktopBridge } from "./desktop-bridge.ts";
 import { transport, useLiveDelivery, useTransport } from "./transport.ts";
@@ -27,6 +27,7 @@ type Gate =
   | {
       readonly kind: "ready";
       readonly scope: "host" | "remote";
+      readonly clientId: string | null;
       readonly serverId: string | null;
     };
 
@@ -36,7 +37,7 @@ const localProtocol = {
 };
 
 function accessGate(access: ClientAccessState, ready: Extract<Gate, { kind: "ready" }>): Gate {
-  if (access.status === "approved") return ready;
+  if (access.status === "approved") return { ...ready, clientId: access.client.id };
   if (access.status === "pending") return { kind: "pending", client: access.client };
   return { kind: "request", previous: access.status };
 }
@@ -52,6 +53,7 @@ async function evaluate(): Promise<Gate> {
     const ready = {
       kind: "ready" as const,
       scope: scope.scope,
+      clientId: null,
       serverId: scope.serverId ?? null,
     };
     return scope.scope === "host" ? ready : accessGate(scope.access, ready);
@@ -108,7 +110,9 @@ export function ClientGate({ children }: { children: ReactNode }) {
     return <RequestAccessScreen previous={gate.previous} onRequested={check} />;
   return (
     <ScopeContext.Provider value={gate.scope}>
-      <ServerIdContext.Provider value={gate.serverId}>{children}</ServerIdContext.Provider>
+      <ClientIdContext.Provider value={gate.clientId}>
+        <ServerIdContext.Provider value={gate.serverId}>{children}</ServerIdContext.Provider>
+      </ClientIdContext.Provider>
     </ScopeContext.Provider>
   );
 }
@@ -167,7 +171,7 @@ function PendingScreen({ client }: { client: FactoryClient }) {
       label="Waiting for approval"
       icon={Hourglass}
       title="Waiting for approval on the AgentEasel host"
-      description="Open AgentEasel on the server computer, go to Settings → Devices & access, and approve this request only if its code matches."
+      description="Open AgentEasel on the server computer or another approved device, go to Settings → Devices & access, and approve this request only if its code matches."
     >
       <Surface tone="inset" className="grid gap-1 p-4 text-center">
         <span className={fieldLabelClass}>Verification code</span>
@@ -190,7 +194,7 @@ const previousCopy: Record<"none" | "denied" | "revoked", { title: string; descr
     none: {
       title: "Request access to this AgentEasel",
       description:
-        "Knowing the address is not enough: the server’s owner approves each device or browser profile on the host.",
+        "Knowing the address is not enough: the server’s owner approves each device or browser profile, on the host or another approved device.",
     },
     denied: {
       title: "Access was denied",

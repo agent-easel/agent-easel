@@ -114,11 +114,11 @@ function connectionNext(connection: T3Connection) {
     case "ready":
       return "Connected does not prove Project, provider, model or reporting readiness. Call factory_check_start for a Project and Flow.";
     case "authorization-required":
-      return "The user approves T3 Code access on the AgentEasel host in Settings → T3 Code connection; no tool here authorizes it. Recheck after they have.";
+      return "The user chooses Authorize in Settings → T3 Code connection and approves T3 Code access on the AgentEasel host; no tool here authorizes it. Recheck after they have.";
     case "incompatible":
       return "T3 Code's MCP protocol or contract is unsupported. The user can update T3 Code, then recheck.";
     case "unavailable":
-      return "Check that T3 Code is running and the saved address is right in Settings → T3 Code connection on the AgentEasel host, then recheck.";
+      return "Check that T3 Code is running on the AgentEasel host and the saved address is right in Settings → T3 Code connection, then recheck.";
   }
 }
 

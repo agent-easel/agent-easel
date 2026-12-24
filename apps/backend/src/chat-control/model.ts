@@ -105,10 +105,6 @@ function commitProblem(row: ModelRow, input: UpdateChatModelInput): Result<never
   return undefined;
 }
 
-/**
- * Settings → Chat control → Language model. Host only, enforced by the routes. `saved` runs after
- * every committed save: unfinished interpretation under the previous configuration is discarded.
- */
 export const makeChatModel = (credentials: ChatCredentials, saved: Effect.Effect<void, unknown>) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

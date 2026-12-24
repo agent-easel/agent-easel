@@ -20,17 +20,13 @@ test("opening authorization from a remote browser starts approval in the host's 
   // Arrange
   await fixture.remoteAccess.t3Endpoint();
   await openApproved(app, "/settings/connection");
-  await expect(screen.getByText("Managed on the AgentEasel host")).toBeVisible();
-  await expect(screen.getByRole("link", "Devices & access")).toHaveCount(0);
   await expect(screen.getByText("Authorize AgentEasel in T3 Code").first()).toBeVisible();
-  await expect(screen.getByRole("button", "Authorize")).toBeVisible();
-  await expect(screen.getByRole("button", "Edit address")).toHaveCount(0);
-  await expect(screen.getByLabel("Address", { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("button", "Reauthorize")).toHaveCount(0);
+  await expect(screen.getByRole("button", "Authorize", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Edit address", { exact: true })).toBeEnabled();
   await app.screenshot("remote-connection-needs-authorization");
 
   // Act
-  await screen.getByRole("button", "Authorize").tap();
+  await screen.getByRole("button", "Authorize", { exact: true }).tap();
 
   // Assert
   await expect(
@@ -61,8 +57,28 @@ test("the waiting connection screen turns Connected from the live connection, wi
   await expect(
     screen.getByText("Approve in the browser on the AgentEasel host").first(),
   ).toHaveCount(0);
-  await expect(screen.getByRole("button", "Authorize")).toHaveCount(0);
-  await expect(screen.getByRole("button", /Reauthorize/)).toHaveCount(0);
+  await expect(screen.getByRole("button", "Authorize", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", "Reauthorize", { exact: true })).toBeVisible();
   expect((await hostT3Observations(app)).connectionReads).toBe(0);
   await app.screenshot("remote-connection-connected");
+});
+
+test("a remote browser changes the T3 Code address the host uses", async ({ app, screen }) => {
+  // Arrange
+  await openApproved(app, "/settings/connection");
+  await screen.getByRole("button", "Edit address", { exact: true }).tap();
+  await expect(screen.getByText(/T3 Code must run on the AgentEasel host/)).toBeVisible();
+  await screen.getByLabel("Address", { exact: true }).fill("http://127.0.0.1:4773/mcp");
+  await app.screenshot("remote-connection-edit-address");
+
+  // Act
+  await screen.getByRole("button", "Save", { exact: true }).tap();
+
+  // Assert
+  await expect(screen.getByText("http://127.0.0.1:4773/mcp", { exact: true })).toBeVisible();
+  const saved = await fetch(new URL("/api/connection", app.baseUrl));
+  expect(await saved.json()).toMatchObject({
+    ok: true,
+    value: { endpoint: "http://127.0.0.1:4773/mcp" },
+  });
 });

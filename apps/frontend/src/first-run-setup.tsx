@@ -3,7 +3,6 @@ import {
   CircleAlert,
   ExternalLink,
   LoaderCircle,
-  Lock,
   Plug,
   TriangleAlert,
   Unplug,
@@ -17,7 +16,6 @@ import type {
   T3ConnectionRecovery,
 } from "@agent-easel/contracts";
 import { productPositioning, productStatement } from "@agent-easel/contracts";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
 import { TextLink } from "@/components/ui/text-link";
@@ -31,7 +29,7 @@ import { SetupStepHeader } from "@/components/setup-step-header";
 import { allowedAddress, T3AddressForm, T3AddressHelp } from "@/components/t3-address";
 import { ConnectingScreen, MutationGate } from "./client-gate.tsx";
 import { api } from "./api.ts";
-import { useClientScope } from "./client-scope.ts";
+import { useClientScope, useHostName } from "./client-scope.ts";
 import { useConnectionState, type ConnectionPresentation } from "./connection-state.tsx";
 import { useRefreshSchedule } from "./refresh-schedule.ts";
 import {
@@ -50,15 +48,7 @@ const detectionRecheckMs = 2000;
 const MANUAL_REPORTING_URL =
   "https://github.com/agent-easel/agent-easel/blob/main/docs/t3-integration.md#reporting-installation";
 
-/**
- * The last full-window state before the application: until the host records First-run setup
- * as completed, no product route mounts. Completion is read only from the setup status, never
- * from the live connection, so a later T3 outage does not bring this screen back. The status is
- * re-read while visible until completed: approved clients wait for the host to complete it, and
- * the host follows T3's detection and the harnesses T3 keeps off.
- */
 export function FirstRunSetupGate({ children }: { children: ReactNode }) {
-  const remote = useClientScope() === "remote";
   const [setup, setSetup] = useState<FirstRunSetup | null>(null);
   const { failure, refresh, supersede } = useRefreshSchedule({
     read: () => api.getFirstRunSetup(""),
@@ -76,7 +66,6 @@ export function FirstRunSetupGate({ children }: { children: ReactNode }) {
     setSetup(recorded);
   };
   if (setup?.completed) return children;
-  if (setup && remote) return <HostSetupProgressScreen setup={setup} onCheckAgain={refresh} />;
   if (setup)
     return <FirstRunSetupScreen setup={setup} onCheckAgain={refresh} onCompleted={completed} />;
   if (failure)
@@ -100,26 +89,6 @@ const listedTarget = (target: ReportingInstallation) =>
 const installedEverywhere = (listed: readonly ReportingInstallation[] | null) =>
   !!listed?.length && listed.every((target) => target.status === "installed");
 
-/**
- * Installation is impossible, so the host may open Factory without it: discovery refused, or the
- * list is not empty and nothing in it still offers Install or Repair. Installable harnesses are
- * installed first. An empty list keeps the step, since turning a harness on in T3 fixes it.
- */
-const nothingToInstall = (
-  targets: readonly ReportingInstallation[],
-  listed: readonly ReportingInstallation[],
-) =>
-  targets.some((target) => target.kind === "discovery-refused") ||
-  (listed.length > 0 && !listed.some(installable));
-
-/**
- * The connection and reporting list both setup screens follow. The list is read again for every
- * ready connection (each connect, reauthorization, reconnect or endpoint change is a new ready
- * generation) and whenever the harnesses T3 keeps off change. It is `listed` only once a read
- * requested for the current generation and caption has applied; a later read for the same request
- * keeps it in view. It is `current` while no newer read is outstanding as well: Open Factory and
- * an approved client's status rest on that.
- */
 function useSetupProgress(setup: FirstRunSetup) {
   const { connection, presentation } = useConnectionState();
   const { targets, refreshFor, answeredFor, refreshing } = useReportingState();
@@ -134,7 +103,7 @@ function useSetupProgress(setup: FirstRunSetup) {
   }, [key, refreshFor]);
   const answered = key !== null && answeredFor === key;
   const listed = answered && targets ? targets.filter(listedTarget) : null;
-  return { connected, targets, listed, current: answered && !refreshing };
+  return { connected, listed, current: answered && !refreshing };
 }
 
 const names = (providers: readonly string[]) =>
@@ -152,6 +121,7 @@ function FirstRunSetupScreen({
   const { connected, listed, current } = useSetupProgress(setup);
   const ready = installedEverywhere(listed);
   const retry = useDiagnosticRetry();
+  const host = useHostName();
   return (
     <GateScreen
       size="wide"
@@ -162,7 +132,7 @@ function FirstRunSetupScreen({
       description={
         ready
           ? "You can start your first Run."
-          : "Two steps on this computer, about a minute. You do this once."
+          : `Two steps on ${host}, about a minute. You do this once.`
       }
     >
       <ol className="grid gap-5">
@@ -206,15 +176,9 @@ function FirstRunSetupScreen({
   );
 }
 
-function ConnectStepHeader({
-  connected,
-  detail = "AgentEasel uses T3 Code on this computer to list projects and start Runs.",
-}: {
-  connected: boolean;
-  /** The current step's sentence. */
-  detail?: string;
-}) {
+function ConnectStepHeader({ connected }: { connected: boolean }) {
   const { connection } = useConnectionState();
+  const host = useHostName();
   const version = connection?.contract?.serverVersion;
   return connected ? (
     <SetupStepHeader
@@ -224,7 +188,12 @@ function ConnectStepHeader({
       detail={connection?.endpoint ?? ""}
     />
   ) : (
-    <SetupStepHeader number={1} state="current" title="Connect to T3 Code" detail={detail} />
+    <SetupStepHeader
+      number={1}
+      state="current"
+      title="Connect to T3 Code"
+      detail={`AgentEasel uses T3 Code on ${host} to list projects and start Runs.`}
+    />
   );
 }
 
@@ -235,13 +204,10 @@ function InstallStepHeader({
   connected,
   listed,
   ready,
-  waiting,
 }: {
   connected: boolean;
   listed: readonly ReportingInstallation[] | null;
   ready: boolean;
-  /** An approved client's sentences: it waits for each step on the host. */
-  waiting?: { upcoming: string; current: string };
 }) {
   if (ready && listed)
     return (
@@ -263,18 +229,7 @@ function InstallStepHeader({
         number={2}
         state="upcoming"
         title="Install in your agents"
-        detail={
-          waiting?.upcoming ?? "Adds AgentEasel’s MCP server and skills to your agent harnesses."
-        }
-      />
-    );
-  if (waiting)
-    return (
-      <SetupStepHeader
-        number={2}
-        state="current"
-        title="Install in your agents"
-        detail={waiting.current}
+        detail="Adds AgentEasel’s MCP server and skills to your agent harnesses."
       />
     );
   return (
@@ -288,78 +243,6 @@ function InstallStepHeader({
           : installReason
       }
     />
-  );
-}
-
-/**
- * Figma F06: an approved client sees the host's progress through both steps without any of the
- * host's actions: only the host saves the endpoint, authorizes or completes setup, and
- * installing belongs with it. Progress comes from the host screen's connection and reporting reads.
- */
-function HostSetupProgressScreen({
-  setup,
-  onCheckAgain,
-}: {
-  setup: FirstRunSetup;
-  onCheckAgain: () => Promise<void>;
-}) {
-  const { connection } = useConnectionState();
-  const { refresh } = useReportingState();
-  const { connected, targets, listed, current } = useSetupProgress(setup);
-  const installed = installedEverywhere(listed);
-  const manual = current && !!targets && !!listed && nothingToInstall(targets, listed);
-  const diagnostics = useDiagnosticLogStatus();
-  return (
-    <GateScreen
-      size="wide"
-      label="First-run setup"
-      icon={Lock}
-      title="Finish setup on the AgentEasel host"
-      description="This device is approved, but connecting to T3 Code and installing in agents happen on the computer where AgentEasel runs. Open AgentEasel there; this screen updates by itself."
-    >
-      <ol aria-live="polite" className="grid gap-5">
-        <li aria-current={connected ? undefined : "step"} className="grid gap-3">
-          <ConnectStepHeader
-            connected={connected}
-            detail={
-              connection?.authorizationPending
-                ? "Waiting for approval on the AgentEasel host"
-                : "Not connected yet"
-            }
-          />
-        </li>
-        <li
-          aria-current={connected && !installed ? "step" : undefined}
-          className="grid gap-3 border-t pt-5"
-        >
-          <InstallStepHeader
-            connected={connected}
-            listed={listed}
-            ready={installed}
-            waiting={{
-              upcoming: "Waiting for step 1",
-              current: manual
-                ? "AgentEasel can’t install here; waiting for the AgentEasel host to open AgentEasel"
-                : "Waiting for the install on the AgentEasel host",
-            }}
-          />
-          {connected && !installed && !!listed?.length && (
-            <HarnessList listed={listed} className="ml-8.5" />
-          )}
-        </li>
-      </ol>
-      <div className="flex items-center justify-end gap-3">
-        {diagnostics && (diagnostics.enabled || diagnostics.hasEntries) && (
-          <DiagnosticLogViewer attempts={null} />
-        )}
-        <Button
-          variant="outline"
-          onClick={() => void Promise.all([onCheckAgain(), connected && refresh()])}
-        >
-          Check again
-        </Button>
-      </div>
-    </GateScreen>
   );
 }
 
@@ -567,16 +450,10 @@ function HarnessInstall({
  * The listed harnesses with each one's paths, message and live install status. A target needing
  * attention or whose install failed explains itself in its problem card instead.
  */
-function HarnessList({
-  listed,
-  className,
-}: {
-  listed: readonly ReportingInstallation[];
-  className?: string;
-}) {
+function HarnessList({ listed }: { listed: readonly ReportingInstallation[] }) {
   const { running, failures } = useReportingState();
   return (
-    <Surface tone="group" className={cn("rounded-md", className)}>
+    <Surface tone="group" className="rounded-md">
       {listed.map((target) => (
         <HarnessRow
           key={target.id}
@@ -641,10 +518,14 @@ function ReadyStep({
   );
 }
 
-const runningTitle = (detected: DetectedT3) =>
+const runningTitle = (detected: DetectedT3, host: string) =>
   detected.serverVersion
-    ? `T3 Code ${detected.serverVersion} is running on this computer`
-    : "T3 Code is running on this computer";
+    ? `T3 Code ${detected.serverVersion} is running on ${host}`
+    : `T3 Code is running on ${host}`;
+
+function useApprovalBrowser() {
+  return useClientScope() === "host" ? "your browser" : "the browser on the AgentEasel host";
+}
 
 function useConnectRecovery(setConnection: (value: T3Connection) => void) {
   const [busy, setBusy] = useState(false);
@@ -799,11 +680,13 @@ function ConnectAddress({
   onCheckAgain: () => Promise<void>;
 }) {
   const invalid = !!draft.trim() && !allowedAddress(draft);
+  const host = useHostName();
+  const browser = useApprovalBrowser();
   return (
     <>
       {detected ? (
         <>
-          <T3Row title={runningTitle(detected)} endpoint={detected.endpoint}>
+          <T3Row title={runningTitle(detected, host)} endpoint={detected.endpoint}>
             <MutationGate>
               <Button disabled={busy} onClick={() => onConnect(detected.endpoint)}>
                 Connect
@@ -811,8 +694,8 @@ function ConnectAddress({
             </MutationGate>
           </T3Row>
           <p className="text-2xs font-medium text-subtle-foreground">
-            Connect opens T3 Code’s approval page in your browser. Approve once; AgentEasel
-            remembers it.
+            Connect opens T3 Code’s approval page in {browser}. Approve once; AgentEasel remembers
+            it.
           </p>
         </>
       ) : (
@@ -820,10 +703,10 @@ function ConnectAddress({
           tone="error"
           density="compact"
           icon={Unplug}
-          title="No running T3 Code found on this computer"
+          title={`No running T3 Code found on ${host}`}
           action={<TextLink onClick={() => void onCheckAgain()}>Check again</TextLink>}
         >
-          Start T3 Code here and this step finds it by itself — or enter its address below.
+          Start T3 Code there and this step finds it by itself — or enter its address below.
         </ProblemCard>
       )}
       {/* Remounted when detection changes, so each state starts as its design opens it. */}
@@ -868,12 +751,14 @@ function WaitingForApproval({
   // The host reports a failed open to every window until an open succeeds or approval ends.
   const reopenFailed = connection.authorizationOpenFailed;
   const endpoint = connection.endpoint ?? "";
+  const host = useHostName();
+  const browser = useApprovalBrowser();
   return (
     <div className="grid gap-3 pl-8.5">
       <T3Row
         title={
           detected?.endpoint === endpoint
-            ? runningTitle(detected)
+            ? runningTitle(detected, host)
             : "T3 Code at the entered address"
         }
         endpoint={endpoint}
@@ -890,7 +775,7 @@ function WaitingForApproval({
       <ProblemCard
         tone={reopenFailed ? "attention" : "info"}
         density="compact"
-        title="Approve AgentEasel in your browser"
+        title={`Approve AgentEasel in ${browser}`}
         action={
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <MutationGate>
@@ -904,7 +789,7 @@ function WaitingForApproval({
       >
         {reopenFailed
           ? connection.explanation
-          : "T3 Code’s approval page is open in the browser on this computer. This screen moves on by itself once you approve."}
+          : `T3 Code’s approval page is open in the browser on ${host}. This screen moves on by itself once you approve.`}
       </ProblemCard>
       {children}
     </div>
@@ -970,7 +855,7 @@ function T3Row({
     <Surface tone="inset" className="flex items-center gap-3 p-3">
       <Plug aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
       <div className="grid min-w-0 flex-1 gap-0.5 leading-normal">
-        <span className="truncate text-sm font-medium text-foreground">{title}</span>
+        <span className="text-sm font-medium text-foreground">{title}</span>
         <span className="truncate font-mono text-label text-subtle-foreground">{endpoint}</span>
       </div>
       {children}

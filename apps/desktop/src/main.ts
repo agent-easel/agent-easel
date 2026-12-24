@@ -503,8 +503,16 @@ async function setUpdateChannel(channel: unknown): Promise<DesktopResult> {
   const problem = updates.configure(channel);
   if (problem) return failed(problem);
   await store.update({ updateChannel: channel });
+  backend.publishUpdate();
   broadcast();
   return { ok: true };
+}
+
+async function setServerUpdateChannel(channel: UpdateChannel): Promise<OperationResult<null>> {
+  const result = await setUpdateChannel(channel).catch((error: unknown) =>
+    failed(`The release channel could not be saved: ${String(error)}`),
+  );
+  return result.ok ? { ok: true, value: null } : refusedUpdate(result.message);
 }
 
 function updateWindowBackground() {
@@ -550,25 +558,27 @@ async function installUpdate(): Promise<DesktopResult> {
   }
 }
 
+const refusedUpdate = (message: string): OperationResult<null> => ({
+  ok: false,
+  error: { code: "conflict", message, issues: [] },
+});
+
 /** Server role: approved clients operate this installation's updater through the backend. */
 async function runServerUpdate(action: ServerUpdateAction): Promise<OperationResult<null>> {
-  const refused = (message: string): OperationResult<null> => ({
-    ok: false,
-    error: { code: "conflict", message, issues: [] },
-  });
   const state = updates.current.state;
   if (action === "check") {
     await updates.check();
     return { ok: true, value: null };
   }
   if (action === "download") {
-    if (state !== "available") return refused("No server update is available to download.");
+    if (state !== "available") return refusedUpdate("No server update is available to download.");
     void updates.download();
     return { ok: true, value: null };
   }
-  if (state !== "downloaded") return refused("No downloaded server update is ready to install.");
+  if (state !== "downloaded")
+    return refusedUpdate("No downloaded server update is ready to install.");
   if (installingUpdate || serverInstallAccepted)
-    return refused("The server update is already being installed.");
+    return refusedUpdate("The server update is already being installed.");
   // Accepted before the deferred start, so a concurrent request is refused, not failed.
   serverInstallAccepted = true;
   // Answer the client before the backend begins its orderly shutdown.
@@ -804,6 +814,7 @@ async function start() {
         update: updates.current,
       }),
       run: runServerUpdate,
+      setChannel: setServerUpdateChannel,
     },
   );
   updates = new Updates((status) => {

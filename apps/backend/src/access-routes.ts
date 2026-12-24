@@ -12,17 +12,19 @@ import {
 } from "@agent-easel/contracts";
 import { phonePairingLink, validatePhonePairingRedemption } from "@agent-easel/domain-validation";
 import { credentialCookie, requestCredential, type RequestLimiter } from "./client-transport.ts";
-import { resultResponse, standardBody } from "./http-support.ts";
+import { resultResponse, standardBody, type OperationCall } from "./http-support.ts";
 import type { RouteEntries } from "./route-table.ts";
 import type { AgentEasel } from "./open-factory.ts";
 import type { LiveTransport } from "./live-transport.ts";
 import type { PhonePairingCodes } from "./phone-pairing.ts";
 import { failure } from "./result.ts";
 
-/** Host-local control of the approved-client listener. */
 export interface RemoteAccessControl {
   status(): Promise<RemoteAccessStatus>;
-  setEnabled(enabled: boolean): Promise<Result<RemoteAccessStatus>>;
+  setEnabled(
+    enabled: boolean,
+    afterReply?: OperationCall["afterReply"],
+  ): Promise<Result<RemoteAccessStatus>>;
   /** Public certificate clients pin or install; null while remote access has never started. */
   trustAnchor(): string | null;
 }
@@ -100,7 +102,6 @@ const tooManyRequests = () =>
     ),
   );
 
-/** Client-access and host-owner routes; product routes stay in `server.ts`. */
 export function accessRoutes(
   factory: AgentEasel,
   protocol: ProtocolDescriptor,
@@ -123,6 +124,13 @@ export function accessRoutes(
         serverId: server.value,
       } satisfies ClientScope,
     });
+  };
+  const setRemoteAccess = (input: unknown, afterReply?: OperationCall["afterReply"]) => {
+    const enabled =
+      typeof input === "object" && input !== null && "enabled" in input ? input.enabled : undefined;
+    return typeof enabled === "boolean"
+      ? promised(() => remote.setEnabled(enabled, afterReply))()
+      : Effect.succeed(resultResponse(failure("validation", "Send { enabled: boolean }.")));
   };
   return {
     getProtocol: {
@@ -187,7 +195,6 @@ export function accessRoutes(
           : tooManyRequests(),
     },
     createPhonePairing: {
-      surface: "host",
       handle: promised(() => createPhonePairing(remote, pairingCodes)),
     },
     getPublicCertificate: {
@@ -198,19 +205,15 @@ export function accessRoutes(
       handle: () => Effect.succeed(pemResponse(remote.trustAnchor())),
     },
     listClients: {
-      surface: "host",
       handle: promised(() => factory.listClients()),
     },
     approveClient: {
-      surface: "host",
       handle: ({ parameters }) => promised(() => factory.approveClient(parameters.id))(),
     },
     denyClient: {
-      surface: "host",
       handle: ({ parameters }) => promised(() => factory.denyClient(parameters.id))(),
     },
     revokeClient: {
-      surface: "host",
       handle: ({ parameters }) =>
         Effect.map(
           Effect.promise(() => factory.revokeClient(parameters.id)),
@@ -226,24 +229,17 @@ export function accessRoutes(
       handle: promised(() => factory.getHostLifecycle()),
     },
     getRemoteAccess: {
-      surface: "host",
       handle: promised(async () => ({ ok: true, value: await remote.status() })),
     },
     setRemoteAccess: {
-      surface: "host",
-      body: standardBody,
-      handle: ({ input }) => {
-        const enabled =
-          typeof input === "object" && input !== null && "enabled" in input
-            ? input.enabled
-            : undefined;
-        return typeof enabled === "boolean"
-          ? promised(() => remote.setEnabled(enabled))()
-          : Effect.succeed(resultResponse(failure("validation", "Send { enabled: boolean }.")));
+      host: { body: standardBody, handle: ({ input }) => setRemoteAccess(input) },
+      remote: {
+        body: standardBody,
+        handle: ({ input, afterReply }) => setRemoteAccess(input, afterReply),
       },
     },
     getRemoteAccessCertificate: {
-      surface: "host",
+      protocolOptional: true,
       handle: () => Effect.succeed(pemResponse(remote.trustAnchor())),
     },
   };

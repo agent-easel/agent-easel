@@ -171,10 +171,6 @@ const CARD = {
   save: "chat-model-save-problem",
 } as const;
 
-/**
- * Settings → Chat control → Language model, host only. Save and Discard sit in the page header
- * with Test connection, which tests only the saved configuration.
- */
 export function ChatModelSettings() {
   const page = useChatModelPage();
   const { settings, draft } = page;

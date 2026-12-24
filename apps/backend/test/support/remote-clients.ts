@@ -13,6 +13,7 @@ import type {
   FactoryClient,
   Result,
   ServerUpdateAction,
+  UpdateChannel,
 } from "@agent-easel/contracts";
 import {
   FACTORY_MINIMUM_SERVER_PROTOCOL,
@@ -281,9 +282,10 @@ export async function pairingPhone(context: TestContext, link: string, platform:
 /** A desktop server's updater holding a downloaded beta; it records requested actions. */
 export function recordingUpdates() {
   const actions: ServerUpdateAction[] = [];
+  let channel: UpdateChannel = "beta";
   const updates: ApplicationUpdates = {
     status: () => ({
-      channel: "beta",
+      channel,
       update: {
         state: "downloaded",
         version: "0.1.1-beta.3",
@@ -297,6 +299,10 @@ export function recordingUpdates() {
     }),
     run: (action) => {
       actions.push(action);
+      return Promise.resolve({ ok: true, value: null });
+    },
+    setChannel: (next) => {
+      channel = next;
       return Promise.resolve({ ok: true, value: null });
     },
   };

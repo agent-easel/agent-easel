@@ -81,10 +81,14 @@ const connectionFailures: Record<T3FailureKind, DiagnosticConnectionReason> = {
   "invalid-response": "t3_invalid_response",
 };
 
-const missingEndpoint = (message: string) => ({
+const missingEndpoint = {
   ok: false as const,
-  error: { code: "validation" as const, message, issues: [] },
-});
+  error: {
+    code: "validation" as const,
+    message: "Save a T3 Code endpoint before authorizing.",
+    issues: [],
+  },
+};
 
 /** Internal access to the T3 contract snapshot: `fresh` performs one connection check, `latest`
  * reads the last completed check. Neither is a public operation. */
@@ -461,17 +465,14 @@ export const makeConnection = (
       authorizeConnection: () =>
         serial(
           Effect.gen(function* () {
-            if (!saved) return missingEndpoint("Save a T3 Code endpoint before authorizing.");
+            if (!saved) return missingEndpoint;
             return yield* startAuthorization(saved);
           }),
         ),
       openConnectionAuthorization: () =>
         serial(
           Effect.gen(function* () {
-            if (!saved)
-              return missingEndpoint(
-                "The AgentEasel host has no T3 Code endpoint yet. Save it on the AgentEasel host first.",
-              );
+            if (!saved) return missingEndpoint;
             const endpoint = saved;
             // Fresh evidence first: an approval that just completed is never replaced.
             const ids: string[] = [];

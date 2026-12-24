@@ -211,6 +211,7 @@ export interface OperationCall {
   readonly headers: Readonly<Record<string, string | undefined>>;
   /** Socket peer address, used only to bound unauthenticated access requests. */
   readonly peer: string;
+  readonly afterReply: (work: () => void) => void;
 }
 
 /** Who may call a route: admission decisions the server alone enforces. */
@@ -225,7 +226,4 @@ export interface RouteTrust {
   readonly protocolOptional?: true;
   /** Reachable on the approved-client listener without an approved credential. */
   readonly public?: true;
-  /** Host setup that changes the host's T3, reporting or installation-wide settings; remote
-   * clients get `host_only`. */
-  readonly hostOnly?: true;
 }

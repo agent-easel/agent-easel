@@ -8,12 +8,13 @@ import type {
   FactoryClient,
   RemoteAccessStatus,
 } from "@agent-easel/contracts";
-import { CircleX, KeyRound, type LucideIcon } from "lucide-react";
+import { CircleX, KeyRound, MonitorSmartphone, type LucideIcon } from "lucide-react";
 import { dayAndTime } from "../time-format.ts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { api } from "../api.ts";
+import { useClientId } from "../client-scope.ts";
 import { useRefreshSchedule } from "../refresh-schedule.ts";
 import { fieldAria } from "./field-state.ts";
 import { PairPhoneButton } from "./pair-phone-dialog.tsx";
@@ -40,10 +41,6 @@ const decisionOperations = {
   revoke: "revokeClient",
 } as const satisfies Record<Decision, keyof typeof api>;
 
-/**
- * Host-only: remote access and the device list, read once for Settings so the Devices & access
- * page and its navigation marker show the same requests.
- */
 export function DeviceAccessProvider({ children }: { children: ReactNode }) {
   const [remote, setRemote] = useState<RemoteAccessStatus | null>(null);
   const [clients, setClients] = useState<readonly FactoryClient[]>([]);
@@ -96,7 +93,6 @@ export function DeviceAccessProvider({ children }: { children: ReactNode }) {
   return <DeviceAccessContext.Provider value={access}>{children}</DeviceAccessContext.Provider>;
 }
 
-/** Devices waiting for the owner's approval; none outside the host's provider. */
 export function usePendingDeviceCount() {
   const access = useContext(DeviceAccessContext);
   return access?.clients.filter((client) => client.status === "pending").length ?? 0;
@@ -108,7 +104,6 @@ function useDeviceAccess() {
   return access;
 }
 
-/** Host-only: secure remote access and the owner's approvals. Remote clients never see it. */
 export function AccessSettings() {
   const { remote, clients, error, busy, setRemoteAccess, decide } = useDeviceAccess();
   return (
@@ -132,6 +127,8 @@ function RemoteAccessGroup({
   onToggle: (enabled: boolean) => void;
 }) {
   const problemId = useId();
+  const clientId = useClientId();
+  const [turningOff, setTurningOff] = useState(false);
   const fingerprint = remote?.enabled && !remote.problem ? remote.certificateFingerprint : null;
   const addresses = remote?.enabled && !remote.problem ? remote.addresses : [];
   return (
@@ -151,7 +148,10 @@ function RemoteAccessGroup({
                 {...fieldAria(remote?.problem ? problemId : undefined)}
                 checked={remote?.enabled ?? false}
                 disabled={busy || remote === null}
-                onCheckedChange={onToggle}
+                onCheckedChange={(enabled) => {
+                  if (clientId && !enabled) setTurningOff(true);
+                  else onToggle(enabled);
+                }}
               />
             </MutationGate>
           )}
@@ -225,6 +225,19 @@ function RemoteAccessGroup({
           Check the network and certificate settings, then turn remote access off and on.
         </ProblemCard>
       )}
+      {turningOff && (
+        <ConfirmDialog
+          title="Turn off remote access?"
+          description="Every approved device disconnects now, including this one. Only the AgentEasel host can turn it back on."
+          confirm="Turn off"
+          busy={busy}
+          onCancel={() => setTurningOff(false)}
+          onConfirm={() => {
+            onToggle(false);
+            setTurningOff(false);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -291,6 +304,7 @@ function DeviceList({
   onDecide: (id: string, decision: Decision) => void;
 }) {
   const [revoking, setRevoking] = useState<FactoryClient | null>(null);
+  const clientId = useClientId();
   const ordered = clients.toSorted((a, b) => listOrder[a.status] - listOrder[b.status]);
   return (
     <SettingsGroup label="Devices">
@@ -309,6 +323,11 @@ function DeviceList({
                   >
                     {status.label}
                   </StatusBadge>
+                  {client.id === clientId && (
+                    <StatusBadge kind="neutral" icon={MonitorSmartphone}>
+                      This device
+                    </StatusBadge>
+                  )}
                 </span>
               }
               description={
@@ -358,32 +377,59 @@ function DeviceList({
         );
       })}
       {revoking && (
-        <Dialog open onOpenChange={(open) => !open && setRevoking(null)}>
-          <DialogContent
-            title={<>Revoke “{revoking.label}”?</>}
-            description="It loses access now, including open windows."
-            actions={
-              <>
-                <Button variant="outline" onClick={() => setRevoking(null)}>
-                  Cancel
-                </Button>
-                <MutationGate>
-                  <Button
-                    variant="destructive"
-                    disabled={busy}
-                    onClick={() => {
-                      onDecide(revoking.id, "revoke");
-                      setRevoking(null);
-                    }}
-                  >
-                    Revoke
-                  </Button>
-                </MutationGate>
-              </>
-            }
-          />
-        </Dialog>
+        <ConfirmDialog
+          title={<>Revoke “{revoking.label}”?</>}
+          description={
+            revoking.id === clientId
+              ? "This is the device you are using. It loses access now, including this window."
+              : "It loses access now, including open windows."
+          }
+          confirm="Revoke"
+          busy={busy}
+          onCancel={() => setRevoking(null)}
+          onConfirm={() => {
+            onDecide(revoking.id, "revoke");
+            setRevoking(null);
+          }}
+        />
       )}
     </SettingsGroup>
+  );
+}
+
+function ConfirmDialog({
+  title,
+  description,
+  confirm,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  title: ReactNode;
+  description: string;
+  confirm: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent
+        title={title}
+        description={description}
+        actions={
+          <>
+            <Button variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+            <MutationGate>
+              <Button variant="destructive" disabled={busy} onClick={onConfirm}>
+                {confirm}
+              </Button>
+            </MutationGate>
+          </>
+        }
+      />
+    </Dialog>
   );
 }

@@ -153,7 +153,6 @@ export const makeFirstRunSetup = (stateDirectory: string, diagnostics: Diagnosti
     });
     return {
       getFirstRunSetup: read,
-      /** Host only (enforced by the route). */
       completeFirstRunSetup: () =>
         Effect.gen(function* () {
           yield* sql`UPDATE first_run_setup SET completed = 1 WHERE singleton = 1`;

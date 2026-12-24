@@ -160,13 +160,6 @@ export function SaveActions({
   );
 }
 
-/**
- * A Chat control Settings page on the shared Settings page template: header badge and actions,
- * then its cards once the host's settings are read, with the dialog that guards their unsaved
- * edits. A failed read shows one Error card and Try again as the header's primary action. The
- * pages are listed only on the host, the one client that can change them, so they show no
- * host-managed chip.
- */
 export function ChatControlPage({
   title,
   badge,

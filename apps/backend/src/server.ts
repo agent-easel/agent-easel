@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { extname, resolve, sep } from "node:path";
 import { isIP, type AddressInfo } from "node:net";
-import { toIncomingMessage } from "@effect/platform-node/NodeHttpServerRequest";
+import { toIncomingMessage, toServerResponse } from "@effect/platform-node/NodeHttpServerRequest";
 import * as Effect from "effect/Effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { HttpServerRequest as HttpServerRequestType } from "effect/http/HttpServerRequest";
@@ -56,12 +56,7 @@ import { remoteAccessController } from "./remote-listener.ts";
 import { phonePairingCodes } from "./phone-pairing.ts";
 import { serverUpdateRoutes, type ApplicationUpdates } from "./server-update-routes.ts";
 import { startLiveTransport, type LiveTransport } from "./live-transport.ts";
-import {
-  routeTable,
-  type HostOnlyRouteEntries,
-  type RouteEntries,
-  type RouteTable,
-} from "./route-table.ts";
+import { routeTable, type RouteEntries, type RouteTable } from "./route-table.ts";
 
 export type { ApplicationUpdates } from "./server-update-routes.ts";
 
@@ -238,8 +233,6 @@ function runRoutes(factory: AgentEasel): RouteEntries<typeof runOperations> {
       handle: () => answer(() => factory.getRunTitleSetting()),
     },
     updateRunTitleSetting: {
-      // Installation-wide spending on every Run's provider: approved clients only read it.
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.updateRunTitleSetting(input)),
     },
@@ -285,19 +278,16 @@ function connectionRoutes(factory: AgentEasel): RouteEntries<typeof connectionOp
     },
     recheckReporting: { handle: () => answer(() => factory.recheckReporting()) },
     recheckRuntime: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.recheckRuntime(input)),
     },
     getConnection: { handle: () => answer(() => factory.getConnection()) },
     configureConnection: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.configureConnection(input)),
     },
     recheckConnection: { handle: () => answer(() => factory.recheckConnection()) },
     authorizeConnection: {
-      hostOnly: true,
       handle: () => answer(() => factory.authorizeConnection()),
     },
     openConnectionAuthorization: {
@@ -310,65 +300,47 @@ function connectionRoutes(factory: AgentEasel): RouteEntries<typeof connectionOp
       handle: ({ parameters }) => answer(() => factory.getFirstRunSetup(parameters.poll)),
     },
     completeFirstRunSetup: {
-      hostOnly: true,
       handle: () => answer(() => factory.completeFirstRunSetup()),
     },
   };
 }
 
-/**
- * Chat control configuration names the host's provider destinations, Discord application,
- * credentials and access policy, its Test may be charged, and its check and On/Off switch connect
- * to Discord: approved clients can neither read nor change it.
- */
-function chatControlRoutes(
-  factory: AgentEasel,
-): HostOnlyRouteEntries<typeof chatControlOperations> {
+function chatControlRoutes(factory: AgentEasel): RouteEntries<typeof chatControlOperations> {
   return {
     getChatModelSettings: {
-      hostOnly: true,
       handle: () => answer(() => factory.getChatModelSettings()),
     },
     updateChatModelSettings: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.updateChatModelSettings(input)),
     },
     testChatModel: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.testChatModel(input)),
     },
     getDiscordSettings: {
-      hostOnly: true,
       handle: () => answer(() => factory.getDiscordSettings()),
     },
     updateDiscordConnection: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.updateDiscordConnection(input)),
     },
     checkDiscordConnection: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.checkDiscordConnection(input)),
     },
     updateDiscordAccess: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.updateDiscordAccess(input)),
     },
     sendDiscordAccessTest: {
-      hostOnly: true,
       handle: () => answer(() => factory.sendDiscordAccessTest()),
     },
     setChatControlEnabled: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.setChatControlEnabled(input)),
     },
     retryChatDelivery: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.retryChatDelivery(input)),
     },
@@ -540,12 +512,10 @@ function diagnosticRoutes(factory: AgentEasel): RouteEntries<typeof diagnosticOp
   return {
     getDiagnosticLog: { handle: () => answer(() => factory.getDiagnosticLog()) },
     setDiagnosticRecording: {
-      hostOnly: true,
       body: standardBody,
       handle: ({ input }) => answer(() => factory.setDiagnosticRecording(input)),
     },
     deleteDiagnosticLog: {
-      hostOnly: true,
       handle: () => answer(() => factory.deleteDiagnosticLog()),
     },
     listDiagnosticAttempts: {
@@ -582,11 +552,6 @@ function importRoutes(factory: AgentEasel): RouteEntries<typeof definitionImport
   };
 }
 
-/**
- * Before any operation: a declared protocol must be compatible, and a remote client
- * must declare one, hold an approved credential, and not call host setup. Admits with
- * the approved client's id, or null where no credential applies.
- */
 function admission(
   route: RouteTrust,
   declared: Readonly<Record<string, string | undefined>>,
@@ -609,8 +574,6 @@ function admission(
       binding.factory.authenticateClient(credential ?? ""),
     );
     if (!client.ok) return client;
-    if (route.hostOnly)
-      return failure("host_only", "This operation is available only on the AgentEasel host.");
     return { ok: true, value: client.value.id };
   });
 }
@@ -648,6 +611,11 @@ function dispatchApi(
       method: request.method,
       headers: request.headers,
       peer,
+      afterReply: (work) => {
+        const response = toServerResponse(request);
+        if (response.closed) work();
+        else response.once("close", work);
+      },
     });
   });
 }

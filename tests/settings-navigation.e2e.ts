@@ -6,6 +6,20 @@ import { openApproved, openRemoteBrowser } from "./support/remote-access.ts";
 
 const sections = (screen: Screen) => screen.getByRole("navigation", "Settings sections");
 
+async function expectServerSections(screen: Screen) {
+  const factory = sections(screen).getByRole("group", "AgentEasel");
+  await expect(factory.getByRole("link", /^T3 Code connection, /)).toBeVisible();
+  await expect(factory.getByRole("link", /^Agent reporting/)).toBeVisible();
+  await expect(factory.getByRole("link", /^Devices & access/)).toBeVisible();
+  await expect(factory.getByRole("link", "Diagnostic log", { exact: true })).toBeVisible();
+  const chat = sections(screen).getByRole("group", "Chat control");
+  await expect(chat.getByRole("link", /^Language model/)).toBeVisible();
+  await expect(chat.getByRole("link", /^Discord/)).toBeVisible();
+  const runs = sections(screen).getByRole("group", "Runs");
+  await expect(runs.getByRole("link", "Run titles", { exact: true })).toBeVisible();
+  await expect(runs.getByRole("link", "Run images", { exact: true })).toBeVisible();
+}
+
 test("the desktop host lists every Settings section under AgentEasel, Chat control, Runs and This device", async ({
   app,
   screen,
@@ -18,16 +32,8 @@ test("the desktop host lists every Settings section under AgentEasel, Chat contr
   await app.open("/settings/connection");
 
   // Assert
-  const factory = sections(screen).getByRole("group", "AgentEasel");
-  await expect(factory.getByRole("link", /^T3 Code connection, /)).toBeVisible();
-  await expect(factory.getByRole("link", /^Agent reporting/)).toBeVisible();
-  await expect(factory.getByRole("link", /^Devices & access/)).toBeVisible();
-  const chat = sections(screen).getByRole("group", "Chat control");
-  await expect(chat.getByRole("link", /^Language model/)).toBeVisible();
-  await expect(chat.getByRole("link", /^Discord/)).toBeVisible();
-  const runs = sections(screen).getByRole("group", "Runs");
-  await expect(runs.getByRole("link", "Run titles", { exact: true })).toBeVisible();
-  await expect(runs.getByRole("link", "Run images", { exact: true })).toBeVisible();
+  await expectServerSections(screen);
+  await expect(sections(screen).getByRole("link", "Server updates")).toHaveCount(0);
   const device = sections(screen).getByRole("group", "This device");
   await expect(device.getByRole("link", "Appearance", { exact: true })).toBeVisible();
   await expect(device.getByRole("link", "Keyboard shortcuts", { exact: true })).toBeVisible();
@@ -64,7 +70,7 @@ test("a browser on the AgentEasel host lists no Desktop app section", async ({ a
   await expect(sections(screen).getByRole("link", "Desktop app")).toHaveCount(0);
 });
 
-test("a remote client lists neither Devices & access nor Desktop app and locks Run titles", async ({
+test("an approved client lists every AgentEasel, Chat control and Runs section, unlocked", async ({
   app,
   screen,
 }) => {
@@ -75,13 +81,8 @@ test("a remote client lists neither Devices & access nor Desktop app and locks R
   await openApproved(app, "/settings/connection");
 
   // Assert
-  await expect(
-    sections(screen).getByRole("link", "Run titles, Managed on the AgentEasel host", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(sections(screen).getByRole("link", "Appearance")).toBeVisible();
-  await expect(sections(screen).getByRole("link", /^Devices & access/)).toHaveCount(0);
+  await expectServerSections(screen);
+  await expect(sections(screen).getByRole("link", "Server updates", { exact: true })).toBeVisible();
   await expect(sections(screen).getByRole("link", "Desktop app")).toHaveCount(0);
   await app.screenshot("settings-navigation-remote-client");
 });

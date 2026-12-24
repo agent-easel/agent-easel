@@ -27,7 +27,6 @@ function reachableAddresses(host: string, port: number, allowedHosts: readonly s
   );
 }
 
-/** Starts, stops and describes the approved-client HTTPS listener from the host-local panel. */
 export function remoteAccessController(
   config: Configuration,
   handlerFor: HandlerFor,
@@ -78,7 +77,7 @@ export function remoteAccessController(
     return {
       enabled,
       port,
-      addresses: listener ? reachableAddresses(settings.host, port, allowedHosts) : [],
+      addresses: enabled && listener ? reachableAddresses(settings.host, port, allowedHosts) : [],
       certificateFingerprint: certificate?.fingerprint ?? null,
       certificateSource: certificate?.source ?? null,
       problem,
@@ -95,7 +94,7 @@ export function remoteAccessController(
     address: () => listener?.address ?? null,
     trustAnchor: () => certificate?.trustAnchor ?? null,
     status,
-    setEnabled: (next) =>
+    setEnabled: (next, afterReply) =>
       serialized(async (): Promise<Result<RemoteAccessStatus>> => {
         await writeConfiguration(
           (saved) => {
@@ -108,7 +107,9 @@ export function remoteAccessController(
           },
         );
         if (!next) {
-          await stopListener();
+          if (afterReply)
+            afterReply(() => void serialized(() => (enabled ? Promise.resolve() : stopListener())));
+          else await stopListener();
           problem = null;
           return { ok: true, value: await status() };
         }

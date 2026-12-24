@@ -25,7 +25,7 @@ export function DesktopAppSettings() {
 function DesktopAppControls({ local }: { local: boolean }) {
   const desktop = desktopBridge();
   const state = useDesktopState();
-  const update = useSettingsUpdate(local);
+  const update = useSettingsUpdate(local ? "app" : "all");
   const [error, setError] = useState("");
   if (!desktop || !state) return null;
   const run = async (operation: () => Promise<DesktopResult>) => {
@@ -43,10 +43,11 @@ function DesktopAppControls({ local }: { local: boolean }) {
       )}
       {update.feedback}
       <UpdateSettings
-        state={state}
-        desktop={desktop}
-        downloading={update.phase === "downloading"}
-        onChange={(op) => void run(op)}
+        version={state.version}
+        channel={state.updateChannel}
+        update={state.update}
+        disabled={update.phase === "downloading"}
+        onChannelChange={(channel) => void run(() => desktop.setUpdateChannel(channel))}
       />
       <SettingsGroup label="Startup">
         <SettingsRow
