@@ -127,7 +127,10 @@ async function carry(browser: Browser, kind: "paste" | "drop", files: readonly C
     type,
     data: Buffer.from(data).toString("base64"),
   }));
-  await browser.evaluate(`(() => {
+  await browser.evaluate(`(async () => {
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const caretReported = () => nextFrame().then(nextFrame);
+    await caretReported();
     const { kind, files } = ${JSON.stringify({ kind, files: carried })};
     const editor = document.getElementById("launch-prompt");
     const transfer = new DataTransfer();
