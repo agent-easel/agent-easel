@@ -63,10 +63,10 @@ const projectIconColor = (value: unknown): ProjectIconColor | undefined =>
     ? (value as ProjectIconColor)
     : undefined;
 
-const boundedText = (value: unknown, min: number, max: number): string | undefined => {
+const boundedText = (value: unknown, max: number): string | undefined => {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  if (trimmed.length < min || trimmed.length > max) return undefined;
+  if (!trimmed || trimmed.length > max) return undefined;
   return trimmed;
 };
 
@@ -76,7 +76,7 @@ const unsafeRenderableText = (value: string): boolean =>
 const optionalMonogram = (value: unknown): string | null | undefined => {
   if (value === null) return null;
   if (value === undefined) return undefined;
-  const text = boundedText(value, 1, 4);
+  const text = boundedText(value, 4);
   if (!text || unsafeRenderableText(text)) return undefined;
   return text;
 };
@@ -85,7 +85,7 @@ function lucideProjectIcon(
   record: Record<string, unknown>,
   color: ProjectIconColor | undefined,
 ): ProjectIcon | null {
-  const name = boundedText(record.name, 1, 128);
+  const name = boundedText(record.name, 128);
   if (!name || unsafeRenderableText(name) || !color) return null;
   const monogram = optionalMonogram(record.monogram);
   const monogramText = optionalMonogram(record.monogramText);
@@ -129,12 +129,12 @@ export function parseProjectIcon(input: unknown): ProjectIcon | null {
   const record = input as Record<string, unknown>;
   const color = projectIconColor(record.color);
   if (record.kind === "emoji") {
-    const emoji = boundedText(record.emoji, 1, 32);
+    const emoji = boundedText(record.emoji, 32);
     if (!emoji || unsafeRenderableText(emoji)) return null;
     return { kind: "emoji", emoji };
   }
   if (record.kind === "monogram") {
-    const text = boundedText(record.text, 1, 4);
+    const text = boundedText(record.text, 4);
     if (!text || unsafeRenderableText(text) || !color) return null;
     return { kind: "monogram", text, color };
   }

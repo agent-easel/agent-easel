@@ -21,7 +21,6 @@ type RootRow = {
   execution_id: string | null;
   link: string | null;
   engine_status: string | null;
-  instruction_version: number;
   problem: string | null;
 };
 

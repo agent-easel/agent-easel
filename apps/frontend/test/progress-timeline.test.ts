@@ -145,7 +145,6 @@ it("a linear Run lists each Block visit in order with its kind, state, time and 
       kind: "visit",
       key: "agent:plan-1",
       blockId: "plan",
-      blockKind: "agent",
       name: "Plan",
       state: "finished",
       at: at(1),
@@ -157,7 +156,6 @@ it("a linear Run lists each Block visit in order with its kind, state, time and 
       kind: "visit",
       key: "human:review-1",
       blockId: "review",
-      blockKind: "human",
       name: "Review",
       state: "finished",
       at: at(5),
@@ -616,7 +614,6 @@ it("a Condition visit shows the output it selected and a Continuation visit foll
     {
       kind: "visit",
       key: "condition:arrival-1",
-      blockKind: "condition",
       name: "First try?",
       state: "finished",
       at: at(3),
@@ -625,7 +622,6 @@ it("a Condition visit shows the output it selected and a Continuation visit foll
     {
       kind: "visit",
       key: "continuation:follow-1",
-      blockKind: "continuation",
       name: "Follow up",
       state: "working",
       at: at(4),

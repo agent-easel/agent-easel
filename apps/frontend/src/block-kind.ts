@@ -15,8 +15,6 @@ interface BlockKind {
   readonly label: string;
   /** The kind label on the Execution canvas header. */
   readonly executionLabel: string;
-  /** The kind badge on the Flow editor's block panel. */
-  readonly panelLabel: string;
   readonly name: string;
   /** It runs in a worker thread of its own. Only an Agent block does; Human steps, Waits,
    * Continuations and Conditions work with the worker of the message that reaches them. */
@@ -39,7 +37,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Bot,
     label: "AGENT",
     executionLabel: "AGENT",
-    panelLabel: "AGENT BLOCK",
     name: "Agent",
     workerThread: true,
     dashedFrame: false,
@@ -50,7 +47,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: User,
     label: "HUMAN STEP",
     executionLabel: "HUMAN",
-    panelLabel: "HUMAN STEP",
     name: "Human step",
     workerThread: false,
     dashedFrame: true,
@@ -61,7 +57,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Hourglass,
     label: "WAIT",
     executionLabel: "WAIT",
-    panelLabel: "WAIT",
     name: "Wait",
     workerThread: false,
     dashedFrame: false,
@@ -72,7 +67,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: CornerDownLeft,
     label: "CONTINUATION",
     executionLabel: "CONTINUATION",
-    panelLabel: "CONTINUATION BLOCK",
     name: "Continuation",
     workerThread: false,
     dashedFrame: false,
@@ -83,7 +77,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Split,
     label: "CONDITION",
     executionLabel: "CONDITION",
-    panelLabel: "CONDITION",
     name: "Condition",
     workerThread: false,
     dashedFrame: false,
@@ -94,7 +87,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Workflow,
     label: "SUBFLOW",
     executionLabel: "SUBFLOW",
-    panelLabel: "SUBFLOW",
     name: "Subflow",
     workerThread: false,
     dashedFrame: false,
@@ -105,7 +97,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Merge,
     label: "JOIN",
     executionLabel: "JOIN",
-    panelLabel: "JOIN",
     name: "Join",
     workerThread: false,
     dashedFrame: false,

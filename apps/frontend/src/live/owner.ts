@@ -6,8 +6,6 @@ import {
 } from "@agent-easel/contracts";
 import type { LiveSession, LiveWatch, OpenLiveSession } from "@agent-easel/contracts/live-session";
 
-export type { LiveWatch, SubscriptionEvents } from "@agent-easel/contracts/live-session";
-
 /**
  * `connecting`: no socket is open and none has failed since the window attached.
  * `offline`: the socket failed; a capped, jittered retry is scheduled or running.

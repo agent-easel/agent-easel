@@ -62,9 +62,7 @@ export async function loadLibrary(
   const counts = runCountsByFlow(runs);
   return {
     flows: flows.map((flow) => flowListRow(flow, counts.get(flow.id) ?? 0)),
-    agents: agents.map((agent) =>
-      agentListRow(agent, capabilities, projects, catalog.selectedProjectId),
-    ),
+    agents: agents.map((agent) => agentListRow(agent, capabilities, projects)),
     flowDrafts: new Map(flows.map((flow) => [flow.id, flow])),
     agentDefinitions: new Map(agents.map((agent) => [agent.id, agent])),
     capabilities,
