@@ -25,7 +25,7 @@ export default {
       name: "web",
       engine: web(),
       app: {
-        url: "http://127.0.0.1:0",
+        url: `http://127.0.0.1:${process.env.E2E_FIXTURE_PORT ?? "0"}`,
         command: {
           executable: "node",
           args: ["--conditions=factory-source", "tests/support/server.ts"],

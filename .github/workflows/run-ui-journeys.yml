@@ -61,8 +61,10 @@ jobs:
           # The fixture commits to SQLite constantly; in memory a commit does not wait for the disk.
           TMPDIR: /dev/shm
         run: |
+          # Fixed ports below the range Linux hands out for port 0, so no other listener on the
+          # runner, including the fixture's own, can take one before the fixture binds it.
           run_slice() {
-            E2E_FIXTURE_LOG=".e2e/logs/fixture-$1.log" pnpm exec e2e run --target web --shard "$1/24" --retries 0 --trace retain-on-failure --output ".e2e/ci/journeys-$1"
+            E2E_FIXTURE_PORT="$((4500 + $1))" E2E_FIXTURE_LOG=".e2e/logs/fixture-$1.log" pnpm exec e2e run --target web --shard "$1/24" --retries 0 --trace retain-on-failure --output ".e2e/ci/journeys-$1"
           }
           second=$((SHARD + 12))
           run_slice "$second" > "$RUNNER_TEMP/slice.log" 2>&1 &
