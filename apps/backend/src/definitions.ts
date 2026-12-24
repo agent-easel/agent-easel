@@ -1345,6 +1345,10 @@ export const makeDefinitions = (
           };
         }),
       ).pipe(Effect.withSpan("Definitions.readStudio"));
+    const readFlowWithoutReadiness = (id: string) =>
+      provideSql(
+        withSavedFlow<CurrentFlow>(id, (flow) => Effect.succeed({ ok: true, value: flow })),
+      ).pipe(Effect.withSpan("Definitions.readFlowWithoutReadiness"));
     const instrument = (
       name: keyof DefinitionOperations,
       operation: (...args: never) => Effect.Effect<Result<unknown>, unknown>,
@@ -1364,5 +1368,5 @@ export const makeDefinitions = (
         instrument(name, operations[name]),
       ]),
     ) as DefinitionOperations;
-    return { readStudio, ...instrumented };
+    return { readStudio, readFlowWithoutReadiness, ...instrumented };
   });

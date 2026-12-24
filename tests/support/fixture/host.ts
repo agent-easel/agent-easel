@@ -12,6 +12,7 @@ import { seedTemplateDatabase } from "../../../apps/backend/test/support/factory
 import { PersistentT3 } from "../../../scripts/dev/persistent-t3.ts";
 import { seedDevelopment } from "../../../scripts/dev/seed.ts";
 import { requireCurrentUiBuild } from "../../../scripts/ui-build.ts";
+import { accessRequestsPerMinuteForAllBrowsers } from "./seam.ts";
 
 type ServerOptions = NonNullable<Parameters<typeof startServer>[1]>;
 
@@ -49,6 +50,7 @@ export async function startHost(
       git: new ControlledGit(),
       clock: time.clock,
       connectionRetryMs: 1000,
+      accessRequestsPerPeerPerMinute: accessRequestsPerMinuteForAllBrowsers,
       reportingStateDirectory: join(home, "reporting-t3-state"),
       ...doubles,
     },

@@ -60,11 +60,14 @@ async function expectRevealed(screen: Screen, block: ReturnType<Screen["getByRol
 }
 
 async function panRunPastViewport(browser: Browser) {
+  const layer = browser.locator('[aria-label="Execution canvas"] > div[style]');
+  const unpanned = (await layer.getAttribute("style"))!;
   await browser.evaluate(() =>
     document
       .querySelector('[aria-label="Execution canvas"]')!
       .dispatchEvent(new WheelEvent("wheel", { deltaX: -5000, bubbles: true, cancelable: true })),
   );
+  await expect(layer).not.toHaveAttribute("style", unpanned);
 }
 
 async function expectArrivalViewReleased(

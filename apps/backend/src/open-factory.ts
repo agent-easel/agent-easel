@@ -6,6 +6,7 @@ import type { FactoryOperations, Result, RunDetail } from "@agent-easel/contract
 import { factoryLayer } from "./factory-layer.ts";
 import type { FactoryOptions } from "./factory-options.ts";
 import { FactoryService } from "./factory-service.ts";
+import type { CurrentFlow } from "./flow-revisions.ts";
 import type { RuntimeReports } from "./runtime.ts";
 import type { RuntimeReply } from "./runtime-types.ts";
 import type { RunListSource, RunReadSource } from "./run-read-source.ts";
@@ -22,6 +23,7 @@ export interface AgentEasel extends FactoryOperations {
   readRunByReference(
     reference: { id: string } | { number: number },
   ): Promise<Result<RunReadSource | null>>;
+  readFlowWithoutReadiness(id: string): Promise<Result<CurrentFlow>>;
   /** Scoped live observation; each stream needs no services and runs on any Effect runtime. */
   readonly live: LiveStreams;
   setRuntimeBackendUrl(url: string): void;
