@@ -30,20 +30,23 @@ test(
     await expect(screen.getByText("Entry worker")).toBeVisible();
     await expect(screen.getByText("PARALLEL · 2 BRANCHES")).toBeVisible();
     await expect(screen.getByText("Design review")).toBeVisible();
-    await expect(screen.getByText("Merge approvals")).toBeVisible();
-    await expect(screen.getByText("1 of 2 arrived")).toBeVisible();
+    await expect(await revealPhoneText(screen, "Merge approvals")).toBeVisible();
+    await expect(await revealPhoneText(screen, "1 of 2 arrived")).toBeVisible();
 
     await app.screenshot("run-detail-progress");
+    const progress = detailSegment(platform, screen, "Progress");
+    await screen.scrollUntilVisible(progress, { direction: "up" });
     await openPhoneSubflow(platform, screen, "Security panel");
     await expect(screen.getByText(/^Visit 1/)).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByText("Security reviewer")).toBeVisible();
 
     await app.screenshot("run-detail-subflow-visit");
     await backFromDetail(screen);
-    await expect(screen.getByText("Merge approvals").last()).toBeVisible({ timeout: 30_000 });
+    const join = screen.getByText("Merge approvals").last();
+    await screen.scrollUntilVisible(join, { direction: "down", timeout: 30_000 });
     if (platform === "android") {
       await screen.getByRole("button", { name: "Back" }).tap();
-      await expect(detailSegment(platform, screen, "Progress")).toBeHidden();
+      await expect(progress).toBeHidden();
       await expect(screen.getByText(REVIEW)).toBeVisible();
     }
   },
