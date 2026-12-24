@@ -645,7 +645,7 @@ export async function observeFor(
   until: (run: RunDetail) => boolean,
 ) {
   for (let pass = 0; pass < OBSERVATION_PASSES; pass++) {
-    stepResult(step, await world.factory.reconcileRuns());
+    stepResult(step, await world.factory.reconcileRuns(runId));
     const run = stepResult(step, await world.factory.getRun(runId));
     if (until(run)) return run;
   }

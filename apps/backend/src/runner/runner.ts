@@ -239,17 +239,18 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
   }
   const preparing = ({ workspace }: RunRow) =>
     workspace.mode === "worktree" && workspace.state === "preparing";
-  const reconcileRuns = Effect.fn("Runner.reconcile")(function* (): Effect.fn.Return<
-    Result<void>,
-    unknown
-  > {
+  const reconcileRuns = Effect.fn("Runner.reconcile")(function* (
+    onlyRunId?: string,
+  ): Effect.fn.Return<Result<void>, unknown> {
     if (closed) return failure("conflict", "AgentEasel is shutting down.");
     return yield* sweeps
       .withPermit(
         Effect.gen(function* () {
           if (closed) return failure("conflict", "AgentEasel is shutting down.");
           // A Settled Run is driven only while it still owes an operation, so its work continues.
-          const ids = yield* store.runsToReconcile();
+          const ids = (yield* store.runsToReconcile()).filter(
+            (run) => onlyRunId === undefined || run.id === onlyRunId,
+          );
           // Restart observes every Run before dispatching any pending intent.
           yield* Effect.forEach(ids, (run) => drive(run.id, "observe"), {
             concurrency: "unbounded",
