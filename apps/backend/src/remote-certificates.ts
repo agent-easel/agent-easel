@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { X509Certificate, createHash } from "node:crypto";
+import { X509Certificate, createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { hostname, networkInterfaces } from "node:os";
@@ -41,54 +41,18 @@ const openssl = existsSync("/usr/bin/openssl") ? "/usr/bin/openssl" : "openssl";
 const run = (args: readonly string[], cwd: string) =>
   promisify(execFile)(openssl, args, { cwd, timeout: 30_000, env: { PATH: "/usr/bin:/bin" } });
 
+const AUTHORITY_DAYS = 3650;
 const LEAF_DAYS = 397;
-const RENEW_BEFORE_MS = 30 * 24 * 3600_000;
+const DEVICE_CLOCK_LAG_DAYS = 1;
+const DAY_MS = 24 * 3600_000;
+const RENEW_BEFORE_MS = 30 * DAY_MS;
 
 async function writePrivate(path: string, contents: string) {
   await writeFile(`${path}.next`, contents, { mode: 0o600 });
   await rename(`${path}.next`, path);
 }
 
-async function createAuthority(directory: string, work: string) {
-  await run(
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "ec",
-      "-pkeyopt",
-      "ec_paramgen_curve:prime256v1",
-      "-pkeyopt",
-      "ec_param_enc:named_curve",
-      "-nodes",
-      "-keyout",
-      "ca-key.pem",
-      "-out",
-      "ca.pem",
-      "-days",
-      "3650",
-      "-sha256",
-      "-subj",
-      "/CN=AgentEasel host authority",
-      "-addext",
-      "basicConstraints=critical,CA:TRUE,pathlen:0",
-      "-addext",
-      "keyUsage=critical,keyCertSign,cRLSign",
-    ],
-    work,
-  );
-  await writePrivate(
-    join(directory, "ca-key.pem"),
-    await readFile(join(work, "ca-key.pem"), "utf8"),
-  );
-  await writePrivate(join(directory, "ca.pem"), await readFile(join(work, "ca.pem"), "utf8"));
-}
-
-async function issueLeaf(
-  directory: string,
-  work: string,
-  names: ReturnType<typeof remoteServerNames>,
-) {
+async function requestCertificate(work: string, name: string, subject: string) {
   await run(
     [
       "req",
@@ -101,49 +65,100 @@ async function issueLeaf(
       "ec_param_enc:named_curve",
       "-nodes",
       "-keyout",
-      "server-key.pem",
+      `${name}-key.pem`,
       "-out",
-      "server.csr",
+      `${name}.csr`,
       "-subj",
-      "/CN=AgentEasel",
+      `/CN=${subject}`,
     ],
     work,
   );
-  const san = [...names.dns.map((name) => `DNS:${name}`), ...names.ips.map((ip) => `IP:${ip}`)];
-  await writeFile(
-    join(work, "leaf.cnf"),
-    `subjectAltName=${san.join(",")}\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n`,
-  );
+}
+
+const SIGNING_CONFIGURATION = `[ca]
+default_ca=issuer
+[issuer]
+database=issued.txt
+serial=serial.txt
+new_certs_dir=.
+default_md=sha256
+policy=subject
+[subject]
+commonName=supplied
+`;
+
+const opensslTime = (at: Date) => `${at.toISOString().slice(2, 19).replace(/[-:T]/g, "")}Z`;
+
+async function signCertificate(
+  work: string,
+  name: string,
+  issuer: readonly string[],
+  days: number,
+  extensions: readonly string[],
+) {
+  await Promise.all([
+    writeFile(join(work, "signing.cnf"), SIGNING_CONFIGURATION),
+    writeFile(join(work, "issued.txt"), ""),
+    writeFile(join(work, "serial.txt"), `${randomBytes(8).toString("hex")}\n`),
+    writeFile(join(work, `${name}.cnf`), `${extensions.join("\n")}\n`),
+  ]);
   await run(
     [
-      "x509",
-      "-req",
+      "ca",
+      "-config",
+      "signing.cnf",
+      "-batch",
+      "-notext",
+      ...issuer,
       "-in",
-      "server.csr",
-      "-CA",
-      join(directory, "ca.pem"),
-      "-CAkey",
-      join(directory, "ca-key.pem"),
-      "-set_serial",
-      `0x${createHash("sha256").update(`${Date.now()}${Math.random()}`).digest("hex").slice(0, 16)}`,
+      `${name}.csr`,
       "-out",
-      "server.pem",
+      `${name}.pem`,
+      "-startdate",
+      opensslTime(new Date(Date.now() - DEVICE_CLOCK_LAG_DAYS * DAY_MS)),
       "-days",
-      String(LEAF_DAYS),
-      "-sha256",
+      String(days - DEVICE_CLOCK_LAG_DAYS),
       "-extfile",
-      "leaf.cnf",
+      `${name}.cnf`,
     ],
     work,
   );
-  await writePrivate(
-    join(directory, "server-key.pem"),
-    await readFile(join(work, "server-key.pem"), "utf8"),
+}
+
+async function keepIssued(directory: string, work: string, name: string) {
+  for (const file of [`${name}-key.pem`, `${name}.pem`])
+    await writePrivate(join(directory, file), await readFile(join(work, file), "utf8"));
+}
+
+async function createAuthority(directory: string, work: string) {
+  await requestCertificate(work, "ca", "AgentEasel host authority");
+  await signCertificate(work, "ca", ["-selfsign", "-keyfile", "ca-key.pem"], AUTHORITY_DAYS, [
+    "basicConstraints=critical,CA:TRUE,pathlen:0",
+    "keyUsage=critical,keyCertSign,cRLSign",
+  ]);
+  await keepIssued(directory, work, "ca");
+}
+
+async function issueLeaf(
+  directory: string,
+  work: string,
+  names: ReturnType<typeof remoteServerNames>,
+) {
+  const san = [...names.dns.map((name) => `DNS:${name}`), ...names.ips.map((ip) => `IP:${ip}`)];
+  await requestCertificate(work, "server", "AgentEasel");
+  await signCertificate(
+    work,
+    "server",
+    ["-cert", join(directory, "ca.pem"), "-keyfile", join(directory, "ca-key.pem")],
+    LEAF_DAYS,
+    [
+      `subjectAltName=${san.join(",")}`,
+      "basicConstraints=critical,CA:FALSE",
+      "keyUsage=critical,digitalSignature",
+      "extendedKeyUsage=serverAuth",
+    ],
   );
-  await writePrivate(
-    join(directory, "server.pem"),
-    await readFile(join(work, "server.pem"), "utf8"),
-  );
+  await keepIssued(directory, work, "server");
   await writePrivate(join(directory, "server-names.json"), JSON.stringify(names));
 }
 
