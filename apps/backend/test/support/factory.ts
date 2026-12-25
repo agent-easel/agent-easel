@@ -1,6 +1,6 @@
 import { type TestContext } from "@effect/vitest";
-import { existsSync, rmSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as Context from "effect/Context";
@@ -16,18 +16,21 @@ import {
 import { unavailableGitHub } from "../../src/adapters/github.ts";
 import { ControlledGit } from "./controlled-git.ts";
 
-let templatePromise: Promise<string> | undefined;
+let templatePromise: Promise<Uint8Array> | undefined;
 
-async function createTemplateDatabase(): Promise<string> {
+async function createTemplateDatabase(): Promise<Uint8Array> {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "agenteasel-template-")));
   const databasePath = join(directory, "factory.sqlite");
-  process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
-  const factory = await openFactory({ databasePath });
-  await factory.close();
-  return databasePath;
+  try {
+    const factory = await openFactory({ databasePath });
+    await factory.close();
+    return await readFile(databasePath);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
-function templateDatabase(): Promise<string> {
+function templateDatabase(): Promise<Uint8Array> {
   return (templatePromise ??= createTemplateDatabase().catch((error) => {
     templatePromise = undefined;
     throw error;
@@ -36,9 +39,9 @@ function templateDatabase(): Promise<string> {
 
 export async function seedTemplateDatabase(databasePath: string): Promise<void> {
   if (existsSync(databasePath)) return;
-  const source = await templateDatabase();
+  const template = await templateDatabase();
   await mkdir(dirname(databasePath), { recursive: true, mode: 0o700 });
-  await copyFile(source, databasePath);
+  await writeFile(databasePath, template);
 }
 
 /**

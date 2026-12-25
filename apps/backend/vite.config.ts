@@ -26,6 +26,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/*.test.ts"],
+    setupFiles: ["test/support/skip-disk-flushes.ts"],
     // Parallel workspace runners must not clear or write each other's module cache.
     fsModuleCachePath: fileURLToPath(new URL("./node_modules/.vitest-cache", import.meta.url)),
     pool: "forks",
