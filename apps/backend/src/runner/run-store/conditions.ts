@@ -104,6 +104,7 @@ function numberPendingArrivals(
     const captured = runRow.definitions.flow.graph.blocks.find(
       (entry): entry is ConditionBlock => entry.id === blockId && entry.kind === "condition",
     );
+    const flowInput = yield* flowInputText(sql, runRow);
     for (let numbered = 0; ; numbered++) {
       const [head] =
         yield* sql<PendingArrival>`SELECT id,incoming_intent_id,binding_id,origin_activation_id FROM condition_arrivals WHERE run_id=${runRow.id} AND block_id=${blockId} AND state='pending' ORDER BY rowid LIMIT 1`;
@@ -137,7 +138,7 @@ function numberPendingArrivals(
       const rule = selectedConditionRule(block.rules, {
         number,
         message,
-        flowInput: yield* flowInputText(sql, runRow),
+        flowInput,
         sourceBlockId: delivery.source_block_id,
         exitId: delivery.exit_id,
       });
