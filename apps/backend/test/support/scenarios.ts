@@ -1228,22 +1228,16 @@ export const consecutiveWaitFlow: ReadyFlowShape = (world) =>
     ],
   }));
 
-const loopWaitGraph = (worker: (agentId: string) => ScenarioAgentBlock) => (agentId: string) => ({
-  flowInput: flowInput("worker"),
-  blocks: [worker(agentId), coolDown()],
-  connections: [
-    connection("worker", "done", "cool-down"),
-    connection("cool-down", WAIT_OUTPUT, "worker"),
-  ],
-});
-
 /** Entry worker's "Done" waits in Cool down, which returns it to Entry worker. */
 export const loopWaitFlow: ReadyFlowShape = (world) =>
-  workerShape(world, "Wait loop", loopWaitGraph(entryWorker));
-
-/** As `loopWaitFlow`, with `REVISIT_INSTRUCTION` on Entry worker. */
-export const instructedLoopWaitFlow: ReadyFlowShape = (world) =>
-  workerShape(world, "Instructed wait loop", loopWaitGraph(instructedWorker));
+  workerShape(world, "Wait loop", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [entryWorker(agentId), coolDown()],
+    connections: [
+      connection("worker", "done", "cool-down"),
+      connection("cool-down", WAIT_OUTPUT, "worker"),
+    ],
+  }));
 
 /** Entry worker and Second entry both start from the Flow input and hand "Done" to Cool down,
  * whose output ends the branch. */
@@ -1747,21 +1741,6 @@ export const statusCardFlow: ReadyFlowShape = (world) =>
       connection("follow-up", "done", "last"),
       connection("worker", "done", "follow-up"),
       connection("last", "done", "worker"),
-    ],
-  }));
-
-export const convergingStatusCardFlow: ReadyFlowShape = (world) =>
-  workerShape(world, "Converging status card Flow", (agentId) => ({
-    flowInput: flowInput("worker"),
-    blocks: [
-      agentBlock("merge", "Merge", agentId),
-      followUp(agentId),
-      entryWorker(agentId, [blockExit("revise", "Revise", "Needs another pass")]),
-    ],
-    connections: [
-      connection("worker", "done", "merge"),
-      connection("worker", "revise", "follow-up"),
-      connection("follow-up", "done", "merge"),
     ],
   }));
 

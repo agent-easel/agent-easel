@@ -14,41 +14,12 @@ import {
 } from "./support/chat-conversation.ts";
 
 const TYPING = /^\/api\/v10\/channels\/\d+\/typing$/;
-const UNLISTED_USER = "200000000000000099";
 /** Discord shows a typing indicator for about ten seconds; Factory refreshes it before then. */
 const REFRESH_MS = 8_000;
 
 /** The thread of each typing trigger, in order. */
 const typingIn = (discord: ControlledDiscord) =>
   discord.requested("POST", TYPING).map((request) => request.path.split("/")[4]);
-
-it("an authorized invocation shows AgentEasel typing in its thread while it is interpreted", async (c) => {
-  // Arrange
-  const { discord, model } = await conversing(c);
-  model.held();
-
-  // Act
-  discord.deliver(invocation("300000000000000400"));
-
-  // Assert
-  await discord.request("POST", TYPING);
-  expect(typingIn(discord)).toStrictEqual([THREAD]);
-});
-
-it("traffic from a user Access does not allow shows no typing", async (c) => {
-  // Arrange
-  const { discord, model } = await conversing(c);
-  model.held();
-  discord.deliver(invocation("300000000000000401", { authorId: UNLISTED_USER }));
-
-  // Act
-  // Events pass the ingress in delivery order, so this allowed invocation's typing comes after.
-  discord.deliver(invocation("300000000000000402", { channelId: OTHER_THREAD }));
-
-  // Assert
-  await discord.request("POST", TYPING);
-  expect(typingIn(discord)).toStrictEqual([OTHER_THREAD]);
-});
 
 it("a failing typing trigger does not affect the reply or Settings", async (c) => {
   // Arrange

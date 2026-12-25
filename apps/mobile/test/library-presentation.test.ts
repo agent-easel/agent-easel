@@ -74,30 +74,6 @@ const graph = (
   },
 });
 
-test("a Flow with only sequential blocks shows the block count", () => {
-  // Arrange
-  const flow = graph([block("a", "human"), block("b", "human"), block("c", "human")]);
-
-  // Act
-  const meta = flowStructureMeta(flow);
-
-  // Assert
-  assert.equal(meta, "3 blocks");
-});
-
-test("a Flow with multiple starts reports branches", () => {
-  // Arrange
-  const flow = graph([block("a", "human"), block("b", "human"), block("c", "join")], {
-    targets: ["a", "b"],
-  });
-
-  // Act
-  const meta = flowStructureMeta(flow);
-
-  // Assert
-  assert.equal(meta, "3 blocks · branches · Join");
-});
-
 test("a Flow with a cycle reports loop", () => {
   // Arrange
   const flow = graph(

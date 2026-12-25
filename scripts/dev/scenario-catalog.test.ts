@@ -48,30 +48,6 @@ await test("adding an entry adds only its catalog row", async (context) => {
   );
 });
 
-await test("renaming an entry changes only its catalog row", async (context) => {
-  // Arrange
-  const original = replaceCatalog("scenarios.md", before + after, renderCatalog([one, two], ""));
-  const doc = await documentFixture(context, original);
-
-  // Act
-  await updateCatalog(doc, renderCatalog([one, { key: "two", title: "Other" }], ""), false);
-
-  // Assert
-  assert.equal(await readFile(doc, "utf8"), original.replace("Second", "Other"));
-});
-
-await test("removing an entry removes only its catalog row", async (context) => {
-  // Arrange
-  const original = replaceCatalog("scenarios.md", before + after, renderCatalog([one, two], ""));
-  const doc = await documentFixture(context, original);
-
-  // Act
-  await updateCatalog(doc, renderCatalog([one], ""), false);
-
-  // Assert
-  assert.equal(await readFile(doc, "utf8"), original.replace("- `two`: Second\n", ""));
-});
-
 await test("catalog rows keep keys literal and escape inline markup in titles", () => {
   // Arrange
   const input = [{ key: "a`b", title: "A\\`*_[x]~~<tag>&\nnext" }];

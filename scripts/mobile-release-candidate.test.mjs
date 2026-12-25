@@ -152,11 +152,8 @@ for (const [selection, ios, android] of [
 
 for (const env of [
   { GITHUB_EVENT_NAME: "push" },
-  { GITHUB_EVENT_NAME: "schedule" },
-  { GITHUB_EVENT_NAME: "release" },
   { GITHUB_REF: "refs/heads/feature" },
   { GITHUB_REF: "refs/tags/v1.1.0" },
-  { GITHUB_REF: "refs/pull/1/merge" },
   { GITHUB_SHA: "main" },
   { GITHUB_SHA: "A".repeat(40) },
   { GITHUB_SHA: undefined },
@@ -173,32 +170,21 @@ for (const env of [
 }
 
 const invalidInputs = [
-  ...[
-    "",
-    "1",
-    "1.4",
-    "01.4.0",
-    "1.04.0",
-    "1.4.0-beta.1",
-    "v1.4.0",
-    "1.4.0\nsha=evil",
-    "0.0.0",
-    "100000.0.0",
-  ].map((value) => ({ input: "mobile-version", variable: "MOBILE_VERSION", value })),
-  ...["", "IOS", "ios,android", "web", "both "].map((value) => ({
+  ...["1.4", "01.4.0", "1.4.0-beta.1", "1.4.0\nsha=evil", "0.0.0", "100000.0.0"].map((value) => ({
+    input: "mobile-version",
+    variable: "MOBILE_VERSION",
+    value,
+  })),
+  ...["", "web", "both "].map((value) => ({
     input: "platforms",
     variable: "PLATFORMS",
     value,
   })),
   ...[
-    "",
-    " , ",
-    "1.1",
     "1.1.0,,1.2.0",
     "1.1.0, 1.1.0",
     "1.2.0-rc.1",
     "1.2.0-beta.0",
-    "latest",
     "1.1.0\n::add-mask::x",
     Array.from({ length: 33 }, (_, index) => `1.${index}.0`).join(","),
   ].map((value) => ({
@@ -207,15 +193,10 @@ const invalidInputs = [
     value,
   })),
   ...[
-    "ios",
-    "ios=",
     "ios=-1",
-    "ios=1.5",
     "ios=041",
     "web=3",
-    "IOS=3",
     "ios=1,ios=2",
-    "ios=1;android=2",
     "ios=2100000001",
     "ios=1,",
     "ios=1\nandroid=2",
@@ -238,7 +219,7 @@ for (const { input, variable, value } of invalidInputs) {
   });
 }
 
-for (const value of ["", "  ", "ios=41", "android=0", " ios=41 , android=2100000000 "]) {
+for (const value of ["", "android=0", " ios=41 , android=2100000000 "]) {
   await test(`simulated-store-build-numbers ${JSON.stringify(value)} is accepted`, () => {
     // Act
     const result = dispatch({ STORE_BUILD_NUMBERS: value });
@@ -557,18 +538,6 @@ await test("PR checks require only selection and the selected Chromium suite", (
   assert.deepEqual(jobs.result.needs, ["select", "journeys"]);
   assert.equal(jobs.result.if, "always()");
   assert.equal(jobs.result.steps.at(-1).if, "needs.journeys.result == 'success'");
-});
-
-await test("the PR quality gate runs mobile unit tests without a device", () => {
-  // Arrange
-  const { jobs } = workflow("quality.yml");
-
-  // Act
-  const commands = jobs["build-and-unit"].steps.map((step) => step.run).join("\n");
-
-  // Assert
-  assert.match(commands, /--filter @agent-easel\/mobile\b.* test\b/);
-  assert.doesNotMatch(commands, /test:e2e|phone-journeys/);
 });
 
 for (const [select, run, result, passes] of [

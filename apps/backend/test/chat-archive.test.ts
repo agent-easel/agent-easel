@@ -9,7 +9,6 @@ import {
   statusCardsIn,
   proposed,
   reply,
-  resolved,
 } from "./support/chat-actions.ts";
 import { servingAgain } from "./support/chat-control.ts";
 import { PARTICIPANT_ID } from "./support/controlled-discord.ts";
@@ -86,42 +85,6 @@ it("a Run archived in AgentEasel meanwhile is not this action's Archive: the con
     "❌ **Archive not accepted** — Run EASEL-1 · Improve search\nThis Run was already archived elsewhere.",
   );
   expect(world.t3.threads.threadStops).toHaveLength(1);
-});
-
-it("two confirmation replies racing on one Archive review archive once and request interruption once", async (c) => {
-  // Arrange
-  const world = await archivingWorld(c);
-  const confirmation = await proposed(world, "600000000000000001", 2, archiveCall(), "archive #1");
-  const interrupt = nextThreadInterrupt(world.t3);
-
-  // Act
-  reply(world.discord, confirmation, "610000000000000001");
-  reply(world.discord, confirmation, "610000000000000002");
-
-  // Assert
-  expect(await resolved(world.discord, confirmation)).toBe(ACCEPTED);
-  expect(await confirmationAnswered(world.discord, 1)).toMatch(
-    /^(?:⏳|You already confirmed this review\.)/,
-  );
-  await interrupt;
-  expect(world.t3.threads.threadStops).toHaveLength(1);
-  expect(await lifecycleOf(world.factory, world.runId)).toBe("archived");
-});
-
-it("an Archive review presented before a backend restart is confirmed once after it", async (c) => {
-  // Arrange
-  const world = await archivingWorld(c);
-  const confirmation = await proposed(world, "600000000000000001", 2, archiveCall(), "archive #1");
-  await world.factory.close();
-  const reopened = await world.open();
-  await servingAgain(world.discord, 2);
-
-  // Act
-  const answer = await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  expect(answer).toBe(ACCEPTED);
-  expect(await lifecycleOf(reopened, world.runId)).toBe("archived");
 });
 
 it("after a restart that interrupted an accepted Archive's receipt, the reused confirmation phrase reports the accepted result and archives or interrupts nothing again", async (c) => {

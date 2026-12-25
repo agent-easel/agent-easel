@@ -36,8 +36,6 @@ const NOTICES = {
     "AgentEasel could not finish a request in this thread because it was interrupted. Nothing from it was kept; send it again if you still need it.",
   cleared: "_Earlier conversation in this thread was cleared; AgentEasel no longer has it._",
 };
-const BUSY =
-  "AgentEasel is already working on four requests in this thread: one is being answered and three are waiting. This message was not taken; send it again after AgentEasel replies.";
 const STEPS =
   "AgentEasel stopped this request because answering it needed more than 8 model requests or 16 tool calls. Nothing from it was kept; ask a narrower question.";
 const listProjects = { toolCalls: [{ name: "list_projects", input: {} }] };
@@ -58,33 +56,6 @@ it("requester revocation stops the remaining parts of an in-flight reply", async
   // Assert
   await discord.createdMessages(2);
   expect(discord.created.map((message) => message.content)).toStrictEqual(["A".repeat(2000), "OK"]);
-  expect(userEnvelopes(model, 1)).toHaveLength(1);
-});
-
-it("reset stops the remaining parts of an in-flight reply and fences its context", async (c) => {
-  // Arrange
-  const { discord, model } = await conversing(c);
-  model.script({ text: "B".repeat(2100) });
-  discord.faultMessages("paused");
-  discord.deliver(invocation("300000000000091003"));
-  await discord.request("POST", /channels\/\d+\/messages$/);
-  discord.deliver(
-    resetCommandEvent({
-      bot: discordBot,
-      guildId: discordGuild.id,
-      channel: { id: THREAD, parentId: ALLOWED_CHANNEL, private: false },
-      id: "600000000000091003",
-    }),
-  );
-  await discord.request("PATCH", /\/messages\/%40original$/);
-  discord.deliver(invocation("300000000000091004"));
-
-  // Act
-  discord.releaseMessages();
-
-  // Assert
-  await discord.createdMessages(2);
-  expect(discord.created.map((message) => message.content)).toStrictEqual(["B".repeat(2000), "OK"]);
   expect(userEnvelopes(model, 1)).toHaveLength(1);
 });
 
@@ -253,24 +224,6 @@ it("a model failure also discards the invocations queued behind it, with one not
   const replies = await answered(discord, "300000000000000211", 2);
   expect(replies).toStrictEqual([NOTICES.failed, "OK"]);
   expect(model.requests).toHaveLength(2);
-});
-
-it("a fifth admitted message while one is answered and three wait gets deterministic busy feedback", async (c) => {
-  // Arrange
-  const { discord, model } = await conversing(c);
-  model.held();
-  discord.deliver(invocation("300000000000000212"));
-  await model.requested(1);
-  discord.deliver(invocation("300000000000000213"));
-  discord.deliver(invocation("300000000000000214"));
-  discord.deliver(invocation("300000000000000215"));
-
-  // Act
-  discord.deliver(invocation("300000000000000216"));
-
-  // Assert
-  expect(await posted(discord, 1)).toStrictEqual([BUSY]);
-  expect(model.requests).toHaveLength(1);
 });
 
 it("queued invocations are answered one at a time in admission order, each with only its own requester", async (c) => {

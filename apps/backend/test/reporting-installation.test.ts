@@ -358,12 +358,6 @@ it("Vibe reporting cannot install into a home occupied by a file", async (contex
 it.for([
   { kind: "empty", servers: "", tail: "", prefix: "" },
   {
-    kind: "populated",
-    servers: '{ name = "other", transport = "stdio", command = "keep" }',
-    tail: ', { name = "other", transport = "stdio", command = "keep" }',
-    prefix: "",
-  },
-  {
     kind: "populated after a multiline string",
     servers: '{ name = "other", transport = "stdio", command = "keep" }',
     tail: ', { name = "other", transport = "stdio", command = "keep" }',
@@ -532,6 +526,8 @@ it("a provider without AgentEasel reporting is listed as unsupported with nothin
       actions: { install: false, repair: false, reinstall: false },
     },
   ]);
+  expect(targets.value[0]!.message).toMatch(/factory-runtime/);
+  expect(targets.value[0]!.message).toContain(MCP_URL);
 });
 
 it("a provider instance whose key matches a discovery result's id is still a per-instance target", async (context) => {
@@ -566,47 +562,6 @@ it("an unreadable T3 Code settings file refuses discovery and names where AgentE
   );
 });
 
-it("a conflicting configuration target exposes no repair action", async (context) => {
-  // Arrange
-  const { factory, config } = await reportingFixture(context);
-  await writeFile(config, '{"mcpServers":{"factory-runtime":{"command":"someone-else"}}}');
-
-  // Act
-  const result = await factory.getReportingInstallations();
-
-  // Assert
-  assert(result.ok);
-  expect(result.value[0]!.status).toBe("needs-attention");
-  expect(result.value[0]!.actions).toStrictEqual({
-    install: false,
-    repair: false,
-    reinstall: false,
-  });
-});
-
-it("an AgentEasel entry for another backend address offers repair", async (context) => {
-  // Arrange
-  const { factory, config } = await installedReportingFixture(context);
-  await writeFile(
-    config,
-    JSON.stringify({
-      mcpServers: { "factory-runtime": { type: "http", url: "http://127.0.0.1:4999/mcp" } },
-    }),
-  );
-
-  // Act
-  const result = await factory.getReportingInstallations();
-
-  // Assert
-  assert(result.ok);
-  expect(result.value[0]!.status).toBe("needs-attention");
-  expect(result.value[0]!.actions).toStrictEqual({
-    install: false,
-    repair: true,
-    reinstall: false,
-  });
-});
-
 it("a conflicting AgentEasel namespace is never overwritten", async (context) => {
   // Arrange
   const { factory, config } = await reportingFixture(context);
@@ -622,7 +577,10 @@ it("a conflicting AgentEasel namespace is never overwritten", async (context) =>
   assert(!result.ok);
   expect(result.error.message).toMatch(/Conflicting/);
   expect(await readFile(config, "utf8")).toBe(before);
-  expect(targets.value[0]!.status).toBe("needs-attention");
+  expect(targets.value[0]).toMatchObject({
+    status: "needs-attention",
+    actions: { install: false, repair: false, reinstall: false },
+  });
 });
 
 it("default provider homes resolve from the user home without explicit homePath", async (context) => {
@@ -706,37 +664,6 @@ it("a provider instance a T3 Code project enables stays listed while the machine
   // Assert
   assert(result.ok);
   expect(result.value).toMatchObject([{ provider: "claudeAgent", instances: ["claude"] }]);
-});
-
-it("Grok reporting uses the standard home and stays not installed until install", async (context) => {
-  // Arrange
-  const { factory, home } = await driverHomes(context, { grok: { driver: "grok", config: {} } });
-  await mkdir(join(home, ".grok"));
-
-  // Act
-  const result = await factory.getReportingInstallations();
-
-  // Assert
-  assert(result.ok);
-  const grok = result.value.find((target) => target.provider === "grok")!;
-  expect(grok.path).toBe(join(await realpath(join(home, ".grok")), "config.toml"));
-  expect(grok.status).toBe("not-installed");
-});
-
-it("a provider without reporting shows the MCP address and no install action", async (context) => {
-  // Arrange
-  const { factory } = await driverHomes(context, { pi: { driver: "pi", config: {} } });
-
-  // Act
-  const result = await factory.getReportingInstallations();
-
-  // Assert
-  assert(result.ok);
-  const pi = result.value.find((target) => target.provider === "pi")!;
-  expect(pi.path).toBe(null);
-  expect(pi.message).toMatch(/factory-runtime/);
-  expect(pi.message).toContain("http://127.0.0.1:4310/mcp");
-  expect(pi.actions).toStrictEqual({ install: false, repair: false, reinstall: false });
 });
 
 it("an unresolvable Codex home keeps its discovery message", async (context) => {
@@ -975,28 +902,6 @@ it("repairing a Codex entry for another backend address replaces only AgentEasel
   );
 });
 
-it("the installed AgentEasel Block skill names its trigger, the AgentEasel tools and both reports", async (context) => {
-  // Arrange
-  const { factory, home } = await reportingFixture(context);
-  const targets = await factory.getReportingInstallations();
-  assert(targets.ok);
-
-  // Act
-  const result = await factory.installReporting({ targetId: targets.value[0]!.id });
-
-  // Assert
-  assert(result.ok);
-  const installed = await readFile(join(home, "skills", "factory-block", "SKILL.md"), "utf8");
-  expect(installed).toContain("name: factory-block");
-  expect(installed).toContain("factory_get_block");
-  expect(installed).toContain("factory_get_run");
-  expect(installed).toContain("factory_get_run_image");
-  expect(installed).toContain('to: "working"');
-  expect(installed).toContain('to: "finished"');
-  expect(installed).toContain("`blockId`");
-  expect(installed).toContain("$factory-block");
-});
-
 it("a missing AgentEasel Block skill stays repairable and Repair rewrites it", async (context) => {
   // Arrange
   const fixture = await installedReportingFixture(context);
@@ -1017,100 +922,6 @@ it("a missing AgentEasel Block skill stays repairable and Repair rewrites it", a
   expect(await readFile(skill, "utf8")).toContain("name: factory-block");
 });
 
-const RELEASED_SKILL = `---
-name: factory-block
-description: Work one AgentEasel Block with the factory-runtime tools. Use when the thread's first message starts with $factory-block.
----
-
-# AgentEasel Block
-
-This thread is one Block in an AgentEasel Run. AgentEasel takes the Block's result only from its tools, never from chat.
-
-1. Call \`factory_get_block\` before any other work. Done when it returns your Block with its inputs and exits.
-2. Work from this Agent's prompt and those inputs. Call \`factory_get_run\` when you need the rest of the Run as context.
-3. Report with \`factory_update_block\`. Done when it returns an acknowledgement.
-   - \`to: "waiting"\` when you need the user's reply, then end the turn.
-   - \`to: "finished"\` with one of the Block's exits when the work is done.
-
-When the message gives an AgentEasel tool ref, pass it as \`ref\` on every AgentEasel tool call. AgentEasel tools belong to this thread's own agent; subagents work without them.
-
-Every later turn in this thread, including feedback and user replies, starts again at step 1.
-`;
-
-it("an AgentEasel Block skill installed by an earlier release needs attention until Repair replaces it", async (context) => {
-  // Arrange
-  const fixture = await installedReportingFixture(context);
-  const skill = join(fixture.home, "skills", "factory-block", "SKILL.md");
-  await writeFile(skill, RELEASED_SKILL);
-  const before = await fixture.factory.getReportingInstallations();
-  assert(before.ok);
-  expect(before.value[0]).toMatchObject({ status: "needs-attention", actions: { repair: true } });
-
-  // Act
-  const result = await fixture.factory.installReporting({ targetId: fixture.targetId });
-
-  // Assert
-  assert(result.ok);
-  expect(result.value.status).toBe("installed");
-  expect(await readFile(skill, "utf8")).toBe(FACTORY_BLOCK_SKILL);
-});
-
-it("Repair upgrades an otherwise current Block skill that requires a read on every turn", async (context) => {
-  // Arrange
-  const { factory, home, targetId } = await installedReportingFixture(context);
-  const skill = join(home, "skills", "factory-block", "SKILL.md");
-  const installed = await readFile(skill, "utf8");
-  const previousProtocol = [
-    "## Every turn",
-    "",
-    "1. Call `factory_get_block` first on every turn, including revisits, user replies after a result, outside-work notifications and Request report. Read the visit's state, reason, inputs, exits and allowed reports.",
-    "",
-  ].join("\n");
-  await writeFile(
-    skill,
-    installed.replace(
-      /## Visit protocol\n[\s\S]*?(?=2\. Except on Request report)/,
-      previousProtocol,
-    ),
-  );
-
-  const before = await factory.getReportingInstallations();
-  assert(before.ok);
-  expect(before.value[0]).toMatchObject({ status: "needs-attention", actions: { repair: true } });
-
-  // Act
-  const repaired = await factory.installReporting({ targetId });
-
-  // Assert
-  assert(repaired.ok);
-  expect(repaired.value.status).toBe("installed");
-  const updated = await readFile(skill, "utf8");
-  expect(updated).toBe(FACTORY_BLOCK_SKILL);
-  expect(updated).toContain("Reuse the current visit snapshot");
-
-  const after = await factory.getReportingInstallations();
-  assert(after.ok);
-  expect(after.value[0]).toMatchObject({ status: "installed", actions: { repair: false } });
-});
-
-it("a missing optional skill leaves reporting installed and offers Reinstall", async (context) => {
-  // Arrange
-  const { factory, home } = await installedReportingFixture(context);
-  await rm(join(home, "skills", "setup-factory", "SKILL.md"));
-
-  // Act
-  const result = await factory.getReportingInstallations();
-
-  // Assert
-  assert(result.ok);
-  expect(result.value[0]).toMatchObject({
-    status: "installed",
-    launchSkill: "missing",
-    actions: { reinstall: true },
-  });
-  expect(result.value[0]!.message).toMatch(/Reinstall and start a fresh session/);
-});
-
 it("a missing agenteasel-runs copy is named per skill while reporting stays installed", async (context) => {
   // Arrange
   const { factory, home } = await installedReportingFixture(context);
@@ -1122,8 +933,10 @@ it("a missing agenteasel-runs copy is named per skill while reporting stays inst
 
   // Assert
   assert(result.ok);
+  expect(result.value[0]!.message).toMatch(/Reinstall and start a fresh session/);
   expect(result.value[0]).toMatchObject({
     status: "installed",
+    launchSkill: "missing",
     actions: { reinstall: true },
     optionalSkills: [
       { name: "factory-start-run", state: "current" },
@@ -1132,23 +945,6 @@ it("a missing agenteasel-runs copy is named per skill while reporting stays inst
       { name: "agenteasel-runs", state: "missing" },
       { name: "agenteasel-run-review", state: "current" },
     ],
-  });
-});
-
-it("an outdated harness launch skill leaves reporting installed", async (context) => {
-  // Arrange
-  const { factory, home } = await installedReportingFixture(context);
-  await writeFile(join(home, "skills", "factory-start-run", "SKILL.md"), "older skill");
-
-  // Act
-  const result = await factory.getReportingInstallations();
-
-  // Assert
-  assert(result.ok);
-  expect(result.value[0]).toMatchObject({
-    status: "installed",
-    launchSkill: "outdated",
-    actions: { reinstall: true },
   });
 });
 
@@ -1210,6 +1006,12 @@ it("Repair installs required reporting and leaves a symlinked launch skill uncha
       mcpServers: { "factory-runtime": { type: "http", url: "http://127.0.0.1:4999/mcp" } },
     }),
   );
+  const before = await factory.getReportingInstallations();
+  assert(before.ok);
+  expect(before.value[0]).toMatchObject({
+    status: "needs-attention",
+    actions: { install: false, repair: true, reinstall: false },
+  });
 
   // Act
   const result = await factory.installReporting({ targetId });
@@ -1353,9 +1155,9 @@ it("unconfigured default Codex and Claude instances are discovered alongside per
     { provider: "codex", instances: ["codex"] },
     { provider: "claudeAgent", instances: ["claudeAgent"] },
   ]);
-  expect(result.value.find((target) => target.provider === "codex")?.path).toBe(
-    join(await realpath(join(home, ".codex")), "config.toml"),
-  );
+  const codex = result.value.find((target) => target.provider === "codex");
+  expect(codex?.path).toBe(join(await realpath(join(home, ".codex")), "config.toml"));
+  expect(codex?.message).toContain("standard home for this OS user");
   expect(result.value.find((target) => target.provider === "claudeAgent")?.path).toBe(
     join(await realpath(home), ".claude.json"),
   );

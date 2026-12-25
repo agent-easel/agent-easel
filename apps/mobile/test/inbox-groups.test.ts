@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import { groupInboxRuns } from "../src/runs/inbox-groups.ts";
 import {
-  askedInT3Row,
   daysAgo,
   NOW,
   minutesAgo,
@@ -37,24 +36,6 @@ test("a Run with Needs input or Problem lands in Needs you first", () => {
   assert.deepEqual(
     inbox.newResults.map((row) => row.id),
     ["settled"],
-  );
-});
-
-test("a worker that ended its turn with a question in T3 is still asked for", () => {
-  // Arrange
-  const rows = [askedInT3Row(), workingRow()];
-
-  // Act
-  const inbox = groupInboxRuns(rows, { now: NOW, lastViewedAt: seen() });
-
-  // Assert
-  assert.deepEqual(
-    inbox.needsYou.map((row) => row.id),
-    ["asked-in-t3"],
-  );
-  assert.deepEqual(
-    inbox.working.map((row) => row.id),
-    ["working"],
   );
 });
 

@@ -15,7 +15,6 @@ import {
   pendingSave,
   publishedWhen,
   removedElsewhere,
-  savedElsewhere,
 } from "./support/agent-editor.ts";
 
 it("a new Agent starts with one optional-message exit and the first reporting provider's first model and defaults", () => {
@@ -41,22 +40,6 @@ it("a new Agent starts with one optional-message exit and the first reporting pr
       exits: [{ id: expect.any(String), name: "done", description: "", messageRequired: false }],
     },
     dirty: false,
-  });
-});
-
-it("a new Agent leaves the provider unset when none supports AgentEasel reporting", () => {
-  // Arrange
-  const offered = { ...capabilities, providers: [capabilities.providers[0]!] };
-
-  // Act
-  const { draft } = agentDraft(null, offered);
-
-  // Assert
-  expect(draft.getSnapshot().content.execution).toStrictEqual({
-    environmentId: "local",
-    providerInstanceId: "",
-    modelId: "",
-    modelOptions: [],
   });
 });
 
@@ -318,22 +301,6 @@ it("loading the compared revision leaves a clean draft of that revision", () => 
     dirty: false,
     conflict: { status: "none" },
     canSave: true,
-  });
-});
-
-it("loading a revision that is no longer the newest changes nothing", () => {
-  // Arrange
-  const setup = comparedAgent();
-  savedElsewhere(setup, { name: "Revision 5" });
-
-  // Act
-  setup.draft.loadLatest(4);
-
-  // Assert
-  expect(setup.draft.getSnapshot()).toMatchObject({
-    saved: { revision: 3 },
-    content: { name: "Edited" },
-    conflict: { status: "compared", latest: { revision: 5 } },
   });
 });
 

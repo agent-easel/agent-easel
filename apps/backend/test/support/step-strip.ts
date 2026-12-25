@@ -1,4 +1,4 @@
-import type { RunDetail, RunStepSummary } from "@agent-easel/contracts";
+import type { RunDetail } from "@agent-easel/contracts";
 import type { AgentEasel } from "../../src/index.ts";
 import { T3Failure } from "../../src/t3/connection.ts";
 import {
@@ -174,45 +174,4 @@ export function revisitedTimes(world: ScenarioWorld, worker: WorkerHandle, times
     }
     return turn;
   });
-}
-
-const DENSE_STATES = [
-  "finished",
-  "finished",
-  "stopped",
-  "finished",
-  "problem",
-  "needsInput",
-  "working",
-  "working",
-  "waiting",
-  "notReached",
-  "notReached",
-  "notReached",
-  "notReached",
-  "notReached",
-] as const;
-
-export function denseStepSummary(listed: RunStepSummary): RunStepSummary {
-  const steps = listed.items.map((item, index) => ({
-    blockId: item.blockId,
-    name: item.name,
-    state: DENSE_STATES[index] ?? "notReached",
-    visits: 12,
-    ...(index >= 4 && index <= 8
-      ? { inner: { path: ["Spec to merge", "Security Reviewer"], visits: 12 }, queued: 3 }
-      : {}),
-  }));
-  const join = {
-    blockId: listed.items[7]!.blockId,
-    name: "Merge reviews",
-    state: "joinWaiting" as const,
-    arrived: 1,
-    expected: 2,
-  };
-  return {
-    items: [...steps.slice(0, 8), join, ...steps.slice(8)],
-    end: { state: "settledManually" },
-    attentionOwner: { index: 4, state: "needsInput" },
-  };
 }

@@ -8,14 +8,14 @@ function retainedFlowGuard(screen: Screen) {
     { exact: true },
   );
 }
-export async function keepRetainedFlow(screen: Screen) {
+async function keepRetainedFlow(screen: Screen) {
   const guard = retainedFlowGuard(screen);
   await expect(guard).toBeVisible();
   await guard.getByRole("button", "Keep editing", { exact: true }).tap();
   return guard;
 }
 /** Prerequisite stages replay one continuous editor-open history; tested operations stay in the test Acts. */
-export async function beforeRetainedCleanFlow(fixtures: StudioFixtures, prefix: string) {
+async function beforeRetainedCleanFlow(fixtures: StudioFixtures, prefix: string) {
   const { app, screen } = fixtures;
   const name = `Removal · ${prefix} · Retained Flow`;
   const id = await saveSingleAgentFlow(app.baseUrl, name, "Sample worker", {
@@ -38,9 +38,7 @@ export async function beforeRetainedCleanFlow(fixtures: StudioFixtures, prefix: 
   };
 }
 
-export async function expectRetainedCleanFlow(
-  state: Awaited<ReturnType<typeof beforeRetainedCleanFlow>>,
-) {
+async function expectRetainedCleanFlow(state: Awaited<ReturnType<typeof beforeRetainedCleanFlow>>) {
   const { app, screen, browser, name, id } = state;
   await expect(screen.getByRole("dialog", `Remove “${name}”?`, { exact: true })).toHaveCount(0);
   await expect(screen.getByText("This Flow was removed elsewhere", { exact: true })).toBeVisible();
@@ -56,7 +54,7 @@ export async function expectRetainedCleanFlow(
   return { ...state };
 }
 
-export async function beforeKeptCleanFlow(fixtures: StudioFixtures, prefix: string) {
+async function beforeKeptCleanFlow(fixtures: StudioFixtures, prefix: string) {
   const state = await (async () => {
     const previous = await beforeRetainedCleanFlow(fixtures, prefix);
     const { app, id } = previous;
@@ -68,7 +66,7 @@ export async function beforeKeptCleanFlow(fixtures: StudioFixtures, prefix: stri
   return { ...state };
 }
 
-export async function expectKeptCleanFlow(
+async function expectKeptCleanFlow(
   state: Awaited<ReturnType<typeof beforeKeptCleanFlow>> & {
     guard: Awaited<ReturnType<typeof keepRetainedFlow>>;
   },
@@ -78,30 +76,28 @@ export async function expectKeptCleanFlow(
   return { ...state };
 }
 
-export async function beforeLeftRetainedFlow(fixtures: StudioFixtures, prefix: string) {
+async function beforeLeftRetainedFlow(fixtures: StudioFixtures, prefix: string) {
   const previous = await beforeKeptCleanFlow(fixtures, prefix);
   const { screen } = previous;
   const guard = await keepRetainedFlow(screen);
   return expectKeptCleanFlow({ ...previous, guard });
 }
 
-export async function expectLeftRetainedFlow(
-  state: Awaited<ReturnType<typeof beforeLeftRetainedFlow>>,
-) {
+async function expectLeftRetainedFlow(state: Awaited<ReturnType<typeof beforeLeftRetainedFlow>>) {
   const { app, guard } = state;
   await expect(guard).toBeVisible();
   await app.screenshot("flow-retained-discard-confirmation");
   return { ...state };
 }
 
-export async function beforeDiscardedRetainedFlow(fixtures: StudioFixtures, prefix: string) {
+async function beforeDiscardedRetainedFlow(fixtures: StudioFixtures, prefix: string) {
   const previous = await beforeLeftRetainedFlow(fixtures, prefix);
   const { screen } = previous;
   await flowsBreadcrumb(screen).tap();
   return expectLeftRetainedFlow({ ...previous });
 }
 
-export async function expectDiscardedRetainedFlow(
+async function expectDiscardedRetainedFlow(
   state: Awaited<ReturnType<typeof beforeDiscardedRetainedFlow>>,
 ) {
   const { screen, guard } = state;
@@ -110,14 +106,14 @@ export async function expectDiscardedRetainedFlow(
   return { ...state };
 }
 
-export async function beforeMissingRemovedFlow(fixtures: StudioFixtures, prefix: string) {
+async function beforeMissingRemovedFlow(fixtures: StudioFixtures, prefix: string) {
   const previous = await beforeDiscardedRetainedFlow(fixtures, prefix);
   const { guard } = previous;
   await guard.getByRole("button", "Discard", { exact: true }).tap();
   return expectDiscardedRetainedFlow({ ...previous });
 }
 
-export async function expectMissingRemovedFlow(
+async function expectMissingRemovedFlow(
   state: Awaited<ReturnType<typeof beforeMissingRemovedFlow>>,
 ) {
   const { screen } = state;
@@ -140,7 +136,7 @@ export async function expectRemovedFlowBackList(
   return { ...state };
 }
 
-export async function beforeCopiedEditedFlow(fixtures: StudioFixtures, prefix: string) {
+async function beforeCopiedEditedFlow(fixtures: StudioFixtures, prefix: string) {
   const { app, screen, browser } = fixtures;
   const id = await saveSingleAgentFlow(
     app.baseUrl,
@@ -168,9 +164,7 @@ export async function beforeCopiedEditedFlow(fixtures: StudioFixtures, prefix: s
   };
 }
 
-export async function expectCopiedEditedFlow(
-  state: Awaited<ReturnType<typeof beforeCopiedEditedFlow>>,
-) {
+async function expectCopiedEditedFlow(state: Awaited<ReturnType<typeof beforeCopiedEditedFlow>>) {
   const { screen, browser, saved } = state;
   await expect(screen.getByText("Copied to clipboard.", { exact: true })).toBeVisible();
   expect(await browser.evaluate("JSON.parse(window.copiedFlowJson)")).toEqual({
@@ -181,7 +175,7 @@ export async function expectCopiedEditedFlow(
   return { ...state };
 }
 
-export async function beforeFlowJsonFallback(fixtures: StudioFixtures, prefix: string) {
+async function beforeFlowJsonFallback(fixtures: StudioFixtures, prefix: string) {
   const state = await (async () => {
     const previous = await beforeCopiedEditedFlow(fixtures, prefix);
     const { screen } = previous;
@@ -195,9 +189,7 @@ export async function beforeFlowJsonFallback(fixtures: StudioFixtures, prefix: s
   return { ...state };
 }
 
-export async function expectFlowJsonFallback(
-  state: Awaited<ReturnType<typeof beforeFlowJsonFallback>>,
-) {
+async function expectFlowJsonFallback(state: Awaited<ReturnType<typeof beforeFlowJsonFallback>>) {
   const { screen, saved } = state;
   const json = screen.getByRole("textbox", "Flow draft JSON", { exact: true });
   await expect(json).toBeVisible();
@@ -208,16 +200,14 @@ export async function expectFlowJsonFallback(
   return { ...state, json };
 }
 
-export async function beforeSelectedFlowJson(fixtures: StudioFixtures, prefix: string) {
+async function beforeSelectedFlowJson(fixtures: StudioFixtures, prefix: string) {
   const previous = await beforeFlowJsonFallback(fixtures, prefix);
   const { screen } = previous;
   await screen.getByRole("button", "Copy as JSON", { exact: true }).tap();
   return expectFlowJsonFallback({ ...previous });
 }
 
-export async function expectSelectedFlowJson(
-  state: Awaited<ReturnType<typeof beforeSelectedFlowJson>>,
-) {
+async function expectSelectedFlowJson(state: Awaited<ReturnType<typeof beforeSelectedFlowJson>>) {
   const { app, browser } = state;
   expect(
     await browser.evaluate(

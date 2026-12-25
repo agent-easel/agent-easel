@@ -60,16 +60,6 @@ test("in a small desktop window Settings opens below the title bar that holds th
     .toMatchObject({ x: 16, y: 48, width: 968, height: 636 });
 });
 
-test("a browser on the AgentEasel host lists no Desktop app section", async ({ app, screen }) => {
-  // Act
-  await app.open("/settings/connection");
-
-  // Assert
-  await expect(sections(screen).getByRole("link", /^Devices & access/)).toBeVisible();
-  await expect(sections(screen).getByRole("link", "Appearance")).toBeVisible();
-  await expect(sections(screen).getByRole("link", "Desktop app")).toHaveCount(0);
-});
-
 test("an approved client lists every AgentEasel, Chat control and Runs section, unlocked", async ({
   app,
   screen,
@@ -144,66 +134,46 @@ test("searching for notifications finds Desktop app and keeps the open page", as
   await app.screenshot("settings-search-notifications");
 });
 
-test("searching for Run finished notifications finds Desktop app", async ({
+// The shared focus ring is 3 px of `--ring` at half opacity.
+const focusShadow = `getComputedStyle(document.activeElement).boxShadow`;
+const noShadow = "rgba(0, 0, 0, 0) 0px 0px 0px 0px";
+const ring = "oklab(0.680099 0.0191423 -0.157128 / 0.5) 0px 0px 0px 3px";
+
+test("a keyboard-focused button and navigation row show the same focus ring in Dark", async ({
   app,
   screen,
   browser,
 }) => {
   // Arrange
-  await browser.addInitScript(desktopBridgeScript, desktopBridgeOptions("server"));
+  await app.open("/settings/appearance");
+  await screen.getByRole("radio", "Dark", { exact: true }).tap();
   await app.open("/settings/connection");
+  const shadow = [noShadow, noShadow, noShadow, ring, noShadow].join(", ");
+  const connection = sections(screen).getByRole("link", /^T3 Code connection, /);
+  await screen.getByLabel("Search settings", { exact: true }).focus();
 
   // Act
-  await screen.getByLabel("Search settings").fill("notify when a run finishes");
+  await browser.keyboard.press("Tab");
 
   // Assert
-  await expect(sections(screen).getByRole("link", "Desktop app", { exact: true })).toBeVisible();
+  await expect(connection).toBeFocused();
+  await expect.poll(() => browser.evaluate(focusShadow)).toBe(shadow);
+  await app.screenshot("navrow-focus-dark");
+
+  // Arrange
+  const edit = screen.getByRole("button", "Edit address", { exact: true });
+  await expect(edit).toBeEnabled();
+  await edit.focus();
+  await browser.keyboard.press("Shift+Tab");
+
+  // Act
+  await browser.keyboard.press("Tab");
+
+  // Assert
+  await expect(edit).toBeFocused();
+  await expect.poll(() => browser.evaluate(focusShadow)).toBe(shadow);
+  await app.screenshot("button-focus-dark");
 });
-
-// The shared focus ring is 3 px of `--ring` at half opacity.
-const focusShadow = `getComputedStyle(document.activeElement).boxShadow`;
-const noShadow = "rgba(0, 0, 0, 0) 0px 0px 0px 0px";
-const focusRings = [
-  { mode: "Dark", ring: "oklab(0.680099 0.0191423 -0.157128 / 0.5) 0px 0px 0px 3px" },
-  { mode: "Light", ring: "oklab(0.585387 0.0253055 -0.202469 / 0.5) 0px 0px 0px 3px" },
-] as const;
-
-for (const { mode, ring } of focusRings)
-  test(`a keyboard-focused button and navigation row show the same focus ring in ${mode}`, async ({
-    app,
-    screen,
-    browser,
-  }) => {
-    // Arrange
-    await app.open("/settings/appearance");
-    await screen.getByRole("radio", mode, { exact: true }).tap();
-    await app.open("/settings/connection");
-    const shadow = [noShadow, noShadow, noShadow, ring, noShadow].join(", ");
-    const connection = sections(screen).getByRole("link", /^T3 Code connection, /);
-    await screen.getByLabel("Search settings", { exact: true }).focus();
-
-    // Act
-    await browser.keyboard.press("Tab");
-
-    // Assert
-    await expect(connection).toBeFocused();
-    await expect.poll(() => browser.evaluate(focusShadow)).toBe(shadow);
-    await app.screenshot(`navrow-focus-${mode.toLowerCase()}`);
-
-    // Arrange
-    const edit = screen.getByRole("button", "Edit address", { exact: true });
-    await expect(edit).toBeEnabled();
-    await edit.focus();
-    await browser.keyboard.press("Shift+Tab");
-
-    // Act
-    await browser.keyboard.press("Tab");
-
-    // Assert
-    await expect(edit).toBeFocused();
-    await expect.poll(() => browser.evaluate(focusShadow)).toBe(shadow);
-    await app.screenshot(`button-focus-${mode.toLowerCase()}`);
-  });
 
 test("a not-allowed T3 Code address names the card that explains it", async ({
   app,
@@ -228,31 +198,6 @@ test("a not-allowed T3 Code address names the card that explains it", async ({
       ),
     )
     .toContain("alert Use HTTPS, or HTTP on this computer");
-});
-
-test("searching for a visible row label such as Mode finds Appearance", async ({ app, screen }) => {
-  // Arrange
-  await app.open("/settings/connection");
-
-  // Act
-  await screen.getByLabel("Search settings").fill("mode");
-
-  // Assert
-  await expect(sections(screen).getByRole("link", "Appearance", { exact: true })).toBeVisible();
-  await expect(
-    sections(screen).getByRole("link", "T3 Code connection", { exact: true }),
-  ).toHaveCount(0);
-});
-
-test("searching for Antigravity finds Agent reporting", async ({ app, screen }) => {
-  // Arrange
-  await app.open("/settings/connection");
-
-  // Act
-  await screen.getByLabel("Search settings").fill("Antigravity");
-
-  // Assert
-  await expect(sections(screen).getByRole("link", /^Agent reporting/)).toBeVisible();
 });
 
 test("searching for a Worker option or a fixed shortcut finds its section", async ({

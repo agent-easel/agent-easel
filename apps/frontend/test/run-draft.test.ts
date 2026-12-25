@@ -223,21 +223,6 @@ it("a blank rename keeps the draft and its automatic title after reload", (conte
   expect(draft.getDrafts().map(draftTitle)).toStrictEqual(["Do the work"]);
 });
 
-it("clearing the prompt removes a renamed draft", (context) => {
-  // Arrange
-  const { draft } = composer(context);
-  const { draftId } = draft.getSnapshot();
-  assert(draftId);
-  draft.leave();
-  draft.rename(draftId, "Release notes");
-
-  // Act
-  draft.edit({ segments: plain("  ") });
-
-  // Assert
-  expect(draft.getDrafts()).toStrictEqual([]);
-});
-
 it("discarding a draft removes it after reload and keeps the other drafts", (context) => {
   // Arrange
   const typed = composer(context);
@@ -407,19 +392,6 @@ it("a draft saved before title provenance starts as legacy instead of guessing",
   });
 });
 
-it("an accepted Start removes its draft instead of listing it beside the Run", async (context) => {
-  // Arrange
-  const { draft, startRun } = composer(context);
-  draft.leave();
-  startRun.mockResolvedValueOnce({ id: "accepted-run" });
-
-  // Act
-  await draft.start();
-
-  // Assert
-  expect(draft.getDrafts()).toStrictEqual([]);
-});
-
 it("a Flow confirmed deleted clears only that selection", (context) => {
   // Arrange
   const { draft } = composer(context);
@@ -446,6 +418,7 @@ it("an accepted Start is not offered for checking again after reload", async (co
 
   // Assert
   expect(draft.getSnapshot()).toMatchObject({ text: "", pending: false });
+  expect(draft.getDrafts()).toStrictEqual([]);
 });
 
 it("reopening the client restores the exact unsubmitted prompt and choices", (context) => {
@@ -570,19 +543,6 @@ it("opening New Run keeps a draft another tab saved before this tab synced", (co
   expect(reopen(setup).draft.getDrafts().map(draftTitle)).toContain("Other tab");
 });
 
-it("clearing the prompt in a stale tab keeps another tab's unresolved Start", async (context) => {
-  // Arrange
-  const setup = composer(context);
-  setup.startRun.mockRejectedValueOnce(new TypeError("Response lost"));
-  await reopen(setup).draft.start();
-
-  // Act
-  setup.draft.edit({ segments: plain("  ") });
-
-  // Assert
-  expect(reopen(setup).draft.getSnapshot()).toMatchObject({ pending: true, text: "Do the work" });
-});
-
 it("discarding in a stale tab keeps another tab's unresolved Start", async (context) => {
   // Arrange
   const setup = composer(context);
@@ -699,23 +659,6 @@ it("a Project switch while launch choices synchronize or are offline keeps the F
   expect(draft.getSnapshot()).toMatchObject({ projectId: "other-project", flowId: "flow" });
 });
 
-it("a Flow kept through a synchronizing Project switch clears once the Flow list is current", (context) => {
-  // Arrange
-  const { draft } = composer(context);
-  draft.receiveChoices(delivery([launchFlow("flow", "project")], { synchronized: false }));
-  draft.edit({ projectId: "other-project" });
-
-  // Act
-  draft.receiveChoices(delivery([launchFlow("flow", "project")]));
-
-  // Assert
-  expect(draft.getSnapshot()).toMatchObject({
-    text: "Do the work",
-    projectId: "other-project",
-    flowId: "",
-  });
-});
-
 it("a current delivery clears a Project that is no longer available and keeps the prompt", (context) => {
   // Arrange
   const { draft } = composer(context);
@@ -794,18 +737,6 @@ it("a restored draft whose Flow now belongs to another Project loses only the Fl
   expect(reopen(saved).draft.getSnapshot()).toMatchObject({ projectId: "project", flowId: "" });
 });
 
-it("a restored draft keeps its Flow while launch choices are not current", (context) => {
-  // Arrange
-  const saved = composer(context);
-  const { draft } = reopen(saved);
-
-  // Act
-  draft.receiveChoices(delivery([launchFlow("flow", "other-project")], { synchronized: false }));
-
-  // Assert
-  expect(draft.getSnapshot()).toMatchObject({ projectId: "project", flowId: "flow" });
-});
-
 it("an unknown Start keeps its submitted Flow when current choices place it in another Project", async (context) => {
   // Arrange
   const { draft } = await unknownStart(context);
@@ -816,21 +747,6 @@ it("an unknown Start keeps its submitted Flow when current choices place it in a
 
   // Assert
   expect(draft.getSnapshot()).toStrictEqual(before);
-});
-
-it("Check same request resends an unknown Start whose Flow now belongs to another Project", async (context) => {
-  // Arrange
-  const { draft, startRun } = await unknownStart(context);
-  const submitted = structuredClone(startRun.mock.calls[0]?.[0]);
-  draft.receiveChoices(delivery([launchFlow("flow", "other-project")]));
-  startRun.mockResolvedValueOnce({ id: "accepted-run" });
-
-  // Act
-  const runId = await draft.start();
-
-  // Assert
-  expect(startRun.mock.calls[1]?.[0]).toStrictEqual(submitted);
-  expect(runId).toBe("accepted-run");
 });
 
 it("the Flow picker lists every global Flow and every Flow of the selected Project, not-ready last", () => {

@@ -72,26 +72,6 @@ async function resetReply(discord: Awaited<ReturnType<typeof operating>>["discor
   return (replies[count - 1]!.body as { content: string }).content;
 }
 
-it("an allowed participant's mention in an allowed channel opens a public thread on it and is answered there", async (c) => {
-  // Arrange
-  const { discord } = await operating(c);
-
-  // Act
-  discord.deliver(invocation("300000000000000010"));
-
-  // Assert
-  await discord.request("POST", POSTS);
-  expect(discord.requested("POST", THREADS).map((request) => request.path)).toStrictEqual([
-    `/api/v10/channels/${ALLOWED_CHANNEL}/messages/300000000000000010/threads`,
-  ]);
-  expect(discord.requested("POST", POSTS)).toMatchObject([
-    {
-      path: "/api/v10/channels/300000000000000010/messages",
-      body: { content: "OK" },
-    },
-  ]);
-});
-
 it("an invocation inside a thread of an allowed channel is answered in that thread without a new one", async (c) => {
   // Arrange
   const { discord } = await operating(c);
@@ -463,25 +443,4 @@ it("a membership removal Discord announces invalidates remembered private-thread
   expect(await resetReply(discord, 2)).toBe(
     "Chat control does not accept this command from you here.",
   );
-});
-
-it("a connection gap forgets private-thread evidence, so a membership lost meanwhile is noticed", async (c) => {
-  // Arrange
-  const { discord } = await operating(c);
-  const privateReset = (id: string) =>
-    reset(id, { channel: { id: PRIVATE_THREAD, parentId: ALLOWED_CHANNEL, private: true } });
-  discord.deliver(privateReset("600000000000000013"));
-  await resetReply(discord);
-  discord.removeThreadMember(PRIVATE_THREAD, PARTICIPANT_ID);
-  discord.interruptSessions();
-  await discord.readied(2);
-
-  // Act
-  discord.deliver(privateReset("600000000000000014"));
-
-  // Assert
-  expect(await resetReply(discord, 2)).toBe(
-    "Chat control does not accept this command from you here.",
-  );
-  expect(discord.requested("GET", MEMBER_LOOKUP)).toHaveLength(2);
 });

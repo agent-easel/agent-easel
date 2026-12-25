@@ -76,6 +76,8 @@ it("a report after the Run result is recorded changes nothing", async (c) => {
   assert(run.ok);
   expect(run.value.result).toStrictEqual(reached.result);
   expect(run.value.reports).toStrictEqual(reached.reports);
+  const read = await f.f.runtime.run({ arguments: { blockId: worker.blockId } });
+  expect(read).toMatchObject({ code: "RUN", result: reached.result });
 });
 
 it("a blank Human approval routed through a Condition into a Required ending records Output missing, attributed to the Human step", async (c) => {
@@ -101,6 +103,10 @@ it("a blank Human approval routed through a Condition into a Required ending rec
     origin: { threadId: worker.threadId },
   });
   expect(run.attention.filter((matter) => !matter.settledAt)).toStrictEqual([]);
+  expect(await f.f.listRunNavigation()).toMatchObject({
+    ok: true,
+    value: [{ result: { endingName: "Delivered", outputMissing: true }, flowHasEndings: true }],
+  });
 });
 
 it("an ending with Output None records the ending without the message", async (c) => {
@@ -183,20 +189,6 @@ it("a confirmed Settle that closes the gate before the delivery is accepted reco
   expect(run.value.result).toBeNull();
   expect(run.value.intents.find((intent) => intent.blockId === "finish")?.state).toBe("cancelled");
   expect(run.value.events.filter((event) => event.kind === "ending-reached")).toStrictEqual([]);
-});
-
-it("factory_get_run returns the Run result", async (c) => {
-  // Arrange
-  const f = await prepared(c, optionalEndingFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await resultReported(f.world, worker, { message: "https://example.test/pull/42" });
-  const reached = await endingReached(f.world, worker.runId);
-
-  // Act
-  const read = await f.f.runtime.run({ arguments: { blockId: worker.blockId } });
-
-  // Assert
-  expect(read).toMatchObject({ code: "RUN", result: reached.result });
 });
 
 it("reaching an ending stops the other workers and settles the Run with finish only once fresh reads show them finished", async (c) => {

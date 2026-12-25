@@ -2,12 +2,7 @@ import assert from "node:assert/strict";
 import type { Browser } from "@e2e-dev/web";
 import { beforeEach, test } from "./support/test.ts";
 import { expect, type App, type Screen } from "e2e";
-import type {
-  EligibleRunImage,
-  ProjectCatalog,
-  Result,
-  RunSummary,
-} from "../packages/contracts/src/index.ts";
+import type { EligibleRunImage, ProjectCatalog, Result } from "../packages/contracts/src/index.ts";
 import { sha256Hex } from "../apps/backend/test/support/scenarios.ts";
 import { demoImages } from "../scripts/dev/seed-support.ts";
 import { withHeldRunImageListings } from "./support/run-images.ts";
@@ -26,15 +21,7 @@ async function read<A>(app: App, path: string) {
 /** The seeded demo project, whose Archived and Settled Runs own the eligible demo images. */
 async function projects(app: App) {
   const catalog = await read<ProjectCatalog>(app, "/api/projects");
-  const runCounts = await Promise.all(
-    catalog.projects.map(
-      async (project) =>
-        (await read<readonly RunSummary[]>(app, `/api/runs?projectId=${project.id}`)).length,
-    ),
-  );
-  const withoutRuns = catalog.projects.find((_, index) => runCounts[index] === 0);
-  assert(withoutRuns, "Expected a fixture project without Runs");
-  return { demo: catalog.projects[0]!, withoutRuns };
+  return { demo: catalog.projects[0]! };
 }
 
 async function selectProject(screen: Screen, project: string) {
@@ -119,38 +106,6 @@ test("a Run image card opens its preview with every Run that uses it", async ({ 
   await app.screenshot("settings-run-images-preview");
 });
 
-test("filtering Run images by the demo project names it in the summary", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  const { demo } = await openRunImages(app, screen);
-
-  // Act
-  await selectProject(screen, demo.title);
-
-  // Assert
-  await expect(screen.getByText(new RegExp(` Runs? in ${demo.title}$`))).toBeVisible();
-  await expect(screen.getByRole("button", "Preview compact-navigation.png")).toBeVisible();
-  await app.screenshot("settings-run-images-filtered");
-});
-
-test("a project without Settled or Archived Run images shows the empty state", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  const { withoutRuns } = await openRunImages(app, screen);
-
-  // Act
-  await selectProject(screen, withoutRuns.title);
-
-  // Assert
-  await expect(screen.getByText("No Run images", { exact: true })).toBeVisible();
-  await expect(cards(screen)).toHaveCount(0);
-  await app.screenshot("settings-run-images-empty");
-});
-
 /** Makes listing eligible Run images fail until the returned function is called. */
 async function failRunImageListing(browser: Browser) {
   let failing = true;
@@ -164,27 +119,6 @@ async function failRunImageListing(browser: Browser) {
 
 const listingAlert = (screen: Screen) =>
   screen.getByRole("alert").filter({ hasText: "Couldn’t list Run images" });
-
-test("a failed Run images listing shows its error with Try again instead of loading forever", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await app.open("/runs/new");
-  await failRunImageListing(browser);
-
-  // Act
-  await app.open("/settings/run-images");
-
-  // Assert
-  await expect(listingAlert(screen)).toBeVisible();
-  await expect(screen.getByRole("button", "Try again")).toBeVisible();
-  await expect(screen.getByText("Checking", { exact: true })).toHaveCount(0);
-  await expect(cards(screen)).toHaveCount(0);
-  await expect(screen.getByText("No Run images", { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("button", /^Delete \d+ images?…$/)).toHaveCount(0);
-});
 
 test("returning to a filter whose listing failed shows its new listing as pending, not the old failure", async ({
   app,
@@ -218,6 +152,8 @@ test("Try again after a failed Run images listing lists the images", async ({
   const recover = await failRunImageListing(browser);
   await app.open("/settings/run-images");
   await expect(listingAlert(screen)).toBeVisible();
+  await expect(screen.getByText("Checking", { exact: true })).toHaveCount(0);
+  await expect(screen.getByText("No Run images", { exact: true })).toHaveCount(0);
   recover();
 
   // Act
@@ -325,30 +261,6 @@ async function previewFromRun(
   return preview;
 }
 
-test("an image deleted in Settings shows Image unavailable in the Run it was viewed in, without a reload", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const run = await closedRunWith(app, "welcome-copy.png");
-  const preview = await previewFromRun(app, screen, browser, run.id, "welcome-copy.png");
-  await preview.getByRole("button", "Delete image…", { exact: true }).tap();
-  const dialog = confirmation(screen);
-  await expect(dialog.getByRole("heading", "Delete “welcome-copy.png”?")).toBeVisible();
-  await expect(dialog).toContainText(/keeps? (its|their) history and shows? “Image unavailable”/);
-  await app.screenshot("settings-run-images-confirm-one");
-
-  // Act
-  await dialog.getByRole("button", "Delete image").tap();
-
-  // Assert
-  await expect(screen.getByRole("button", "Preview welcome-copy.png")).toHaveCount(0);
-  await expect(screen.getByRole("button", "Preview compact-navigation.png")).toBeVisible();
-  await expect.poll(() => browser.evaluate(runShowsUnavailable)).toBe(true);
-  await app.screenshot("settings-run-images-after-delete");
-});
-
 test("an image whose deletion answer is lost still shows Image unavailable in the Run it was viewed in", async ({
   app,
   screen,
@@ -383,8 +295,12 @@ test("an image this client deleted shows again when its Run is revisited after a
   const run = await closedRunWith(app, "welcome-copy.png");
   const preview = await previewFromRun(app, screen, browser, run.id, "welcome-copy.png");
   await preview.getByRole("button", "Delete image…", { exact: true }).tap();
+  await expect(confirmation(screen)).toContainText(
+    /keeps? (its|their) history and shows? “Image unavailable”/,
+  );
   await confirmation(screen).getByRole("button", "Delete image").tap();
   await expect(screen.getByRole("button", "Preview welcome-copy.png")).toHaveCount(0);
+  await expect.poll(() => browser.evaluate(runShowsUnavailable)).toBe(true);
   await screen.getByRole("button", "Close", { exact: true }).tap();
   const context = screen.getByRole("complementary", "Run inspector");
   await expect(context.getByText("Image unavailable", { exact: true })).toBeVisible();

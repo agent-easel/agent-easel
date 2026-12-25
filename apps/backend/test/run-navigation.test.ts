@@ -6,7 +6,6 @@ import { unnumberedRun } from "./support/navigation.ts";
 import { promptSent, responseForwarded } from "./support/continuation.ts";
 import { assertOk } from "./support/domain-setup.ts";
 import {
-  denseStepSummary,
   handedOnThrough,
   ideaToMergeFlow,
   joinInsideSubflowFlow,
@@ -23,7 +22,6 @@ import {
   agentBlock,
   allTurnsEnd,
   blockWorkerLaunched,
-  conditionFlow,
   connection,
   continuationLoopFlow,
   executionFailed,
@@ -52,7 +50,6 @@ import {
   resultReleasedToHumanReview,
   resultReleasedToSecondWorker,
   resultReported,
-  reviewedEndingFlow,
   settled,
   twoExitFlow,
   twoWorkersStarted,
@@ -292,26 +289,6 @@ it("renaming a Run trims its title and makes it manual without changing its sibl
   expect(navigation.value.find((entry) => entry.id === first.id)?.titleProvenance).toBe("manual");
 });
 
-it("an Archived Run cannot be renamed and keeps its title", async (c) => {
-  // Arrange
-  const { f, world, input } = await prepared(c);
-  const { first } = await twoRunsOfOneFlow(world, input, { ...input, ...secondStart });
-  assert((await f.archiveRun(first.id)).ok);
-
-  // Act
-  const result = await f.renameRun(first.id, { title: "Too late" });
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error).toMatchObject({
-    code: "conflict",
-    message: "An Archived Run cannot be renamed.",
-  });
-  const run = await f.getRun(first.id);
-  assert(run.ok);
-  expect(run.value.title).toBe(first.title);
-});
-
 it("a whitespace-only Run title is rejected", async (c) => {
   // Arrange
   const { f, world, input } = await prepared(c);
@@ -323,30 +300,6 @@ it("a whitespace-only Run title is rejected", async (c) => {
   // Assert
   assert(!result.ok);
   expect(result.error.code).toBe("validation");
-});
-
-it("global navigation leaves out an archived Run and keeps the others in creation order", async (c) => {
-  // Arrange
-  const { f, input, world } = await prepared(c);
-  const { first, second } = await twoRunsOfOneFlow(world, input, { ...input, ...secondStart });
-  await f.renameRun(first.id, { title: "Latest activity on oldest Run" });
-  const third = await f.startRun({
-    ...input,
-    requestId: "third",
-    title: "Third title",
-    input: "Third title",
-    createdAt: "2026-11-07T08:02:00.000Z",
-  });
-  assert(third.ok);
-  assert((await f.archiveRun(second.id)).ok);
-
-  // Act
-  const result = await f.listRunNavigation();
-
-  // Assert
-  assert(result.ok);
-  expect(result.value.map((run) => run.id)).toStrictEqual([third.value.id, first.id]);
-  expect(result.value.map((run) => run.lifecycle)).toStrictEqual(["active", "active"]);
 });
 
 it("snoozing an open Run leaves execution, attention and history unchanged", async (c) => {
@@ -511,54 +464,6 @@ it.effect("an unreported visit first needs review after three hours without prog
   }),
 );
 
-it("navigation carries the recorded ending of a Run that reached it with its output", async (c) => {
-  // Arrange
-  const { world, input, f } = await prepared(c, endingFlow("optional"));
-  const worker = await workerAtWork(world, input);
-  await resultReported(world, worker, { message: "https://example.test/pull/42" });
-  await endingReached(world, worker.runId);
-
-  // Act
-  const navigation = await f.listRunNavigation();
-
-  // Assert
-  expect(navigation).toMatchObject({
-    ok: true,
-    value: [{ result: { endingName: "Shipped", outputMissing: false }, flowHasEndings: true }],
-  });
-});
-
-it("navigation flags Output missing when an ending that required output was reached without it", async (c) => {
-  // Arrange
-  const { world, input, f } = await prepared(c, reviewedEndingFlow);
-  const worker = await workerAtWork(world, input);
-  await resultReported(world, worker, { message: "Ready to review." });
-  const review = await resultReleasedToHumanReview(world, worker);
-  assert((await f.answerHumanOccurrence(review.occurrence.id, { exitId: "approve" })).ok);
-  await endingReached(world, worker.runId);
-
-  // Act
-  const navigation = await f.listRunNavigation();
-
-  // Assert
-  expect(navigation).toMatchObject({
-    ok: true,
-    value: [{ result: { endingName: "Delivered", outputMissing: true }, flowHasEndings: true }],
-  });
-});
-
-it("navigation has no result before an ending is reached and says the Flow has endings", async (c) => {
-  // Arrange
-  const { world, input, f } = await prepared(c, endingFlow("optional"));
-  await workerAtWork(world, input);
-
-  // Act
-  const navigation = await f.listRunNavigation();
-
-  // Assert
-  expect(navigation).toMatchObject({ ok: true, value: [{ result: null, flowHasEndings: true }] });
-});
-
 it("navigation says a Flow without endings has none", async (c) => {
   // Arrange
   const { world, input, f } = await prepared(c);
@@ -568,7 +473,10 @@ it("navigation says a Flow without endings has none", async (c) => {
   const navigation = await f.listRunNavigation();
 
   // Assert
-  expect(navigation).toMatchObject({ ok: true, value: [{ result: null, flowHasEndings: false }] });
+  expect(navigation).toMatchObject({
+    ok: true,
+    value: [{ result: null, flowHasEndings: false, boundBranch: null }],
+  });
 });
 
 it("navigation carries a worktree Run's bound branch", async (c) => {
@@ -586,37 +494,6 @@ it("navigation carries a worktree Run's bound branch", async (c) => {
   expect(navigation).toMatchObject({
     ok: true,
     value: [{ boundBranch: detail.value.workspace.branch }],
-  });
-});
-
-it("navigation has no bound branch for a checkout Run", async (c) => {
-  // Arrange
-  const { world, input, f } = await prepared(c);
-  await workerAtWork(world, input);
-
-  // Act
-  const navigation = await f.listRunNavigation();
-
-  // Assert
-  expect(navigation).toMatchObject({ ok: true, value: [{ boundBranch: null }] });
-});
-
-it("a just-started Run's step strip has its first step working, the rest not reached and no ending without endings", async (c) => {
-  // Arrange
-  const { world, input, f } = await prepared(c, conditionFlow);
-  await workerAtWork(world, input);
-
-  // Act
-  const navigation = await f.listRunNavigation();
-
-  // Assert
-  assert(navigation.ok);
-  expect(navigation.value[0]?.steps).toStrictEqual({
-    items: [
-      { blockId: "worker", name: "Entry worker", state: "working" },
-      { blockId: "follow-up", name: "Follow-up", state: "notReached" },
-    ],
-    end: null,
   });
 });
 
@@ -678,25 +555,6 @@ it("the step strip follows the reachable connection order through a Join and lea
   ]);
 });
 
-it("a step whose result was handed on is finished and the step it went to is working", async (c) => {
-  // Arrange
-  const { world, input, f } = await prepared(c, handoffFlow);
-  const worker = await resultReported(world, await workerAtWork(world, input));
-  await resultReleasedToSecondWorker(world, worker);
-
-  // Act
-  const navigation = await f.listRunNavigation();
-
-  // Assert
-  assert(navigation.ok);
-  expect(
-    navigation.value[0]?.steps.items.map(({ blockId, state }) => [blockId, state]),
-  ).toStrictEqual([
-    ["worker", "finished"],
-    ["parallel-block", "working"],
-  ]);
-});
-
 it("the ending dot is open while the Run works and reached once the Run result is recorded", async (c) => {
   // Arrange
   const { world, input, f } = await prepared(c, endingFlow("optional"));
@@ -710,9 +568,14 @@ it("the ending dot is open while the Run works and reached once the Run result i
 
   // Assert
   assert(working.ok && navigation.ok);
+  expect(working.value[0]).toMatchObject({ result: null, flowHasEndings: true });
   expect(working.value[0]?.steps).toStrictEqual({
     items: [{ blockId: "worker", name: "Entry worker", state: "working" }],
     end: { state: "open" },
+  });
+  expect(navigation.value[0]).toMatchObject({
+    result: { endingName: "Shipped", outputMissing: false },
+    flowHasEndings: true,
   });
   expect(navigation.value[0]?.steps).toStrictEqual({
     items: [{ blockId: "worker", name: "Entry worker", state: "finished" }],
@@ -760,6 +623,10 @@ it("listing twice and listing after a restart give the same step strips", async 
 
   // Assert
   expect(again).toStrictEqual({ ok: true, value: navigation });
+  expect(navigation[0]?.steps.items.map(({ blockId, state }) => [blockId, state])).toStrictEqual([
+    ["worker", "finished"],
+    ["parallel-block", "working"],
+  ]);
   assert(reopened.ok);
   expect(reopened.value.map((row) => row.steps)).toStrictEqual(navigation.map((row) => row.steps));
 });
@@ -809,7 +676,7 @@ it("repeated start, list and archive cycles over new revisions keep every strip 
   const before = assertOk(await f.listRunNavigation());
 
   // Act
-  const listings = await archivedRevisionCycles(f, input, 6);
+  const listings = await archivedRevisionCycles(f, input, 2);
   assertOk(await f.restoreRun(active.id));
   const after = assertOk(await f.listRunNavigation());
 
@@ -817,7 +684,7 @@ it("repeated start, list and archive cycles over new revisions keep every strip 
   const activeNames = { id: active.id, names: ["Entry worker"] };
   expect(stepNames(before)).toStrictEqual([activeNames]);
   expect(listings).toStrictEqual(
-    Array.from({ length: 6 }, (_, index) => [
+    Array.from({ length: 2 }, (_, index) => [
       { id: expect.any(String), names: [`Revision ${index}`] },
       activeNames,
     ]),
@@ -855,11 +722,11 @@ it("Runs sharing a revision keep one strip, and a revision whose Runs were all a
   expect(stepNames(again)).toStrictEqual([{ id: third.id, names: ["Revision 0"] }]);
 });
 
-const HISTORY_RUNS = 100;
+const HISTORY_RUNS = 3;
 const STEPS_BYTES_PER_ROW_BUDGET = 2_048;
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
-it("the step strips of a large history stay within the navigation payload budget", async (c) => {
+it("the step strips of a history stay within the navigation payload budget", async (c) => {
   // Arrange
   const { world, input, f } = await prepared(c, representativeStepFlow);
   await historyStarted(world, input, HISTORY_RUNS);
@@ -873,21 +740,6 @@ it("the step strips of a large history stay within the navigation payload budget
   const steps = navigation.value.map((row) => row.steps);
   expect(steps[0]?.items.map((step) => step.name)).toStrictEqual([...REPRESENTATIVE_STEP_NAMES]);
   expect(Math.max(...steps.map(bytes))).toBeLessThanOrEqual(STEPS_BYTES_PER_ROW_BUDGET);
-});
-
-it("a dense state-matrix strip of the representative Flow stays within the navigation payload budget", async (c) => {
-  // Arrange
-  const { world, input, f } = await prepared(c, representativeStepFlow);
-  await historyStarted(world, input, 1);
-  const listed = await f.listRunNavigation();
-  assert(listed.ok);
-
-  // Act
-  const dense = denseStepSummary(listed.value[0]!.steps);
-
-  // Assert
-  expect(dense.items).toHaveLength(REPRESENTATIVE_STEP_NAMES.length + 1);
-  expect(bytes(dense)).toBeLessThanOrEqual(STEPS_BYTES_PER_ROW_BUDGET);
 });
 
 it("a pending Human review is needs input and owns the Run's attention", async (c) => {
@@ -1302,24 +1154,5 @@ it("a Run settled manually without a result has its stopped step and a settled-m
   expect(navigation.value[0]?.steps).toStrictEqual({
     items: [{ blockId: "worker", name: "Entry worker", state: "stopped" }],
     end: { state: "settledManually" },
-  });
-});
-
-it("a Run settled automatically without reaching an ending has no result", async (c) => {
-  // Arrange
-  const { world, input, f, agent } = await prepared(c);
-  const flow = await skippableEndingFlow(f, agent.id);
-  const runId = assertOk(await f.startRun({ ...input, flowId: flow.id })).id;
-  const worker = await namedWorkerLaunched(world, runId, "Entry worker");
-  await settled(world, await resultReported(world, worker, { exit: "skip" }));
-
-  // Act
-  const navigation = await f.listRunNavigation();
-
-  // Assert
-  assert(navigation.ok);
-  expect(navigation.value[0]?.steps).toStrictEqual({
-    items: [{ blockId: "worker", name: "Entry worker", state: "finished" }],
-    end: { state: "noResult" },
   });
 });

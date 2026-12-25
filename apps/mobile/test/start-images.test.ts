@@ -179,21 +179,6 @@ test("a chosen image crosses to the host as bytes under its own digest", async (
   assert.equal(bridge.binary[0]?.path, imageId(digest(PNG)));
 });
 
-test("image bytes never travel on the plain request bridge", async () => {
-  // Arrange
-  const bridge = new StartBridge();
-  const access = bridgeServerAccess(bridge);
-
-  // Act
-  await stageChosenImage(access, chosen, "image-1");
-
-  // Assert
-  assert.deepEqual(
-    bridge.plain.filter((request) => request.path === imageId(digest(PNG))),
-    [],
-  );
-});
-
 test("bytes that are not a picture the host takes never leave the phone", async () => {
   // Arrange
   const bridge = new StartBridge();

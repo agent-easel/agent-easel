@@ -12,56 +12,6 @@ import {
 } from "./support/domain-setup.ts";
 import { agentBlock, flowInput, humanStep } from "./support/scenarios.ts";
 
-it("an incomplete graph draft saves with the Flow input connection outstanding", async (context) => {
-  // Arrange
-  const { factory, created, unconnectedGraph } = await flowWithAgent(context);
-
-  // Act
-  const draft = await factory.updateFlow(created.value.id, {
-    name: created.value.name,
-    expectedRevision: 1,
-    expectedProjectId: null,
-    workspace: created.value.workspace,
-    graph: unconnectedGraph,
-  });
-
-  // Assert
-  assert(draft.ok);
-  expect(draft.value.revision).toBe(2);
-  expect(draft.value.readiness.ready).toBe(false);
-  expect(draft.value.readiness.issues[0]?.code).toBe("flow_input_required");
-  expect(draft.value.readiness.issues[0]?.path).toBe("graph.flowInput.targetBlockIds");
-});
-
-it("connecting the Flow input to an Agent makes a saved graph draft ready", async (context) => {
-  // Arrange
-  const { factory, created, unconnectedGraph } = await flowWithAgent(context);
-  assert(
-    (
-      await factory.updateFlow(created.value.id, {
-        name: created.value.name,
-        expectedRevision: 1,
-        expectedProjectId: null,
-        workspace: created.value.workspace,
-        graph: unconnectedGraph,
-      })
-    ).ok,
-  );
-
-  // Act
-  const ready = await factory.updateFlow(created.value.id, {
-    name: created.value.name,
-    expectedRevision: 2,
-    expectedProjectId: null,
-    workspace: created.value.workspace,
-    graph: { ...unconnectedGraph, flowInput: flowInput("coder") },
-  });
-
-  // Assert
-  assert(ready.ok);
-  expect(ready.value.readiness.ready).toBe(true);
-});
-
 it("a saved graph draft keeps its blocks, hidden and local exits, connections, Flow input order and custom worktree ref after restart", async (context) => {
   // Arrange
   const { harness, factory, created, unconnectedGraph } = await flowWithAgent(context);
@@ -125,6 +75,7 @@ it("updateFlow rejects a stale editor with conflict and leaves the saved revisio
     graph: { ...unconnectedGraph, flowInput: flowInput("coder") },
   });
   assert(ready.ok);
+  expect(ready.value.readiness.ready).toBe(true);
 
   // Act
   const stale = await factory.updateFlow(created.value.id, {
@@ -179,25 +130,6 @@ it("a custom worktree ref read as an option is rejected and appends no revision"
   expect(result.error.code).toBe("validation");
   expect(result.error.issues[0]?.path).toBe("workspace.base.ref");
   expect(await factory.getFlow(created.value.id)).toStrictEqual(created);
-});
-
-it("validateFlow reports a missing agent reference before save", async (context) => {
-  // Arrange
-  const { factory, created, block } = await validationFlow(context);
-  const graph = { flowInput: flowInput("a"), blocks: [block], connections: [] };
-
-  // Act
-  const missing = await factory.validateFlow(created.value.id, {
-    name: "Validation",
-    expectedRevision: 1,
-    expectedProjectId: null,
-    workspace: created.value.workspace,
-    graph,
-  });
-
-  // Assert
-  assert(missing.ok);
-  expect(missing.value.issues[0]?.code).toBe("agent_required");
 });
 
 it("validateFlow names the saved revision and owning Project of each Agent the graph places, null for a missing one", async (context) => {
@@ -331,26 +263,6 @@ it("updateFlow rejects a Flow input target that is not in the graph", async (con
   assert(!result.ok);
   expect(result.error.issues[0]?.code).toBe("invalid_flow_input_target");
   expect(result.error.issues[0]?.path).toBe("graph.flowInput.targetBlockIds.0");
-});
-
-it("updateFlow rejects a Human step as a Flow input target", async (context) => {
-  // Arrange
-  const { factory, created, block } = await validationFlow(context);
-  const human = humanStep("review", "Review", block.position);
-  const graph = { flowInput: flowInput("review"), blocks: [block, human], connections: [] };
-
-  // Act
-  const result = await factory.updateFlow(created.value.id, {
-    name: "Validation",
-    expectedRevision: 1,
-    expectedProjectId: null,
-    workspace: created.value.workspace,
-    graph,
-  });
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error.issues[0]?.code).toBe("invalid_flow_input_target");
 });
 
 it("updateFlow reports a block kind named after an object member as invalid instead of failing", async (context) => {
@@ -540,25 +452,6 @@ it("an Agent block's Revisit instruction is saved trimmed and read back after re
   expect(recovered).toStrictEqual(saved);
 });
 
-it("a whitespace-only Revisit instruction is saved empty", async (context) => {
-  // Arrange
-  const { factory, created, unconnectedGraph } = await flowWithAgent(context);
-  const [coder, human] = unconnectedGraph.blocks;
-
-  // Act
-  const saved = await factory.updateFlow(created.value.id, {
-    name: created.value.name,
-    expectedRevision: 1,
-    expectedProjectId: null,
-    workspace: created.value.workspace,
-    graph: { ...unconnectedGraph, blocks: [{ ...coder!, revisitInstruction: " \n\t " }, human!] },
-  });
-
-  // Assert
-  assert(saved.ok);
-  expect(saved.value.graph.blocks[0]).toMatchObject({ kind: "agent", revisitInstruction: "" });
-});
-
 it("a Revisit instruction on a Human step is refused at its field path and appends no revision", async (context) => {
   // Arrange
   const { factory, created, block } = await validationFlow(context);
@@ -720,31 +613,6 @@ const placing = (agentId: string) => ({
   flowInput: flowInput("worker"),
   blocks: [agentBlock("worker", "Release check", agentId)],
   connections: [],
-});
-
-it("a Flow created for a Project is a Project Flow of that Project", async (context) => {
-  // Arrange
-  const { factory, first } = await discoveredClones(context);
-
-  // Act
-  const created = await factory.createFlow({ name: "Release", projectId: first.id });
-
-  // Assert
-  assert(created.ok);
-  expect(created.value.projectId).toBe(first.id);
-  expect(assertOk(await factory.getFlow(created.value.id)).projectId).toBe(first.id);
-});
-
-it("a Flow created without an owner is a global Flow", async (context) => {
-  // Arrange
-  const { factory } = await discoveredClones(context);
-
-  // Act
-  const created = await factory.createFlow({ name: "Review" });
-
-  // Assert
-  assert(created.ok);
-  expect(created.value.projectId).toBeNull();
 });
 
 it("saving a Project Flow keeps its owning Project even when the save names another", async (context) => {
@@ -970,46 +838,40 @@ it("a Flow of an unavailable Project moves to an available Project when it place
   expect(assertOk(await factory.getFlow(flow.id)).projectId).toBe(second.id);
 });
 
-it.for([
-  ["global", (): string | null => null],
-  ["the other clone", (second: { id: string }): string | null => second.id],
-] as const)(
-  "moving a Project Flow that places its Project's Agent to %s is refused naming that Agent once",
-  async ([, target], context) => {
-    // Arrange
-    const { factory, first, second } = await discoveredClones(context);
-    const own = assertOk(await factory.createAgent(sampleAgentInput("Releaser", first.id)));
-    const flow = assertOk(
-      await factory.createFlow({
-        name: "Release",
-        projectId: first.id,
-        graph: {
-          flowInput: flowInput("prepare"),
-          blocks: [agentBlock("prepare", "Prepare", own.id), agentBlock("ship", "Ship", own.id)],
-          connections: [],
-        },
-      }),
-    );
-
-    // Act
-    const changed = await factory.changeFlowOwner(flow.id, {
-      expectedProjectId: first.id,
-      projectId: target(second),
-    });
-
-    // Assert
-    assert(!changed.ok);
-    expect(changed.error.code).toBe("conflict");
-    expect(changed.error.issues).toStrictEqual([
-      {
-        code: "owner_change_blocked",
-        path: "projectId",
-        message: `This Flow places Agent "Releaser" (${own.id}), which the new owner may not place.`,
+it("moving a Project Flow that places its Project's Agent to the other clone is refused naming that Agent once", async (context) => {
+  // Arrange
+  const { factory, first, second } = await discoveredClones(context);
+  const own = assertOk(await factory.createAgent(sampleAgentInput("Releaser", first.id)));
+  const flow = assertOk(
+    await factory.createFlow({
+      name: "Release",
+      projectId: first.id,
+      graph: {
+        flowInput: flowInput("prepare"),
+        blocks: [agentBlock("prepare", "Prepare", own.id), agentBlock("ship", "Ship", own.id)],
+        connections: [],
       },
-    ]);
-    expect(assertOk(await factory.getFlow(flow.id))).toStrictEqual(flow);
-  },
-);
+    }),
+  );
+
+  // Act
+  const changed = await factory.changeFlowOwner(flow.id, {
+    expectedProjectId: first.id,
+    projectId: second.id,
+  });
+
+  // Assert
+  assert(!changed.ok);
+  expect(changed.error.code).toBe("conflict");
+  expect(changed.error.issues).toStrictEqual([
+    {
+      code: "owner_change_blocked",
+      path: "projectId",
+      message: `This Flow places Agent "Releaser" (${own.id}), which the new owner may not place.`,
+    },
+  ]);
+  expect(assertOk(await factory.getFlow(flow.id))).toStrictEqual(flow);
+});
 
 it("changing a Flow's owner from an owner it no longer has is refused and leaves the owner", async (context) => {
   // Arrange

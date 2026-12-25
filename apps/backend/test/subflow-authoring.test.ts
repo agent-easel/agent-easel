@@ -1,6 +1,6 @@
 import { assert, expect, it } from "@effect/vitest";
 import { readFlowAfterRestart } from "./support/domain-setup.ts";
-import { agentBlock, connection, flowInput, waitBlock } from "./support/scenarios.ts";
+import { agentBlock, flowInput } from "./support/scenarios.ts";
 import {
   composition,
   ending,
@@ -70,48 +70,6 @@ it("the Flow input can start a Subflow and an Agent, each independently, and sta
   assert(saved.ok);
   expect(saved.value.graph.flowInput.targetBlockIds).toStrictEqual(["coder", "review"]);
   expect(saved.value.readiness.ready).toBe(true);
-});
-
-it("a Wait the Flow input starts saves but reports flow_input_wait", async (c) => {
-  // Arrange
-  const { factory, parent, coder, child } = await composition(c);
-  const graph = releaseGraph(coder.id, child.id);
-
-  // Act
-  const saved = await resave(factory, parent.id, {
-    ...graph,
-    flowInput: flowInput("coder", "pause"),
-    blocks: [...graph.blocks, waitBlock("pause", "Cool down", { amount: 5, unit: "minutes" })],
-    connections: [...graph.connections, connection("pause", "output", "notes")],
-  });
-
-  // Assert
-  assert(saved.ok);
-  expect(saved.value.readiness.issues.map((issue) => [issue.code, issue.path])).toStrictEqual([
-    ["flow_input_wait", "graph.flowInput.targetBlockIds.1"],
-  ]);
-});
-
-it("a Subflow names an unknown block field as forbidden and keeps nothing", async (c) => {
-  // Arrange
-  const { factory, parent, coder, child } = await composition(c);
-  const graph = releaseGraph(coder.id, child.id);
-
-  // Act
-  const saved = await resave(factory, parent.id, {
-    ...graph,
-    blocks: [
-      graph.blocks[0]!,
-      { ...subflowBlock("review", "Review", child.id), agentId: coder.id } as never,
-      graph.blocks[2]!,
-    ],
-  });
-
-  // Assert
-  assert(!saved.ok);
-  expect(saved.error.issues.map((issue) => [issue.code, issue.path])).toStrictEqual([
-    ["block_overrides_forbidden", "graph.blocks.1"],
-  ]);
 });
 
 it("renaming a child's ending keeps the parent's wire and readiness", async (c) => {

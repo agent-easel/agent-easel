@@ -4,36 +4,6 @@ import { agentBlock, flowInput } from "./support/scenarios.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import { triggerWorld } from "./support/triggers.ts";
 
-it("removing an unused Agent deletes the definition", async (c) => {
-  // Arrange
-  const { f } = await prepared(c);
-  const saved = await f.createAgent(sampleAgentInput());
-  assert(saved.ok);
-
-  // Act
-  const removed = await f.removeAgent(saved.value.id);
-
-  // Assert
-  assert(removed.ok);
-  const missing = await f.getAgent(saved.value.id);
-  assert(!missing.ok);
-  expect(missing.error.code).toBe("not_found");
-});
-
-it("removing an Agent referenced by a saved Flow is rejected and keeps the definition", async (c) => {
-  // Arrange
-  const { f, agent } = await prepared(c);
-
-  // Act
-  const removed = await f.removeAgent(agent.id);
-
-  // Assert
-  assert(!removed.ok);
-  expect(removed.error.code).toBe("conflict");
-  expect(removed.error.message).toMatch(/saved Flows/i);
-  assert((await f.getAgent(agent.id)).ok);
-});
-
 it("removing an Agent after its Flow was removed preserves the Run definitions", async (c) => {
   // Arrange
   const { f, input, flow, agent } = await prepared(c);

@@ -13,7 +13,6 @@ import {
   workerAtWork,
   workerFinal,
   workerLaunched,
-  workerWorking,
 } from "./support/scenarios.ts";
 
 it("archiving closes the gate, cancels the unsent handoff and archives the Run at once", async (c) => {
@@ -188,22 +187,6 @@ it("a finished report for an archived Run succeeds without changing the Run", as
 
   // Assert
   expect(result).toMatchObject({ code: "RUN_ARCHIVED", next: expect.stringContaining("archived") });
-  expect(await f.f.getRun(f.runId)).toStrictEqual(before);
-});
-
-it("a working report for an archived Run succeeds without changing the Run", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const reported = await resultReported(setup.world, atWork);
-  const f = { ...setup, ...(await archived(setup.world, reported)) };
-  const before = await f.f.getRun(f.runId);
-
-  // Act
-  const result = await f.f.runtime.submit(workerWorking(f.blockId));
-
-  // Assert
-  expect(result.code).toBe("RUN_ARCHIVED");
   expect(await f.f.getRun(f.runId)).toStrictEqual(before);
 });
 

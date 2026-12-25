@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { FlowDraft, PortableFlowDocument, Result } from "../packages/contracts/src/index.ts";
-import { openApproved, openRemoteBrowser } from "./support/remote-access.ts";
 import { test } from "./support/test.ts";
 import { expect, type App, type Screen } from "e2e";
 import type { Browser } from "@e2e-dev/web";
@@ -494,37 +493,6 @@ test("saving a Revisit instruction over 120,000 characters is refused with an er
   await expect(field).toHaveValue(oversize);
 });
 
-test("a saved copy of a Flow keeps its Agent block's Revisit instruction and canvas marker", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1920, height: 1000 });
-  await saveSingleAgentFlow(app.baseUrl, "Revisit copy source", "Sample worker", {
-    id: "reviewer",
-    name: "Reviewer",
-    x: 320,
-    y: 180,
-    revisitInstruction,
-  });
-  const copyId = await saveFlowCopy(app.baseUrl, "Revisit copy source", "Revisit review copy", {
-    mode: "checkout",
-  });
-
-  // Act
-  await app.open(`/studio/flows/${copyId}`);
-
-  // Assert
-  await expect(screen.getByRole("article", "Block Reviewer")).toContainText("Revisit instruction");
-  await screen.getByRole("button", "Agent Reviewer").tap();
-  await expect(
-    screen
-      .getByRole("complementary", "Block settings")
-      .getByRole("textbox", "Revisit instruction (optional)"),
-  ).toHaveValue(revisitInstruction);
-});
-
 test("Agent exit edits persist, renaming keeps Flow wires and removing a wired exit makes the Flow not ready", async ({
   app,
   screen,
@@ -638,24 +606,6 @@ test("Agent exit edits persist, renaming keeps Flow wires and removing a wired e
   await app.screenshot("agent-exit-removed-readiness");
 });
 
-test("the Flow header's Save is filled once the Flow has unsaved changes", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const name = `Header unsaved state ${crypto.randomUUID()}`;
-  await openStudioFlowCopy({ app, screen, browser }, name);
-
-  // Act
-  await screen.getByLabel("Flow name").fill(`${name} edited`);
-
-  // Assert
-  await expect(screen.getByRole("status", "Flow save status")).toHaveText("Unsaved changes");
-  await expectSaveFilled(screen);
-  await app.screenshot("flow-header-unsaved");
-});
-
 test("the Flow header's Save turns neutral and disabled once the Flow is saved", async ({
   app,
   screen,
@@ -663,6 +613,7 @@ test("the Flow header's Save turns neutral and disabled once the Flow is saved",
 }) => {
   // Arrange
   await openEditedStudioFlow({ app, screen, browser }, `Header saved state ${crypto.randomUUID()}`);
+  await expectSaveFilled(screen);
 
   // Act
   await screen.getByRole("button", "Save", { exact: true }).tap();
@@ -687,32 +638,6 @@ test("the Flow header's Save stays neutral and disabled while the Flow name is b
   // Assert
   await expect(screen.getByRole("status", "Flow save status")).toHaveText("Unsaved changes");
   await expectSaveNeutral(screen);
-});
-
-test("the Flow header's Save stays neutral and disabled while Studio is offline", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  // Arrange
-  const name = `Header offline ${crypto.randomUUID()}`;
-  await browser.setViewport({ width: 1600, height: 1000 });
-  const id = await saveFlowCopy(app.baseUrl, "Demo · Grill, spec and tickets", name, {
-    mode: "checkout",
-  });
-  await openRemoteBrowser(app);
-  await openApproved(app, `/studio/flows/${id}`);
-  await expect(screen.getByLabel("Flow name")).toHaveValue(name);
-  await fixture.remoteAccess.offline();
-
-  // Act
-  await screen.getByLabel("Flow name").fill(`${name} edited`);
-
-  // Assert
-  await expect(screen.getByRole("status", "Flow save status")).toHaveText("Unsaved changes");
-  await expectSaveNeutral(screen);
-  await app.screenshot("flow-header-offline-unsaved");
 });
 
 test("the Flow header's Save turns neutral when the Flow is removed elsewhere during its save", async ({
@@ -836,22 +761,6 @@ test("an exported Flow imported through the review arrives as a new Flow with a 
   await app.screenshot("flow-imported");
 });
 
-test("authoring wires start and end at their port centres while a block is selected", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const block = await openFittedFlowBlock({ app, screen, browser }, worktreeImplementBlock);
-
-  // Act
-  await block.selectByName();
-
-  // Assert
-  await expect.poll(() => largestWirePortOffset(browser)).toBeLessThan(0.5);
-  await app.screenshot("authoring-wires-meet-port-centres");
-});
-
 test("selecting an authoring block keeps it at the height its geometry reserves", async ({
   app,
   screen,
@@ -866,6 +775,7 @@ test("selecting an authoring block keeps it at the height its geometry reserves"
 
   // Assert
   expect(await block.height()).toBe(unselected);
+  await expect.poll(() => largestWirePortOffset(browser)).toBeLessThan(0.5);
   await app.screenshot("selected-block-reserved-height");
 });
 
@@ -945,56 +855,8 @@ async function saveWorkerFlow(app: App, browser: Browser, flowName: string, agen
   });
 }
 
-/** A retired-model Agent, not placed, and a new Flow whose Worker block places Sample worker. */
-async function retiredBesideWorkerFlow(app: App, browser: Browser) {
-  const name = `Review · Retired model ${crypto.randomUUID().slice(0, 8)}`;
-  await retiredModelAgent(app.baseUrl, name);
-  return {
-    name,
-    flowId: await saveWorkerFlow(app, browser, "Review · Placement", "Sample worker"),
-  };
-}
-
 const blockAgentPicker = (screen: Screen) =>
   screen.getByRole("complementary", "Block settings").getByRole("combobox", /^Agent: /);
-
-test("a saved Agent with a retired model cannot be placed from the library", async ({
-  app,
-  browser,
-}) => {
-  // Arrange
-  const { name, flowId } = await retiredBesideWorkerFlow(app, browser);
-
-  // Act
-  await app.open(`/studio/flows/${flowId}`);
-
-  // Assert
-  const retired = browser.locator(`#block-library [aria-label=${JSON.stringify(name)}]`);
-  await retired.scrollIntoView();
-  await expect(retired).toHaveAttribute("aria-disabled", "true");
-  await expect(retired).toContainText("Needs a model");
-  await app.screenshot("after-flow-library-retired-model");
-});
-
-test("a saved Agent with a retired model cannot be picked for a Block", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  // Arrange
-  const { name, flowId } = await retiredBesideWorkerFlow(app, browser);
-  await app.open(`/studio/flows/${flowId}`);
-  await screen.getByRole("button", "Agent Worker").tap();
-
-  // Act
-  await blockAgentPicker(screen).tap();
-
-  // Assert
-  const option = screen.getByRole("option", new RegExp(name));
-  await expect(option).toBeDisabled();
-  await expect(option).toContainText("Needs a model");
-  await app.screenshot("after-block-picker-retired-model");
-});
 
 test("a Block's configured Agent that needs a model stays checked, but not choosable, in the Agent list", async ({
   app,

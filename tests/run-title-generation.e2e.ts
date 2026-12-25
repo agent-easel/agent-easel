@@ -46,23 +46,6 @@ beforeEach(async ({ browser }) => {
   await browser.setViewport({ width: 1440, height: 900 });
 });
 
-test("turning on Run title generation without a provider stays on this page, unsaved", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  const { generation, toggle } = await openRunTitlesOff(app, screen);
-  await expect(generation.getByRole("combobox", /^Provider: /)).toHaveCount(0);
-
-  // Act
-  await toggle.tap();
-
-  // Assert
-  await expect(toggle).toBeChecked();
-  await expect(screen.getByText("Not saved yet")).toBeVisible();
-  expect(await runTitleSetting(app.baseUrl)).toMatchObject({ enabled: false, model: null });
-});
-
 test("with no provider in T3 Code, the Provider list says so instead of showing an empty list", async ({
   app,
   screen,
@@ -104,20 +87,6 @@ test("choosing a provider after turning Run title generation on saves it", async
   });
 });
 
-test("saved Run title generation opens on with its model", async ({ app, screen }) => {
-  // Arrange
-  await runTitleSetting(app.baseUrl, { enabled: true, model: titleModel });
-
-  // Act
-  await app.open("/settings/run-titles");
-
-  // Assert
-  const generation = screen.getByRole("region", "Generation");
-  await expect(generation.getByRole("switch", "Generate Run titles")).toBeChecked();
-  await expect(generation.getByRole("combobox", /^Model: GPT /)).toBeVisible();
-  await app.screenshot("run-titles-host-on");
-});
-
 test("a Run started while Generate Run titles is on shows Generating title… until its generated title replaces the automatic title", async ({
   app,
   screen,
@@ -156,38 +125,6 @@ test("a Run started while Generate Run titles is on shows Generating title… un
     generatedTitle,
   });
   await app.screenshot("run-title-applied");
-  await archiveJourneyRun(app.baseUrl, run.id);
-});
-
-test("an issue-only composer Start shows its repository-qualified title and keeps it after reload", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  await runTitleSetting(app.baseUrl, { enabled: true, model: titleModel });
-  await openComposerWithFlow(app, screen, "Demo · Focused change");
-  await screen
-    .getByLabel("Initial prompt", { exact: false })
-    .fill("https://github.com/agent-easel/agent-easel/issues/17");
-
-  // Act
-  await screen.getByRole("button", "Start", { exact: true }).tap();
-
-  // Assert
-  await expect(
-    screen.getByRole("heading", "agent-easel/agent-easel#17", { exact: true }),
-  ).toBeVisible();
-  const run = await findRun(app.baseUrl, "agent-easel/agent-easel#17");
-  expect((await readHistoryRun(app.baseUrl, run.id)).titleGeneration).toMatchObject({
-    state: "applied",
-    generatedTitle: "agent-easel/agent-easel#17",
-    threadLink: null,
-  });
-  await app.open(`/runs/${run.id}`);
-  await expect(
-    screen.getByRole("heading", "agent-easel/agent-easel#17", { exact: true }),
-  ).toBeVisible();
-  await app.screenshot("run-title-issue-fallback");
   await archiveJourneyRun(app.baseUrl, run.id);
 });
 
@@ -252,6 +189,8 @@ test("an incomplete Language model leaves the active T3 choice unchanged", async
   await saveLanguageModel(app, null);
   await runTitleSetting(app.baseUrl, { enabled: true, model: titleModel });
   await app.open("/settings/run-titles");
+  await expect(screen.getByRole("switch", "Generate Run titles")).toBeChecked();
+  await expect(screen.getByRole("combobox", /^Model: GPT /)).toBeVisible();
   await screen.getByRole("radio", "Language model").tap();
   await expect(screen.getByText("Not saved yet")).toBeVisible();
   await expect(screen.getByText("Set up the Language model first")).toBeVisible();

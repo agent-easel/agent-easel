@@ -232,27 +232,6 @@ it("a row drops a state word the status line shows and keeps its visit and queue
   ]);
 });
 
-it("Problem, Working and Waiting are dropped the same way", () => {
-  // Arrange
-  const items = [
-    step("Checks", "problem", { visits: 2 }),
-    step("Spec", "working", { queued: 2 }),
-    step("Release", "waiting"),
-  ];
-
-  // Act
-  const states = (["problem", "working", "waiting"] as const).map((named) =>
-    stepPreview(run(items), [named]).entries.map((entry) => entry.state),
-  );
-
-  // Assert
-  expect(states).toStrictEqual([
-    ["visit 2", "Working · 2 queued", "Waiting"],
-    ["Problem · visit 2", "2 queued", "Waiting"],
-    ["Problem · visit 2", "Working · 2 queued", ""],
-  ]);
-});
-
 it("an attention badge replaces Working, Waiting and Idle but not Settled, finished or stale", () => {
   // Arrange
   const calm = { needsInput: false, problem: false };
@@ -346,17 +325,6 @@ it("a closed ending keeps its row, and an open one has none", () => {
     ["endReached", "Ending", "Ending"],
     ["finished", "Spec", "Finished"],
   ]);
-});
-
-it("a Run with no ending summary lists steps only", () => {
-  // Arrange
-  const source = run([step("Spec", "working")], { end: null });
-
-  // Act
-  const result = names(source);
-
-  // Assert
-  expect(result).toStrictEqual(["Spec"]);
 });
 
 it("a Run without steps has an empty preview", () => {

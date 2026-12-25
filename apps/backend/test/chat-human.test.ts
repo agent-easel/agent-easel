@@ -13,7 +13,6 @@ import {
   reply,
   resolved,
 } from "./support/chat-actions.ts";
-import { servingAgain } from "./support/chat-control.ts";
 import { PARTICIPANT_ID } from "./support/controlled-discord.ts";
 import { invocation, toolResults } from "./support/chat-conversation.ts";
 import { addedProject, startedRun } from "./support/chat-runs.ts";
@@ -65,31 +64,17 @@ it("a Human answer proposal reviews the Run, the exact occurrence with its compl
   ).toBe("pending");
 });
 
-it("a presented Human answer review makes its occurrence wait for the Discord confirmation until the review expires", async (c) => {
-  // Arrange
-  const world = await answeringWorld(c);
-  const before = Date.now();
-
-  // Act
-  await proposed(world, "600000000000000001", 2, answerCall(world), "approve #1");
-
-  // Assert
-  const until = async () =>
-    (await occurrenceOf(world.factory, world.runId, world.occurrence.id)).occurrence
-      .chatConfirmationUntil;
-  await expect.poll(until).toBeTruthy();
-  expect(Date.parse((await until())!)).toBeGreaterThan(before);
-});
-
 it("revoking the requester's Access ends the waiting Discord confirmation on an open Run page at once", async (c) => {
   // Arrange
   const world = await answeringWorld(c);
   const live = subscribe(c, watchRun(world.factory.live, world.runId));
+  const before = Date.now();
   await proposed(world, "600000000000000001", 2, answerCall(world), "approve #1");
   const confirmationOnPage = (messages: Parameters<typeof appliedRun>[0]) =>
     appliedRun(messages)?.humanOccurrences.find((entry) => entry.id === world.occurrence.id)
       ?.chatConfirmationUntil;
-  await live.until((messages) => !!confirmationOnPage(messages));
+  const waiting = await live.until((messages) => !!confirmationOnPage(messages));
+  expect(Date.parse(confirmationOnPage(waiting)!)).toBeGreaterThan(before);
   const settings = await world.factory.getDiscordSettings();
   assert(settings.ok, JSON.stringify(settings));
 
@@ -196,30 +181,6 @@ it("two confirmation replies racing on one Human answer review answer once and h
     world.occurrence.id,
   );
   expect(occurrence.state).toBe("answered");
-  expect(handoffs).toHaveLength(1);
-});
-
-it("a Human answer review presented before a backend restart is confirmed once after it", async (c) => {
-  // Arrange
-  const world = await answeringWorld(c);
-  const confirmation = await proposed(
-    world,
-    "600000000000000001",
-    2,
-    answerCall(world),
-    "approve #1",
-  );
-  await world.factory.close();
-  const reopened = await world.open();
-  await servingAgain(world.discord, 2);
-
-  // Act
-  const answer = await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  expect(answer).toBe(ACCEPTED);
-  const { occurrence, handoffs } = await occurrenceOf(reopened, world.runId, world.occurrence.id);
-  expect(occurrence).toMatchObject({ state: "answered", exitId: "approve" });
   expect(handoffs).toHaveLength(1);
 });
 

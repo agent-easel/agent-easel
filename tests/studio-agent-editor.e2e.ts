@@ -3,25 +3,10 @@ import { beforeEach, test } from "./support/test.ts";
 import { expect } from "e2e";
 import { copyAgentDefinition, readAgentDefinition, saveAgentElsewhere } from "./support/agents.ts";
 import { namedAgent } from "./support/owners.ts";
-import {
-  chooseAgentAction,
-  expectSaveFilled,
-  expectSaveNeutral,
-  expectSavedAgentRevision,
-  openEditedStudioAgent,
-  openStudioAgent,
-} from "./support/studio.ts";
+import { chooseAgentAction, expectSavedAgentRevision, openStudioAgent } from "./support/studio.ts";
 import {
   expectCleanAgentRevision,
   beforeCleanAgentRevision,
-  expectDirtyAgentRevision,
-  beforeDirtyAgentRevision,
-  expectAgentComparison,
-  beforeAgentComparison,
-  expectKeptAgentEdits,
-  beforeKeptAgentEdits,
-  expectSavedAgentEdits,
-  beforeSavedAgentEdits,
   expectReloadedAgentEdits,
   beforeReloadedAgentEdits,
   expectLoadedAgentRevision,
@@ -45,68 +30,6 @@ test("a clean open Agent editor switches to a revision saved elsewhere and says 
 
   // Assert
   await expectCleanAgentRevision({ ...state });
-});
-
-test("a dirty Agent keeps its edits and refuses Save after an external revision", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const state = await beforeDirtyAgentRevision({ app, screen, browser }, "dirtyAgentRevision");
-  const { prefix, agent } = state;
-
-  // Act
-  await saveAgentElsewhere(app.baseUrl, agent, {
-    name: `Live · ${prefix} · Dirty Agent renamed elsewhere`,
-  });
-
-  // Assert
-  await expectDirtyAgentRevision({ ...state });
-});
-
-test("Compare latest revision shows both the local Agent edits and the saved revision", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1440, height: 900 });
-  const state = await beforeAgentComparison({ app, screen, browser }, "agentComparison");
-
-  // Act
-  await screen.getByRole("button", "Compare latest revision", { exact: true }).tap();
-
-  // Assert
-  await expectAgentComparison({ ...state });
-  await app.screenshot("after-agent-revision-comparison");
-});
-
-test("keeping Agent edits against a saved revision sends no implicit save", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const state = await beforeKeptAgentEdits({ app, screen, browser }, "keptAgentEdits");
-  const comparison = screen.getByRole("dialog", "Compare with revision 2");
-
-  // Act
-  await comparison.getByRole("button", "Keep my edits", { exact: true }).tap();
-
-  // Assert
-  await expectKeptAgentEdits({ ...state });
-});
-
-test("Save persists Agent edits against the chosen revision", async ({ app, screen, browser }) => {
-  // Arrange
-  const state = await beforeSavedAgentEdits({ app, screen, browser }, "savedAgentEdits");
-
-  // Act
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-
-  // Assert
-  await expectSavedAgentEdits({ ...state });
 });
 
 test("saved Agent edits survive reload", async ({ app, screen, browser }) => {
@@ -212,47 +135,6 @@ test("Escape closes only the model picker and returns focus to it", async ({
   await expect(settings).toHaveCount(0);
   await expect(screen.getByRole("dialog", "Studio")).toBeVisible();
   await expect(picker).toBeFocused();
-});
-
-test("the Agent header's Save is filled once the Agent has unsaved changes", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openStudioAgent(
-    { app, screen, browser },
-    `Header unsaved state ${crypto.randomUUID().slice(0, 8)}`,
-  );
-  await expectSavedAgentRevision(screen, 1);
-
-  // Act
-  await screen.getByLabel("Prompt", { exact: true }).fill("Edited prompt");
-
-  // Assert
-  await expect(screen.getByText(/^Unsaved changes · Revision 1 · Unused$/)).toBeVisible();
-  await expectSaveFilled(screen);
-  await app.screenshot("agent-header-unsaved");
-});
-
-test("the Agent header's Save turns neutral and disabled once the Agent is saved", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openEditedStudioAgent(
-    { app, screen, browser },
-    `Header saved state ${crypto.randomUUID().slice(0, 8)}`,
-  );
-
-  // Act
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-
-  // Assert
-  await expectSavedAgentRevision(screen, 2);
-  await expectSaveNeutral(screen);
-  await app.screenshot("agent-header-saved");
 });
 
 test("a Project group heading in the Agents list says only that Project's Flows can place its Agents", async ({

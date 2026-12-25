@@ -130,7 +130,7 @@ it("authorize preflight from an untrusted origin is rejected without CORS allow 
   expect(preflight.headers.get("access-control-allow-headers")).toBe(null);
 });
 
-it("non-loopback binding accepts a configured tailnet DNS host", async (c) => {
+it("non-loopback binding accepts a configured tailnet DNS host and rejects unconfigured ones", async (c) => {
   // Arrange
   const directory = await mkdtemp(join(tmpdir(), "factory-allowed-host-"));
   c.onTestFinished(() => rm(directory, { recursive: true, force: true }));
@@ -148,30 +148,9 @@ it("non-loopback binding accepts a configured tailnet DNS host", async (c) => {
 
   // Act
   const tailStatus = await hostStatus(base, `factory.tail.example:${server.address.port}`);
-
-  // Assert
-  expect(tailStatus).toBe(200);
-});
-
-it("non-loopback binding rejects unconfigured DNS hosts", async (c) => {
-  // Arrange
-  const directory = await mkdtemp(join(tmpdir(), "factory-allowed-host-"));
-  c.onTestFinished(() => rm(directory, { recursive: true, force: true }));
-  const server = await startServer(
-    await loadConfiguration({
-      FACTORY_HOME: directory,
-      FACTORY_HOST: "0.0.0.0",
-      FACTORY_PORT: "0",
-      FACTORY_ALLOWED_HOSTS: "factory.tail.example, factory.lan",
-    }),
-    { t3: new ControlledT3(), git: new ControlledGit(), uiDirectory: null },
-  );
-  c.onTestFinished(() => server.close());
-  const base = `http://127.0.0.1:${server.address.port}/api/connection`;
-
-  // Act
   const attackerStatus = await hostStatus(base, `attacker.example:${server.address.port}`);
 
   // Assert
+  expect(tailStatus).toBe(200);
   expect(attackerStatus).toBe(421);
 });

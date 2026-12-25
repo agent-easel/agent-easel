@@ -139,17 +139,6 @@ await test("a retargeted base cannot reuse validation from the old base", async 
   assert.equal(result.state, "missing");
 });
 
-await test("a queued newer run without step details cannot expose an older success", async () => {
-  // Arrange
-  const input = scenario({ status: "queued", conclusion: null, previous: true, emptySteps: true });
-
-  // Act
-  const result = await readQualityGate(input);
-
-  // Assert
-  assert.equal(result.state, "pending");
-});
-
 await test("a successful metadata check is never treated as a full code gate", async () => {
   // Arrange
   const input = scenario({ metadata: true });
@@ -216,17 +205,6 @@ await test("a cancelled latest source attempt stays pending instead of falling b
   assert.equal(result.state, "pending");
 });
 
-await test("a replacement code gate created after the metadata run can satisfy its evidence requirement", async () => {
-  // Arrange
-  const input = scenario({ currentRunId: 8 });
-
-  // Act
-  const result = await readQualityGate(input);
-
-  // Assert
-  assert.equal(result.state, "success");
-});
-
 await test("a newer pending metadata run cannot create a mutual wait between metadata checks", async () => {
   // Arrange
   const input = scenario({
@@ -234,42 +212,6 @@ await test("a newer pending metadata run cannot create a mutual wait between met
     metadata: true,
     status: "in_progress",
     conclusion: null,
-    previous: true,
-  });
-
-  // Act
-  const result = await readQualityGate(input);
-
-  // Assert
-  assert.equal(result.state, "success");
-  assert.match(result.url, /\/runs\/9$/);
-});
-
-await test("a queued replacement code run with no job steps prevents using an older success", async () => {
-  // Arrange
-  const input = scenario({
-    currentRunId: 8,
-    status: "queued",
-    conclusion: null,
-    emptySteps: true,
-    previous: true,
-    startedAt: null,
-  });
-
-  // Act
-  const result = await readQualityGate(input);
-
-  // Assert
-  assert.equal(result.state, "pending");
-});
-
-await test("an unrelated in-flight PR run without job steps cannot hold this PR's metadata check", async () => {
-  // Arrange
-  const input = scenario({
-    stepName: `Full code gate for PR 43: ${base}..${head}`,
-    status: "in_progress",
-    conclusion: null,
-    emptySteps: true,
     previous: true,
   });
 

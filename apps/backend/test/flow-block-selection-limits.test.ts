@@ -46,6 +46,7 @@ it("an accepted bulk path at the argument boundary remains exactly retrievable o
   const bulk = toolReply(bulkResult);
   expect(parseDefinitionLink(bulk.link.url)).toMatchObject({ kind: "flow", id: flowId });
   expect(bulk.blockInspection.blocks).toHaveLength(1);
+  expect(bulk.blockInspection.blocks[0].link).toBeUndefined();
   expect(bulk.blockInspection.linkCoverage).toMatchObject({
     returned: 0,
     omitted: 1,
@@ -54,6 +55,14 @@ it("an accepted bulk path at the argument boundary remains exactly retrievable o
   expect(selectedResult.isError).toBe(false);
   const selected = toolReply(selectedResult);
   expect(selected.blockInspection.blocks).toHaveLength(1);
+  expect(selected.blockInspection.linkCoverage).toMatchObject({
+    budgetBytes: null,
+    total: 1,
+    returned: 1,
+    omitted: 0,
+    truncated: false,
+  });
+  expect(selected.blockInspection.linkCoverage.bytes).toBeGreaterThan(512 * 1024);
   const link = selected.blockInspection.blocks[0].link;
   expect(link.target).toMatchObject({
     id: flowId,

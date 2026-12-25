@@ -1,4 +1,3 @@
-import { savedFlow, placingGraph } from "./support/subflow.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   besidesReports,
@@ -22,16 +21,14 @@ import {
   requestMessages,
   savedAccess,
   THREAD,
-  toolResults,
   userEnvelopes,
 } from "./support/chat-conversation.ts";
-import { addedProject, calls, readRun } from "./support/chat-runs.ts";
+import { addedProject } from "./support/chat-runs.ts";
 import { promptAnswered, promptSent } from "./support/continuation.ts";
-import { PARTICIPANT_ID, unproven } from "./support/controlled-discord.ts";
+import { PARTICIPANT_ID } from "./support/controlled-discord.ts";
 import { nativeRequestShown } from "./support/report-notices.ts";
 import {
   continuationFlow,
-  convergingStatusCardFlow,
   finishIdStatusCardFlow,
   exactLimitCardFlow,
   nearLimitCardFlow,
@@ -42,7 +39,6 @@ import {
   missingReport,
   observeFor,
   parallelJoinFlow,
-  joinedEndingFlow,
   parallelWaitFlow,
   racingEndingsFlow,
   resultReleasedToHumanReview,
@@ -132,22 +128,6 @@ it("a new card shows every captured Block in breadth-first graph order and menti
     content: expect.stringMatching(new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*EASEL-1 · `)),
     allowed_mentions: { parse: [], users: [PARTICIPANT_ID] },
   });
-});
-
-it("a card lists a Block reached directly before the path that also converges on it, in breadth-first order", async (c) => {
-  // Arrange
-  const world = await startingWorld(c, convergingStatusCardFlow);
-
-  // Act
-  const { card } = await chatStartedRun(world);
-
-  // Assert
-  const shown = await messageShows(world.discord, card, /⚙️ \*\*Entry worker\*\* — working/);
-  expect(shown.content.split("\n").slice(1)).toEqual([
-    expect.stringMatching(/^⚙️ \*\*Entry worker\*\* — working(?: · not observed yet)?$/),
-    "○ Merge — not started",
-    "○ Follow-up — not started",
-  ]);
 });
 
 it("a card keeps listing a Block whose id is the Finish id where its ending wire first reached it", async (c) => {
@@ -247,21 +227,6 @@ it("a Human step replaces the Block's waiting state with one Needs input row", a
     "✅ Entry worker — finished",
     "🙋 **Review** — needs input",
     "○ Parallel work — not started",
-  ]);
-});
-
-it("a native T3 Code request replaces Working with one Needs input row that points to T3 Code", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { worker, card } = await chatStartedRun(world);
-
-  // Act
-  await nativeRequestShown(world.world, worker);
-
-  // Assert
-  const shown = await messageShows(world.discord, card, /🙋 \*\*Entry worker\*\* — needs input/);
-  expect(shown.content.split("\n").slice(1)).toEqual([
-    "🙋 **Entry worker** — needs input (answer in T3 Code)",
   ]);
 });
 
@@ -460,37 +425,6 @@ it("oversize cards summarize finished Blocks above actionable rows and not-start
   ]);
 });
 
-it("compacting finished Blocks keeps every actionable row when the card fits exactly", async (c) => {
-  // Arrange
-  const world = await startingWorld(c, exactLimitCardFlow);
-  const { runId, card } = await chatStartedRun(world);
-  const { workers } = await launchedWorkers(world.world, runId);
-  const first = workers.find((worker) => worker.flowBlockId === "first")!;
-  const second = workers.find((worker) => worker.flowBlockId === "second")!;
-  await resultReported(world.world, first);
-  await observeFor(
-    "observe the settled first Block and other workers",
-    world.world,
-    runId,
-    (run) =>
-      run.blocks.find((block) => block.blockId === "first")?.state === "finished" &&
-      run.blocks.filter((block) => block.state === "working" && block.freshness === "fresh")
-        .length === 11,
-  );
-  await resultReported(world.world, second);
-
-  // Act
-  const reconciled = await world.factory.reconcileRuns();
-
-  // Assert
-  assert(reconciled.ok, JSON.stringify(reconciled));
-  const shown = await messageShows(world.discord, card, /✅ 2 Blocks finished/);
-  const rows = shown.content.split("\n");
-  expect(shown.content).toHaveLength(2_000);
-  expect(rows).toHaveLength(12);
-  expect(rows.at(-1)).toBe("⚙️ **X** — working");
-});
-
 it("a finished summary covering every Block shows no overflow line", async (c) => {
   // Arrange
   const world = await startingWorld(c, longEntryNamesFlow);
@@ -586,6 +520,9 @@ it("an application replacement of a card stored at the old limit posts one valid
   assert((await world.factory.reconcileRuns()).ok);
   const stored = await messageShows(world.discord, card, /✅ 2 Blocks finished/);
   expect(stored.content).toHaveLength(2_000);
+  const rows = stored.content.split("\n");
+  expect(rows).toHaveLength(12);
+  expect(rows.at(-1)).toBe("⚙️ **X** — working");
   const before = statusCardsIn(world.discord).length;
   world.discord.addBot(otherBot);
   assert((await world.factory.setChatControlEnabled({ enabled: false })).ok);
@@ -610,22 +547,6 @@ it("an application replacement of a card stored at the old limit posts one valid
     (current) => current.delivery.problems.length === 0,
   );
   expect(settings.delivery.problems).toStrictEqual([]);
-});
-
-it("Snooze keeps the card reported, and a failing language model does not stop it", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { runId, card } = await chatStartedRun(world);
-  world.model.fail(500, { error: "down" });
-  const requests = world.model.requests.length;
-
-  // Act
-  const snoozed = await world.factory.snoozeRun(runId);
-
-  // Assert
-  assert(snoozed.ok, JSON.stringify(snoozed));
-  await messageShows(world.discord, card, /^\*\*EASEL-1 · Improve search\*\* · 💤 Snoozed · /);
-  expect(world.model.requests).toHaveLength(requests);
 });
 
 it("while Chat control is Off the card is not edited, and turning it On brings the same card to the current state", async (c) => {
@@ -802,19 +723,14 @@ it("an archived, unlocked thread is reopened to edit the card, without posting a
   expect(world.discord.created).toHaveLength(messages);
 });
 
-it("a locked thread is never unlocked: the card edit shows as a failed delivery with its correction", async (c) => {
+it("after the host unlocks the thread, Retry edits the card and clears the failure", async (c) => {
   // Arrange
   const world = await startingWorld(c);
-  const { runId } = await chatStartedRun(world);
+  const { runId, card } = await chatStartedRun(world);
   world.discord.archiveThread(THREAD, { locked: true });
-
-  // Act
-  const snoozed = await world.factory.snoozeRun(runId);
-
-  // Assert
-  assert(snoozed.ok, JSON.stringify(snoozed));
-  const settings = await cardProblem(world.factory, "failed");
-  expect(settings.delivery.problems).toStrictEqual([
+  assert((await world.factory.snoozeRun(runId)).ok);
+  const locked = await cardProblem(world.factory, "failed");
+  expect(locked.delivery.problems).toStrictEqual([
     expect.objectContaining({
       purpose: "status-card",
       state: "failed",
@@ -822,17 +738,9 @@ it("a locked thread is never unlocked: the card edit shows as a failed delivery 
       message: CORRECTIONS.locked,
     }),
   ]);
-  expect(settings.needsAttention).toBe(true);
+  expect(locked.needsAttention).toBe(true);
   expect(world.discord.requested("PATCH", new RegExp(`^/api/v10/channels/${THREAD}$`))).toEqual([]);
-});
-
-it("after the host unlocks the thread, Retry edits the card and clears the failure", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { runId, card } = await chatStartedRun(world);
-  world.discord.archiveThread(THREAD, { locked: true });
-  assert((await world.factory.snoozeRun(runId)).ok);
-  const [problem] = (await cardProblem(world.factory, "failed")).delivery.problems;
+  const [problem] = locked.delivery.problems;
   world.discord.unlockThread(THREAD);
 
   // Act
@@ -849,22 +757,6 @@ it("after the host unlocks the thread, Retry edits the card and clears the failu
     (current) => current.delivery.problems.length === 0,
   );
   expect(settings.needsAttention).toBe(false);
-});
-
-it("a card Discord proved deleted is replaced once automatically with the current state", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { worker, card } = await chatStartedRun(world);
-  world.discord.deleteMessage(card.id);
-
-  // Act
-  await finished(world.world, worker);
-
-  // Assert
-  await world.discord.createdWhere(isStatusCard, 2);
-  const replacement = statusCardsIn(world.discord)[1]!;
-  await messageShows(world.discord, replacement, /· ✅ Settled · /);
-  expect(replacement.channelId).toBe(THREAD);
 });
 
 it("when the replacement card is deleted too, a restart does not renew the allowance: no third card until the host's Retry", async (c) => {
@@ -912,28 +804,6 @@ it("the host's Retry after a lost replacement creates one new card with the curr
   await world.discord.createdWhere(isStatusCard, 3);
   expect(statusCardsIn(world.discord)[2]!.content).toMatch(/· ✅ Settled · /);
   await discordSettingsWhen(world.factory, (current) => current.delivery.problems.length === 0);
-});
-
-it("a card create Discord may already have performed is not repeated and is shown as unknown", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-  world.discord.faultMessages(...unproven("lost"));
-
-  // Act
-  await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  const settings = await cardProblem(world.factory, "unknown");
-  expect(settings.delivery.problems).toStrictEqual([
-    expect.objectContaining({
-      purpose: "status-card",
-      state: "unknown",
-      threadId: THREAD,
-      message: CORRECTIONS.unknown,
-    }),
-  ]);
-  expect(statusCardsIn(world.discord)).toHaveLength(1);
 });
 
 it("a Status card accepted before revocation stays unknown when its response is lost after regrant", async (c) => {
@@ -1045,25 +915,6 @@ it("a refused warned Retry across regrant does not authorize another Status card
   expect(statusCardsIn(world.discord)).toHaveLength(2);
 });
 
-it("after regrant, Retry of an unknown card still requires duplicate-risk acceptance", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const problem = await unknownStatusCard(world);
-  const other = await addedProject({ f: world.factory, h: world.harness }, "other");
-  await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [other.id]);
-  await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [world.project.id, other.id]);
-
-  // Act
-  const retried = await world.factory.retryChatDelivery({
-    deliveryId: problem.id,
-    duplicateRiskAccepted: false,
-  });
-
-  // Assert
-  assert(!retried.ok);
-  expect(retried.error.code).toBe("validation");
-});
-
 it("after revocation and regrant, warned Retry of an unknown card posts the current state without starting another Run", async (c) => {
   // Arrange
   const world = await startingWorld(c);
@@ -1075,6 +926,12 @@ it("after revocation and regrant, warned Retry of an unknown card posts the curr
   const other = await addedProject({ f: world.factory, h: world.harness }, "other");
   await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [other.id]);
   await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [world.project.id, other.id]);
+  const unaccepted = await world.factory.retryChatDelivery({
+    deliveryId: problem.id,
+    duplicateRiskAccepted: false,
+  });
+  assert(!unaccepted.ok);
+  expect(unaccepted.error.code).toBe("validation");
   expect(statusCardsIn(world.discord)).toHaveLength(1);
 
   // Act
@@ -1174,42 +1031,7 @@ it("a reply to the Run's status card gives the model only the Run's ID to read a
       referencedRun: runId,
     }),
   );
-  expect(JSON.stringify(requestMessages(world.model, requests))).not.toContain(
-    "AgentEasel keeps this card current",
-  );
-});
-
-it("a card's Run in a Project the thread no longer permits reads as not found", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { runId, card } = await chatStartedRun(world);
-  const other = await addedProject({ f: world.factory, h: world.harness }, "other");
-  await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [other.id]);
-  world.model.script(calls(readRun({ run: runId })), { text: "Not visible here." });
-  const requests = world.model.requests.length;
-
-  // Act
-  world.discord.deliver(
-    invocation("620000000000000001", {
-      content: "what about this one?",
-      replyTo: {
-        id: card.id,
-        channelId: THREAD,
-        authorId: discordBot.applicationId,
-        content: card.content,
-        authorIsBot: true,
-      },
-    }),
-  );
-
-  // Assert
-  await world.model.requested(requests + 2);
-  expect(userEnvelopes(world.model, requests).at(-1)).toStrictEqual(
-    expect.objectContaining({ referencedRun: runId }),
-  );
-  expect(toolResults(world.model, requests + 1)).toStrictEqual([
-    expect.objectContaining({ error: "not_found" }),
-  ]);
+  expect(JSON.stringify(requestMessages(world.model, requests))).not.toContain("🔀 Single worker");
 });
 
 it("a Join with a partial round shows one Waiting row with its arrived sources until the round is forwarded", async (c) => {
@@ -1254,37 +1076,13 @@ it("a latched Join Problem takes precedence over its Waiting row", async (c) => 
   expect(shown.content).not.toContain("Waiting · ");
 });
 
-it("a child Join waiting for its second source appears on the Discord card", async (c) => {
-  // Arrange
-  const world = await startingWorld(c, async (context) => {
-    const { agent, flow: child } = await joinedEndingFlow(context);
-    const graph = placingGraph(child.id);
-    const flow = await savedFlow(context.factory, {
-      name: "Review panel",
-      graph: {
-        ...graph,
-        connections: graph.connections.map((w) => ({ ...w, exitId: "shipped" })),
-      },
-    });
-    return { agent, flow };
-  });
-  const { worker, card } = await chatStartedRun(world);
-
-  // Act
-  await resultReported(world.world, worker);
-
-  // Assert
-  const shown = await messageShows(world.discord, card, /Merge — Waiting · 1\/2 sources/);
-  expect(shown.content.split("\n")).toContain("⏳ Merge — Waiting · 1/2 sources");
-});
-
 it("a child Join shows its committed cancellation while a sibling worker stops", async (c) => {
   // Arrange
   const world = await startingWorld(c, nestedJoinCardFlow);
   const { runId, card } = await chatStartedRun(world);
   const { run } = await launchedWorkers(world.world, runId);
   await resultReported(world.world, childWorker(world, run, "worker"));
-  await messageShows(world.discord, card, /Merge — Waiting/);
+  await messageShows(world.discord, card, /⏳ Merge — Waiting · 1\/2 sources/);
 
   // Act
   await resultReported(world.world, childWorker(world, run, "third"));

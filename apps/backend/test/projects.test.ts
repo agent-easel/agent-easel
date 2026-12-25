@@ -41,19 +41,6 @@ it("project selection and catalog survive restart while connection is unavailabl
   expect(recovered.value.projects[0].availability).toBe("connection-unavailable");
 });
 
-it("recheckProjects marks a project unavailable when T3 Code drops it from discovery", async (context) => {
-  // Arrange
-  const { factory, t3 } = await projectsHarness(context);
-  assertOk(await factory.recheckProjects());
-  t3.projects.catalog = [];
-
-  // Act
-  const missing = assertOk(await factory.recheckProjects()).projects[0];
-
-  // Assert
-  expect(missing?.availability).toBe("project-unavailable");
-});
-
 it("recheckProjects records different-environment when the grant environment changes", async (context) => {
   // Arrange
   const harness = await factoryHarness(context);

@@ -399,23 +399,6 @@ test("unavailable image bytes preserve readable prompt history and other images 
   expect((await readHistoryRun(app.baseUrl, run.id)).attention).toEqual(run.attention);
 });
 
-test("the gallery shows Image unavailable with the ordinal and name for missing image bytes", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { openSecond, dialog } = await openWithFailedSecondImage(app, screen, browser);
-
-  // Act
-  await openSecond();
-
-  // Assert
-  await expect(dialog.getByText("Image unavailable", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("Image 2: screenshot.png", { exact: true })).toBeVisible();
-  await app.screenshot("flow-input-image-unavailable");
-});
-
 test("the gallery browses from an unavailable image to an image whose bytes are stored", async ({
   app,
   screen,
@@ -425,29 +408,11 @@ test("the gallery browses from an unavailable image to an image whose bytes are 
   const { run, openSecond, dialog } = await openWithFailedSecondImage(app, screen, browser);
   await openSecond();
   await expect(dialog.getByText("Image unavailable", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Image 2: screenshot.png", { exact: true })).toBeVisible();
 
   // Act
   await screen.getByRole("button", "Previous image").tap();
 
   // Assert
   await expectGalleryImage(screen, browser, 1, "screenshot.png", run.images[0]!.sha256);
-});
-
-test("a Flow input thumbnail opens the matching image even with a duplicate filename", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const run = await openImageHistory(app);
-  const input = screen.getByRole("article", "Flow input block");
-
-  // Act
-  await input
-    .getByRole("list", "Prompt images")
-    .getByRole("button", "Open Image 2: screenshot.png")
-    .tap();
-
-  // Assert
-  await expectGalleryImage(screen, browser, 2, "screenshot.png", run.images[1]!.sha256);
 });

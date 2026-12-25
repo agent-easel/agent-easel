@@ -49,7 +49,6 @@ export async function expiredRenameSession(c: TestContext, threads: T3Threads) {
 async function groupWritesRefusedAfterExpiry(
   c: TestContext,
   threads: ControlledT3Threads,
-  expired: "session" | "grant",
   refused: (threadId: string) => boolean,
 ) {
   const answered: string[] = [];
@@ -74,8 +73,7 @@ async function groupWritesRefusedAfterExpiry(
   threads.setGroup = async (target, threadId, group) => {
     const live = { ...target, endpoint: wire.endpoint, authorizationIdentity };
     if (!refused(threadId)) return wire.threads.setGroup(live, threadId, group);
-    if (expired === "session") wire.external.dropSessions();
-    else wire.external.expireAccess();
+    wire.external.expireAccess();
     const before = answered.length;
     let turnedAway = false;
     const refuseDispatch = async () => {
@@ -103,11 +101,7 @@ export const groupAssignmentRefusals: readonly { readonly how: string; refuse: G
     refuse: async (_c, threads, refused) => refuseGroupWritesAfterDispatch(threads, refused),
   },
   {
-    how: "after its MCP session expired",
-    refuse: (c, threads, refused) => groupWritesRefusedAfterExpiry(c, threads, "session", refused),
-  },
-  {
     how: "after its access grant expired",
-    refuse: (c, threads, refused) => groupWritesRefusedAfterExpiry(c, threads, "grant", refused),
+    refuse: (c, threads, refused) => groupWritesRefusedAfterExpiry(c, threads, refused),
   },
 ];

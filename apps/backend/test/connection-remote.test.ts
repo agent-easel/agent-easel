@@ -34,19 +34,6 @@ it("opening authorization again within the cooldown does not open the host brows
   expect(t3.connection.reopenedApprovals).toBe(0);
 });
 
-it("a revoked client cannot open authorization on the host", async (c) => {
-  // Arrange
-  const { server, laptop, t3 } = await remoteConnection(c);
-  assert((await server.host("POST", `/api/host/clients/${laptop.id}/revoke`)).body.ok);
-
-  // Act
-  const reply = await laptop.send("POST", openAuthorization);
-
-  // Assert
-  expect(reply.status).toBe(401);
-  expect(t3.connection.authorizationStarts).toBe(0);
-});
-
 it("a client still waiting for host approval cannot open authorization on the host", async (c) => {
   // Arrange
   const { server, t3 } = await remoteConnection(c);

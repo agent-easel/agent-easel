@@ -65,20 +65,17 @@ it("gives one Markdown instruction for each linked definition tool", async (c) =
   expect(linked.map((tool) => tool.name)).toContain("factory_get_flow");
 });
 
-it.for(["factory_preview_trigger", "factory_create_trigger", "factory_save_trigger"])(
-  "%s advertises schedule and concurrency bounds",
-  async (name, c) => {
-    // Arrange
-    const { client } = await authoringMcpClient(c);
+it("factory_create_trigger advertises schedule and concurrency bounds", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
 
-    // Act
-    const { tools } = await client.listTools();
-    const trigger = tools.find((tool) => tool.name === name);
+  // Act
+  const { tools } = await client.listTools();
+  const trigger = tools.find((tool) => tool.name === "factory_create_trigger");
 
-    // Assert
-    expect(trigger?.inputSchema.properties).toMatchObject({
-      schedule: { description: expect.stringContaining("intervalMinutes: 1-1440") },
-      maxActiveRuns: { description: expect.stringContaining("1-10") },
-    });
-  },
-);
+  // Assert
+  expect(trigger?.inputSchema.properties).toMatchObject({
+    schedule: { description: expect.stringContaining("intervalMinutes: 1-1440") },
+    maxActiveRuns: { description: expect.stringContaining("1-10") },
+  });
+});

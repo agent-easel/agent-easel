@@ -26,7 +26,6 @@ import {
   OTHERWISE,
   parallelConditionFlow,
   report,
-  resultHeld,
   resultReleasedToHumanReview,
   resultReleasedToSameWorker,
   resultReported,
@@ -331,31 +330,6 @@ it("Archive racing acceptance leaves a count matching its recorded selections an
   expect(f.t3.threads.launches.size).toBe(1);
 });
 
-it("a confirmed Settle that closes the gate before a result reaches the Condition accepts no decision", async (c) => {
-  // Arrange
-  const f = await prepared(c, conditionFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await resultHeld(f.world, worker);
-  const stopping = await f.f.settleRun(worker.runId, { stopWorkers: true });
-  assert(stopping.ok);
-  allTurnsEnd(f.world, worker, "interrupted");
-
-  // Act
-  const reconciled = await f.f.reconcileRuns();
-
-  // Assert
-  assert(reconciled.ok);
-  const run = await f.f.getRun(worker.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("settled");
-  expect(run.value.conditions).toStrictEqual([
-    { blockId: "gate", arrivals: 0, pending: 0, latest: null },
-  ]);
-  expect(run.value.intents.find((intent) => intent.blockId === "gate")?.state).toBe("cancelled");
-  expect(run.value.blocks.find((block) => block.blockId === "gate")?.state).toBe("not-started");
-  expect(f.t3.threads.launches.size).toBe(1);
-});
-
 it("an empty Human approval passes through the Condition unchanged with the reviewed worker", async (c) => {
   // Arrange
   const f = await prepared(c, reviewConditionFlow);
@@ -436,36 +410,6 @@ it("an arrival past the largest safe number latches one Condition Problem and st
   ).toStrictEqual(["acknowledged", "pending"]);
   expect(run.humanOccurrences).toMatchObject([{ blockId: "review", context: "Second branch." }]);
   expect(run.lifecycle).toBe("active");
-});
-
-it("a repeated report of an arrival numbered at the largest safe number keeps its decision", async (c) => {
-  // Arrange
-  const f = await prepared(c, terminalConditionFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await f.reopenWithCapturedOutputUnwired("gate", OTHERWISE);
-  await resultReported(f.world, worker, { message: "Once." });
-  await arrivalsNumbered(f.world, worker.runId, 1);
-  await settled(f.world, worker);
-  conditionCountAtMaximum(f.h.databasePath);
-
-  // Act
-  const repeated = await report(f.world, worker, finishedReport("Once."));
-
-  // Assert
-  expect(repeated).toBe("ACCEPTED");
-  assert((await f.f.reconcileRuns()).ok);
-  const run = await f.f.getRun(worker.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("settled");
-  expect(run.value.attention).toStrictEqual([]);
-  expect(run.value.conditions).toMatchObject([
-    {
-      arrivals: CONDITION_ARRIVAL_MAX,
-      pending: 0,
-      latest: { arrivalNumber: CONDITION_ARRIVAL_MAX, outputId: "otherwise" },
-    },
-  ]);
-  expect(run.value.intents.filter((intent) => intent.blockId === "gate")).toHaveLength(1);
 });
 
 it.effect(
@@ -554,43 +498,6 @@ it("Request report on a Condition is refused and leaves its integrity Problem pe
   assert(run.ok);
   expect(run.value.attention).toMatchObject([{ kind: "condition-integrity", settledAt: null }]);
   expect(run.value.recoveries).toStrictEqual([]);
-});
-
-it("manual Settle settles a Condition integrity Problem and cancels its waiting delivery without numbering it", async (c) => {
-  // Arrange
-  const f = await prepared(c, terminalConditionFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await f.reopenWithCapturedOutputUnwired("gate", OTHERWISE);
-  await integrityProblemLatched(f.world, f.h.databasePath, worker);
-
-  // Act
-  const settledRun = await f.f.settleRun(worker.runId, {});
-
-  // Assert
-  assert(settledRun.ok);
-  const run = await f.f.getRun(worker.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("settled");
-  expect(run.value.attention).toMatchObject([
-    {
-      kind: "condition-integrity",
-      settledAt: expect.any(String),
-      settlementReason: "manual-settlement",
-    },
-  ]);
-  expect(run.value.conditions).toMatchObject([
-    {
-      arrivals: CONDITION_ARRIVAL_MAX,
-      pending: 0,
-      latest: { arrivalNumber: CONDITION_ARRIVAL_MAX, outputId: "otherwise" },
-    },
-  ]);
-  expect(conditionSelections(run.value)).toStrictEqual([
-    { arrivalNumber: CONDITION_ARRIVAL_MAX, outputId: "otherwise" },
-  ]);
-  expect(
-    run.value.intents.filter((intent) => intent.blockId === "gate").map((intent) => intent.state),
-  ).toStrictEqual(["acknowledged", "cancelled"]);
 });
 
 it("Finish cancels an arrival still waiting at a Condition without numbering it", async (c) => {

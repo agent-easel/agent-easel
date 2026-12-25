@@ -24,8 +24,6 @@ export interface FreshOptions {
   sameT3?: boolean;
   /** `false` leaves Codex's home missing, so its row offers neither Install nor Repair. */
   codexHome?: boolean;
-  /** `false` leaves T3's settings file unreadable, so discovery refuses with its generic reason. */
-  t3Settings?: boolean;
   includeCursor?: boolean;
 }
 
@@ -42,7 +40,6 @@ async function startFreshHost({
   t3Running = true,
   sameT3 = true,
   codexHome = true,
-  t3Settings = true,
   includeCursor = true,
 }: FreshOptions) {
   const home = await mkdtemp(join(tmpdir(), "factory-first-run-"));
@@ -63,29 +60,27 @@ async function startFreshHost({
   const writeSettings = () =>
     writeFile(
       join(state, "settings.json"),
-      t3Settings
-        ? JSON.stringify({
-            providerInstances: {
-              "setup-claude": {
-                driver: "claudeAgent",
-                enabled: harnessesOn,
-                config: { homePath: claude },
+      JSON.stringify({
+        providerInstances: {
+          "setup-claude": {
+            driver: "claudeAgent",
+            enabled: harnessesOn,
+            config: { homePath: claude },
+          },
+          "codex-main": { driver: "codex", enabled: on.codex, config: { homePath: codex } },
+          ...(includeCursor ? { "setup-cursor": { driver: "cursor" } } : {}),
+          "setup-grok": { driver: "grok", enabled: on.grok, config: { homePath: grok } },
+          codex: { driver: "codex", enabled: false },
+          claudeAgent: { driver: "claudeAgent", enabled: false },
+        },
+        ...(on.cursorProjectOverride
+          ? {
+              projectSettingsOverrides: {
+                "project-1": { providerInstances: { cursor: { enabled: true } } },
               },
-              "codex-main": { driver: "codex", enabled: on.codex, config: { homePath: codex } },
-              ...(includeCursor ? { "setup-cursor": { driver: "cursor" } } : {}),
-              "setup-grok": { driver: "grok", enabled: on.grok, config: { homePath: grok } },
-              codex: { driver: "codex", enabled: false },
-              claudeAgent: { driver: "claudeAgent", enabled: false },
-            },
-            ...(on.cursorProjectOverride
-              ? {
-                  projectSettingsOverrides: {
-                    "project-1": { providerInstances: { cursor: { enabled: true } } },
-                  },
-                }
-              : {}),
-          })
-        : "{ not json",
+            }
+          : {}),
+      }),
     );
   await writeSettings();
   const runtimeFile = join(state, "server-runtime.json");

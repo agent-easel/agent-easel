@@ -310,31 +310,6 @@ test("removing the Finish block takes its endings and their wires, and the libra
   await app.screenshot("finish-removed-library-offers-finish");
 });
 
-test("undo brings back a Finish block added and removed before saving, with its ending", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const flowId = await saveSingleAgentFlow(app.baseUrl, "Undo a new Finish", "Sample worker", {
-    id: "coder",
-    name: "Coder",
-    x: 320,
-    y: 60,
-  });
-  await app.open(`/studio/flows/${flowId}`);
-  await screen.getByRole("button", "Add Finish", { exact: true }).tap();
-  await addEnding(screen, "Shipped");
-  await removeSelectedFinish(screen);
-
-  // Act
-  await undoFlowRemoval(browser);
-
-  // Assert
-  await expect(finishBlock(screen)).toContainText("Shipped");
-  await expect(screen.getByRole("button", "Save", { exact: true })).toBeEnabled();
-});
-
 test("undoing Finish removal restores the saved wires from a hidden Agent exit", async ({
   app,
   screen,

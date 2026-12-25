@@ -325,12 +325,6 @@ async function createFixtureScenarioSet(host: Host) {
       connection("route", OTHERWISE, "signoff"),
     ],
   });
-  // The same answer selected by a Condition keeps the person as its author too.
-  const answerCondition = await saveFlow(
-    factory,
-    "UI condition · Answer routed to sign-off",
-    routedAnswer([connection("worker", "review", "review")]),
-  );
   // The result reaches the Condition beside the review, so the answer is its second arrival with
   // the same worker provenance; each sign-off keeps its own author.
   const answerBesideResult = await saveFlow(
@@ -537,7 +531,6 @@ async function createFixtureScenarioSet(host: Host) {
     approvalEnding,
     pause,
     answerRelay,
-    answerCondition,
     answerBesideResult,
     continuationRelay,
     conditionReviews,

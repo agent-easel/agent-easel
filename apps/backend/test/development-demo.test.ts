@@ -5,12 +5,19 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PersistentT3 } from "../../../scripts/dev/persistent-t3.ts";
 
-it("restored demo keeps a worker waiting on its running subagents as normal progress and preserves user edits", async (c) => {
+it("restored demo keeps a worker waiting on its running subagents as normal progress, preserves user edits and checks its healthy Trigger again without an Error or a second Run", async (c) => {
   // Arrange
-  const { f, before, edited, projectId, count } = await restoredDevelopmentDemo(c);
+  const { f, before, edited, projectId, count, triggerStartedRun } =
+    await restoredDevelopmentDemo(c);
+  const triggers = await f.listTriggers();
+  assert(triggers.ok);
+  const healthy = triggers.value.find(
+    (trigger) => trigger.name === "Demo · Implement ready issues",
+  )!;
 
   // Act
   const reconciled = await f.reconcileRuns();
+  const checked = await f.runTrigger(healthy.id, {});
 
   // Assert
   assert(reconciled.ok);
@@ -39,21 +46,6 @@ it("restored demo keeps a worker waiting on its running subagents as normal prog
   ).toStrictEqual([]);
   expect(flow.value).toStrictEqual(edited);
   expect(runs.value).toHaveLength(count);
-});
-
-it("a restored demo's healthy Trigger checks its saved GitHub again without an Error or a second Run", async (c) => {
-  // Arrange
-  const { f, triggerStartedRun } = await restoredDevelopmentDemo(c);
-  const triggers = await f.listTriggers();
-  assert(triggers.ok);
-  const healthy = triggers.value.find(
-    (trigger) => trigger.name === "Demo · Implement ready issues",
-  )!;
-
-  // Act
-  const checked = await f.runTrigger(healthy.id, {});
-
-  // Assert
   assert(checked.ok);
   const navigation = await f.listRunNavigation();
   assert(navigation.ok);

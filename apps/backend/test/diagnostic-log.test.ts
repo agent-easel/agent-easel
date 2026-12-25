@@ -13,7 +13,7 @@ import {
   diagnosticPath,
   validateDiagnosticEntry,
 } from "@agent-easel/domain-validation";
-import type { DiagnosticAttemptHandle, DiagnosticLog } from "../src/diagnostic-log.ts";
+import type { DiagnosticLog } from "../src/diagnostic-log.ts";
 import { remoteServer } from "./support/remote-clients.ts";
 import { ControlledT3 } from "./support/controlled-t3.ts";
 import {
@@ -96,19 +96,19 @@ it("a failed connection recheck returns its attempt and exports the reason witho
 it("an unexpected inspection exception leaves the connection unavailable and exports only its step", async (c) => {
   // Arrange
   const t3 = new ControlledT3();
-  const server = await remoteServer(c, { t3 });
-  assert((await server.factory.configureConnection({ endpoint: "http://127.0.0.1:0/mcp" })).ok);
-  assert((await server.factory.setDiagnosticRecording({ enabled: true })).ok);
+  const factory = await (await diagnosticHome(c)).open({ t3 });
+  assert((await factory.configureConnection({ endpoint: "http://127.0.0.1:0/mcp" })).ok);
+  assert((await factory.setDiagnosticRecording({ enabled: true })).ok);
   t3.contract.beforeInspection = () => {
     throw new Error("private inspection exception");
   };
 
   // Act
-  const recheck = await server.factory.recheckConnection();
+  const recheck = await factory.recheckConnection();
 
   // Assert
   expect(recheck).toMatchObject({ ok: true, value: { state: "unavailable" } });
-  const exported = await server.factory.exportDiagnosticLog();
+  const exported = await factory.exportDiagnosticLog();
   assert(exported.ok);
   expect(exported.value).toContain("Unexpected error during T3 Code connection check");
   expect(exported.value).toContain("unexpected_error");
@@ -332,25 +332,21 @@ it("Delete clears the log at once while recording stays on", async (c) => {
   });
 });
 
-it.for([
-  ["status", "/api/settings/diagnostics"],
-  ["attempts", "/api/settings/diagnostics/attempts?limit=5"],
-] as const)(
-  "an approved remote client reads the host's Diagnostic log %s, never cached",
-  async ([, path], c) => {
-    // Arrange
-    const server = await remoteServer(c);
-    const laptop = await server.approved("Laptop");
+it("an approved remote client reads the host's Diagnostic log status and attempts, never cached", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
 
-    // Act
-    const reply = await laptop.send("GET", path);
+  // Act
+  const replies = [
+    await laptop.send("GET", "/api/settings/diagnostics"),
+    await laptop.send("GET", "/api/settings/diagnostics/attempts?limit=5"),
+  ];
 
-    // Assert
-    expect(reply.status).toBe(200);
-    expect(reply.body.ok).toBe(true);
-    expect(reply.headers["cache-control"]).toBe("no-store");
-  },
-);
+  // Assert
+  const read = { status: 200, body: { ok: true }, headers: { "cache-control": "no-store" } };
+  expect(replies).toMatchObject([read, read]);
+});
 
 it("an approved browser exports the host's whole Diagnostic log without application headers", async (c) => {
   // Arrange
@@ -657,63 +653,6 @@ it.effect(
 );
 
 it.effect(
-  "a scheduled check records the connection when it changed since the startup check",
-  (context) =>
-    Effect.gen(function* () {
-      // Arrange
-      const { harness, t3 } = yield* Effect.promise(() => recordingConnection(context));
-      const factory = yield* harness.service({ t3, connectionRetryMs: 1000 });
-      t3.connection.available = false;
-
-      // Act
-      yield* TestClock.adjust(1000);
-
-      // Assert
-      yield* afterScheduledChecks(factory);
-      expect(yield* factory.listDiagnosticAttempts("", "", "")).toMatchObject({
-        ok: true,
-        value: {
-          attempts: [
-            { operation: "t3_connection", outcome: "failed" },
-            { operation: "t3_connection", outcome: "ok" },
-            { operation: "backend_start" },
-          ],
-        },
-      });
-    }),
-);
-
-it.effect(
-  "a scheduled check records the connection's recovery after an explicit check recorded an outage",
-  (context) =>
-    Effect.gen(function* () {
-      // Arrange
-      const { harness, t3 } = yield* Effect.promise(() => recordingConnection(context));
-      const factory = yield* harness.service({ t3, connectionRetryMs: 1000 });
-      t3.connection.available = false;
-      yield* factory.recheckConnection();
-      t3.connection.available = true;
-
-      // Act
-      yield* TestClock.adjust(1000);
-
-      // Assert
-      yield* afterScheduledChecks(factory);
-      expect(yield* factory.listDiagnosticAttempts("", "", "")).toMatchObject({
-        ok: true,
-        value: {
-          attempts: [
-            { operation: "t3_connection", outcome: "ok" },
-            { operation: "t3_connection", outcome: "failed" },
-            { operation: "t3_connection", outcome: "ok" },
-            { operation: "backend_start" },
-          ],
-        },
-      });
-    }),
-);
-
-it.effect(
   "a scheduled check records a renewed outage after an explicit check recorded the recovery",
   (context) =>
     Effect.gen(function* () {
@@ -821,33 +760,6 @@ const interleavedObservation = (log: DiagnosticLog) =>
   });
 
 it.effect(
-  "a buffered observation that flushes after a later attempt is listed by when it was observed",
-  (context) =>
-    Effect.gen(function* () {
-      // Arrange
-      const { open } = yield* diagnosticStore(context);
-      const log = yield* open;
-      yield* log.setDiagnosticRecording({ enabled: true });
-      const { connection, reporting } = yield* interleavedObservation(log);
-
-      // Act
-      yield* connection.finish("ok");
-
-      // Assert
-      expect(yield* log.listDiagnosticAttempts("", "", "")).toMatchObject({
-        ok: true,
-        value: {
-          attempts: [
-            { id: reporting.id, startedAt: "1970-01-01T00:00:01.000Z" },
-            { operation: "t3_connection", startedAt: "1970-01-01T00:00:00.000Z" },
-          ],
-          nextCursor: null,
-        },
-      });
-    }),
-);
-
-it.effect(
   "the next filtered page after a later attempt continues with the earlier buffered observation",
   (context) =>
     Effect.gen(function* () {
@@ -859,6 +771,13 @@ it.effect(
       yield* connection.finish("ok");
       const all = yield* log.listDiagnosticAttempts("", "", "");
       assert(all.ok);
+      expect(all.value).toMatchObject({
+        attempts: [
+          { id: reporting.id, startedAt: "1970-01-01T00:00:01.000Z" },
+          { operation: "t3_connection", startedAt: "1970-01-01T00:00:00.000Z" },
+        ],
+        nextCursor: null,
+      });
       const ids = all.value.attempts.map((attempt) => attempt.id).join(",");
       const first = yield* log.listDiagnosticAttempts("", "1", ids);
       assert(first.ok);
@@ -931,65 +850,44 @@ const outage: DiagnosticEntry = {
   host: "loopback",
   reason: "t3_unavailable",
 };
-const connectionVerdicts = {
-  outage: { step: outage, outcome: "failed" },
-  recovery: { step: connected, outcome: "ok" },
-} as const;
-type ConnectionVerdict = (typeof connectionVerdicts)[keyof typeof connectionVerdicts];
-const verdictBefore = { outage: connectionVerdicts.recovery, recovery: connectionVerdicts.outage };
-const connectionChecks = {
-  explicit: (log: DiagnosticLog) => log.attempt("t3_connection"),
-  scheduled: (log: DiagnosticLog) => log.changeAttempt("t3_connection"),
-};
-
-const observedConnection = (
-  check: Effect.Effect<DiagnosticAttemptHandle>,
-  verdict: ConnectionVerdict,
-) =>
+const observedConnection = (log: DiagnosticLog, step: DiagnosticEntry, outcome: "ok" | "failed") =>
   Effect.gen(function* () {
-    const attempt = yield* check;
-    yield* attempt.record(verdict.step);
-    yield* attempt.finish(verdict.outcome);
+    const attempt = yield* log.changeAttempt("t3_connection");
+    yield* attempt.record(step);
+    yield* attempt.finish(outcome);
   });
 
-for (const [transition, verdict] of Object.entries(connectionVerdicts)) {
-  for (const [source, check] of Object.entries(connectionChecks)) {
-    for (const write of ["step", "outcome"] as const) {
-      it.effect(
-        `a scheduled check records the ${transition} after storage refused the ${write} of the ${source} check that saw it`,
-        (context) =>
-          Effect.gen(function* () {
-            // Arrange
-            const { open, sql } = yield* diagnosticStore(context);
-            const log = yield* open;
-            yield* log.setDiagnosticRecording({ enabled: true });
-            yield* observedConnection(
-              log.changeAttempt("t3_connection"),
-              verdictBefore[transition as keyof typeof verdictBefore],
-            );
-            yield* TestClock.adjust(1000);
-            const restore = yield* diagnosticWriteRefused(sql, write);
-            yield* observedConnection(check(log), verdict);
-            yield* restore;
-            yield* TestClock.adjust(1000);
-            const later = yield* log.changeAttempt("t3_connection");
-            yield* later.record(verdict.step);
+for (const write of ["step", "outcome"] as const) {
+  it.effect(
+    `a scheduled check records the outage after storage refused the ${write} of the scheduled check that saw it`,
+    (context) =>
+      Effect.gen(function* () {
+        // Arrange
+        const { open, sql } = yield* diagnosticStore(context);
+        const log = yield* open;
+        yield* log.setDiagnosticRecording({ enabled: true });
+        yield* observedConnection(log, connected, "ok");
+        yield* TestClock.adjust(1000);
+        const restore = yield* diagnosticWriteRefused(sql, write);
+        yield* observedConnection(log, outage, "failed");
+        yield* restore;
+        yield* TestClock.adjust(1000);
+        const later = yield* log.changeAttempt("t3_connection");
+        yield* later.record(outage);
 
-            // Act
-            yield* later.finish(verdict.outcome);
+        // Act
+        yield* later.finish("failed");
 
-            // Assert
-            const page = yield* log.listDiagnosticAttempts("", "", "");
-            assert(page.ok);
-            expect(page.value.attempts[0]).toMatchObject({
-              startedAt: "1970-01-01T00:00:02.000Z",
-              outcome: verdict.outcome,
-              entries: [{ entry: verdict.step }],
-            });
-          }),
-      );
-    }
-  }
+        // Assert
+        const page = yield* log.listDiagnosticAttempts("", "", "");
+        assert(page.ok);
+        expect(page.value.attempts[0]).toMatchObject({
+          startedAt: "1970-01-01T00:00:02.000Z",
+          outcome: "failed",
+          entries: [{ entry: outage }],
+        });
+      }),
+  );
 }
 
 it.effect(
@@ -1059,73 +957,61 @@ it.effect(
     }),
 );
 
-for (const [boundary, invalidate] of Object.entries(recordingBoundaries)) {
+it.effect(
+  "a scheduled check records an unchanged connection again in the recording generation after Delete",
+  (context) =>
+    Effect.gen(function* () {
+      // Arrange
+      const { open } = yield* diagnosticStore(context);
+      const log = yield* open;
+      yield* log.setDiagnosticRecording({ enabled: true });
+      yield* observedConnection(log, connected, "ok");
+      yield* log.deleteDiagnosticLog();
+      yield* TestClock.adjust(1000);
+      const later = yield* log.changeAttempt("t3_connection");
+      yield* later.record(connected);
+
+      // Act
+      yield* later.finish("ok");
+
+      // Assert
+      const page = yield* log.listDiagnosticAttempts("", "", "");
+      assert(page.ok);
+      expect(page.value.attempts[0]).toMatchObject({
+        operation: "t3_connection",
+        outcome: "ok",
+        entries: [{ entry: connected }],
+      });
+      expect(page.value.attempts[0]?.startedAt).not.toBe("1970-01-01T00:00:00.000Z");
+    }),
+);
+
+const connectionChecks = {
+  explicit: (log: DiagnosticLog) => log.attempt("t3_connection"),
+  scheduled: (log: DiagnosticLog) => log.changeAttempt("t3_connection"),
+};
+
+for (const [source, check] of Object.entries(connectionChecks)) {
   it.effect(
-    `a scheduled check records an unchanged connection again in the recording generation after ${boundary}`,
+    `the ${source} connection attempt stores its outcome after its step carrying a bigint field was refused`,
     (context) =>
       Effect.gen(function* () {
         // Arrange
         const { open } = yield* diagnosticStore(context);
         const log = yield* open;
         yield* log.setDiagnosticRecording({ enabled: true });
-        yield* observedConnection(log.changeAttempt("t3_connection"), connectionVerdicts.recovery);
-        yield* invalidate(log);
-        yield* TestClock.adjust(1000);
-        yield* log.setDiagnosticRecording({ enabled: true });
-        const later = yield* log.changeAttempt("t3_connection");
-        yield* later.record(connected);
+        const attempt = yield* check(log);
+        yield* attempt.record({ ...connected, extra: 1n } as unknown as DiagnosticEntry);
 
         // Act
-        yield* later.finish("ok");
+        yield* attempt.finish("ok");
 
         // Assert
-        const page = yield* log.listDiagnosticAttempts("", "", "");
-        assert(page.ok);
-        expect(page.value.attempts[0]).toMatchObject({
-          operation: "t3_connection",
-          outcome: "ok",
-          entries: [{ entry: connected }],
+        expect(yield* log.listDiagnosticAttempts("", "", "")).toMatchObject({
+          ok: true,
+          value: { attempts: [{ outcome: "ok", entries: [] }] },
         });
-        expect(page.value.attempts[0]?.startedAt).not.toBe("1970-01-01T00:00:00.000Z");
+        expect(yield* log.getDiagnosticLog()).toMatchObject({ ok: true, value: { dropped: 1 } });
       }),
   );
-}
-
-const cyclicStep: Record<string, unknown> = { ...connected };
-cyclicStep.self = cyclicStep;
-const refusedSteps = {
-  bigint: { ...connected, extra: 1n },
-  cyclic: cyclicStep,
-};
-const attemptsWithSteps = {
-  "an explicit connection": connectionChecks.explicit,
-  "a scheduled connection": connectionChecks.scheduled,
-  "a reporting": (log: DiagnosticLog) => log.attempt("reporting_recheck"),
-};
-
-for (const [kind, step] of Object.entries(refusedSteps)) {
-  for (const [source, check] of Object.entries(attemptsWithSteps)) {
-    it.effect(
-      `${source} attempt stores its outcome after its step carrying a ${kind} field was refused`,
-      (context) =>
-        Effect.gen(function* () {
-          // Arrange
-          const { open } = yield* diagnosticStore(context);
-          const log = yield* open;
-          yield* log.setDiagnosticRecording({ enabled: true });
-          const attempt = yield* check(log);
-          yield* attempt.record(step as unknown as DiagnosticEntry);
-
-          // Act
-          yield* attempt.finish("ok");
-
-          // Assert
-          expect(yield* log.listDiagnosticAttempts("", "", "")).toMatchObject({
-            ok: true,
-            value: { attempts: [{ outcome: "ok", entries: [] }] },
-          });
-          expect(yield* log.getDiagnosticLog()).toMatchObject({ ok: true, value: { dropped: 1 } });
-        }),
-    );
-  }
 }

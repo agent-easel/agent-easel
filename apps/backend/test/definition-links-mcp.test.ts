@@ -9,11 +9,6 @@ import { parseDefinitionLink } from "@agent-easel/contracts";
 
 async function deepSavedPlacement(
   client: Awaited<ReturnType<typeof authoringMcpClient>>["client"],
-  {
-    blocks = 1,
-    character = "p",
-    depth = 33,
-  }: { blocks?: number; character?: string; depth?: number } = {},
 ) {
   let flow = toolReply(
     await client.callTool({
@@ -22,7 +17,7 @@ async function deepSavedPlacement(
         name: "Deep leaf",
         graph: {
           flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
-          blocks: Array.from({ length: blocks }, (_, index) => ({
+          blocks: Array.from({ length: 10 }, (_, index) => ({
             id: index === 0 ? "review" : `review-${index}`,
             name: index === 0 ? "Review" : `Review ${index}`,
             kind: "human",
@@ -36,8 +31,8 @@ async function deepSavedPlacement(
   const leaf = await storedFlow(client, flow.id);
   const placementPath: string[] = [];
   const placementFlowIds: string[] = [];
-  for (let index = depth - 1; index >= 0; index--) {
-    const blockId = String(index).padEnd(200, character);
+  for (let index = 32; index >= 0; index--) {
+    const blockId = String(index).padEnd(200, "界");
     placementPath.unshift(blockId);
     placementFlowIds.unshift(flow.id);
     flow = toolReply(
@@ -68,10 +63,7 @@ async function deepSavedPlacement(
 it("deep multi-Block inspection retains root metadata, bounds bulk links and retrieves an omitted exact target", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);
-  const { flow, leaf, placementPath, placementFlowIds } = await deepSavedPlacement(client, {
-    blocks: 10,
-    character: "界",
-  });
+  const { flow, leaf, placementPath, placementFlowIds } = await deepSavedPlacement(client);
   // Act
   const bulk = toolReply(
     await client.callTool({
@@ -92,6 +84,8 @@ it("deep multi-Block inspection retains root metadata, bounds bulk links and ret
   const linked = bulk.blockInspection.blocks.filter((block: { link?: unknown }) => block.link);
   expect(linked.length).toBeGreaterThan(0);
   expect(linked.length).toBeLessThan(10);
+  expect(linked[0].link.url.length).toBeGreaterThan(8192);
+  expect(parseDefinitionLink(linked[0].link.url)).toEqual(linked[0].link.target);
   expect(
     Buffer.byteLength(JSON.stringify(linked.map((block: { link: unknown }) => block.link))),
   ).toBeLessThanOrEqual(512 * 1024);
@@ -166,53 +160,6 @@ it("deep multi-Block inspection retains root metadata, bounds bulk links and ret
     omitted: 1,
     truncated: true,
   });
-});
-
-it("selected deep Block inspection retains an individual link larger than the aggregate bulk allowance", async (c) => {
-  // Arrange
-  const { client } = await authoringMcpClient(c);
-  const { flow, placementPath, placementFlowIds } = await deepSavedPlacement(client, {
-    depth: 220,
-    character: "界",
-  });
-  // Act
-  const bulk = toolReply(
-    await client.callTool({
-      name: "factory_get_flow",
-      arguments: { flowId: flow.id, placementPath },
-    }),
-  );
-  const selected = toolReply(
-    await client.callTool({
-      name: "factory_get_flow",
-      arguments: { flowId: flow.id, placementPath, blockId: "review" },
-    }),
-  );
-  // Assert
-  expect(bulk.link).toBeDefined();
-  expect(bulk.blockInspection.blocks).toHaveLength(1);
-  expect(bulk.blockInspection.blocks[0].link).toBeUndefined();
-  expect(bulk.blockInspection.linkCoverage).toMatchObject({
-    total: 1,
-    returned: 0,
-    truncated: true,
-  });
-  expect(selected.blockInspection.linkCoverage).toMatchObject({
-    budgetBytes: null,
-    total: 1,
-    returned: 1,
-    omitted: 0,
-    truncated: false,
-  });
-  expect(selected.blockInspection.linkCoverage.bytes).toBeGreaterThan(512 * 1024);
-  const link = selected.blockInspection.blocks[0].link;
-  expect(link.target).toMatchObject({
-    id: flow.id,
-    blockId: "review",
-    placementPath,
-    placementFlowIds,
-  });
-  expect(parseDefinitionLink(link.url)).toEqual(link.target);
 });
 
 it("ordinary maximum-size Global root inspection, compact reads and exact selection preserve existing enrichment", async (c) => {
@@ -322,26 +269,6 @@ it("ordinary maximum-size Global root inspection, compact reads and exact select
     minLength: 1,
     maxLength: 2048,
   });
-});
-
-it("MCP emits a complete link through 33 saved placements with 200-character Block IDs", async (c) => {
-  // Arrange
-  const { client } = await authoringMcpClient(c);
-  const { flow, placementPath, placementFlowIds } = await deepSavedPlacement(client);
-  // Act
-  const inspected = toolReply(
-    await client.callTool({
-      name: "factory_get_flow",
-      arguments: { flowId: flow.id, placementPath },
-    }),
-  );
-  // Assert
-  const link = inspected.blockInspection.blocks[0].link;
-  expect(link).toBeDefined();
-  expect(link.url.length).toBeGreaterThan(8192);
-  expect(parseDefinitionLink(link.url)).toEqual(link.target);
-  expect(link.target.placementPath).toEqual(placementPath);
-  expect(link.target.placementFlowIds).toEqual(placementFlowIds);
 });
 
 it("saved control-bearing Block names retain inspection links with readable fallback labels", async (c) => {

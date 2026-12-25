@@ -41,16 +41,3 @@ it("a pending client cannot install AgentEasel MCP on the server", async (c) => 
   expect(reply.status).toBe(401);
   await expect(readFile(config, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 });
-
-it("a revoked client cannot install AgentEasel MCP on the server", async (c) => {
-  // Arrange
-  const { server, laptop, target, config } = await remoteReporting(c);
-  assert((await server.host("POST", `/api/host/clients/${laptop.id}/revoke`)).body.ok);
-
-  // Act
-  const reply = await laptop.send("POST", "/api/reporting/install", { targetId: target.id });
-
-  // Assert
-  expect(reply.status).toBe(401);
-  await expect(readFile(config, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
-});

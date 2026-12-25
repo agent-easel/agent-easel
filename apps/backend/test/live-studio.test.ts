@@ -189,33 +189,6 @@ it("a committed Agent is the only Studio change after a rejected Agent removal",
   ]);
 });
 
-it("a committed Agent is the only Studio change after a rejected stale Flow save", async (c) => {
-  // Arrange
-  const { factory, flowId, save, review } = await reviewedFlow(c);
-  const saved = assertOk(await save(review));
-  const studio = subscribe(c, factory.live.watchStudio());
-  await studio.until((messages) => messages.length > 0);
-  const stale = await factory.updateFlow(flowId, {
-    name: "Stale rename",
-    expectedRevision: saved.revision - 1,
-    expectedProjectId: saved.projectId,
-    workspace: saved.workspace,
-    graph: saved.graph,
-  });
-
-  expect(stale).toMatchObject({ ok: false, error: { code: "conflict" } });
-
-  // Act
-  const created = assertOk(await factory.createAgent(sampleAgentInput("Planner")));
-
-  // Assert
-  await studio.until((messages) => messages.length > 1);
-  expect(studio.messages).toStrictEqual([
-    studio.messages[0],
-    { _tag: "changed", agents: { upserts: [created], removals: [] } },
-  ]);
-});
-
 it("an Agent save delivers the new readiness of a Flow whose revision did not change", async (c) => {
   // Arrange
   const { factory, flowId, save, review, editReviewer } = await reviewedFlow(c);

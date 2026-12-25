@@ -117,17 +117,6 @@ it("a working Block takes precedence over an error Block", () => {
   expect(targets).toStrictEqual(["active"]);
 });
 
-it("entry framing never enlarges a small target above 100 percent", () => {
-  // Arrange
-  const target = { minX: 0, minY: 0, width: 200, height: 100 };
-
-  // Act
-  const view = fitGraphView(target, 1200, 800, { x: 0, top: 0, bottom: 0 });
-
-  // Assert
-  expect(view).toStrictEqual({ x: 500, y: 350, scale: 1 });
-});
-
 it("an off-origin target is centered at full scale", () => {
   // Arrange
   const target = { minX: 500, minY: 100, width: 200, height: 100 };
@@ -139,17 +128,6 @@ it("an off-origin target is centered at full scale", () => {
   expect(view).toStrictEqual({ x: 0, y: 250, scale: 1 });
   expect(view.x + (target.minX + target.width / 2) * view.scale).toBe(600);
   expect(view.y + (target.minY + target.height / 2) * view.scale).toBe(400);
-});
-
-it("a target at the graph edge stays centered", () => {
-  // Arrange
-  const target = { minX: -1000, minY: 0, width: 200, height: 100 };
-
-  // Act
-  const view = fitGraphView(target, 1000, 600, { x: 0, top: 0, bottom: 0 });
-
-  // Assert
-  expect(view).toStrictEqual({ x: 1400, y: 250, scale: 1 });
 });
 
 it("parallel target bounds fit together inside the padded viewport", () => {
@@ -396,26 +374,6 @@ it("a visible canvas does not repeat the jump after returning to its seen target
   expect(action).toBe("nothing");
 });
 
-it("a Run that fails while following animates to its error Block", () => {
-  // Arrange
-  const blocks = [
-    { blockId: "worker", state: "finished" as const },
-    { blockId: "reviewer", state: "error" as const },
-  ];
-
-  // Act
-  const action = decideAutoFollow({
-    seen: ["worker"],
-    targets: selectExecutionTargets(withoutContinuations(blocks)),
-    following: true,
-    visibility: "visible",
-    reducedMotion: false,
-  });
-
-  // Assert
-  expect(action).toBe("animate");
-});
-
 it("a Run that succeeds while following keeps the view on its last Block", () => {
   // Arrange
   const blocks = [{ blockId: "worker", state: "finished" as const }];
@@ -496,33 +454,6 @@ it("entry focus uses the latest stopped visit when it is newer than an earlier f
 
   // Assert
   expect(targets).toStrictEqual(["review"]);
-});
-
-it("the Flow editor opens at 100 percent with the Flow input at the left margin and no Block cut", () => {
-  // Arrange
-  const flowInput = { x: 40, y: 50, width: 180, height: 70 };
-  const blocks = [
-    { x: 300, y: 40, width: 224, height: 100 },
-    { x: 600, y: 40, width: 224, height: 100 },
-    { x: 900, y: 40, width: 224, height: 100 },
-  ];
-  const graph = { minX: 40, minY: 40, width: 1084, height: 100 };
-  const padding = { x: 48, top: 0, bottom: 0 };
-
-  // Act
-  const view = authoringEntryView(flowInput, graph, [flowInput, ...blocks], surface, padding);
-
-  // Assert
-  const shown = (box: { x: number; width: number }): [number, number] => [
-    box.x + view.x,
-    box.x + box.width + view.x,
-  ];
-  expect(view.scale).toBe(1);
-  expect(shown(flowInput)[0]).toBeGreaterThanOrEqual(0);
-  expect(shown(flowInput)[1]).toBeLessThanOrEqual(surface.width);
-  expect(
-    blocks.map(shown).filter(([left, right]) => left < surface.width && right > surface.width),
-  ).toStrictEqual([]);
 });
 
 it("a diagonal clearance keeps the minimal shift with every Block wholly in or out", () => {

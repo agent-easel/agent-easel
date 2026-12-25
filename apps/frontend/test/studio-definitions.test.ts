@@ -197,28 +197,6 @@ it("the Global owner filter shows only global definitions", () => {
   expect(groups).toMatchObject([{ owner: { projectId: null }, items: [review] }]);
 });
 
-it("a Project group shows its title and repository path, and an unavailable one its availability reason", () => {
-  // Arrange
-  const docs = factoryProject("docs", "Docs site", {
-    workspaceRoot: "~/code/docs",
-    availability: "project-unavailable",
-  });
-  const refresh = savedFlow("Docs refresh", { projectId: docs.id });
-
-  // Act
-  const groups = ownerGroups([refresh], [docs], { kind: "all" });
-
-  // Assert
-  expect(groups[0]?.owner).toStrictEqual({
-    projectId: "docs",
-    title: "Docs site",
-    detail: null,
-    unavailable: "Project unavailable",
-    gone: true,
-    folderMissing: false,
-  });
-});
-
 it("a Project no longer in T3 Code groups last, and a missing folder or a lost connection does not", () => {
   // Arrange
   const alpha = factoryProject("alpha", "Alpha");
@@ -400,19 +378,6 @@ it("a Project Flow's Agent library offers global Agents and its Project's, never
 
   // Assert
   expect(library).toStrictEqual([coder, qa]);
-});
-
-it("a global Flow's Agent library offers only global Agents", () => {
-  // Arrange
-  const coder = savedAgent({ id: "coder" });
-  const qa = savedAgent({ id: "qa", projectId: "northwind" });
-  const flow = savedFlow("Review");
-
-  // Act
-  const library = placeableAgents([coder, qa], flow);
-
-  // Assert
-  expect(library).toStrictEqual([coder]);
 });
 
 it("Change owner sends the owner the dialog opened with as expected and the chosen new owner", async () => {

@@ -170,26 +170,6 @@ test("an attempt's Copy writes only its reviewed text after confirmation", async
   assert.equal(await browser.evaluate("navigator.clipboard.readText()"), text);
 });
 
-test("Delete clears the log at once while recording stays on", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openRecordedDetection(fixture, app, screen);
-  await screen.getByRole("button", "Delete", { exact: true }).tap();
-  await expect(screen.getByText(/removed now\. Recording stays on until /)).toBeVisible();
-  await expectDialogSettled(browser);
-  await app.screenshot("diagnostic-log-delete");
-
-  // Act
-  await confirmDelete(app, screen);
-
-  // Assert
-  await expect(screen.getByRole("switch", "Record diagnostic log")).toBeChecked();
-});
-
 test("an approved device exports the host's Diagnostic log, records again and deletes it", async ({
   fixture,
   app,
@@ -304,6 +284,7 @@ test("a poll that started before Delete cannot restore older attempts", async ({
   );
   await expect(detection(screen)).toHaveCount(0);
   await expect(older).toHaveCount(0);
+  await expect(screen.getByRole("switch", "Record diagnostic log")).toBeChecked();
 });
 
 async function holdOlderPoll(browser: Browser) {

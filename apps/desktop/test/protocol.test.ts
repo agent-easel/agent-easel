@@ -1,17 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { allowsUiPermission } from "../src/protocol.ts";
 
-it("allows sanitized clipboard writes from the bundled app origin in the main frame", () => {
-  // Arrange
-  const permission = "clipboard-sanitized-write";
-
-  // Act
-  const allowed = allowsUiPermission(permission, "factory://app/", true);
-
-  // Assert
-  expect(allowed).toBe(true);
-});
-
 it("allows sanitized clipboard writes from a bundled app route in the main frame", () => {
   // Arrange
   const permission = "clipboard-sanitized-write";

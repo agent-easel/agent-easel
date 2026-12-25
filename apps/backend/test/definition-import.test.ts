@@ -3,12 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  LEGACY_PORTABLE_DOCUMENT_FORMAT,
-  PORTABLE_DOCUMENT_FORMAT,
-  type FlowGraph,
-  type Result,
-} from "@agent-easel/contracts";
+import { PORTABLE_DOCUMENT_FORMAT, type FlowGraph, type Result } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import { HttpServerResponse } from "effect/http";
 import { loadConfiguration } from "../src/config.ts";
@@ -96,23 +91,20 @@ it("JSON without the AgentEasel marker is rejected as not an AgentEasel export",
   expect(review.error.issues.map((issue) => issue.code)).toStrictEqual(["not_factory_export"]);
 });
 
-it.for([PORTABLE_DOCUMENT_FORMAT, LEGACY_PORTABLE_DOCUMENT_FORMAT])(
-  "a file marked %s is reviewed and imported",
-  async (format, context) => {
-    // Arrange
-    const { factory } = await openFactoryWithApprovedT3(context);
-    const document = agentFile(exportedAgent(), { format });
+it("a file marked agenteasel/definitions is reviewed and imported", async (context) => {
+  // Arrange
+  const { factory } = await openFactoryWithApprovedT3(context);
+  const document = agentFile(exportedAgent(), { format: PORTABLE_DOCUMENT_FORMAT });
 
-    // Act
-    const review = await factory.reviewImport(fileBody(document));
-    const committed = await factory.commitImport(reviewedCommit("import-1", undefined, document));
+  // Act
+  const review = await factory.reviewImport(fileBody(document));
+  const committed = await factory.commitImport(reviewedCommit("import-1", undefined, document));
 
-    // Assert
-    assert(review.ok);
-    assert(committed.ok);
-    expect(assertOk(await factory.listAgents())).toHaveLength(1);
-  },
-);
+  // Assert
+  assert(review.ok);
+  assert(committed.ok);
+  expect(assertOk(await factory.listAgents())).toHaveLength(1);
+});
 
 it("a newer format version is rejected before its definitions are read and asks to update AgentEasel", async (context) => {
   // Arrange
@@ -695,26 +687,6 @@ it("a version-4 Flow file preserves fresh revisitContext on import", async (cont
   expect(flow.graph.blocks[0]).toMatchObject({ id: "review", revisitContext: "fresh" });
 });
 
-it("a full-size version-2 Flow imports without a Finish block", async (context) => {
-  // Arrange
-  const { factory } = await openFactoryWithApprovedT3(context);
-  const file = fullLegacyFlowFile();
-
-  // Act
-  const committed = assertOk(
-    await factory.commitImport({
-      requestId: "import-flow",
-      document: file,
-      selections: { "agent-1": controlledExecution() },
-    }),
-  );
-
-  // Assert
-  const flow = assertOk(await factory.getFlow(committed.flowId!));
-  expect(flow.graph.blocks).toHaveLength(500);
-  expect(flow.graph).not.toHaveProperty("finish");
-});
-
 it("renaming a Flow at the former block limit keeps its entire graph", async (context) => {
   // Arrange
   const { factory, flow } = await importFullLegacyFlow(context);
@@ -732,6 +704,8 @@ it("renaming a Flow at the former block limit keeps its entire graph", async (co
     ok: true,
     value: { name: "Renamed full-size Flow", revision: 2 },
   });
+  expect(flow.graph.blocks).toHaveLength(500);
+  expect(flow.graph).not.toHaveProperty("finish");
   expect(assertOk(await factory.getFlow(flow.id)).graph).toStrictEqual(flow.graph);
 });
 

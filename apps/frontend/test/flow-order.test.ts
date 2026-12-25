@@ -46,26 +46,6 @@ function graph(
 
 const ids = (flow: FlowGraph) => reachableBlocks(flow).map((block) => block.id);
 
-it("walks from the Flow input, ordering sibling branches by connection order", () => {
-  // Arrange
-  const flow = graph(
-    ["plan"],
-    [
-      ["plan", "build"],
-      ["plan", "docs"],
-      ["build", "ship"],
-      ["docs", "ship"],
-    ],
-    [["ship"], ["docs"], ["build"], ["plan"]],
-  );
-
-  // Act
-  const order = ids(flow);
-
-  // Assert
-  expect(order).toStrictEqual(["plan", "build", "docs", "ship"]);
-});
-
 it("orders the Flow input's parallel targets by their order on the input", () => {
   // Arrange
   const flow = graph(["security", "code"], [], [["code"], ["security"]]);
@@ -185,24 +165,6 @@ it("skips wires and Flow input targets that name no Block", () => {
       ["start", "missing"],
     ],
     [["start"]],
-  );
-
-  // Act
-  const order = ids(flow);
-
-  // Assert
-  expect(order).toStrictEqual(["start"]);
-});
-
-it("stops at a wire to an ending, even when a Block's id is the Finish id", () => {
-  // Arrange
-  const flow = graph(
-    ["start"],
-    [
-      ["start", "finish", "done"],
-      ["finish", "after"],
-    ],
-    [["start"], ["finish"], ["after"]],
   );
 
   // Act

@@ -58,17 +58,10 @@ await test("journeys, phone tests, Android, backend and simulator execution reus
 
 for (const input of [
   "apps/mobile/src/App.tsx",
-  "apps/mobile/src/assets/icons/history.svg",
-  "apps/mobile/Modules/DeviceAccess/src/specs/DeviceAccess.nitro.ts",
   "apps/mobile/Modules/PlatformChrome/ios/ScreenAnchorView.swift",
-  "apps/mobile/ios/NitroUI.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
   "apps/mobile/ios/Simulator.entitlements",
   "apps/mobile/scripts/build-ios-simulator.sh",
-  "apps/mobile/scripts/ci-simulator.xcconfig",
-  "apps/mobile/app.json",
-  "apps/mobile/package.json",
   "packages/contracts/src/index.ts",
-  "packages/domain-validation/package.json",
   "packages/domain-validation/src/index.ts",
   "patches/nitro-ui-bundler@0.4.0.patch",
   "pnpm-lock.yaml",

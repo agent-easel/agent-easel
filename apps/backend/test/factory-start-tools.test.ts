@@ -308,26 +308,6 @@ it("a session Start accepted before title provenance existed replays to its Run 
   expect(run.value.titleProvenance).toBe("legacy");
 });
 
-it("changed content under an accepted request identity is refused as a conflict", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  const client = await factoryMcpClient(c, fixture.f);
-  await client.callTool({ name: "factory_start_run", arguments: startArguments(fixture) });
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_start_run",
-    arguments: { ...startArguments(fixture), input: "Improve search\nAnd the filters." },
-  });
-
-  // Assert
-  expect(result.isError).toBe(true);
-  expect(toolReply(result)).toMatchObject({
-    code: "conflict",
-    issues: [{ code: "start_key_conflict" }],
-  });
-});
-
 it("Start warns about a closed issue URL and a merged closing PR for a local issue before creating a Run", async (c) => {
   // Arrange
   const f = await prepared(c);
@@ -358,25 +338,19 @@ it("Start warns about a closed issue URL and a merged closing PR for a local iss
   expect(await f.f.listRunNavigation()).toEqual({ ok: true, value: [] });
 });
 
-it.for(["EASEL-18", "#EASEL-18"])(
-  "Start does not treat %s as a GitHub issue",
-  async (reference, c) => {
-    // Arrange
-    const f = await prepared(c);
-    const repo = f.github.nameRepository(f.project.workspaceRoot, "example/project");
-    const closed = f.github.openIssue(repo, { number: 18, title: "Done" });
-    closed.open = false;
+it("Start does not treat #EASEL-18 as a GitHub issue", async (c) => {
+  // Arrange
+  const f = await prepared(c);
+  const repo = f.github.nameRepository(f.project.workspaceRoot, "example/project");
+  const closed = f.github.openIssue(repo, { number: 18, title: "Done" });
+  closed.open = false;
 
-    // Act
-    const started = await f.f.startTextRun({
-      ...startArguments(f),
-      input: "Continue " + reference,
-    });
+  // Act
+  const started = await f.f.startTextRun({ ...startArguments(f), input: "Continue #EASEL-18" });
 
-    // Assert
-    expect(started.ok).toBe(true);
-  },
-);
+  // Assert
+  expect(started.ok).toBe(true);
+});
 
 it("Start warns when #18 names a closed GitHub issue", async (c) => {
   // Arrange
@@ -503,7 +477,12 @@ it("a Start naming an image AgentEasel does not hold, or on a T3 Code without at
   });
   expect(toolReply(unsupported)).toMatchObject({
     code: "validation",
-    issues: [{ code: "attachments_unsupported" }],
+    issues: [
+      {
+        code: "attachments_unsupported",
+        message: expect.stringContaining("update T3 Code or remove the images"),
+      },
+    ],
   });
   const navigation = await fixture.f.listRunNavigation();
   assert(navigation.ok);

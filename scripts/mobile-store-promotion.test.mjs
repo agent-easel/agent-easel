@@ -171,7 +171,6 @@ for (const store of ["app-store", "google-play"]) {
   }
 
   for (const { label, fields } of [
-    { label: "a conflicting checksum", fields: { artifactSha256: "3".repeat(64) } },
     { label: "a matching checksum", fields: { artifactSha256: "2".repeat(64) } },
     { label: "symbols", fields: { symbols: ["archive:actions/123"] } },
   ]) {

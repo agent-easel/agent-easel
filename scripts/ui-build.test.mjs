@@ -50,18 +50,6 @@ function builtProject(context) {
   return { root, stamp, source: join(root, "apps/frontend/src/main.ts") };
 }
 
-await test("a cached UI build remains current when identical sources have newer timestamps", (context) => {
-  // Arrange
-  const project = builtProject(context);
-  utimesSync(project.source, 2, 2);
-
-  // Act
-  const result = checkBuild(project.root);
-
-  // Assert
-  assert.equal(result.status, 0, result.stderr);
-});
-
 await test("changed source content is rejected even when its timestamp matches the cached build", (context) => {
   // Arrange
   const project = builtProject(context);

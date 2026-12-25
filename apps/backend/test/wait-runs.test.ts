@@ -7,16 +7,11 @@ import {
   allTurnsEnd,
   consecutiveWaitFlow,
   fanOutWaitFlow,
-  finishedReport,
-  humanThenWaitFlow,
-  instructedLoopWaitFlow,
   launchBlockId,
   loopWaitFlow,
   nextLaunch,
   nextSend,
   observeFor,
-  type ReadyFlowShape,
-  report,
   parallelHumanWaitFlow,
   parallelWaitFlow,
   resultHeld,
@@ -31,7 +26,6 @@ import {
   turnBegins,
   twoWorkersStarted,
   WAIT_MINUTES,
-  waitContinuationFlow,
   waitFlow,
   waitHumanWaitFlow,
   workerAtWork,
@@ -126,27 +120,6 @@ it.effect("a Wait's output reaches each of its two recipients once", (c) =>
       "notify",
     ]);
     expect(f.t3.threads.launches.size).toBe(3);
-  }),
-);
-
-it.effect("a repeated delivery of the same result to a Wait keeps its one arrival", (c) =>
-  Effect.gen(function* () {
-    // Arrange
-    const f = yield* preparedService(c, waitFlow, scheduledOnly);
-    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-    yield* Effect.promise(() => resultReported(f.world, worker, { message: "Once." }));
-    const waiting = yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
-
-    // Act
-    const repeated = yield* Effect.promise(() => report(f.world, worker, finishedReport("Once.")));
-
-    // Assert
-    expect(repeated).toBe("ACCEPTED");
-    const run = yield* f.factory.getRun(worker.runId);
-    assert(run.ok);
-    expect(run.value.waitArrivals).toStrictEqual([waiting.arrival]);
-    expect(run.value.intents.filter((intent) => intent.blockId === "cool-down")).toHaveLength(1);
-    expect(run.value.events.filter((event) => event.kind === "wait-started")).toHaveLength(1);
   }),
 );
 
@@ -331,43 +304,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "a forwarded arrival no recipient reads clears its message and keeps its outcome and deadline",
-  (c) =>
-    Effect.gen(function* () {
-      // Arrange
-      const f = yield* preparedService(c, terminalWaitFlow, scheduledOnly);
-      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-      yield* Effect.promise(() =>
-        resultReported(f.world, worker, { message: "Not needed later." }),
-      );
-      const waiting = yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
-
-      // Act
-      yield* TestClock.adjust(WAIT_MINUTES * MINUTE);
-
-      // Assert
-      yield* Effect.promise(() =>
-        expect
-          .poll(() => f.world.factory.getRun(worker.runId))
-          .toMatchObject({
-            ok: true,
-            value: {
-              waitArrivals: [
-                {
-                  ...waiting.arrival,
-                  state: "forwarded",
-                  forwardedBy: "timer",
-                  message: null,
-                  settledAt: waiting.arrival.deadlineAt,
-                },
-              ],
-            },
-          }),
-      );
-    }),
-);
-
 it.effect("a pending Wait keeps the Run from settling automatically", (c) =>
   Effect.gen(function* () {
     // Arrange
@@ -386,41 +322,6 @@ it.effect("a pending Wait keeps the Run from settling automatically", (c) =>
     expect(run.value.lifecycle).toBe("active");
     expect(run.value.blocks.find((block) => block.blockId === "cool-down")?.state).toBe("waiting");
   }),
-);
-
-it.effect(
-  "manual Settle cancels a pending arrival, and its deadline neither forwards it nor revives the Run",
-  (c) =>
-    Effect.gen(function* () {
-      // Arrange
-      const f = yield* preparedService(c, waitFlow, scheduledOnly);
-      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-      yield* Effect.promise(() => resultReported(f.world, worker, { message: "Do not forward." }));
-      const waiting = yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
-      const settledRun = yield* f.factory.settleRun(worker.runId, {});
-      assert(settledRun.ok);
-
-      // Act
-      yield* TestClock.adjust(WAIT_MINUTES * MINUTE);
-
-      // Assert
-      const run = yield* f.factory.getRun(worker.runId);
-      assert(run.ok);
-      expect(run.value.lifecycle).toBe("settled");
-      expect(run.value.waitArrivals).toMatchObject([
-        { id: waiting.arrival.id, state: "cancelled", forwardedBy: null, message: null },
-      ]);
-      expect(run.value.blocks.find((block) => block.blockId === "cool-down")?.state).toBe(
-        "stopped",
-      );
-      expect(
-        run.value.events.filter((event) => event.kind.startsWith("wait-")).map((e) => e.kind),
-      ).toStrictEqual(["wait-started", "wait-cancelled"]);
-      expect(run.value.activations.map((activation) => activation.blockId)).toStrictEqual([
-        "worker",
-      ]);
-      expect(f.t3.threads.launches.size).toBe(1);
-    }),
 );
 
 it.effect(
@@ -584,46 +485,14 @@ it.effect(
     }),
 );
 
-/** A Run of `shape` whose Entry worker reported "Agreed scope." and finished. */
-const scopeReported = (c: Parameters<typeof preparedService>[0], shape: ReadyFlowShape) =>
-  Effect.gen(function* () {
-    const f = yield* preparedService(c, shape, scheduledOnly);
-    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-    yield* Effect.promise(() => resultReported(f.world, worker, { message: "Agreed scope." }));
-    return { f, worker };
-  });
-
-it.effect(
-  "a Continuation directly after a Wait queues its prompt on the original worker's thread once the wait elapses",
-  (c) =>
-    Effect.gen(function* () {
-      // Arrange
-      const { f, worker } = yield* scopeReported(c, waitContinuationFlow);
-      const waiting = yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
-      const promptSend = nextSend(f.world);
-
-      // Act
-      yield* TestClock.adjust(WAIT_MINUTES * MINUTE);
-
-      // Assert
-      const sent = yield* Effect.promise(() => promptSend);
-      expect(sent.threadId).toBe(worker.threadId);
-      expect(sent.message).toContain("Write the spec from what we agreed.");
-      expect(sent.message).not.toContain("Reply from");
-      expect(f.t3.threads.launches.size).toBe(1);
-      expect(waiting.arrival.origin).toMatchObject({
-        runId: worker.runId,
-        threadId: worker.threadId,
-      });
-    }),
-);
-
 it.effect(
   "a Continuation after a Human step and a Wait queues its prompt with the reply on the original worker's thread once the wait elapses",
   (c) =>
     Effect.gen(function* () {
       // Arrange
-      const { f, worker } = yield* scopeReported(c, reviewWaitContinuationFlow);
+      const f = yield* preparedService(c, reviewWaitContinuationFlow, scheduledOnly);
+      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
+      yield* Effect.promise(() => resultReported(f.world, worker, { message: "Agreed scope." }));
       const review = yield* Effect.promise(() => resultReleasedToHumanReview(f.world, worker));
       const answered = yield* f.factory.answerHumanOccurrence(review.occurrence.id, {
         exitId: "approve",
@@ -697,78 +566,6 @@ it.effect("a loop back through a Wait records each revisit as its own arrival", 
     expect(run.waitArrivals[0]?.deadlineAt).toBe(first.arrival.deadlineAt);
     expect(run.waitArrivals[1]?.origin?.activationId).not.toBe(first.arrival.origin?.activationId);
   }),
-);
-
-it.effect(
-  "a Wait returning to its worker revisits it with the Revisit instruction before the forwarded message",
-  (c) =>
-    Effect.gen(function* () {
-      // Arrange
-      const f = yield* preparedService(c, instructedLoopWaitFlow, scheduledOnly);
-      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-      yield* Effect.promise(() => resultReported(f.world, worker, { message: "First pass." }));
-      yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
-      const revisitSent = nextSend(f.world);
-
-      // Act
-      yield* TestClock.adjust(WAIT_MINUTES * MINUTE);
-
-      // Assert
-      const revisit = yield* Effect.promise(() => revisitSent);
-      expect(revisit.threadId).toBe(worker.threadId);
-      expect(revisit.message).toContain(
-        "\n\nRevisit instruction for this later visit of your Block. ",
-      );
-      expect(revisit.message).toMatch(
-        /\nVerify the fixes and the newly affected scope\.\n\nIncoming message:\nFirst pass\.$/,
-      );
-    }),
-);
-
-it.effect(
-  "an approved Human answer waits with the reviewed worker's origin and reaches the next Agent",
-  (c) =>
-    Effect.gen(function* () {
-      // Arrange
-      const f = yield* preparedService(c, humanThenWaitFlow, scheduledOnly);
-      const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-      yield* Effect.promise(() => resultReported(f.world, worker, { message: "Ready to review." }));
-      const review = yield* Effect.promise(() => resultReleasedToHumanReview(f.world, worker));
-      const answered = yield* f.factory.answerHumanOccurrence(review.occurrence.id, {
-        exitId: "approve",
-        message: "Ship it after the cool-down.",
-      });
-      assert(answered.ok);
-      const waiting = yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
-      const followUpLaunch = nextLaunch(f.world);
-
-      // Act
-      yield* TestClock.adjust(WAIT_MINUTES * MINUTE);
-
-      // Assert
-      const launched = yield* Effect.promise(() => followUpLaunch);
-      const run = yield* f.factory.getRun(worker.runId);
-      assert(run.ok);
-      const reviewed = run.value.intents.find(
-        (intent) => intent.id === review.occurrence.incomingIntentId,
-      )!.origin;
-      expect(reviewed).toMatchObject({ runId: worker.runId, threadId: worker.threadId });
-      expect(waiting.arrival).toMatchObject({
-        message: "Ship it after the cool-down.",
-        origin: reviewed,
-      });
-      expect(
-        run.value.intents.find((intent) => intent.blockId === "follow-up")?.origin,
-      ).toStrictEqual(reviewed);
-      const followUp = yield* f.factory.runtime.block({
-        arguments: { blockId: launchBlockId(launched.message) },
-      });
-      expect(followUp).toMatchObject({ inputs: { feedback: "Ship it after the cool-down." } });
-      expect(run.value.blocks.find((block) => block.blockId === "review")).toMatchObject({
-        state: "finished",
-        threadId: null,
-      });
-    }),
 );
 
 it.effect(

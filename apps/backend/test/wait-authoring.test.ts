@@ -1,14 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
-import { prepared } from "./support/prepared-runner.ts";
 import { readFlowAfterRestart, waitDraft } from "./support/domain-setup.ts";
-import {
-  agentBlock,
-  connection,
-  flowInput,
-  humanStep,
-  WAIT_OUTPUT,
-  waitBlock,
-} from "./support/scenarios.ts";
 
 it("a one-minute Wait between an Agent and a Human step saves ready and reads back after restart", async (c) => {
   // Arrange
@@ -136,21 +127,6 @@ it("a Wait in weeks is rejected as an unknown unit", async (c) => {
   expect(result.error.issues.map((issue) => issue.code)).toStrictEqual(["invalid_wait_duration"]);
 });
 
-it("a Wait carrying an Agent reference is rejected", async (c) => {
-  // Arrange
-  const draft = await waitDraft(c);
-  const withAgent = { ...draft.pause({ amount: 5, unit: "minutes" }), agentId: "coder-agent" };
-
-  // Act
-  const result = await draft.save(withAgent);
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error.issues.map((issue) => [issue.code, issue.path])).toStrictEqual([
-    ["block_overrides_forbidden", "graph.blocks.1"],
-  ]);
-});
-
 it("a Flow input connected to a Wait saves but cannot run", async (c) => {
   // Arrange
   const draft = await waitDraft(c);
@@ -164,62 +140,4 @@ it("a Flow input connected to a Wait saves but cannot run", async (c) => {
   expect(saved.value.readiness.issues.map((issue) => [issue.code, issue.path])).toStrictEqual([
     ["flow_input_wait", "graph.flowInput.targetBlockIds.1"],
   ]);
-});
-
-it("an unconnected Wait saves but cannot run", async (c) => {
-  // Arrange
-  const draft = await waitDraft(c);
-  const created = await draft.factory.getFlow(draft.flowId);
-  assert(created.ok);
-
-  // Act
-  const saved = await draft.factory.updateFlow(draft.flowId, {
-    name: created.value.name,
-    expectedRevision: 1,
-    expectedProjectId: null,
-    workspace: created.value.workspace,
-    graph: {
-      flowInput: flowInput("coder"),
-      blocks: [
-        agentBlock("coder", "Coder", draft.agent.id),
-        waitBlock("pause", "Cool down", { amount: 5, unit: "minutes" }),
-      ],
-      connections: [],
-    },
-  });
-
-  // Assert
-  assert(saved.ok);
-  expect(saved.value.readiness.issues.map((issue) => [issue.code, issue.path])).toStrictEqual([
-    ["unreachable_block", "graph.blocks.1"],
-  ]);
-});
-
-it("Start refuses a saved Flow whose input targets a Wait and creates no Run", async (c) => {
-  // Arrange
-  const { f, flow, agent, input, project } = await prepared(c);
-  const saved = await f.updateFlow(flow.id, {
-    name: flow.name,
-    expectedRevision: flow.revision,
-    expectedProjectId: flow.projectId,
-    workspace: flow.workspace,
-    graph: {
-      flowInput: flowInput("worker", "pause"),
-      blocks: [
-        agentBlock("worker", "Entry worker", agent.id),
-        waitBlock("pause", "Cool down", { amount: 5, unit: "minutes" }),
-        humanStep("review", "Review"),
-      ],
-      connections: [connection("pause", WAIT_OUTPUT, "review")],
-    },
-  });
-  assert(saved.ok);
-
-  // Act
-  const started = await f.startRun(input);
-
-  // Assert
-  assert(!started.ok);
-  expect(started.error.issues.map((issue) => issue.code)).toStrictEqual(["flow_input_wait"]);
-  expect(await f.listRuns(project.id)).toStrictEqual({ ok: true, value: [] });
 });

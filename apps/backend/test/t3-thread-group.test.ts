@@ -161,32 +161,3 @@ it.for([
     wire.external.sessionRequests.filter((request) => request.tool === "t3_thread_group"),
   ).toStrictEqual([]);
 });
-
-it("a group write resent on a replacement MCP session asks its dispatch fence again", async (c) => {
-  // Arrange
-  const wire = await authorizedLiveOAuth(c, {
-    group: () => ({ content: [], structuredContent: { sequence: 9 } }),
-  });
-  const fence = await openFence(wire);
-  wire.external.dropSessions();
-  let asked = 0;
-  let refused = 0;
-  // Act
-  const written = wire.live.threads.setGroup(
-    {
-      ...fence,
-      authorizeDispatch: async () => ++asked === 1,
-      refuseDispatch: async () => {
-        refused++;
-      },
-    },
-    "member",
-    group,
-  );
-  // Assert
-  await expect(written).rejects.toMatchObject({ kind: "refused" });
-  expect([asked, refused]).toStrictEqual([2, 1]);
-  expect(
-    wire.external.sessionRequests.filter((request) => request.tool === "t3_thread_group"),
-  ).toStrictEqual([]);
-});

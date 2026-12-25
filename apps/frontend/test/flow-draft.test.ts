@@ -35,25 +35,6 @@ it("an edit made while a readiness check is in flight applies and drops that che
   });
 });
 
-it("a clean Flow adopts a revision saved elsewhere and says it was updated", () => {
-  // Arrange
-  const { draft, factory, published } = openedFlow();
-  factory.saveElsewhere("Theirs", notReady);
-
-  // Act
-  published();
-
-  // Assert
-  expect(draft.getSnapshot()).toMatchObject({
-    saved: { revision: 2 },
-    content: { name: "Theirs" },
-    dirty: false,
-    updatedTo: 2,
-    readiness: notReady,
-    conflict: { status: "none" },
-  });
-});
-
 it("a changed saved Agent keeps an unresolved revision conflict and its refused save", async () => {
   // Arrange
   const { draft, agentChanged } = await refusedFlow();
@@ -97,6 +78,7 @@ it("a clean Flow waits for a drag, wire, Auto-arrange or typing to finish before
     content: { name: "Review" },
     updatedTo: null,
     conflict: { status: "none" },
+    readiness: null,
   });
 });
 
@@ -135,18 +117,6 @@ it("an interaction that changed the draft keeps the change and names the revisio
     dirty: true,
     conflict: { status: "detected", revision: 2 },
   });
-});
-
-it("a revision saved elsewhere makes readiness unknown at once, even while adoption waits", () => {
-  // Arrange
-  const { draft, factory, published } = interactingFlow();
-  factory.saveElsewhere("Theirs");
-
-  // Act
-  published();
-
-  // Assert
-  expect(draft.getSnapshot()).toMatchObject({ readiness: null });
 });
 
 it("a revision saved elsewhere clears an unsaved draft's readiness check", async () => {
@@ -420,6 +390,7 @@ it("a clean Flow removed during an interaction immediately refuses saving and st
   expect(draft.getSnapshot()).toMatchObject({
     removed: true,
     dirty: false,
+    content: { name: "Review" },
     canSave: false,
   });
 });
@@ -438,19 +409,6 @@ it("a retained Flow stays editable while a superseded save reply is pending", as
     content: { name: "Recovery edits" },
     canSave: false,
   });
-});
-
-it("a clean Flow retains its content when removed elsewhere", async () => {
-  // Arrange
-  const { draft, removedElsewhere } = openedFlow();
-  const content = draft.getSnapshot().content;
-
-  // Act
-  await removedElsewhere();
-
-  // Assert
-  expect(draft.getSnapshot()).toMatchObject({ removed: true, dirty: false, canSave: false });
-  expect(draft.getSnapshot().content).toBe(content);
 });
 
 it("a retained Flow refuses a readiness request", async () => {

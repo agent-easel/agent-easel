@@ -67,32 +67,23 @@ it("Approve through a Human target answers exactly that occurrence", async (c) =
 
   // Act
   const answered = await answer(world, { answer: "approve" });
+  const repeated = await answer(world, { answer: "approve" });
 
   // Assert
+  expect(world.second.target).not.toBe(world.first.target);
   expect(toolReply(answered)).toMatchObject({
     code: "accepted",
     answer: "approve",
     runId: world.run.id,
   });
+  expect(repeated.isError).toBe(true);
+  expect(toolReply(repeated)).toMatchObject({ code: "occurrence_not_pending" });
   const detail = await world.fixture.f.getRun(world.run.id);
   assert(detail.ok);
   expect(detail.value.humanOccurrences.map((entry) => entry.state).toSorted()).toStrictEqual([
     "answered",
     "pending",
   ]);
-});
-
-it("each pending Human occurrence has its own target", async (c) => {
-  // Arrange
-  const { run, client } = await reviewRun(c);
-
-  // Act
-  const read = await readRun(client, run.id);
-
-  // Assert
-  const targets = read.humanOccurrences.entries.map((entry: { target: string }) => entry.target);
-  expect(targets).toHaveLength(2);
-  expect(new Set(targets).size).toBe(2);
 });
 
 it("a Human target used with another Run is refused and answers nothing", async (c) => {
@@ -118,24 +109,6 @@ it("a Human target used with another Run is refused and answers nothing", async 
   );
 });
 
-it("a second answer to an answered occurrence is refused and answers no other occurrence", async (c) => {
-  // Arrange
-  const world = await firstOccurrence(c);
-  await answer(world, { answer: "approve" });
-
-  // Act
-  const repeated = await answer(world, { answer: "approve" });
-
-  // Assert
-  expect(repeated.isError).toBe(true);
-  expect(toolReply(repeated)).toMatchObject({ code: "occurrence_not_pending" });
-  const detail = await world.fixture.f.getRun(world.run.id);
-  assert(detail.ok);
-  expect(detail.value.humanOccurrences.filter((entry) => entry.state === "pending")).toHaveLength(
-    1,
-  );
-});
-
 it("a Human target given to Continue now is refused as not a Wait target", async (c) => {
   // Arrange
   const world = await firstOccurrence(c);
@@ -151,36 +124,18 @@ it("a Human target given to Continue now is refused as not a Wait target", async
   expect(toolReply(refused).code).toBe("validation");
 });
 
-it("Request changes without the owner's feedback is refused", async (c) => {
-  // Arrange
-  const world = await firstOccurrence(c);
-
-  // Act
-  const refused = await answer(world, { answer: "request-changes" });
-
-  // Assert
-  expect(toolReply(refused).code).toBe("validation");
-});
-
-it("Approve with a message is refused", async (c) => {
-  // Arrange
-  const world = await firstOccurrence(c);
-
-  // Act
-  const refused = await answer(world, { answer: "approve", message: "extra" });
-
-  // Assert
-  expect(toolReply(refused).code).toBe("validation");
-});
-
 it("Request changes with the owner's feedback is accepted", async (c) => {
   // Arrange
   const world = await firstOccurrence(c);
 
   // Act
+  const withoutFeedback = await answer(world, { answer: "request-changes" });
+  const approveWithMessage = await answer(world, { answer: "approve", message: "extra" });
   const changed = await answer(world, { answer: "request-changes", message: "Rename the helper." });
 
   // Assert
+  expect(toolReply(withoutFeedback).code).toBe("validation");
+  expect(toolReply(approveWithMessage).code).toBe("validation");
   expect(toolReply(changed)).toMatchObject({ code: "accepted", answer: "request-changes" });
 });
 
@@ -193,32 +148,22 @@ it("Continue now through a pending Wait target forwards that arrival", async (c)
     run: run.id,
     target: wait.target,
   });
-
-  // Assert
-  expect(continued.isError).toBe(false);
-  expect(toolReply(continued)).toMatchObject({ code: "accepted", runId: run.id });
-  const detail = await fixture.f.getRun(run.id);
-  assert(detail.ok);
-  expect(detail.value.waitArrivals.find((entry) => entry.id === arrival.id)).toMatchObject({
-    state: "forwarded",
-    forwardedBy: "user",
-  });
-});
-
-it("Continue now on an already forwarded Wait arrival is refused", async (c) => {
-  // Arrange
-  const { run, client, wait } = await pendingWait(c);
-  await call(client, "factory_continue_wait", { run: run.id, target: wait.target });
-
-  // Act
   const repeated = await call(client, "factory_continue_wait", {
     run: run.id,
     target: wait.target,
   });
 
   // Assert
+  expect(continued.isError).toBe(false);
+  expect(toolReply(continued)).toMatchObject({ code: "accepted", runId: run.id });
   expect(repeated.isError).toBe(true);
   expect(toolReply(repeated).code).toBe("arrival_not_pending");
+  const detail = await fixture.f.getRun(run.id);
+  assert(detail.ok);
+  expect(detail.value.waitArrivals.find((entry) => entry.id === arrival.id)).toMatchObject({
+    state: "forwarded",
+    forwardedBy: "user",
+  });
 });
 
 it("Request report through a missing-report Problem target asks that Block", async (c) => {
@@ -243,7 +188,9 @@ it("Request report through a missing-report Problem target asks that Block", asy
 
 it("a stale Wait target is refused with a next step", async (c) => {
   // Arrange
-  const { run, client } = await reviewRun(c);
+  const fixture = await prepared(c);
+  const run = await startedRun(fixture, { requestId: "stale", title: "Stale", ...START });
+  const client = await factoryMcpClient(c, fixture.f);
 
   // Act
   const stale = await call(client, "factory_continue_wait", { run: run.id, target: "wait:gone" });
@@ -255,7 +202,8 @@ it("a stale Wait target is refused with a next step", async (c) => {
 
 it("an unknown Run is refused as not found", async (c) => {
   // Arrange
-  const { client } = await reviewRun(c);
+  const { f } = await prepared(c);
+  const client = await factoryMcpClient(c, f);
 
   // Act
   const unknownRun = await call(client, "factory_answer_human", {

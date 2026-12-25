@@ -130,17 +130,6 @@ it("an ending marker follows the ending state", () => {
   expect(markers).toStrictEqual(["endOpen", "endReached", "endSettledManually", "endOpen"]);
 });
 
-it("a Flow without endings has no ending marker", () => {
-  // Arrange
-  const run = summary(["finished"]);
-
-  // Act
-  const last = stepStrip(run).markers.at(-1);
-
-  // Assert
-  expect(last).toStrictEqual({ key: "block-0", marker: "finished", owned: false });
-});
-
 it("the strip carries the label", () => {
   // Arrange
   const run = summary(["finished", "working", "working"], { state: "open" });

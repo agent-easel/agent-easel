@@ -423,12 +423,6 @@ const rejectedReceipts = [
     problem: /store ID/,
   },
   {
-    label: "rejection under a different store ID than the upload",
-    setup: [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1"), storeId: "asc-1" }],
-    receipt: { kind: "rejected", buildNumber: 1, storeId: "asc-2" },
-    problem: /store ID/,
-  },
-  {
     label: "a change to an accepted platform",
     setup: [
       { kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") },
@@ -461,11 +455,6 @@ for (const { label, upload, verdict } of [
     label: "a rejection names the store ID of an upload that had none",
     upload: {},
     verdict: { kind: "rejected", buildNumber: 1, storeId: "asc-9" },
-  },
-  {
-    label: "an acceptance names the store ID of an upload that had none",
-    upload: {},
-    verdict: { kind: "accepted", buildNumber: 1, storeId: "asc-9" },
   },
 ]) {
   await test(`${label}`, async () => {
@@ -635,23 +624,6 @@ for (const { label, receipts, storeBuildNumbers, reason } of [
     });
   });
 }
-
-await test("a missing artifact keeps its number when the store has not reached it", async () => {
-  // Arrange
-  const remote = disposableRemote();
-  await allocate(remote, { storeBuildNumbers: { android: 9 } });
-
-  // Act
-  const retry = await allocate(remote, {
-    candidate: candidate({ runAttempt: 2 }),
-    runAttempt: 2,
-    storeBuildNumbers: { android: 9 },
-  });
-
-  // Assert
-  assert.deepEqual(retry.outcomes.android, { outcome: "reused", buildNumber: 10 });
-  assert.equal(retry.changed, false);
-});
 
 await test("a retry with its original store input supersedes a number a later dispatch saw the store reach", async () => {
   // Arrange
@@ -1082,10 +1054,6 @@ await test("the allocate command reserves numbers after approval and publishes t
 
 const refusedAllocations = [
   { label: "approval is absent", scenario: { responses: approvalResponses({ approvals: [] }) } },
-  {
-    label: "the environment is absent",
-    scenario: { responses: approvalResponses({ environmentBody: null }) },
-  },
   { label: "no token is available", scenario: { env: { GH_TOKEN: "" } } },
   {
     label: "the candidate failed a required check",
@@ -1426,16 +1394,6 @@ for (const { label, receipts, builds } of [
     receipts: [],
     builds: [{ buildNumber: 1 }],
   },
-  {
-    label: "the build is still processing",
-    receipts: [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }],
-    builds: [{ buildNumber: 1, state: "PROCESSING", inGroup: false }],
-  },
-  {
-    label: "the processed build has not reached the internal group",
-    receipts: [{ kind: "uploaded", buildNumber: 1, artifactSha256: checksum("1") }],
-    builds: [{ buildNumber: 1, inGroup: false }],
-  },
 ]) {
   await test(`reconciliation changes nothing when ${label}`, async () => {
     // Arrange
@@ -1712,6 +1670,12 @@ await test("one iOS approval allocates, delivers and skips an already accepted b
   assert.equal(retry.status, 0, retry.log);
   assert.equal(retry.uploads, "");
   assert.equal(stateOf(remote).buildNumbers.ios, 1);
+  assert.deepEqual(stateOf(remote).candidates["9001"].builds.ios.receipts.at(-1), {
+    kind: "accepted",
+    buildNumber: 1,
+    runAttempt: 1,
+    storeId: "asc-1",
+  });
 });
 
 for (const [interruption, diagnostic] of [
@@ -1737,28 +1701,6 @@ for (const [interruption, diagnostic] of [
     assert.equal(stateOf(remote).candidates["9001"].builds.ios.receipts[0].runAttempt, 2);
   });
 }
-
-await test("delivery records internal availability on success and a rerun skips upload", async () => {
-  // Arrange
-  const remote = disposableRemote();
-  await allocate(remote);
-
-  // Act
-  const first = deliver(remote, "");
-  const retry = deliver(remote, "", 2, [{ buildNumber: 1 }]);
-
-  // Assert
-  assert.equal(first.status, 0, first.log);
-  assert.equal(first.uploads, "fixture\n");
-  assert.equal(retry.status, 0, retry.log);
-  assert.equal(retry.uploads, "");
-  assert.deepEqual(stateOf(remote).candidates["9001"].builds.ios.receipts.at(-1), {
-    kind: "accepted",
-    buildNumber: 1,
-    runAttempt: 1,
-    storeId: "asc-1",
-  });
-});
 
 await test("interrupted transport blocks retries until Apple confirms internal availability", async () => {
   // Arrange

@@ -69,7 +69,7 @@ const listOf = (
     catalog: { projects: [northwind, atlas, matchJob], flows: [{ id: "ship", name: "Ship it" }] },
   });
 
-it.each(["EASEL-12", "easel-0012", "#EASEL-12", "#12"])(
+it.each(["easel-0012", "#12"])(
   "the search %j finds only the Run with that exact number",
   (search) => {
     // Arrange

@@ -141,30 +141,20 @@ it("a partial round shows Waiting with arrived and pending sources in Run reads 
   ).toMatchObject({ code: "UNKNOWN_JOIN" });
 });
 
-it("a partial round holds automatic settlement while every worker is finished", async (c) => {
-  // Arrange
-  const { f, first } = await partialWithFinishedWorkers(c);
-
-  // Act
-  assertOk(await f.f.reconcileRuns());
-
-  // Assert
-  const run = assertOk(await f.f.getRun(first.runId));
-  expect(run.lifecycle).toBe("active");
-  expect(merge(run)).toMatchObject({ arrived: 1, sources: 2, latest: null });
-  expect(run.blocks.find((block) => block.blockId === "merge")?.state).toBe("waiting");
-  expect(run.attention).toEqual([]);
-  expect(run.settlement).toBeNull();
-});
-
 it("Settle cancels a partial round without forwarding it", async (c) => {
   // Arrange
-  const { f, first } = await partialWithFinishedWorkers(c);
+  const { f, first, second } = await partialWithFinishedWorkers(c);
+  assertOk(await f.f.reconcileRuns());
+  const held = assertOk(await f.f.getRun(first.runId));
 
   // Act
   const settled = await f.f.settleRun(first.runId, {});
 
   // Assert
+  expect(held).toMatchObject({ lifecycle: "active", settlement: null });
+  expect(held.attention).toEqual([]);
+  expect(merge(held)).toMatchObject({ arrived: 1, sources: 2, latest: null });
+  expect(held.blocks.find((block) => block.blockId === "merge")?.state).toBe("waiting");
   assert(settled.ok, JSON.stringify(settled));
   const run = assertOk(await f.f.getRun(first.runId));
   expect(run.lifecycle).toBe("settled");
@@ -186,19 +176,7 @@ it("Settle cancels a partial round without forwarding it", async (c) => {
     [null, "Done"],
     [null, null],
   ]);
-});
-
-it("a late result leaves the cancelled round unchanged", async (c) => {
-  // Arrange
-  const { f, first, second } = await partialWithFinishedWorkers(c);
-  assertOk(await f.f.settleRun(first.runId, {}));
-  const run = assertOk(await f.f.getRun(first.runId));
-
-  // Act
-  const late = await report(f.world, second, finishedReport("Late."));
-
-  // Assert
-  expect(late).toBe("RUN_SETTLED");
+  expect(await report(f.world, second, finishedReport("Late."))).toBe("RUN_SETTLED");
   expect(assertOk(await f.f.getRun(first.runId)).events).toEqual(run.events);
 });
 
@@ -245,33 +223,6 @@ it("Archive cancels a partial round, keeps the forwarded round as history and cl
     reason: "Join",
     inputs: { feedback: null },
   });
-});
-
-it("Finish cancels a partial round without forwarding it", async (c) => {
-  // Arrange
-  const f = await prepared(c, joinBesideEndingFlow);
-  const started = assertOk(await f.f.startRun(f.input));
-  const { run: launched } = await launchedWorkers(f.world, started.id);
-  const worker = workerHandle(f.world, launched, "worker");
-  const third = workerHandle(f.world, launched, "third");
-  await resultReported(f.world, worker, { message: "A1" });
-  await observeFor("one source arrived", f.world, started.id, (run) => merge(run)?.arrived === 1);
-  f.t3.threads.stopsEndThreads();
-
-  // Act
-  await resultReported(f.world, third, { message: "Delivered." });
-  const run = await observeFor(
-    "ending reached",
-    f.world,
-    started.id,
-    (detail) => detail.result !== null && detail.lifecycle === "settled",
-  );
-
-  // Assert
-  expect(run.result).toMatchObject({ endingId: "delivered" });
-  expect(merge(run)).toMatchObject({ arrived: 0, latest: { round: 1, outcome: "cancelled" } });
-  expect(roundEvents(run)).toEqual([{ kind: "join-round-cancelled", blockId: "merge", round: 1 }]);
-  expect(run.humanOccurrences).toEqual([]);
 });
 
 it("a cutoff that closes the gate before the last arrival is accepted forwards nothing", async (c) => {
@@ -607,21 +558,6 @@ it("an altered queued message latches join-integrity even though the round is in
   expectLatched(run, 1);
 });
 
-it("a captured Join whose output lost its wires latches join-integrity at its first delivery", async (c) => {
-  // Arrange
-  const f = await prepared(c, parallelJoinFlow);
-  const [first] = await twoWorkersStarted(f.world, f.input);
-  await f.reopenWithCapturedOutputUnwired("merge", "output");
-
-  // Act
-  await resultReported(f.world, first, { message: "A1" });
-  const run = await latched(f.world, first.runId);
-
-  // Assert
-  expect(merge(run)).toMatchObject({ arrived: 0 });
-  expectLatched(run, 1);
-});
-
 async function overflowQueue(c: Parameters<typeof prepared>[0]) {
   const f = await prepared(c, parallelJoinFlow);
   const [first, second] = await twoWorkersStarted(f.world, f.input);
@@ -659,33 +595,13 @@ it("Archive clears an existing overflow queue and preserves the last valid round
   expectOverflowCleared(assertOk(await f.f.getRun(runId)));
 });
 
-it("Settle clears an existing overflow queue and preserves the last valid round", async (c) => {
-  // Arrange
-  const { f, runId } = await overflowQueue(c);
-  f.t3.threads.stopsEndThreads();
-
-  // Act
-  const result = await f.f.settleRun(runId, { stopWorkers: true });
-
-  // Assert
-  assertOk(result);
-  expectOverflowCleared(
-    await observeFor(
-      "completed manual settlement",
-      f.world,
-      runId,
-      (r) => r.lifecycle === "settled",
-    ),
-  );
-});
-
 it("a latched Join holds every later delivery unaccepted", async (c) => {
   // Arrange
   const f = await prepared(c, parallelJoinFlow);
   const [first] = await twoWorkersStarted(f.world, f.input);
   await f.reopenWithCapturedOutputUnwired("merge", "output");
   await resultReported(f.world, first, { message: "A1" });
-  await latched(f.world, first.runId);
+  expectLatched(await latched(f.world, first.runId), 1);
   const revised = turnBegins(f.world, first, "another-review");
 
   // Act
