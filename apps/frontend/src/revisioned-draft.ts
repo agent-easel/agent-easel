@@ -1,7 +1,8 @@
 import type { ValidationIssue } from "@agent-easel/contracts";
-import { ApiError } from "./api.ts";
+import { ApiError, errorMessage } from "./api.ts";
 import type { StudioRead } from "./studio-definitions.ts";
 import { OfflineError } from "./transport.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /** A saved definition with revisions and an owning Project, such as an Agent or a Flow. */
 interface Revisioned {
@@ -177,7 +178,7 @@ export function createRevisionedDraft<D extends Revisioned, C extends object, S>
   let removalError = "";
   let removalIssues: readonly ValidationIssue[] = [];
   let dirty = { content, baseline, value: false };
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
 
   /** Recomputed only when the content or baseline changed, not on every publish. */
   function isDirty() {
@@ -214,7 +215,7 @@ export function createRevisionedDraft<D extends Revisioned, C extends object, S>
   let snapshot = view(state());
   function publish() {
     snapshot = view(state());
-    listeners.forEach((notify) => notify());
+    notify();
   }
   function showError(message: string, found: readonly ValidationIssue[] = []) {
     error = message;
@@ -251,8 +252,7 @@ export function createRevisionedDraft<D extends Revisioned, C extends object, S>
   }
   /** Shows why Factory refused a save; a stale save also enters the revision conflict. */
   function refused(cause: unknown, fallback: string) {
-    if (!(cause instanceof ApiError))
-      return showError(cause instanceof Error ? cause.message : fallback);
+    if (!(cause instanceof ApiError)) return showError(errorMessage(cause, fallback));
     showError(cause.message, cause.detail.issues);
     // Reconciling afterwards names the new owner, or the newer revision, once Studio holds it.
     if (isStaleOwner(cause)) {
@@ -413,12 +413,7 @@ export function createRevisionedDraft<D extends Revisioned, C extends object, S>
 
   return {
     getSnapshot: () => snapshot,
-    subscribe(notify: () => void) {
-      listeners.add(notify);
-      return () => {
-        listeners.delete(notify);
-      };
-    },
+    subscribe,
     /** Shows a change to the editor's own state. */
     publish,
     /** Brings the draft up to Studio's saved list, which the editor follows. */
@@ -523,7 +518,7 @@ export function createRevisionedDraft<D extends Revisioned, C extends object, S>
         baseline = content;
         return true;
       } catch (cause) {
-        removalError = cause instanceof Error ? cause.message : fallback;
+        removalError = errorMessage(cause, fallback);
         removalIssues = cause instanceof ApiError ? cause.detail.issues : [];
         return false;
       } finally {

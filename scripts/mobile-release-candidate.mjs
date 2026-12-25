@@ -1,6 +1,5 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { pathToFileURL } from "node:url";
 
 const PLATFORM_SELECTIONS = { both: ["ios", "android"], ios: ["ios"], android: ["android"] };
 const SHA = /^[0-9a-f]{40}$/;
@@ -279,8 +278,8 @@ function main([command, recordPath]) {
   appendFileSync(env.GITHUB_STEP_SUMMARY, candidateSummary(candidate));
 }
 
-export async function runAsEntry(moduleUrl, command) {
-  if (!process.argv[1] || moduleUrl !== pathToFileURL(process.argv[1]).href) return;
+export async function runAsEntry(isEntry, command) {
+  if (!isEntry) return;
   try {
     await command(process.argv.slice(2));
   } catch (error) {
@@ -294,4 +293,4 @@ export async function runAsEntry(moduleUrl, command) {
   }
 }
 
-await runAsEntry(import.meta.url, main);
+await runAsEntry(import.meta.main, main);

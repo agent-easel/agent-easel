@@ -16,6 +16,7 @@ import {
 import { fieldAria } from "./field-state.ts";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsDetailRow, SettingsGroup, SettingsRow } from "./settings-page.tsx";
+import { counted } from "@/lib/utils";
 
 const EXAMPLE_THEME_JSON = JSON.stringify(
   {
@@ -37,10 +38,9 @@ interface ThemeNotice {
 }
 
 function unreadWarning(count: number): ThemeNotice {
-  const label = count === 1 ? "1 color" : `${count} colors`;
   return {
     tone: "neutral",
-    title: `${label} AgentEasel cannot read ${count === 1 ? "was" : "were"} ignored`,
+    title: `${counted(count, "color")} AgentEasel cannot read ${count === 1 ? "was" : "were"} ignored`,
     body: "Supported color formats are hex (#rgb, #rrggbb), rgb(), rgba() and oklch().",
   };
 }

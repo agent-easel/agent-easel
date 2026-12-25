@@ -262,12 +262,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
       Effect.gen(function* () {
         if (!reference.threadId || !reference.runId || reference.projectId !== runRow.t3_project_id)
           return yield* Effect.fail(Error("Invalid launch reference; outcome is uncertain"));
-        const held = yield* guardsHold(sql, owner.token, runRow.id, {
-          owner: true,
-          notArchived: true,
-          liveEnvironment: true,
-        });
-        if (!held) return;
+        if (!(yield* database.runHeldInEnvironment(sql, runRow))) return;
         const [reserved] = yield* sql<{
           payload_json: string;
           compact_title_eligible: number;
@@ -327,12 +322,7 @@ export function openRunDeliveries(database: RunnerDatabase) {
   ) {
     return mutate(runRow.id, (sql) =>
       Effect.gen(function* () {
-        const held = yield* guardsHold(sql, owner.token, runRow.id, {
-          owner: true,
-          notArchived: true,
-          liveEnvironment: true,
-        });
-        if (!held) return;
+        if (!(yield* database.runHeldInEnvironment(sql, runRow))) return;
         const time = yield* now;
         const cancelled =
           yield* sql`UPDATE operation_intents SET state='cancelled',payload_json=NULL,problem=${problem.block},reconciled_at=${time} WHERE id=${delivery.id} AND state IN ('pending','reserved','uncertain') RETURNING id`;

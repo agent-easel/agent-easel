@@ -6,11 +6,11 @@ import {
   type RunDetail,
   type RunResult,
 } from "@agent-easel/contracts";
+import { runResultState } from "@agent-easel/domain-validation";
 import { blockedWorkers } from "../attention-copy.ts";
 import { isSingleOutput } from "../block-kind.ts";
 import { capturedExits } from "../flow-graph.ts";
 import { blockName, capturedEnding } from "../run-evidence.ts";
-import { runResultState } from "../run-status.ts";
 import { clockTime } from "../time-format.ts";
 import { InspectorSection } from "./inspector-section.tsx";
 import { InspectedHeader } from "./run-block-view.tsx";

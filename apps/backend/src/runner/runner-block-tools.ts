@@ -246,9 +246,7 @@ function conditionArrivalsReply(page: Result<ConditionArrivalPage>): RuntimeRepl
 
 /** The cause of the Block's current visit; empty before its first. */
 function visitCause(detail: RunDetail, blockId: string) {
-  return (
-    detail.activations.filter((activation) => activation.blockId === blockId).at(-1)?.cause ?? ""
-  );
+  return detail.activations.findLast((activation) => activation.blockId === blockId)?.cause ?? "";
 }
 
 const routedArrival = (cause: string) => /^(human|wait|join|condition|pass):/.test(cause);

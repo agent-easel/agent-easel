@@ -209,9 +209,9 @@ jobs:
             exit 0
           fi
           # Compare with the previous stable release, not the latest beta.
-          previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
-            --jq ".[] | select((.draft | not) and (.prerelease | not) and .tag_name != \"$RELEASE_TAG\" and (.tag_name | test(\"^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$\"))) | .tag_name" \
-            | head -n 1)
+          stable=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select((.draft | not) and (.prerelease | not) and .tag_name != \"$RELEASE_TAG\" and (.tag_name | test(\"^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$\"))) | .tag_name")
+          previous=$(head -n 1 <<<"$stable")
           args=(-f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA")
           if [[ -n "$previous" ]]; then
             args+=(-f previous_tag_name="$previous")

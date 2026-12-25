@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const migrationsRelDir = "apps/backend/src/migrations";
@@ -140,6 +140,21 @@ export function findMutatedReleasedMigrations(cwd, baseCommit) {
     .map((line) => `${line}: released SQL migrations must never be modified or deleted`);
 }
 
+export function findLateMigrations(cwd, baseCommit) {
+  const released = new Set(
+    git(cwd, ["ls-tree", "--name-only", baseCommit, "--", `${migrationsRelDir}/`])
+      .split("\n")
+      .map((path) => path.slice(migrationsRelDir.length + 1)),
+  );
+  const newest = [...released].sort().at(-1).slice(0, 3);
+  return loadMigrations(cwd)
+    .filter(({ name }) => !released.has(name) && name.slice(0, 3) <= newest)
+    .map(
+      ({ name }) =>
+        `${name}: must be numbered above ${newest}; installations that already ran ${newest} would skip it`,
+    );
+}
+
 function loadMigrations(cwd) {
   const dir = join(cwd, migrationsRelDir);
   return readdirSync(dir)
@@ -148,11 +163,15 @@ function loadMigrations(cwd) {
     .map((name) => ({ name, sql: readFileSync(join(dir, name), "utf8") }));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   try {
     const formatIssues = validateMigrationFiles(loadMigrations(rootDir));
-    const mutationIssues = findMutatedReleasedMigrations(rootDir, resolveMigrationBase(rootDir));
-    const allIssues = [...formatIssues, ...mutationIssues];
+    const base = resolveMigrationBase(rootDir);
+    const allIssues = [
+      ...formatIssues,
+      ...findMutatedReleasedMigrations(rootDir, base),
+      ...findLateMigrations(rootDir, base),
+    ];
     if (allIssues.length > 0) {
       console.error(`Migration check failed:\n${allIssues.map((line) => `  ${line}`).join("\n")}`);
       process.exitCode = 1;

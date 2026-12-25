@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
 const oldName = /t3[ ._-]?factory/i;
 
@@ -57,7 +56,7 @@ const readText = (file) => {
   }
 };
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const found = findOldProductName(trackedFiles(), readText);
   if (found.length > 0) {
     console.error(

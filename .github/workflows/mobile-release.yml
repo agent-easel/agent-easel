@@ -182,7 +182,7 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - &ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "4.0"
           working-directory: apps/mobile
@@ -299,7 +299,7 @@ jobs:
           CANDIDATE_RECORD: ${{ needs.candidate.outputs.record }}
         run: |
           IOS_STORE_HISTORY="$(cat "$RUNNER_TEMP/testflight-history.json")" node scripts/mobile-release-builds.mjs allocate "$RUNNER_TEMP/mobile-release-allocation.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.platforms == 'ios'
         with:
           name: mobile-release-allocation-${{ github.run_attempt }}

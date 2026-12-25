@@ -27,6 +27,7 @@ import {
   type DiagnosticLog,
 } from "./diagnostic-log.ts";
 import {
+  ChangedDuringInstall,
   ConfigRefusal,
   configFailureReason,
   isRecorded,
@@ -260,7 +261,10 @@ async function readConfig(path: string) {
   try {
     const info = await lstat(path);
     if (!info.isFile() || info.nlink !== 1)
-      throw Error("Symlink, special or hard-linked configuration requires manual setup.");
+      throw new ConfigRefusal(
+        "Symlink, special or hard-linked configuration requires manual setup.",
+        "config_unmanageable",
+      );
     return await readFile(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
@@ -279,7 +283,9 @@ async function replace(path: string, before: string, after: string) {
       await file.close();
     }
     if ((await readConfig(path)) !== before)
-      throw Error("Configuration changed during installation. Recheck and retry.");
+      throw new ChangedDuringInstall(
+        "Configuration changed during installation. Recheck and retry.",
+      );
     await rename(temp, path);
   } finally {
     await unlink(temp).catch(() => undefined);

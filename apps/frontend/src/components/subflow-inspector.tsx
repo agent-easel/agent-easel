@@ -10,16 +10,16 @@ import {
 } from "@agent-easel/contracts";
 import { exitsWithEndings, reachesEnding, subflowCyclePath } from "@agent-easel/domain-validation";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { TextLink } from "@/components/ui/text-link";
 import { connectionWire, type FlowWire } from "../flow-graph.ts";
 import { studioOwner } from "../studio-definitions.ts";
-import { StudioLink } from "./app-link.tsx";
+import { StudioTextLink } from "./app-link.tsx";
 import { EndingExpectations, PanelHeading, TargetSelect } from "./block-exit-configuration.tsx";
 import { ChoiceMenu, type MenuChoice } from "./choice-menu.tsx";
-import { fieldProblem, issueTag, type BlockIssue } from "./flow-readiness.tsx";
+import { fieldProblem, type BlockIssue } from "./flow-readiness.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 import { StatusBadge } from "./status-badge.tsx";
+import { InspectorField } from "./inspector-field.tsx";
+import { counted } from "@/lib/utils";
 
 type SubflowBlock = Extract<FlowBlock, { kind: "subflow" }>;
 
@@ -46,7 +46,7 @@ function flowChoiceDescription(
     return { description: "No reachable ending", disabled: false };
   const count = candidate.graph.finish?.endings.length ?? 0;
   return {
-    description: `${count} ${count === 1 ? "ending" : "endings"} · Revision ${candidate.revision}`,
+    description: `${counted(count, "ending")} · Revision ${candidate.revision}`,
     disabled: false,
   };
 }
@@ -128,11 +128,9 @@ function NestedFindingsSection({
             title={issue.message}
             action={
               targetFlow ? (
-                <TextLink asChild>
-                  <StudioLink selection={{ tab: "flows", flowId: targetFlow.id }}>
-                    Open {targetFlow.name}
-                  </StudioLink>
-                </TextLink>
+                <StudioTextLink selection={{ tab: "flows", flowId: targetFlow.id }}>
+                  Open {targetFlow.name}
+                </StudioTextLink>
               ) : undefined
             }
           />
@@ -219,20 +217,23 @@ export function SubflowBlockSettings({
   const directIssues = issues.map((item) => item.issue);
   return (
     <>
-      <div className="grid gap-1.5">
-        <div className="flex min-h-5 items-center gap-2">
-          <Label
-            htmlFor={flowFieldId}
-            className="text-label font-normal tracking-label text-muted-foreground"
-          >
-            Flow
-          </Label>
-          {flowProblem && (
-            <StatusBadge kind="error" className="ml-auto">
-              {issueTag(flowProblem)}
-            </StatusBadge>
-          )}
-        </div>
+      <InspectorField
+        id={flowFieldId}
+        label="Flow"
+        problem={flowProblem}
+        after={
+          child && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                {ownerTitle} · Revision {child.revision} · {counted(endings.length, "ending")}
+              </span>
+              <StudioTextLink className="shrink-0" selection={{ tab: "flows", flowId: child.id }}>
+                Open Flow
+              </StudioTextLink>
+            </div>
+          )
+        }
+      >
         <FlowPicker
           id={flowFieldId}
           block={block}
@@ -241,26 +242,7 @@ export function SubflowBlockSettings({
           describedBy={flowProblem && `${flowFieldId}-problem`}
           onEdit={onEdit}
         />
-        {flowProblem && (
-          <ProblemCard
-            id={`${flowFieldId}-problem`}
-            tone="error"
-            density="compact"
-            title={flowProblem.message}
-          />
-        )}
-        {child && (
-          <div className="flex items-center gap-2 text-xs">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {ownerTitle} · Revision {child.revision} ·{" "}
-              {endings.length === 1 ? "1 ending" : `${endings.length} endings`}
-            </span>
-            <TextLink asChild className="shrink-0">
-              <StudioLink selection={{ tab: "flows", flowId: child.id }}>Open Flow</StudioLink>
-            </TextLink>
-          </div>
-        )}
-      </div>
+      </InspectorField>
       {child && (
         <>
           <section aria-label="Workspace" className="grid gap-1">
@@ -310,9 +292,9 @@ export function SubflowBlockSettings({
             ) : (
               <p className="text-xs text-muted-foreground">
                 {child.name} has no Finish endings yet.{" "}
-                <TextLink asChild>
-                  <StudioLink selection={{ tab: "flows", flowId: child.id }}>Open Flow</StudioLink>
-                </TextLink>
+                <StudioTextLink selection={{ tab: "flows", flowId: child.id }}>
+                  Open Flow
+                </StudioTextLink>
               </p>
             )}
             <p className="text-xs text-muted-foreground">

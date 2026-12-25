@@ -1,8 +1,7 @@
 import { isContentFilterProblemMessage } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { newId } from "../ids.ts";
-import { now } from "../time.ts";
+import { oweDelivery, reviseDelivery, type DeliveryState } from "./delivery-records.ts";
 import type { ReportConsumer, ReportOrigin, RunReport } from "./run-reports.ts";
 import { runReference } from "./run-tools.ts";
 
@@ -201,14 +200,14 @@ type CardRow = {
 
 type CardDeliveryRow = {
   id: string;
-  state: "owed" | "sending" | "delivered" | "failed" | "unknown" | "cancelled" | "lost" | "retired";
+  state: DeliveryState;
   text: string;
   message_id: string | null;
   sent_by_application_id: string | null;
 };
 
 /** Card message states in which nothing more is owed. */
-const SETTLED_STATES = new Set<CardDeliveryRow["state"]>(["delivered", "retired", "cancelled"]);
+const SETTLED_STATES = new Set<DeliveryState>(["delivered", "retired", "cancelled"]);
 
 /**
  * The state a card's message record moves to for `text`. A cancelled card is current again once
@@ -237,14 +236,12 @@ const reportableNow = (report: RunReport) =>
  */
 export const statusCards = (sql: SqlClient.SqlClient): ReportConsumer => {
   const insertCard = (origin: ReportOrigin, report: RunReport, text: string) =>
-    Effect.gen(function* () {
-      const id = yield* newId;
-      const createdAt = yield* now;
-      const { destination } = origin;
-      yield* sql`INSERT INTO chat_deliveries (id,purpose,run_id,guild_id,parent_channel_id,thread_id,project_ids_json,text,state,created_at)
-        VALUES (${id},'status-card',${origin.runId},${destination.guildId},${destination.parentChannelId},${destination.threadId},
-          ${JSON.stringify([report.run.project.id])},${text},'owed',${createdAt})`;
-      return id;
+    oweDelivery(sql, {
+      purpose: "status-card",
+      runId: origin.runId,
+      destination: origin.destination,
+      projectIds: [report.run.project.id],
+      text,
     });
 
   /** Creates the Run's first card, owed since its Start whatever the Run's state now. */
@@ -255,15 +252,10 @@ export const statusCards = (sql: SqlClient.SqlClient): ReportConsumer => {
     });
 
   /** Brings the card's current message record to `text`. */
-  const updateCard = (current: CardDeliveryRow, text: string, reportable: boolean) =>
-    Effect.gen(function* () {
-      const state = nextState(current, text, reportable);
-      if (state !== current.state)
-        yield* sql`UPDATE chat_deliveries SET text=${text},state=${state},next_attempt_at=NULL,problem=NULL,problem_at=NULL WHERE id=${current.id}`;
-      else if (current.text !== text)
-        yield* sql`UPDATE chat_deliveries SET text=${text} WHERE id=${current.id}`;
-      return state;
-    });
+  const updateCard = (current: CardDeliveryRow, text: string, reportable: boolean) => {
+    const state = nextState(current, text, reportable);
+    return Effect.as(reviseDelivery(sql, current, text, state), state);
+  };
 
   /** A retired card's application no longer serves; a Run warranting a card gets a new one. */
   const renewRetired = (

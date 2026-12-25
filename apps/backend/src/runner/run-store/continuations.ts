@@ -1,8 +1,4 @@
-import {
-  CONTINUATION_EXIT,
-  handoffRecipients,
-  NOTIFICATION_OUTPUT,
-} from "@agent-easel/domain-validation";
+import { CONTINUATION_EXIT, NOTIFICATION_OUTPUT } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { newId } from "../../ids.ts";
@@ -13,10 +9,12 @@ import { continuationPromptMessage, workerRevisitPayload } from "../worker-paylo
 import { writeBlockState } from "./blocks.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { asDelivery } from "./deliveries.ts";
-import { guardsHold, pendingHandoffHolds } from "./guards.ts";
+import { invocationActive, pendingHandoffHolds } from "./guards.ts";
 import {
+  acknowledgeHandoff,
   clearSpentArrivalMessages,
   createHandoffs,
+  messageChain,
   preservePendingArrivalMessage,
   storedProvenance,
 } from "./handoffs.ts";
@@ -53,14 +51,7 @@ const messageAuthor = (sql: SqlClient.SqlClient, handoff: Handoff) =>
     const [author] = yield* sql<{
       source_block_id: string | null;
       exit_id: string | null;
-    }>`WITH RECURSIVE chain(source_block_id,exit_id,wait_arrival_id,condition_arrival_id,cause) AS (
-        SELECT ${handoff.source_block_id},${handoff.exit_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id},${handoff.cause}
-        UNION ALL
-        SELECT i.source_block_id,i.exit_id,i.wait_arrival_id,i.condition_arrival_id,i.cause FROM chain c JOIN operation_intents i ON i.id=COALESCE(
-          (SELECT a.incoming_intent_id FROM wait_arrivals a WHERE a.id=c.wait_arrival_id),
-          (SELECT a.incoming_intent_id FROM condition_arrivals a WHERE a.id=c.condition_arrival_id),
-          (SELECT v.incoming_intent_id FROM continuation_visits v WHERE v.run_id=${handoff.run_id} AND c.cause LIKE 'pass:' || v.id || '/%'))
-      ) SELECT source_block_id,exit_id FROM chain WHERE wait_arrival_id IS NULL AND condition_arrival_id IS NULL AND cause NOT LIKE 'pass:%'`;
+    }>`${messageChain(sql, handoff)} SELECT source_block_id,exit_id FROM chain WHERE wait_arrival_id IS NULL AND condition_arrival_id IS NULL AND cause NOT LIKE 'pass:%'`;
     if (!author) return yield* Effect.fail(Error("A forwarded message lost its arrival"));
     return { sourceBlockId: author.source_block_id, exitId: author.exit_id };
   });
@@ -147,12 +138,7 @@ export function openRunContinuations(database: RunnerDatabase) {
   function queueContinuationArrival(current: RunRow, handoff: Handoff) {
     return database.mutate(current.id, (sql) =>
       Effect.gen(function* () {
-        const held = yield* guardsHold(sql, ownerToken, current.id, {
-          owner: true,
-          notArchived: true,
-          liveEnvironment: true,
-        });
-        if (!held) return;
+        if (!(yield* database.runHeldInEnvironment(sql, current))) return;
         const time = yield* now;
         const queued =
           yield* sql`INSERT INTO continuation_visits(id,run_id,block_id,incoming_intent_id,kind,source_block_id,binding_id,state,arrived_at) VALUES(${yield* newId},${current.id},${handoff.block_id},${handoff.id},'pass-through',${handoff.source_block_id},${handoff.binding_id},'queued',${time}) ON CONFLICT(incoming_intent_id) DO NOTHING RETURNING id`;
@@ -184,18 +170,12 @@ export function openRunContinuations(database: RunnerDatabase) {
         const [visit] = yield* sql<{
           id: string;
         }>`INSERT INTO continuation_visits(id,run_id,block_id,incoming_intent_id,kind,source_block_id,binding_id,state,arrived_at,forwarded_at) VALUES(${yield* newId},${current.id},${handoff.block_id},${handoff.id},'pass-through',${handoff.source_block_id},${handoff.binding_id},'forwarded',${time},${time}) ON CONFLICT(incoming_intent_id) DO UPDATE SET state='forwarded',forwarded_at=excluded.forwarded_at RETURNING id`;
-        yield* sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${handoff.id}`;
-        const recipients = handoffRecipients(
-          current.definitions.flow.graph.connections,
-          handoff.block_id,
-          exitId,
-        );
+        yield* acknowledgeHandoff(sql, handoff.id, time);
         yield* createHandoffs(sql, current, {
           kind: "pass",
           id: visit!.id,
           blockId: handoff.block_id,
           exitId,
-          recipients,
           message,
           at: time,
           origin: storedProvenance(handoff),
@@ -234,7 +214,7 @@ export function openRunContinuations(database: RunnerDatabase) {
         sql`SELECT a.id FROM run_activations a JOIN run_blocks b ON b.run_id=a.run_id AND b.block_id=a.block_id
           LEFT JOIN continuation_visits v ON v.activation_id=a.id LEFT JOIN run_thread_bindings t ON t.id=v.binding_id
           WHERE a.run_id=${runId} AND a.block_id!=${blockId} AND a.phase!='finished'
-          AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=b.invocation_id AND i.state<>'active') AND COALESCE(t.thread_id,b.thread_id)=${threadId}
+          AND ${invocationActive(sql, "b")} AND COALESCE(t.thread_id,b.thread_id)=${threadId}
           AND (v.id IS NULL OR v.state='sent')
           AND EXISTS(SELECT 1 FROM run_executions e WHERE e.run_id=a.run_id AND e.activation_id=a.id)
           AND NOT EXISTS(SELECT 1 FROM runtime_reports r WHERE r.activation_id=a.id AND r.status='finished')

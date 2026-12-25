@@ -1,10 +1,10 @@
 import { runNumberText, type RunNavigationEntry } from "@agent-easel/contracts";
 import { MutationGate } from "@/client-gate";
-import { useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { api } from "../api.ts";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
+import { useRequest } from "../use-request.ts";
 
 /**
  * Archive is final, so every entry point confirms it here. An archived Run leaves navigation, so
@@ -13,16 +13,12 @@ import { Dialog, DialogContent } from "./ui/dialog";
 export function ArchiveRunDialog({
   run,
   entry,
-  open,
-  onOpenChange,
-  onArchived,
+  onClose,
   returnFocusId,
 }: {
   run: { readonly id: string; readonly title: string };
   entry: RunNavigationEntry | undefined;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onArchived?: () => void;
+  onClose: () => void;
   /** Receives focus when the dialog closes, if it is still on the page. */
   returnFocusId?: string | undefined;
 }) {
@@ -40,33 +36,21 @@ export function ArchiveRunDialog({
   const description = decisionNames.length
     ? `Archiving cancels the pending ${decisionNames.join(", ")} ${decisionNames.length === 1 ? "decision" : "decisions"}; find the Run again in the command palette by ${findAgain}.`
     : `Find this Run again in the command palette by ${findAgain}.`;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function archive() {
-    setBusy(true);
-    setError("");
-    return await api
-      .archiveRun(run.id)
-      .then(() => {
-        onOpenChange(false);
-        onArchived?.();
-        if (pathname === `/runs/${run.id}`) void navigate({ to: "/runs/new" });
-      })
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : "Could not archive the Run.");
-      })
-      .finally(() => {
-        setBusy(false);
-      });
-  }
+  const { busy, error, send } = useRequest();
+  const archive = () =>
+    send(
+      () =>
+        api.archiveRun(run.id).then(() => {
+          onClose();
+          if (pathname === `/runs/${run.id}`) void navigate({ to: "/runs/new" });
+        }),
+      "Could not archive the Run.",
+    );
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(next) => {
-        if (!busy) {
-          setError("");
-          onOpenChange(next);
-        }
+        if (!next && !busy) onClose();
       }}
     >
       <DialogContent
@@ -74,12 +58,7 @@ export function ArchiveRunDialog({
         description={description}
         actions={
           <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
             <MutationGate>

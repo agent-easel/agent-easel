@@ -141,7 +141,7 @@ export function readJsonBody(
     if (limit.optional && body.value === "") return { kind: "ok" as const, value: undefined };
     if (!json) return refused;
     try {
-      return { kind: "ok" as const, value: JSON.parse(body.value) };
+      return { kind: "ok" as const, value: JSON.parse(body.value) as unknown };
     } catch {
       return {
         kind: "invalid" as const,

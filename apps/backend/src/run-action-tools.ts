@@ -1,14 +1,15 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
-import type {
-  FactoryOperations,
-  OperationError,
-  Result,
-  RunAttention,
-  RunDetail,
-} from "@agent-easel/contracts";
-import { textResult } from "./authoring-tools.ts";
+import type { FactoryOperations, Result, RunAttention, RunDetail } from "@agent-easel/contracts";
 import { referenceOf } from "./runner/run-reference.ts";
 import type { RunReadSource } from "./run-read-source.ts";
+import {
+  answerToolCall,
+  failed,
+  operationFailed,
+  runNotFound,
+  textResult,
+  toolArguments,
+} from "./tool-replies.ts";
 
 export type RunActionOperations = Pick<
   FactoryOperations,
@@ -95,13 +96,7 @@ export const runActionTools: Tool[] = [
   },
 ];
 
-const failed = (code: string, message: string, next: string) =>
-  textResult(true, { code, message, issues: [], next });
-
 const invalid = (message: string, next: string) => failed("validation", message, next);
-
-const operationFailed = (error: OperationError, next: string) =>
-  textResult(true, { code: error.code, message: error.message, issues: error.issues, next });
 
 const READ_NEXT = "Read the Run again with factory_read_run and use a target it lists.";
 
@@ -144,17 +139,8 @@ async function resolved(
   const target = parsedTarget(args.target, kind);
   if (typeof target === "string") return invalid(target, READ_NEXT);
   const found = await factory.readRunByReference(referenceOf(args.run));
-  if (!found.ok)
-    return operationFailed(
-      found.error,
-      "Recheck the AgentEasel backend, then call the tool again.",
-    );
-  if (found.value === null)
-    return failed(
-      "not_found",
-      "No Run has this reference.",
-      "Use the Run id or EASEL-N number from the Start receipt, or find the Run with factory_list_runs.",
-    );
+  if (!found.ok) return operationFailed(found.error);
+  if (found.value === null) return runNotFound();
   const { detail } = found.value;
   if (detail.lifecycle === "archived")
     return failed(
@@ -332,14 +318,9 @@ export async function callRunActionTool(
   args: unknown,
 ): Promise<CallToolResult | undefined> {
   if (!Object.hasOwn(calls, name)) return undefined;
-  const input = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
-  try {
-    return await calls[name]!(factory, input);
-  } catch {
-    return failed(
-      "internal",
-      "AgentEasel could not complete this call. The action may or may not have applied.",
-      "Read the Run with factory_read_run before trying again.",
-    );
-  }
+  return answerToolCall(
+    () => calls[name]!(factory, toolArguments(args)),
+    "Read the Run with factory_read_run before trying again.",
+    "AgentEasel could not complete this call. The action may or may not have applied.",
+  );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { JoinDetail, JoinSummary } from "@agent-easel/contracts";
-import { api } from "./api.ts";
+import { api, errorMessage } from "./api.ts";
 import { joinDetailKey } from "./join-display.ts";
 
 type JoinRead =
@@ -10,7 +10,7 @@ type JoinRead =
 export type JoinReads = ReadonlyMap<string, JoinRead>;
 
 const readMessage = (caught: unknown) =>
-  caught instanceof Error ? caught.message : "Could not read this Join's sources.";
+  errorMessage(caught, "Could not read this Join's sources.");
 
 export function useJoinDetails(runId: string, summaries: readonly JoinSummary[]): JoinReads {
   const [reads, setReads] = useState<JoinReads>(new Map());

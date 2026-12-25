@@ -1,6 +1,5 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 const allowed = new Set(["e2e.config.ts", "e2e.explore.config.ts"]);
 const skipped = new Set(["node_modules", ".git"]);
@@ -23,7 +22,7 @@ export function findAdHocE2eConfigs(root) {
   return found.sort((a, b) => a.localeCompare(b));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const found = findAdHocE2eConfigs(process.cwd());
   if (found.length > 0) {
     console.error(

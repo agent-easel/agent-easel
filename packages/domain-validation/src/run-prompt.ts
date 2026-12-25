@@ -5,6 +5,7 @@ import type {
   RunImageMimeType,
   ValidationIssue,
 } from "@agent-easel/contracts";
+import { invalidIssues } from "./refusal.ts";
 
 export const RUN_IMAGE_LIMIT = 8;
 export const RUN_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -124,16 +125,10 @@ export function parseStartPrompt(request: object): StartPrompt | undefined {
 export function validateStartPrompt(request: object): Result<StartPrompt> {
   const prompt = parseStartPrompt(request);
   if (!prompt)
-    return {
-      ok: false,
-      error: {
-        code: "validation",
-        message: "Send the prompt as text and image segments with a valid image manifest.",
-        issues: [
-          issue("start_prompt", "segments", "The prompt or its image manifest is malformed."),
-        ],
-      },
-    };
+    return invalidIssues(
+      [issue("start_prompt", "segments", "The prompt or its image manifest is malformed.")],
+      "Send the prompt as text and image segments with a valid image manifest.",
+    );
   const text = promptText(prompt.segments);
   const known = new Set(prompt.images.map((image) => image.imageId));
   const issues = [
@@ -153,10 +148,6 @@ export function validateStartPrompt(request: object): Result<StartPrompt> {
         : [],
     ),
   ];
-  if (issues.length)
-    return {
-      ok: false,
-      error: { code: "validation", message: "Check the prompt and its images.", issues },
-    };
+  if (issues.length) return invalidIssues(issues, "Check the prompt and its images.");
   return { ok: true, value: prompt };
 }

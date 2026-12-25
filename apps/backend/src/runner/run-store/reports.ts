@@ -126,7 +126,6 @@ function acceptFinal(
         id,
         blockId: block.block_id,
         exitId: route.exitId,
-        recipients: route.recipients,
         message: report.message ?? "",
         at: time,
         origin: yield* resultProvenance(sql, activationId),

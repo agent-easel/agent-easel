@@ -276,7 +276,7 @@ function blockerDetail(
       : "";
     return `${owner ? `Owned by ${owner}` : "Global Flow"}${placing}`;
   }
-  return `${owner ? `${owner} Agent` : "Global Agent"}`;
+  return owner ? `${owner} Agent` : "Global Agent";
 }
 
 /** One blocking Flow or Agent; a listed one opens in Studio. */

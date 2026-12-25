@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite-plus";
@@ -171,16 +171,7 @@ function check(base) {
   }
 }
 
-function isDirectEntry() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectEntry()) {
+if (import.meta.main) {
   const [mode, ...args] = process.argv.slice(2);
   if (mode === "--inventory") {
     showInventory(

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { basename } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 
@@ -25,7 +25,7 @@ function loadPushGatePlan() {
   return JSON.parse(output).plan;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   try {
     const tasks = findReplayableCompilerTasks(loadPushGatePlan());
     if (tasks.length > 0) {

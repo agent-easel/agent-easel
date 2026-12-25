@@ -34,26 +34,14 @@ import {
   parseOwningProject,
   parseTargetOwner,
 } from "./placement.ts";
+import { invalid, invalidIssues } from "./refusal.ts";
 
 /** Structural save validation is deliberately separate from execution readiness. */
 function validateFlowName(input: unknown): Result<Pick<CreateFlowInput, "name">> {
   const name =
     typeof input === "object" && input !== null && "name" in input ? input.name : undefined;
   if (typeof name !== "string" || name.trim().length === 0 || name.trim().length > 200) {
-    return {
-      ok: false,
-      error: {
-        code: "validation",
-        message: "Enter a Flow name between 1 and 200 characters.",
-        issues: [
-          {
-            code: "invalid_name",
-            path: "name",
-            message: "Enter a Flow name between 1 and 200 characters.",
-          },
-        ],
-      },
-    };
+    return invalid("invalid_name", "name", "Enter a Flow name between 1 and 200 characters.");
   }
   return { ok: true, value: { name: name.trim() } };
 }
@@ -379,9 +367,9 @@ function checkFinish(finish: unknown, issue: IssueReporter): ReadonlySet<string>
 
 function checkFlowInput(
   flowInput: unknown,
-  blockIds: ReadonlySet<string>,
-  targetableBlockIds: ReadonlySet<string>,
-  joinBlockIds: ReadonlySet<string>,
+  blockIds: ReadonlySet<unknown>,
+  targetableBlockIds: ReadonlySet<unknown>,
+  joinBlockIds: ReadonlySet<unknown>,
   issue: IssueReporter,
 ) {
   const path = "graph.flowInput";
@@ -398,7 +386,7 @@ function checkFlowInput(
   if (flowInput.position !== undefined && !isCanvasPosition(flowInput.position))
     issue("invalid_position", `${path}.position`, CANVAS_COORD_MESSAGE);
   const targets = new Set<string>();
-  flowInput.targetBlockIds.forEach((target, i) => {
+  flowInput.targetBlockIds.forEach((target: unknown, i) => {
     if (target === FINISH_BLOCK_ID && !blockIds.has(target))
       issue(
         "flow_input_finish",
@@ -527,8 +515,7 @@ export function flowEditSizeRefusal(
     Math.max(MAX_ORDINARY_BLOCKS, authoredBlockCount(saved)),
     "including Finish",
   );
-  if (issue)
-    return { ok: false, error: { code: "validation", message: issue.message, issues: [issue] } };
+  if (issue) return invalidIssues([issue]);
   return undefined;
 }
 
@@ -623,11 +610,7 @@ function checkFlowBody(input: unknown, required: boolean, blockLimit: BlockLimit
   else if (required)
     issue("invalid_graph", "graph", "Supply blocks, connections and the Flow input block.");
   const workspace = raw.workspace === undefined ? undefined : checkWorkspace(raw.workspace, issue);
-  if (issues.length)
-    return {
-      ok: false as const,
-      error: { code: "validation" as const, message: issues[0]!.message, issues },
-    };
+  if (issues.length) return invalidIssues(issues);
   return {
     ok: true as const,
     value: {
@@ -671,16 +654,7 @@ export function validateListFlowFindings(input: unknown): Result<ListFlowFinding
   const fields = isRecord(input) ? input : {};
   const { cursor } = fields;
   if (typeof cursor !== "string" || !cursor || cursor.length > CURSOR_LIMIT)
-    return {
-      ok: false,
-      error: {
-        code: "validation",
-        message: "Send the cursor readiness gave.",
-        issues: [
-          { code: "invalid_cursor", path: "cursor", message: "Send the cursor readiness gave." },
-        ],
-      },
-    };
+    return invalid("invalid_cursor", "cursor", "Send the cursor readiness gave.");
   if (fields.draft === undefined) return { ok: true, value: { cursor } };
   const draft = validateUpdateFlow(fields.draft);
   if (!draft.ok)
@@ -780,8 +754,7 @@ export function validateDuplicateFlow(input: unknown): Result<DuplicateFlowInput
   const flowChoices = copiedFlows.flatMap(
     (flow, index) => checkDuplicateFlow(flow, `flows.${index}`, issue) ?? [],
   );
-  if (issues.length)
-    return { ok: false, error: { code: "validation", message: issues[0]!.message, issues } };
+  if (issues.length) return invalidIssues(issues);
   return {
     ok: true,
     value: {

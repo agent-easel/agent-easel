@@ -1,6 +1,6 @@
 import { definitionsAtBlock } from "./run-definitions.ts";
 import type { WaitArrival } from "@agent-easel/contracts";
-import { handoffRecipients, WAIT_OUTPUT, waitDurationMs } from "@agent-easel/domain-validation";
+import { WAIT_OUTPUT, waitDurationMs } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import { newId } from "../../ids.ts";
 import { now } from "../../time.ts";
@@ -9,6 +9,7 @@ import { writeBlockState } from "./blocks.ts";
 import { readRunRow, type RunnerDatabase } from "./database.ts";
 import { guardsHold } from "./guards.ts";
 import {
+  acknowledgeHandoff,
   arrivingHandoff,
   clearSpentArrivalMessages,
   createHandoffs,
@@ -105,7 +106,7 @@ export function openRunWaits(database: RunnerDatabase) {
           const id = yield* newId;
           const deadlineAt = addMilliseconds(startedAt, waitDurationMs(block.duration));
           yield* sql`INSERT INTO wait_arrivals(id,run_id,block_id,incoming_intent_id,message,binding_id,origin_activation_id,started_at,deadline_at) VALUES(${id},${runRow.id},${handoff.block_id},${handoff.id},${arriving.message},${pending.binding_id},${pending.origin_activation_id},${startedAt},${deadlineAt})`;
-          yield* sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${handoff.id}`;
+          yield* acknowledgeHandoff(sql, handoff.id, time);
           yield* writeBlockState(sql, { runId: runRow.id, blockId: handoff.block_id }, "waiting", {
             freshness: "fresh",
             observed_at: time,
@@ -159,11 +160,6 @@ export function openRunWaits(database: RunnerDatabase) {
           const time = yield* now;
           if (forwardedBy === "timer" && arrival.deadline_at > time) return "not-due";
           const definitions = yield* definitionsAtBlock(sql, runRow, arrival.block_id);
-          const recipients = handoffRecipients(
-            definitions.flow.graph.connections,
-            arrival.block_id,
-            WAIT_OUTPUT.id,
-          );
           // Only cancellation by Archive or manual settlement clears a pending arrival's message.
           if (arrival.message === null)
             return yield* Effect.fail(Error("A pending Wait arrival has no message"));
@@ -176,7 +172,6 @@ export function openRunWaits(database: RunnerDatabase) {
               id: arrivalId,
               blockId: arrival.block_id,
               exitId: WAIT_OUTPUT.id,
-              recipients,
               message: arrival.message,
               at: time,
               origin: storedProvenance(arrival),

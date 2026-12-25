@@ -27,6 +27,7 @@ import {
   type DraftImageStore,
   type ImageUploads,
 } from "./draft-images.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /**
  * Client-local Run preparation. It exists while its prompt has a non-whitespace character or it
@@ -344,7 +345,7 @@ export function createRunDraft(
   const unsaved = new Map<string, SavedRunDraft | undefined>();
   const inFlight = new Set<string>();
   let draft: Readonly<RunDraft> = snapshot();
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
 
   function snapshot(): RunDraft {
     const saved = drafts.find((d) => d.id === currentId);
@@ -371,7 +372,7 @@ export function createRunDraft(
       listed.some((d, index) => d !== listedDrafts[index])
     )
       listedDrafts = listed;
-    listeners.forEach((notify) => notify());
+    notify();
   }
   /**
    * Applies one draft's change over the latest saved drafts, so other tabs' edits to other
@@ -841,10 +842,7 @@ export function createRunDraft(
     getSnapshot: () => draft,
     /** Drafts shown in Run navigation, newest first. */
     getDrafts: () => listedDrafts,
-    subscribe(notify: () => void) {
-      listeners.add(notify);
-      return () => listeners.delete(notify);
-    },
+    subscribe,
     selectServer,
     edit,
     /** New Run: an empty prompt with remembered choices; the previous draft stays saved. */

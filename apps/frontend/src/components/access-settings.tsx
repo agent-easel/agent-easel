@@ -13,7 +13,7 @@ import { dayAndTime } from "../time-format.ts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { api } from "../api.ts";
+import { api, errorMessage } from "../api.ts";
 import { useClientId } from "../client-scope.ts";
 import { useRefreshSchedule } from "../refresh-schedule.ts";
 import { fieldAria } from "./field-state.ts";
@@ -57,11 +57,7 @@ export function DeviceAccessProvider({ children }: { children: ReactNode }) {
     },
     intervalMs: 2000,
   });
-  const readError = !failure
-    ? ""
-    : failure.cause instanceof Error
-      ? failure.cause.message
-      : "Access status unavailable.";
+  const readError = !failure ? "" : errorMessage(failure.cause, "Access status unavailable.");
   const act = async (kind: "listener" | "device", operation: () => Promise<unknown>) => {
     setBusy(true);
     setActionError(undefined);

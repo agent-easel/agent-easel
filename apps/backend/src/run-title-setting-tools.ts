@@ -1,6 +1,7 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import type { FactoryOperations } from "@agent-easel/contracts";
-import { answerDefinitionCall, toolArguments } from "./authoring-tools.ts";
+import { answerDefinitionCall } from "./authoring-tools.ts";
+import { toolArguments } from "./tool-replies.ts";
 
 export type RunTitleSettingOperations = Pick<
   FactoryOperations,

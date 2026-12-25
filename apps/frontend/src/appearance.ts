@@ -2,10 +2,12 @@ import { useSyncExternalStore } from "react";
 import { APPEARANCE_COLOR_TOKENS, type CustomThemePresentation } from "@agent-easel/contracts";
 import type { AppearancePreference } from "@agent-easel/contracts/desktop-bridge";
 import { desktopBridge } from "./desktop-bridge.ts";
+import { errorMessage } from "./api.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 const storageKey = "factory.appearance";
 const systemSchemeQuery = "(prefers-color-scheme: dark)";
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 
 function parsePreference(value: string | null | undefined): AppearancePreference {
   return value === "light" || value === "dark" ? value : "system";
@@ -48,7 +50,7 @@ function applyPreference(preference: AppearancePreference) {
   if (preference === currentPreference()) return;
   document.documentElement.dataset.appearancePreference = preference;
   applyEffectiveAppearance(preference);
-  for (const listener of listeners) listener();
+  notify();
 }
 
 const customColorsId = "factory-custom-colors";
@@ -108,7 +110,7 @@ export async function chooseAppearance(preference: AppearancePreference): Promis
   if (desktop) {
     const result = await desktop.setAppearance(preference).catch((cause: unknown) => ({
       ok: false as const,
-      message: cause instanceof Error ? cause.message : "The desktop app couldn’t save the mode.",
+      message: errorMessage(cause, "The desktop app couldn’t save the mode."),
     }));
     if (result.ok) return null;
     applyPreference(previous);
@@ -120,13 +122,6 @@ export async function chooseAppearance(preference: AppearancePreference): Promis
   } catch {
     return "This browser blocks saved settings, so the appearance applies until this tab closes.";
   }
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }
 
 export function useAppearancePreference(): AppearancePreference {

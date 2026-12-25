@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { FlowGraph } from "@agent-easel/contracts";
 import { joinSlots } from "@agent-easel/domain-validation";
+import { counted } from "@/lib/utils";
 
 export type JoinSource = {
   readonly sourceBlockId: string;
@@ -21,11 +22,11 @@ export function joinSources(
 }
 
 export function joinSummary(sources: number) {
-  return `Join · ${sources === 1 ? "1 source" : `${sources} sources`}`;
+  return `Join · ${counted(sources, "source")}`;
 }
 
 export function joinExitCount(source: JoinSource) {
-  return source.exits === 1 ? "1 exit" : `${source.exits} exits`;
+  return counted(source.exits, "exit");
 }
 
 export function JoinSourceList({

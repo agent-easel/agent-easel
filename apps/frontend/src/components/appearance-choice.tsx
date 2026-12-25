@@ -5,6 +5,7 @@ import { chooseAppearance, useAppearancePreference } from "../appearance.ts";
 import { SegmentedChoice } from "./segmented-choice.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsRow } from "./settings-page.tsx";
+import { errorMessage } from "../api.ts";
 
 const labels = { system: "System", light: "Light", dark: "Dark" };
 const appearanceOptions = [
@@ -28,7 +29,7 @@ export function AppearanceChoice() {
       .catch((cause: unknown) => {
         setFailure({
           preference: next,
-          message: cause instanceof Error ? cause.message : "Try again.",
+          message: errorMessage(cause, "Try again."),
         });
       })
       .finally(() => setPending(false));

@@ -196,9 +196,8 @@ export function RunActionsHost() {
         <ArchiveRunDialog
           run={{ id: dialog.runId, title: dialog.title }}
           entry={runs.find((run) => run.id === dialog.runId)}
-          open
           returnFocusId={dialog.returnFocusId}
-          onOpenChange={(open) => !open && runActions.closeDialog()}
+          onClose={runActions.closeDialog}
         />
       )}
       {dialog?.kind === "rename" && (

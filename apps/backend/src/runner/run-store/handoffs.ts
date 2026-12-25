@@ -1,5 +1,5 @@
 import { FINISH_BLOCK_ID, type WorkerProvenance } from "@agent-easel/contracts";
-import { handoffEndings } from "@agent-easel/domain-validation";
+import { handoffEndings, handoffRecipients } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
@@ -7,7 +7,7 @@ import { newId } from "../../ids.ts";
 import type { RunRow } from "../runner-types.ts";
 import { fingerprint, intactPayload } from "../../fingerprint.ts";
 import { runTarget } from "../runner-types.ts";
-import { guardsHold } from "./guards.ts";
+import { guardsHold, invocationActive } from "./guards.ts";
 import type { DeliveryRecord, Handoff } from "./records.ts";
 import { appendTimelineEvent } from "./steps.ts";
 
@@ -45,7 +45,6 @@ export type OutgoingHandoffs = {
   readonly id: string;
   readonly blockId: string;
   readonly exitId: string | null;
-  readonly recipients: readonly string[];
   readonly message: string;
   readonly at: string;
   readonly origin: StoredProvenance | null;
@@ -102,13 +101,14 @@ export function createHandoffs(
     const ref = (kind: OutgoingHandoffs["kind"]) => (source.kind === kind ? source.id : null);
     const subflowResult = yield* originatingSubflow(sql, source);
     const finishBlockId = runRow.definitions.invocation?.finishBlockId ?? FINISH_BLOCK_ID;
-    const endings = source.exitId
-      ? handoffEndings(runRow.definitions.flow.graph.connections, source.blockId, source.exitId)
-      : [];
+    const { connections } = runRow.definitions.flow.graph;
+    const blockIds =
+      source.exitId === null ? [] : handoffRecipients(connections, source.blockId, source.exitId);
+    const endings = source.exitId ? handoffEndings(connections, source.blockId, source.exitId) : [];
     if (endings.length)
       yield* sql`INSERT INTO run_blocks(run_id,block_id,name) VALUES(${runRow.id},${finishBlockId},'Finish') ON CONFLICT DO NOTHING`;
     const recipients = [
-      ...source.recipients.map((blockId) => ({
+      ...blockIds.map((blockId) => ({
         blockId,
         causeSuffix: `recipient:${blockId}`,
         target: { blockId },
@@ -140,6 +140,19 @@ export function createHandoffs(
       yield* sql`UPDATE runtime_reports SET pending_message=NULL WHERE id=${source.id}`;
   });
 }
+
+export const acknowledgeHandoff = (sql: SqlClient.SqlClient, id: string, time: string) =>
+  sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${id}`;
+
+export const messageChain = (sql: SqlClient.SqlClient, handoff: Handoff) =>
+  sql`WITH RECURSIVE chain(source_block_id,exit_id,wait_arrival_id,condition_arrival_id,cause) AS (
+        SELECT ${handoff.source_block_id},${handoff.exit_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id},${handoff.cause}
+        UNION ALL
+        SELECT i.source_block_id,i.exit_id,i.wait_arrival_id,i.condition_arrival_id,i.cause FROM chain c JOIN operation_intents i ON i.id=COALESCE(
+          (SELECT a.incoming_intent_id FROM wait_arrivals a WHERE a.id=c.wait_arrival_id),
+          (SELECT a.incoming_intent_id FROM condition_arrivals a WHERE a.id=c.condition_arrival_id),
+          (SELECT v.incoming_intent_id FROM continuation_visits v WHERE v.run_id=${handoff.run_id} AND c.cause LIKE 'pass:' || v.id || '/%'))
+      )`;
 
 export const preservePendingArrivalMessage = (
   sql: SqlClient.SqlClient,
@@ -189,7 +202,7 @@ export const activeArrivalVisitPredicate = (sql: SqlClient.SqlClient) => sql`
   r.archived_at IS NULL
   AND r.gate_open=1
   AND a.phase!='finished'
-  AND NOT EXISTS(SELECT 1 FROM subflow_invocations si WHERE si.id=b.invocation_id AND si.state<>'active')
+  AND ${invocationActive(sql, "b")}
   AND (v.id IS NULL OR v.state='sent')`;
 
 /**

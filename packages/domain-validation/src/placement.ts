@@ -4,6 +4,7 @@ import type {
   Result,
   ValidationIssue,
 } from "@agent-easel/contracts";
+import { invalidIssues } from "./refusal.ts";
 
 /**
  * The owning Project of a Flow or Agent: the Factory Project id it belongs to, or null for a
@@ -52,10 +53,6 @@ const ownerIssue = (path: string): ValidationIssue => ({
   path,
   message: `Send an AgentEasel Project id as ${path}, or null for a global definition.`,
 });
-const invalid = (issues: readonly ValidationIssue[]): Result<never> => ({
-  ok: false,
-  error: { code: "validation", message: issues[0]!.message, issues },
-});
 
 /** The owning Project in field `path`: a Factory Project id, null, or undefined when omitted. */
 function ownerField(input: unknown, path: string): Result<OwningProject | undefined> {
@@ -66,14 +63,16 @@ function ownerField(input: unknown, path: string): Result<OwningProject | undefi
   if (value === undefined || value === null) return { ok: true, value };
   if (typeof value === "string" && value.length > 0 && value.length <= OWNING_PROJECT_ID_LIMIT)
     return { ok: true, value };
-  return invalid([ownerIssue(path)]);
+  return invalidIssues([ownerIssue(path)]);
 }
 
 /** The owning Project in field `path`, which must be named explicitly (null for global). */
 function requiredOwner(input: unknown, path: string): Result<OwningProject> {
   const owner = ownerField(input, path);
   if (!owner.ok) return owner;
-  return owner.value === undefined ? invalid([ownerIssue(path)]) : { ok: true, value: owner.value };
+  return owner.value === undefined
+    ? invalidIssues([ownerIssue(path)])
+    : { ok: true, value: owner.value };
 }
 
 /** A create's owning Project: an omitted `projectId` creates a global definition. */
@@ -110,7 +109,7 @@ export function validateChangeOwner(input: unknown): Result<ChangeOwnerInput> {
   const target = requiredOwner(input, "projectId");
   if (expected.ok && target.ok)
     return { ok: true, value: { expectedProjectId: expected.value, projectId: target.value } };
-  return invalid([
+  return invalidIssues([
     ...(expected.ok ? [] : expected.error.issues),
     ...(target.ok ? [] : target.error.issues),
   ]);

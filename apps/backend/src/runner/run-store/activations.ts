@@ -15,6 +15,7 @@ import {
 import { raiseHumanAttention } from "./attention.ts";
 import { asDelivery, createDelivery } from "./deliveries.ts";
 import {
+  acknowledgeHandoff,
   arrivingHandoff,
   clearSpentArrivalMessages,
   preservePendingArrivalMessage,
@@ -229,7 +230,7 @@ export function openRunActivations(database: RunnerDatabase) {
           time = yield* now;
         const context = arriving.message;
         yield* sql`INSERT INTO human_occurrences(id,run_id,block_id,incoming_intent_id,pending_context,appeared_at) VALUES(${id},${runRow.id},${handoff.block_id},${handoff.id},${context},${time})`;
-        yield* sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${handoff.id}`;
+        yield* acknowledgeHandoff(sql, handoff.id, time);
         yield* writeBlockState(sql, { runId: runRow.id, blockId: handoff.block_id }, "waiting", {
           freshness: "fresh",
           observed_at: time,

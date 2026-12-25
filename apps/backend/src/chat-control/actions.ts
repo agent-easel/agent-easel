@@ -14,12 +14,13 @@ import { ACTION_REQUESTERS, type RequesterKind } from "./requesters.ts";
 import type { ConversationKey } from "./conversations.ts";
 import {
   createDeduplicated,
+  destinationOf,
   nonceOf,
-  oweDelivery,
   type ChatDeliveries,
   type Destination,
   type DiscordSender,
 } from "./deliveries.ts";
+import { oweDelivery } from "./delivery-records.ts";
 import { characters } from "./interpretation.ts";
 import { reviewResolutions } from "./review-resolutions.ts";
 import { at } from "./status-cards.ts";
@@ -207,12 +208,6 @@ const identityOf = (context: ProposalContext, proposed: Proposed) =>
     )
     .digest("hex");
 
-const destinationOf = (row: ProposalRow): Destination => ({
-  guildId: row.guild_id,
-  parentChannelId: row.parent_channel_id,
-  threadId: row.thread_id,
-});
-
 const outcomeAnswer = (kind: ActionOutcome["kind"]): ConfirmationAnswer => {
   if (kind === "unavailable") return replied(REPLIES.notNow);
   if (kind === "unknown") return replied(REPLIES.unknown);
@@ -395,17 +390,10 @@ export function makeChatActions(
     );
 
   /** Whether the proposal is still being prepared and current Access still grants its targets. */
-  const stillPreparing = (id: string, proposed: Proposed) =>
+  const stillPreparing = (id: string) =>
     Effect.gen(function* () {
       const row = yield* proposal(id);
-      if (row?.state !== "preparing") return false;
-      const granted = yield* grantedProjects(
-        sql,
-        row.requester_id,
-        row.parent_channel_id,
-        ACTION_REQUESTERS[row.operation],
-      );
-      return proposed.projectIds.every((projectId) => granted.includes(projectId));
+      return row?.state === "preparing" && (yield* scopeGranted(row));
     });
 
   const present = (
@@ -431,10 +419,10 @@ export function makeChatActions(
       });
       const withdrawn = Effect.as(fail(id), "withdrawn" as const);
       for (const [index, part] of proposed.review.entries()) {
-        if (!((yield* stillPreparing(id, proposed)) && (yield* permitted))) return yield* withdrawn;
+        if (!((yield* stillPreparing(id)) && (yield* permitted))) return yield* withdrawn;
         if (!("messageId" in (yield* create(part, `part ${index}`)))) return yield* failed;
       }
-      if (!((yield* stillPreparing(id, proposed)) && (yield* permitted))) return yield* withdrawn;
+      if (!((yield* stillPreparing(id)) && (yield* permitted))) return yield* withdrawn;
       const expiresAt = new Date((yield* Clock.currentTimeMillis) + CONSENT_MS).toISOString();
       const row = (yield* proposal(id))!;
       const last = yield* create(
@@ -446,7 +434,7 @@ export function makeChatActions(
       const usable = yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* sql`UPDATE chat_proposals SET confirmation_message_id=${last.messageId} WHERE id=${id}`;
-          if (!(yield* stillPreparing(id, proposed))) return false;
+          if (!(yield* stillPreparing(id))) return false;
           yield* sql`UPDATE chat_proposals SET state='presented',expires_at=${expiresAt} WHERE id=${id}`;
           return true;
         }),

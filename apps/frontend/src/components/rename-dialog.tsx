@@ -5,6 +5,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Dialog, DialogContent } from "./ui/dialog";
+import { errorMessage } from "../api.ts";
 export function RenameDialog({
   id,
   title: initialTitle,
@@ -33,7 +34,7 @@ export function RenameDialog({
         onClose();
       })
       .catch((error: unknown) => {
-        setError(error instanceof Error ? error.message : `Could not rename ${kind}.`);
+        setError(errorMessage(error, `Could not rename ${kind}.`));
       })
       .finally(() => {
         setBusy(false);

@@ -178,6 +178,32 @@ await test("a No UI evidence heading without a reason still requires Before and 
   assert.deepEqual(missing, ["Before", "After"]);
 });
 
+await test("a placeholder under No UI evidence is not a reason", () => {
+  // Arrange
+  const body = "## UI screenshots\n### No UI evidence\n- ...\n";
+
+  // Act
+  const missing = checkUiEvidence(body);
+
+  // Assert
+  assert.deepEqual(missing, ["Before", "After"]);
+});
+
+await test("the Before image repeated in the After column is not After evidence", () => {
+  // Arrange
+  const body = `## UI screenshots
+| Before | After |
+| --- | --- |
+| ![before](https://example.com/same.png) | ![after](https://example.com/same.png) |
+`;
+
+  // Act
+  const missing = checkUiEvidence(body);
+
+  // Assert
+  assert.deepEqual(missing, ["After"]);
+});
+
 await test("a header without a matching two-cell delimiter row is not an evidence table", () => {
   // Arrange
   const body = `## UI screenshots

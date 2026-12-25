@@ -4,7 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
-import { api } from "../api.ts";
+import { api, errorMessage } from "../api.ts";
 import {
   arrivalsAfterWindow,
   arrivalWindowReducer,
@@ -33,10 +33,7 @@ function useArrivalWindow(runId: string, blockId: string, open: boolean) {
           dispatch({
             type: "failed",
             request,
-            message:
-              caught instanceof Error
-                ? caught.message
-                : "Could not read this Condition's arrivals.",
+            message: errorMessage(caught, "Could not read this Condition's arrivals."),
           }),
       );
     },

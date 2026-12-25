@@ -14,14 +14,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TextLink } from "@/components/ui/text-link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, counted } from "@/lib/utils";
 import { agentRuntimeMeta } from "@/lib/agent-display";
 import { FlowAgentLink } from "../components/app-link.tsx";
 import { BLOCK_KINDS, blockReference } from "../block-kind.ts";
 import { newBlock, type BlockPosition } from "../flow-graph.ts";
 import type { GrabOffset } from "./canvas-surface.tsx";
 import { DragButton } from "./drag-button.tsx";
-import { BlockPreview, FinishPreview, type DropAt } from "./flow-canvas.tsx";
+import { BlockPreview, FinishPreview } from "./block-preview.tsx";
+import type { DropAt } from "./flow-canvas.tsx";
 import { NeedsModel } from "./needs-model.tsx";
 import { ownerGroups } from "../studio-definitions.ts";
 
@@ -290,7 +291,7 @@ function flowLibraryDetail(candidate: FlowDraft, flowName: string, loops: boolea
   if (loops) return `Uses ${flowName}, would loop`;
   if (!reachesEnding(candidate.graph)) return "No reachable ending";
   const endings = candidate.graph.finish?.endings.length ?? 0;
-  return `${endings} ${endings === 1 ? "ending" : "endings"} · Revision ${candidate.revision}`;
+  return `${counted(endings, "ending")} · Revision ${candidate.revision}`;
 }
 
 function FlowLibrarySection({

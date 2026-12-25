@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { Flag } from "lucide-react";
 import type { RunDetail, RunResult } from "@agent-easel/contracts";
+import { NO_RESULT_TEXT, runResultState } from "@agent-easel/domain-validation";
 import { isSingleOutput } from "../block-kind.ts";
 import { capturedExits } from "../flow-graph.ts";
 import { blockName, capturedEnding, deliveryWorker, resultVisit } from "../run-evidence.ts";
-import { runResultState } from "../run-status.ts";
 import { dayAndTime } from "../time-format.ts";
 import { AgentTextPreview } from "./agent-text.tsx";
 import { InspectorHeading } from "./inspector-section.tsx";
@@ -114,13 +114,8 @@ export function ResultDetails({ run, result }: { run: RunDetail; result: RunResu
   );
 }
 
-const noResult = {
-  "not-yet": ["No result yet", "The Run ends when a branch reaches an ending."],
-  "not-reached": ["No result", "The Run ended without reaching an ending."],
-} as const;
-
-export function NoResult({ state }: { state: keyof typeof noResult }) {
-  const [title, body] = noResult[state];
+export function NoResult({ state }: { state: keyof typeof NO_RESULT_TEXT }) {
+  const { title, body } = NO_RESULT_TEXT[state];
   return (
     <>
       <p className="text-sm text-muted-foreground">{title}</p>

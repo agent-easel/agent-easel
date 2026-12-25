@@ -1,7 +1,8 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import type { FactoryOperations, PortableDocument, Result } from "@agent-easel/contracts";
 import { OWNING_PROJECT_ID_LIMIT } from "@agent-easel/domain-validation";
-import { answerDefinitionCall, fixIssuesNext, toolArguments } from "./authoring-tools.ts";
+import { answerDefinitionCall, fixIssuesNext } from "./authoring-tools.ts";
+import { toolArguments } from "./tool-replies.ts";
 import { MCP_ARGUMENTS_LIMIT_BYTES, mcpArgumentBytes } from "./http-support.ts";
 import { failure } from "./result.ts";
 
@@ -163,7 +164,7 @@ function importDefinitions(
 ): Promise<Result<unknown>> | Result<never> {
   if (typeof document !== "string") return invalid("document", "Pass the document's JSON text.");
   try {
-    return factory.commitImport({ ...commit, document: JSON.parse(document) });
+    return factory.commitImport({ ...commit, document: JSON.parse(document) as unknown });
   } catch {
     return invalid("document", "The document is not JSON.");
   }

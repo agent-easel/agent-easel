@@ -51,7 +51,7 @@ import { Dialog, DialogSurface } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NavRow } from "@/components/ui/nav-row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, counted } from "@/lib/utils";
 import { SettingsLink } from "./app-link.tsx";
 import { WorkspaceDialogHeader } from "./workspace-dialog-header.tsx";
 
@@ -393,7 +393,7 @@ function useSectionAttention(tab: SettingsSection["tab"]) {
   if (chatAttention === "error") return "failing";
   if (chatAttention === "attention") return "needs attention";
   if (tab === "devices" && pendingDevices > 0)
-    return `${pendingDevices} ${pendingDevices === 1 ? "device" : "devices"} waiting for approval`;
+    return `${counted(pendingDevices, "device")} waiting for approval`;
   return undefined;
 }
 

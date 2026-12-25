@@ -12,11 +12,12 @@ import type {
   StudioDefinitions as SavedDefinitions,
   TriggerDefinition,
 } from "@agent-easel/contracts";
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, errorMessage } from "./api.ts";
 import type { LiveOwner, LiveScopeView } from "./live/owner.ts";
 import { launchChoicesScope } from "./live/launch-choices.ts";
 import { studioScope } from "./live/studio.ts";
 import { projectAvailabilityLabels } from "./use-projects.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /** The Factory operations one Studio session uses; the HTTP client in the app, fakes in tests. */
 export type StudioDefinitionsOperations = Pick<
@@ -96,7 +97,7 @@ export function createStudioDefinitions(
     agents: new Set<string>(),
     triggers: new Set<string>(),
   };
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
 
   /** Publishes changed facts; an unchanged list keeps its identity. */
   function update(change: Partial<StudioDefinitionsSnapshot>) {
@@ -120,7 +121,7 @@ export function createStudioDefinitions(
     )
       return;
     snapshot = { ...lists, projects, filter };
-    listeners.forEach((notify) => notify());
+    notify();
   }
 
   /**
@@ -185,13 +186,6 @@ export function createStudioDefinitions(
       unsubscribe();
       release();
       releaseProjects();
-    };
-  }
-
-  function subscribe(notify: () => void) {
-    listeners.add(notify);
-    return () => {
-      listeners.delete(notify);
     };
   }
 
@@ -451,24 +445,16 @@ export function placeableFlows(
 /** A small store of one dialog's state; each write publishes a new snapshot. */
 function dialogStore<S extends object>(initial: S) {
   let snapshot = initial;
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
   return {
     get: () => snapshot,
     set(change: Partial<S>) {
       snapshot = { ...snapshot, ...change };
-      listeners.forEach((notify) => notify());
+      notify();
     },
-    subscribe(notify: () => void) {
-      listeners.add(notify);
-      return () => {
-        listeners.delete(notify);
-      };
-    },
+    subscribe,
   };
 }
-
-const failureMessage = (cause: unknown, fallback: string) =>
-  cause instanceof Error ? cause.message : fallback;
 
 /** A definition a refused Change owner named because the placement rule would break for it. */
 export interface OwnerChangeBlocker {
@@ -543,7 +529,7 @@ export function createChangeOwner(
       } catch (cause) {
         store.set({
           changing: false,
-          error: failureMessage(cause, "AgentEasel could not change the owner."),
+          error: errorMessage(cause, "AgentEasel could not change the owner."),
           blockers: cause instanceof ApiError ? blockers(cause) : [],
         });
         return undefined;
@@ -601,7 +587,7 @@ export function createFlowDuplicate(
       if (asked !== request) return;
       store.set({
         previewing: false,
-        error: failureMessage(cause, "AgentEasel could not prepare this Duplicate."),
+        error: errorMessage(cause, "AgentEasel could not prepare this Duplicate."),
       });
     }
   }
@@ -654,7 +640,7 @@ export function createFlowDuplicate(
         return result;
       } catch (cause) {
         store.set({ committing: false });
-        const message = failureMessage(cause, "AgentEasel could not duplicate this Flow.");
+        const message = errorMessage(cause, "AgentEasel could not duplicate this Flow.");
         if (isStalePlan(cause))
           await preview(`${message} Review the updated plan, then Duplicate again.`);
         else store.set({ error: message });

@@ -517,7 +517,7 @@ function expectLatched(run: RunDetail, refused: number) {
   expect(run.humanOccurrences).toEqual([]);
   expect(merge(run)?.latest).toBeNull();
   expect(mergeIntents(run).filter((intent) => intent.state === "pending")).toHaveLength(refused);
-  expect(mergeIntents(run).filter((intent) => intent.state === "pending")[0]?.payloadRetained).toBe(
+  expect(mergeIntents(run).find((intent) => intent.state === "pending")?.payloadRetained).toBe(
     true,
   );
 }

@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
 async function findMergedPull(read, repo, sha) {
   const {
@@ -86,7 +85,7 @@ export async function findBetaValidation({ read, repository, sha }) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const { GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env;
   const read = (path) => JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8" }));
   const validation = await findBetaValidation({

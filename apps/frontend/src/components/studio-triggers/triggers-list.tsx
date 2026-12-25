@@ -1,6 +1,6 @@
 import { StartedRuns } from "./started-runs.tsx";
 import { useRef, useState } from "react";
-import { ChevronRight, Pencil, RefreshCw, Trash2, Zap } from "lucide-react";
+import { Pencil, RefreshCw, Trash2, Zap } from "lucide-react";
 import type {
   FactoryProject,
   TriggerCheckReply,
@@ -18,15 +18,15 @@ import { TriggerReviewDialog, type TriggerReview } from "./trigger-review-dialog
 import { reviewSummary, scheduleText, triggerRoute, type TriggerNames } from "./trigger-text.ts";
 import { useStudioNavigation } from "../../settings-navigation.ts";
 import { ownerGroups, type StudioRead } from "../../studio-definitions.ts";
-import { OwnerGroupHeader } from "../studio-owner.tsx";
+import { OwnerGroupSection } from "../studio-owner.tsx";
 import {
   StudioListBody,
   StudioListHeader,
   StudioListRow,
-  StudioRowIcon,
   StudioRowMenu,
   studioListClass,
 } from "../studio-list.tsx";
+import { counted } from "@/lib/utils";
 
 const refusalNotice = (revision: number, refused: RevisionRefusal) =>
   refused === "enable"
@@ -158,15 +158,11 @@ export function TriggersList({
       >
         <div className="flex flex-col gap-2">
           {groups.map(({ owner, items: group }) => (
-            <section
+            <OwnerGroupSection
               key={owner.projectId ?? "global"}
-              aria-label={owner.title}
-              className="flex flex-col gap-2"
+              owner={owner}
+              count={counted(group.length, "Trigger")}
             >
-              <OwnerGroupHeader
-                owner={owner}
-                count={`${group.length} ${group.length === 1 ? "Trigger" : "Triggers"}`}
-              />
               {group.map((trigger) => (
                 <TriggerRow
                   key={trigger.id}
@@ -185,7 +181,7 @@ export function TriggersList({
                   }}
                 />
               ))}
-            </section>
+            </OwnerGroupSection>
           ))}
         </div>
       </StudioListBody>
@@ -246,11 +242,7 @@ function TriggerRow({
   const problem = !gone && trigger.error ? trigger.error.message : null;
   return (
     <StudioListRow
-      icon={
-        <StudioRowIcon>
-          <Zap aria-hidden className="size-4" strokeWidth={1.5} />
-        </StudioRowIcon>
-      }
+      icon={Zap}
       name={trigger.name}
       {...triggerMeta(trigger, names, checking, started)}
       reason={problem}
@@ -279,15 +271,7 @@ function TriggerRow({
         />
       }
       selection={gone ? undefined : edit}
-      chevron={
-        gone ? null : (
-          <ChevronRight
-            aria-hidden
-            className="size-4 shrink-0 text-muted-foreground"
-            strokeWidth={1.5}
-          />
-        )
-      }
+      chevron={!gone}
     />
   );
 }

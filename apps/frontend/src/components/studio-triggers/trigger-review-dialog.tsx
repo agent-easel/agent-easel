@@ -9,6 +9,8 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { TextLink } from "@/components/ui/text-link";
 import { SharedRepositoryCard } from "./trigger-notices.tsx";
 import { openedAgo, problemHeadline } from "./trigger-text.ts";
+import { errorMessage } from "../../api.ts";
+import { counted } from "@/lib/utils";
 
 /** What one review shows and how it commits. */
 export interface TriggerReview {
@@ -146,8 +148,7 @@ function usePreview(load: () => Promise<TriggerPreview>): PreviewRead {
           load,
           read: {
             status: "failed",
-            message:
-              cause instanceof Error ? cause.message : "AgentEasel could not preview this Trigger.",
+            message: errorMessage(cause, "AgentEasel could not preview this Trigger."),
           },
         }),
     );
@@ -169,9 +170,7 @@ function PreviewResult({ preview }: { preview: TriggerPreview }) {
       ) : (
         <section aria-labelledby="trigger-review-issues" className="grid gap-3.5">
           <h3 id="trigger-review-issues" className="text-xs text-muted-foreground">
-            {issues.length === 0
-              ? "No issues ready"
-              : `${issues.length} ${issues.length === 1 ? "issue" : "issues"} ready`}
+            {issues.length === 0 ? "No issues ready" : `${counted(issues.length, "issue")} ready`}
           </h3>
           <ul className="divide-y overflow-hidden rounded-lg border bg-background">
             {issues.length === 0 ? (

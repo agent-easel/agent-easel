@@ -11,8 +11,9 @@ import type {
   ImportReviewAgent,
 } from "@agent-easel/contracts";
 import { hintedSelection } from "@agent-easel/domain-validation";
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, errorMessage } from "./api.ts";
 import { randomId } from "./lib/ids.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /** The Factory calls an import makes; the HTTP client in the app, fakes in tests. */
 type DefinitionImportOperations = Pick<typeof api, "reviewImport" | "commitImport">;
@@ -108,7 +109,7 @@ function rejection(cause: unknown, fallback: string) {
         .filter((issue) => !repeatsHeadline(issue, cause.message))
         .map((issue) => (issue.path ? `${issue.path}: ${issue.message}` : issue.message)),
     };
-  return { error: cause instanceof Error ? cause.message : fallback, issues: [] };
+  return { error: errorMessage(cause, fallback), issues: [] };
 }
 
 /** The rows whose provider the last commit refused, keyed by the issue path `selections.<key>.…`. */
@@ -132,10 +133,10 @@ export function createDefinitionImport(
 ) {
   let snapshot = idle;
   let requestId = "";
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
   function set(next: Partial<DefinitionImportSnapshot>) {
     snapshot = { ...snapshot, ...next };
-    listeners.forEach((notify) => notify());
+    notify();
   }
   function editRow(key: string, change: (row: ImportRow) => Partial<ImportRow>) {
     const { review } = snapshot;
@@ -160,12 +161,7 @@ export function createDefinitionImport(
   }
   return {
     getSnapshot: () => snapshot,
-    subscribe(notify: () => void) {
-      listeners.add(notify);
-      return () => {
-        listeners.delete(notify);
-      };
-    },
+    subscribe,
     /** A newly chosen file starts a new import with its own request id. */
     async choose(file: ImportFile) {
       requestId = newRequestId();

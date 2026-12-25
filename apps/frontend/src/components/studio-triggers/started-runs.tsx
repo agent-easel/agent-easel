@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { TextLink } from "@/components/ui/text-link";
 import { AppLink } from "../app-link.tsx";
+import { counted } from "@/lib/utils";
 
 // Lifts the link above a list row's stretched title link.
 const className = "relative z-10";
@@ -15,7 +16,7 @@ const className = "relative z-10";
 /** “N Runs” opens the one Run, or a menu of them. The check itself stays in the current view. */
 export function StartedRuns({ runs }: { runs: readonly TriggerStartedRun[] }) {
   const navigate = useNavigate();
-  const label = `${runs.length} ${runs.length === 1 ? "Run" : "Runs"}`;
+  const label = counted(runs.length, "Run");
   if (runs.length === 1)
     return (
       <>

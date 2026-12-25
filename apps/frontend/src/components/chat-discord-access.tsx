@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { selectFieldClass } from "@/components/page";
 import { StatusBadge } from "@/components/status-badge";
-import { cn } from "@/lib/utils";
+import { cn, counted } from "@/lib/utils";
 import { api } from "../api.ts";
 import { useProjects } from "../use-projects.ts";
 import { timeAgo } from "../time-format.ts";
@@ -354,7 +354,7 @@ export function AccessCard({
         <ProblemCard
           id={WRONG_LIST}
           tone="attention"
-          title={`${count(wrongList.length, "ID")} ${wrongList.length === 1 ? "is" : "are"} in the wrong list`}
+          title={`${counted(wrongList.length, "ID")} ${wrongList.length === 1 ? "is" : "are"} in the wrong list`}
         >
           {wrongList.join(" ")}
         </ProblemCard>
@@ -516,13 +516,11 @@ function AccessTestProblems({
   );
 }
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-
 function unknownTitle(unknown: ReturnType<typeof unknownIds>) {
   const parts = [
-    ...(unknown.users.length ? [count(unknown.users.length, "user")] : []),
-    ...(unknown.bots.length ? [count(unknown.bots.length, "bot")] : []),
-    ...(unknown.channels.length ? [count(unknown.channels.length, "channel")] : []),
+    ...(unknown.users.length ? [counted(unknown.users.length, "user")] : []),
+    ...(unknown.bots.length ? [counted(unknown.bots.length, "bot")] : []),
+    ...(unknown.channels.length ? [counted(unknown.channels.length, "channel")] : []),
   ];
   return `Discord doesn’t know ${parts.join(" and ")}`;
 }

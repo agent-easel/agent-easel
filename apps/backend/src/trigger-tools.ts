@@ -9,13 +9,8 @@ import type {
   TriggerRepository,
   TriggerRepositoryChoice,
 } from "@agent-easel/contracts";
-import {
-  answerDefinitionCall,
-  fixIssuesNext,
-  removal,
-  toolArguments,
-  withId,
-} from "./authoring-tools.ts";
+import { answerDefinitionCall, fixIssuesNext, removal, withId } from "./authoring-tools.ts";
+import { toolArguments } from "./tool-replies.ts";
 import { failure } from "./result.ts";
 
 export type TriggerToolOperations = Pick<

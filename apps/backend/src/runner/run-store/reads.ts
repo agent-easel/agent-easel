@@ -3,6 +3,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { RunImageMimeType } from "@agent-easel/contracts";
 import { definitionsAtBlock } from "./run-definitions.ts";
 import { progressOverdueSince } from "./current-report.ts";
+import { invocationActive } from "./guards.ts";
 import { activeArrivalVisitPredicate } from "./handoffs.ts";
 import type { BlockRow } from "../runner-types.ts";
 import type { RunnerDatabase } from "./database.ts";
@@ -137,7 +138,7 @@ export function openRunReads(database: RunnerDatabase) {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           return yield* sql<BlockRow>`SELECT b.* FROM run_blocks b WHERE b.run_id=${runId} AND b.thread_id IS NOT NULL
-            AND (NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=b.invocation_id AND i.state<>'active')
+            AND (${invocationActive(sql, "b")}
               OR EXISTS(SELECT 1 FROM continuation_visits v JOIN run_thread_bindings t ON t.id=v.binding_id
                 WHERE v.run_id=b.run_id AND t.thread_id=b.thread_id AND v.state='sent'))`;
         }),

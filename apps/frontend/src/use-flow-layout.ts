@@ -13,6 +13,7 @@ import {
 import { canvasGraph, type CanvasGraph } from "./flow-graph.ts";
 import type { CanvasDimensions } from "@agent-easel/flow-layout";
 import { arrangeSubflowComposition, type CanvasFlow } from "./subflow-preview.ts";
+import { errorMessage } from "./api.ts";
 
 type Composition = {
   readonly flows: ReadonlyMap<string, CanvasFlow>;
@@ -122,11 +123,9 @@ function useFlowLayoutWorker(getDimensions: () => FlowLayoutDimensions) {
               instance.terminate();
               worker.current = null;
             })
-            .catch((cause: unknown) =>
-              fail(cause instanceof Error ? cause.message : "Auto-arrange failed."),
-            );
+            .catch((cause: unknown) => fail(errorMessage(cause, "Auto-arrange failed.")));
         } catch (cause) {
-          fail(cause instanceof Error ? cause.message : "Auto-arrange failed.");
+          fail(errorMessage(cause, "Auto-arrange failed."));
         }
       });
     },

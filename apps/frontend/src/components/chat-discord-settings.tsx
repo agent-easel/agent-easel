@@ -25,7 +25,7 @@ import {
   reportChatModelSettings,
   reportDiscordSettings,
 } from "../chat-control-attention.ts";
-import { SettingsLink } from "./app-link.tsx";
+import { SettingsTextLink } from "./app-link.tsx";
 import {
   AccessCard,
   firstGrants,
@@ -51,6 +51,7 @@ import {
 } from "./chat-control-form.tsx";
 import { fieldAria, type FieldState } from "./field-state.ts";
 import { checkedBot, currentCheck } from "../discord-bot-identity.ts";
+import { useRequest } from "../use-request.ts";
 
 /** The setup steps live in the documentation; the page links them until the first passing check. */
 const SETUP_GUIDE_URL =
@@ -144,20 +145,8 @@ function useHostAction<Input>(
   onAnswer: (settings: DiscordSettings) => void,
   fallback: (input: Input) => string,
 ) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const act = async (input: Input) => {
-    setBusy(true);
-    setError("");
-    return await run(input)
-      .then(onAnswer)
-      .catch((cause: unknown) => {
-        setError(chatControlError(cause, fallback(input)));
-      })
-      .finally(() => {
-        setBusy(false);
-      });
-  };
+  const { busy, error, send } = useRequest(chatControlError);
+  const act = (input: Input) => send(() => run(input).then(onAnswer), fallback(input));
   return { busy, error, act };
 }
 
@@ -506,15 +495,11 @@ function BlockerReason({ blocker }: { blocker: ChatControlBlocker }) {
     return (
       <>
         Couldn’t read{" "}
-        <TextLink asChild>
-          <SettingsLink selection={modelSelection}>the language model</SettingsLink>
-        </TextLink>
+        <SettingsTextLink selection={modelSelection}>the language model</SettingsTextLink>
       </>
     );
   const model = blocker.model && (
-    <TextLink asChild>
-      <SettingsLink selection={modelSelection}>a language model</SettingsLink>
-    </TextLink>
+    <SettingsTextLink selection={modelSelection}>a language model</SettingsTextLink>
   );
   return (
     <>

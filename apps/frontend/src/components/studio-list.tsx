@@ -1,12 +1,18 @@
-import { MutationGate } from "@/client-gate";
-import { Ellipsis, Search, type LucideIcon } from "lucide-react";
+import { MutationGate, useMutationsAllowed } from "@/client-gate";
+import { ChevronRight, Ellipsis, FolderGit2, Search, Trash2, type LucideIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 import type { StudioSelection } from "../settings-navigation.ts";
 import { relativeDay } from "../time-format.ts";
 import { StudioLink } from "./app-link.tsx";
 import { Button } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { EmptyState } from "./ui/empty-state";
 import { Input } from "./ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -131,7 +137,7 @@ export function StudioListBody({
 }
 
 type StudioRowContentProps = {
-  icon: ReactNode;
+  icon: LucideIcon;
   name: string;
   meta: ReactNode;
   /** Interactive content in the summary line, above the stretched row link. */
@@ -148,12 +154,12 @@ type StudioRowContentProps = {
 /** One Studio list row. A `selection` opens that page; without one the row stays put. */
 export function StudioListRow({
   menu,
-  chevron,
+  chevron = false,
   control,
   ...content
 }: StudioRowContentProps & {
   menu: ReactNode;
-  chevron?: ReactNode | undefined;
+  chevron?: boolean;
   /** A control before the ⋯ menu, such as a Trigger's switch. It sits above the row link. */
   control?: ReactNode | undefined;
 }) {
@@ -167,7 +173,13 @@ export function StudioListRow({
       <StudioRowContent {...content} />
       {control && <div className="relative z-10 shrink-0">{control}</div>}
       <div className="relative z-10 shrink-0">{menu}</div>
-      {chevron}
+      {chevron && (
+        <ChevronRight
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground"
+          strokeWidth={1.5}
+        />
+      )}
     </div>
   );
 }
@@ -188,7 +200,7 @@ function StudioRowContent({
   const rowSelection = metaAction ? undefined : selection;
   const body = (
     <>
-      {icon}
+      <StudioRowIcon icon={icon} />
       <StudioRowText
         name={name}
         meta={metaAction ?? meta}
@@ -294,11 +306,38 @@ export function StudioRowMenu({
   );
 }
 
+export function OwnedRowMenu({
+  kind,
+  name,
+  onChangeOwner,
+  onRemove,
+}: {
+  kind: "Flow" | "Agent";
+  name: string;
+  onChangeOwner: () => void;
+  onRemove: () => void;
+}) {
+  const allowed = useMutationsAllowed();
+  return (
+    <StudioRowMenu label={`${name} actions`} tooltip={`${kind} actions`}>
+      <DropdownMenuItem disabled={!allowed} onSelect={onChangeOwner}>
+        <FolderGit2 aria-hidden strokeWidth={1.5} />
+        Change owner…
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem variant="destructive" disabled={!allowed} onSelect={onRemove}>
+        <Trash2 aria-hidden strokeWidth={1.5} />
+        Remove…
+      </DropdownMenuItem>
+    </StudioRowMenu>
+  );
+}
+
 /** The icon tile every list row starts with. */
-export function StudioRowIcon({ children }: { children: ReactNode }) {
+function StudioRowIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
     <span className="grid size-8 shrink-0 place-items-center rounded-md bg-accent text-muted-foreground">
-      {children}
+      <Icon aria-hidden className="size-4" strokeWidth={1.5} />
     </span>
   );
 }

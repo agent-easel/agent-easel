@@ -1,7 +1,6 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import {
   mattersNeedingOwner,
-  type OperationError,
   type ValidationIssue,
   type Result,
   type RunDetail,
@@ -9,7 +8,6 @@ import {
   type RunOrigin,
   type SubflowInvocation,
 } from "@agent-easel/contracts";
-import { textResult } from "./authoring-tools.ts";
 import { actionTarget, isRootBlock, problemTarget, waitTarget } from "./run-action-tools.ts";
 import { RUN_SEARCH_MAX_WORDS, searchWords } from "./runner/run-search-words.ts";
 import { referenceOf } from "./runner/run-reference.ts";
@@ -18,6 +16,15 @@ import { threadHref } from "./thread-link.ts";
 import type { RunListSource, RunReadSource } from "./run-read-source.ts";
 import { capped, cappedOrNull, RUN_TEXT_CAPS } from "./run-read-text.ts";
 import type { ArchivedRunRow } from "./runner/run-store/navigation.ts";
+import {
+  answerToolCall,
+  failed,
+  invalidArguments,
+  operationFailed,
+  runNotFound,
+  textResult,
+  toolArguments,
+} from "./tool-replies.ts";
 
 export type RunReadOperations = {
   listRunReadSnapshot(words: readonly string[]): Promise<Result<RunListSource>>;
@@ -172,7 +179,7 @@ const argumentIssues: Record<string, (value: unknown) => ValidationIssue[]> = {
       : [issue("limit", `Send a whole number from 1 to ${LIMIT_MAX}.`)],
 };
 
-const invalidArguments = (args: Record<string, unknown>) =>
+const listArgumentIssues = (args: Record<string, unknown>) =>
   Object.entries(args).flatMap(([name, value]) =>
     Object.hasOwn(argumentIssues, name) ? argumentIssues[name]!(value) : [unsupportedArgument],
   );
@@ -248,33 +255,12 @@ const matches = (query: RunQuery, { row }: Candidate) =>
   query.lifecycles.has(row.lifecycle) &&
   (query.needsYou === undefined || row.needsYou === query.needsYou);
 
-export const failed = (
-  code: string,
-  message: string,
-  issues: readonly ValidationIssue[],
-  next: string,
-) => textResult(true, { code, message, issues, next });
-
-export const readFailed = (error: OperationError) =>
-  failed(
-    error.code,
-    error.message,
-    error.issues,
-    "Recheck the AgentEasel backend, then call the tool again.",
-  );
-
 async function listRuns(factory: RunReadOperations, args: Record<string, unknown>) {
-  const issues = invalidArguments(args);
-  if (issues.length > 0)
-    return failed(
-      "validation",
-      "These arguments are invalid.",
-      issues,
-      "Correct the listed arguments and call factory_list_runs again.",
-    );
+  const issues = listArgumentIssues(args);
+  if (issues.length > 0) return invalidArguments("factory_list_runs", issues);
   const query = queryOf(args);
   const snapshot = await factory.listRunReadSnapshot(query.words);
-  if (!snapshot.ok) return readFailed(snapshot.error);
+  if (!snapshot.ok) return operationFailed(snapshot.error);
   const { navigation, startedAt, archived } = snapshot.value;
   const listed = new Set(navigation.map((entry) => entry.id));
   const candidates = [
@@ -592,22 +578,10 @@ function readReply(source: RunReadSource) {
 
 async function readRun(factory: RunReadOperations, args: Record<string, unknown>) {
   const issues = readArgumentIssues(args);
-  if (issues.length > 0)
-    return failed(
-      "validation",
-      "These arguments are invalid.",
-      issues,
-      "Correct the listed arguments and call factory_read_run again.",
-    );
+  if (issues.length > 0) return invalidArguments("factory_read_run", issues);
   const found = await factory.readRunByReference(referenceOf(args.run as string));
-  if (!found.ok) return readFailed(found.error);
-  if (found.value === null)
-    return failed(
-      "not_found",
-      "No Run has this reference.",
-      [],
-      "Use the Run id or EASEL-N number from the Start receipt, or find the Run with factory_list_runs.",
-    );
+  if (!found.ok) return operationFailed(found.error);
+  if (found.value === null) return runNotFound();
   const { run, lists, result } = readReply(found.value);
   const pageCount = Math.max(
     1,
@@ -618,8 +592,8 @@ async function readRun(factory: RunReadOperations, args: Record<string, unknown>
     return failed(
       "validation",
       "These arguments are invalid.",
-      [issue("page", `This Run has ${pageCount} page(s).`)],
       "Call factory_read_run again with a page from 1 to pageCount.",
+      [issue("page", `This Run has ${pageCount} page(s).`)],
     );
   return textResult(false, {
     page,
@@ -650,15 +624,5 @@ export async function callRunReadTool(
   args: unknown,
 ): Promise<CallToolResult | undefined> {
   if (!Object.hasOwn(runReadCalls, name)) return undefined;
-  const input = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
-  try {
-    return await runReadCalls[name]!(factory, input);
-  } catch {
-    return failed(
-      "internal",
-      "AgentEasel could not complete this call.",
-      [],
-      "Recheck the AgentEasel backend, then call the tool again.",
-    );
-  }
+  return answerToolCall(() => runReadCalls[name]!(factory, toolArguments(args)));
 }

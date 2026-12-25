@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type {
   FactoryProject,
   FlowDraft,
@@ -10,12 +10,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Surface } from "@/components/ui/surface";
+import { MutationGate } from "@/client-gate";
+import { placingFlows } from "@/lib/agent-display";
+import { useStudioNavigation } from "../settings-navigation.ts";
 import { studioOwner } from "../studio-definitions.ts";
+import { ProblemCard } from "./problem-card.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 import { cn } from "@/lib/utils";
 
 /** The id and name an in-use refusal names, from `Trigger "Name" (id)` or `Flow "Name" (id)`. */
-export function namedBlockers(issues: readonly ValidationIssue[], code: string) {
+function namedBlockers(issues: readonly ValidationIssue[], code: string) {
   return issues.flatMap((issue) => {
     if (issue.code !== code) return [];
     const match = /"([^"]+)" \(([^)]+)\)/.exec(issue.message);
@@ -24,7 +28,7 @@ export function namedBlockers(issues: readonly ValidationIssue[], code: string) 
 }
 
 /** Can’t remove “name”: the definitions that still use it, each of which can be opened. */
-export function CantRemoveDialog({
+function CantRemoveDialog({
   open,
   name,
   label,
@@ -66,7 +70,7 @@ export function CantRemoveDialog({
 }
 
 /** Flows that still place an Agent. Each one opens, even when its Project is gone from T3. */
-export function flowBlockers(
+function flowBlockers(
   flows: readonly FlowDraft[],
   projects: readonly FactoryProject[],
   open: (flowId: string) => void,
@@ -87,7 +91,7 @@ export function flowBlockers(
 }
 
 /** Triggers that still start a Flow. A Trigger of a Project gone from T3 cannot be opened. */
-export function triggerBlockers(
+function triggerBlockers(
   triggers: readonly TriggerDefinition[],
   projects: readonly FactoryProject[],
   open: (triggerId: string) => void,
@@ -108,7 +112,7 @@ export function triggerBlockers(
 }
 
 /** Blockers named by a refusal that the live list has not caught up with. They can still be opened. */
-export function racedBlockers(
+function racedBlockers(
   blockers: readonly { id: string; name: string }[],
   detail: string,
   open: (id: string) => void,
@@ -123,6 +127,160 @@ export function racedBlockers(
       onOpen={() => open(blocker.id)}
     />
   ));
+}
+
+const removals = {
+  Agent: { inUse: "agent_in_use", user: "Flow" },
+  Flow: { inUse: "flow_in_use", user: "Trigger" },
+} as const;
+
+type RemovalDialogProps = {
+  open: boolean;
+  name: string;
+  projects: readonly FactoryProject[];
+  removing: boolean;
+  removedElsewhere?: boolean;
+  error: string;
+  issues: readonly ValidationIssue[];
+  onClose: () => void;
+  onConfirm: () => void;
+};
+
+function RemoveDefinitionDialog({
+  kind,
+  open,
+  name,
+  description,
+  users,
+  userRows,
+  openUser,
+  removing,
+  removedElsewhere = false,
+  issues,
+  children,
+  onClose,
+  onConfirm,
+  onKeyDownCapture,
+}: Omit<RemovalDialogProps, "projects" | "error"> & {
+  kind: keyof typeof removals;
+  description: string;
+  users: readonly { readonly id: string }[];
+  userRows: ReactNode;
+  openUser: (id: string) => void;
+  children: ReactNode;
+  onKeyDownCapture?: ComponentProps<typeof DialogContent>["onKeyDownCapture"];
+}) {
+  const { inUse, user } = removals[kind];
+  const raced = namedBlockers(issues, inUse).filter(
+    (blocker) => !users.some(({ id }) => id === blocker.id),
+  );
+  if (users.length > 0 || raced.length > 0)
+    return (
+      <CantRemoveDialog open={open} name={name} label={`${user}s`} onClose={onClose}>
+        {userRows}
+        {racedBlockers(raced, user, openUser)}
+      </CantRemoveDialog>
+    );
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !removing) onClose();
+      }}
+    >
+      <DialogContent
+        title={<>Remove “{name}”?</>}
+        description={description}
+        closeDisabled={removing}
+        actions={
+          <>
+            <Button type="button" variant="outline" disabled={removing} onClick={onClose}>
+              Cancel
+            </Button>
+            <MutationGate>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={removing || removedElsewhere}
+                onClick={onConfirm}
+              >
+                {removing ? "Removing…" : `Remove ${kind}`}
+              </Button>
+            </MutationGate>
+          </>
+        }
+        onKeyDownCapture={onKeyDownCapture}
+      >
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RemoveAgentDialog({
+  agentId,
+  flows,
+  projects,
+  error,
+  ...dialog
+}: RemovalDialogProps & { agentId: string; flows: readonly FlowDraft[] }) {
+  const openStudio = useStudioNavigation();
+  const openFlow = (flowId: string) => void openStudio({ tab: "flows", flowId });
+  const placing = placingFlows(flows, agentId);
+  return (
+    <RemoveDefinitionDialog
+      {...dialog}
+      kind="Agent"
+      description="Runs that used it keep the revision they started with."
+      users={placing}
+      userRows={flowBlockers(placing, projects, openFlow)}
+      openUser={openFlow}
+    >
+      {error && (
+        <ProblemCard tone="error" title="Couldn’t remove the Agent">
+          {error}
+        </ProblemCard>
+      )}
+    </RemoveDefinitionDialog>
+  );
+}
+
+export function RemoveFlowDialog({
+  flowId,
+  triggers,
+  projects,
+  dirty,
+  error,
+  ...dialog
+}: RemovalDialogProps & {
+  flowId: string;
+  triggers: readonly TriggerDefinition[];
+  dirty: boolean;
+  onKeyDownCapture?: ComponentProps<typeof DialogContent>["onKeyDownCapture"];
+}) {
+  const openStudio = useStudioNavigation();
+  const openTrigger = (triggerId: string) => void openStudio({ tab: "triggers", triggerId });
+  const starting = triggers.filter((trigger) => trigger.flowId === flowId);
+  return (
+    <RemoveDefinitionDialog
+      {...dialog}
+      kind="Flow"
+      description={
+        dirty
+          ? "Removing this Flow discards your unsaved edits and keeps the saved revisions for existing Runs."
+          : "Removing this Flow keeps its saved revisions for existing Runs."
+      }
+      users={starting}
+      userRows={triggerBlockers(starting, projects, openTrigger)}
+      openUser={openTrigger}
+    >
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </RemoveDefinitionDialog>
+  );
 }
 
 /** The destructive Remove… item shared by the editor menus and named exactly “Remove”. */

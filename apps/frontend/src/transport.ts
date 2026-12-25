@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { FACTORY_MINIMUM_SERVER_PROTOCOL, FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 import type { LiveDelivery } from "./live/owner.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /**
  * What this client last learned about its server. `offline` keeps the last observed
@@ -16,11 +17,7 @@ export type TransportState =
 let state: TransportState = { kind: "online", observedAt: null };
 /** Live scopes held by this window: product mutations wait until every one is current. */
 let liveDelivery: LiveDelivery = "current";
-const listeners = new Set<() => void>();
-
-function notify() {
-  for (const listener of listeners) listener();
-}
+const { notify, subscribe } = createListeners();
 
 function publish(next: TransportState) {
   state = next;
@@ -29,10 +26,7 @@ function publish(next: TransportState) {
 
 export const transport = {
   get: () => state,
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
+  subscribe,
   observed() {
     const at = Date.now();
     // Successful polls refresh staleness at most once a second.

@@ -28,6 +28,14 @@ export class ApiError extends Error {
   }
 }
 
+export const errorMessage = (cause: unknown, fallback: string) =>
+  cause instanceof Error ? cause.message : fallback;
+
+export const errorDetail = (cause: unknown, fallback: string) =>
+  cause instanceof ApiError
+    ? [cause.message, ...cause.detail.issues.map((issue) => issue.message)].join(" ")
+    : errorMessage(cause, fallback);
+
 /** Unreachable server, desktop transport failure or a non-Factory reply. */
 async function send(path: string, init: RequestInit): Promise<Response> {
   try {

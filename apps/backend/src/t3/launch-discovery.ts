@@ -149,25 +149,19 @@ function launchEvidenceGap(thread: Record<string, unknown>) {
 function provenLaunchEvidence(detail: Record<string, unknown>) {
   return (
     !launchEvidenceGap(detail) &&
-    provenParent(detail.parentThreadId) &&
-    knownWorkspace(detail.workspaceRoot) &&
+    textOrNull(detail.parentThreadId) &&
+    textOrNull(detail.workspaceRoot) &&
     typeof detail.projectId === "string" &&
     detail.projectId.length > 0
   );
 }
 
-function provenParent(value: unknown): value is string | null {
+function textOrNull(value: unknown): value is string | null {
   return value === null || (typeof value === "string" && value.length > 0);
 }
 
-function knownWorkspace(value: unknown): value is string | null {
-  return value === null || (typeof value === "string" && value.length > 0);
-}
-
-function executionList(detail: Record<string, unknown>) {
-  if (Array.isArray(detail.recentRuns)) return detail.recentRuns;
-  if (Array.isArray(detail.runs)) return detail.runs;
-  return null;
+function executionList(detail: Record<string, unknown>): unknown[] | undefined {
+  return [detail.recentRuns, detail.runs].find((list) => Array.isArray(list));
 }
 
 function optionalText(value: unknown) {
@@ -175,7 +169,7 @@ function optionalText(value: unknown) {
 }
 
 function parentThread(value: unknown) {
-  if (!provenParent(value)) throw Error("Thread parent evidence is unavailable");
+  if (!textOrNull(value)) throw Error("Thread parent evidence is unavailable");
   return value;
 }
 

@@ -197,7 +197,7 @@ function settleSupport(ready: boolean, schema: ToolSchema): ReportSupport {
     props.action?.type === "string" &&
     props.action.enum?.includes("settle") === true &&
     Array.isArray(required) &&
-    required.every((field) => ["threadId", "action"].includes(field));
+    required.every((field: unknown) => field === "threadId" || field === "action");
   return {
     supported,
     explanation: supported
@@ -313,7 +313,7 @@ const unsupportedRename = (explanation: string): RenameSupport => ({
   explanation,
 });
 
-function acceptsFields(schema: SchemaProperty | undefined, fields: string[]) {
+function acceptsFields(schema: SchemaProperty | undefined, fields: readonly unknown[]) {
   return (
     schema?.type === "object" &&
     ![
@@ -326,7 +326,8 @@ function acceptsFields(schema: SchemaProperty | undefined, fields: string[]) {
       "maxProperties",
     ].some((key) => key in schema) &&
     (schema.required === undefined ||
-      (Array.isArray(schema.required) && schema.required.every((key) => fields.includes(key))))
+      (Array.isArray(schema.required) &&
+        schema.required.every((key: unknown) => fields.includes(key))))
   );
 }
 
@@ -350,18 +351,13 @@ function renameSupport(ready: boolean, schema: ToolSchema): RenameSupport {
     return unsupportedRename("T3 Code thread update schema does not advertise thread rename.");
   const props = propertiesOf<BoundedString>(schema);
   const environmentId = plainString(props.environmentId, 1, Infinity);
-  const allowed = new Set<string>([...RENAMED_FIELDS, ...(environmentId ? ["environmentId"] : [])]);
-  const required = Array.isArray(schema?.required) ? schema.required : [];
   const supported =
     plainString(props.threadId, 1, Infinity) &&
     actionPermits(props.action, "rename") &&
     plainString(props.title, 5, 200) &&
     plainString(props.clientRequestId, 64, 64) &&
     (props.environmentId === undefined || environmentId) &&
-    !["enum", "const", "propertyNames", "patternProperties", "minProperties", "maxProperties"].some(
-      (key) => key in schema!,
-    ) &&
-    required.every((field) => typeof field === "string" && allowed.has(field));
+    acceptsFields(schema, [...RENAMED_FIELDS, ...(environmentId ? ["environmentId"] : [])]);
   if (!supported)
     return unsupportedRename("T3 Code thread update schema cannot accept a worker title rename.");
   return {

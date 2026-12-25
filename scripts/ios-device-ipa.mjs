@@ -264,4 +264,4 @@ function main([ipa]) {
   console.log(`Verified ${ipa} as ${BUNDLE_ID} ${env.EXPECTED_VERSION} (${buildNumber}).`);
 }
 
-await runAsEntry(import.meta.url, main);
+await runAsEntry(import.meta.main, main);

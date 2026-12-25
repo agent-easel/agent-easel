@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,7 +34,7 @@ import {
   type AgentDraftModel,
   type AgentDraftSnapshot,
 } from "../../agent-draft.ts";
-import { flowUsageLabel, placingFlows } from "@/lib/agent-display";
+import { flowUsageLabel } from "@/lib/agent-display";
 import { AgentExitsField } from "./agent-exits-field.tsx";
 import { DefinitionExportDialog, DefinitionExportMenuItem } from "../definition-export-control.tsx";
 import { useMenuActions } from "../menu-actions.ts";
@@ -43,17 +42,10 @@ import type { DefinitionExportModel, DefinitionExportSnapshot } from "../../defi
 import { AgentRevisionCard, AgentUpdatedNotice } from "./agent-revision-panel.tsx";
 import { AgentModelPicker } from "./agent-model-picker.tsx";
 import { OwnerChangeNotice, OwnerPicker, ownerName } from "../studio-owner.tsx";
-import {
-  CantRemoveDialog,
-  RemoveMenuItem,
-  flowBlockers,
-  namedBlockers,
-  racedBlockers,
-} from "../studio-removal.tsx";
-import { useStudioNavigation } from "../../settings-navigation.ts";
+import { RemoveAgentDialog, RemoveMenuItem } from "../studio-removal.tsx";
 import type { StudioOwner } from "../../studio-definitions.ts";
 import { TextLink } from "@/components/ui/text-link";
-import { SettingsLink } from "../app-link.tsx";
+import { SettingsTextLink } from "../app-link.tsx";
 import { ProblemCard } from "../problem-card.tsx";
 
 /** A saved Agent's owner, or the owner choice of a new one. */
@@ -328,9 +320,9 @@ function WorkerCard({ state, ownerGone, reportingProblem }: CardProps) {
       tone="attention"
       title={reportingProblem.label}
       action={
-        <TextLink asChild trailingIcon={ChevronRight}>
-          <SettingsLink selection={{ tab: "agent-reporting" }}>Open Agent reporting</SettingsLink>
-        </TextLink>
+        <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "agent-reporting" }}>
+          Open Agent reporting
+        </SettingsTextLink>
       }
     >
       {reportingProblem.message}
@@ -533,7 +525,7 @@ function AgentMoreActions({
           }}
         />
       </AlertDialog>
-      <AgentRemoveDialog
+      <AgentRemoveFromEditor
         open={confirmingDelete}
         agent={agent}
         draft={draft}
@@ -603,7 +595,7 @@ function AgentMenuItems({
 }
 
 /** Figma SA06s / SA05: Remove… confirms, or lists the Flows that still place the Agent. */
-function AgentRemoveDialog({
+function AgentRemoveFromEditor({
   open,
   agent,
   draft,
@@ -622,61 +614,27 @@ function AgentRemoveDialog({
   onClose: () => void;
   onDeleted: () => void;
 }) {
-  const openStudio = useStudioNavigation();
   const { removing, removalError, removalIssues } = state;
-  const placing = placingFlows(flows, agent.id);
-  const raced = namedBlockers(removalIssues, "agent_in_use").filter(
-    (blocker) => !placing.some((flow) => flow.id === blocker.id),
-  );
   async function confirm() {
     if (await draft.remove()) {
       onClose();
       onDeleted();
     }
   }
-  if (placing.length > 0 || raced.length > 0)
-    return (
-      <CantRemoveDialog open={open} name={agent.name} label="Flows" onClose={onClose}>
-        {flowBlockers(placing, projects, (id) => void openStudio({ tab: "flows", flowId: id }))}
-        {racedBlockers(raced, "Flow", (id) => void openStudio({ tab: "flows", flowId: id }))}
-      </CantRemoveDialog>
-    );
   const inUse = removalIssues.some((issue) => issue.code === "agent_in_use");
   return (
-    <Dialog
+    <RemoveAgentDialog
       open={open}
-      onOpenChange={(value) => {
-        if (!value && !removing) onClose();
-      }}
-    >
-      <DialogContent
-        title={<>Remove “{agent.name}”?</>}
-        description="Runs that used it keep the revision they started with."
-        actions={
-          <>
-            <Button type="button" variant="outline" disabled={removing} onClick={onClose}>
-              Cancel
-            </Button>
-            <MutationGate>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={removing || state.removed}
-                onClick={() => void confirm()}
-              >
-                {removing ? "Removing…" : "Remove Agent"}
-              </Button>
-            </MutationGate>
-          </>
-        }
-        closeDisabled={removing}
-      >
-        {removalError && !inUse && (
-          <ProblemCard tone="error" title="Couldn’t remove the Agent">
-            {removalError}
-          </ProblemCard>
-        )}
-      </DialogContent>
-    </Dialog>
+      agentId={agent.id}
+      name={agent.name}
+      flows={flows}
+      projects={projects}
+      removing={removing}
+      removedElsewhere={state.removed}
+      error={inUse ? "" : removalError}
+      issues={removalIssues}
+      onClose={onClose}
+      onConfirm={() => void confirm()}
+    />
   );
 }

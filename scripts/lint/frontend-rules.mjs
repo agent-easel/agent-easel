@@ -1,6 +1,7 @@
-const arbitraryFontSizePattern = /\btext-\[\d+(?:\.\d+)?(?:px|rem|em)\]/;
+const arbitraryFontSizePattern =
+  /\btext-\[(?:length:)?\d*\.?\d+(?:px|rem|em)\]|\[font-size:(?!inherit\])/;
 const rawColorUtilityPattern =
-  /\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via)-\[(?:#|rgb|rgba|hsl|hsla|oklch|oklab|color\()/i;
+  /\b[a-z][a-z-]*(?:-\[|(?<=\[[a-z-]*):)(?:[^\]\s]*[_:(,])?(?:(?<!url\()#[\da-f]{3,8}\b|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\()/i;
 
 function stringValues(node) {
   if (node.type === "Literal" && typeof node.value === "string") return [node.value];

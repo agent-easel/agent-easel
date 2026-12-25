@@ -12,7 +12,8 @@ const ignorePatterns = [
 ];
 
 const privatePackageImports = {
-  regex: "(^|/)(contracts|domain-validation)/(src|dist)(/|$)|^@agent-easel/[^/]+/(src|dist)(/|$)",
+  regex:
+    "(^|/)(contracts|domain-validation|flow-layout)/(src|dist)(/|$)|^@agent-easel/[^/]+/(src|dist)(/|$)",
   message: "Use the workspace package's public exports instead of its implementation files.",
 };
 const sharedImportRestrictions = [
@@ -30,6 +31,9 @@ const backendImportRestrictions = [
     message: "The backend owns Factory operations independently of its clients.",
   },
 ];
+
+const chatControlEnvironmentMessage =
+  "Chat control must not read server environment variables such as OPENAI_* or ANTHROPIC_*.";
 
 export default defineConfig({
   run: {
@@ -128,6 +132,8 @@ export default defineConfig({
       "typescript/no-misused-spread": "error",
       "typescript/no-base-to-string": "error",
       "typescript/restrict-plus-operands": "error",
+      "typescript/no-unnecessary-template-expression": "error",
+      "unicorn/prefer-array-find": "error",
       // Flags destructured Node module functions and static methods, which do not use `this`.
       "typescript/unbound-method": "off",
     },
@@ -148,7 +154,27 @@ export default defineConfig({
         },
       },
       {
-        files: ["packages/*/src/**", "apps/frontend/src/**"],
+        files: ["apps/*/test/**/*.test.{ts,tsx}"],
+        plugins: ["vitest"],
+        rules: {
+          "vitest/expect-expect": "off",
+          "vitest/no-standalone-expect": "off",
+          "vitest/require-mock-type-parameters": "off",
+          "vitest/require-to-throw-message": "off",
+        },
+      },
+      {
+        files: ["apps/*/src/**", "packages/*/src/**"],
+        rules: {
+          "typescript/no-unsafe-argument": "error",
+          "typescript/no-unsafe-assignment": "error",
+          "typescript/no-unsafe-call": "error",
+          "typescript/no-unsafe-member-access": "error",
+          "typescript/no-unsafe-return": "error",
+        },
+      },
+      {
+        files: ["packages/*/src/**", "apps/frontend/src/**", "apps/mobile/src/**"],
         rules: { "import/no-nodejs-modules": "error" },
       },
       {
@@ -207,22 +233,30 @@ export default defineConfig({
         },
       },
       {
+        files: ["apps/backend/src/**"],
+        rules: {
+          "no-restricted-imports": ["error", { patterns: backendImportRestrictions }],
+        },
+      },
+      {
         files: ["apps/backend/src/chat-control/**"],
         rules: {
           "no-restricted-globals": [
             "error",
             {
-              name: "process",
-              message:
-                "Chat control must not read server environment variables such as OPENAI_* or ANTHROPIC_*.",
+              checkGlobalObject: true,
+              globals: [{ name: "process", message: chatControlEnvironmentMessage }],
             },
           ],
-        },
-      },
-      {
-        files: ["apps/backend/src/**"],
-        rules: {
-          "no-restricted-imports": ["error", { patterns: backendImportRestrictions }],
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                ...backendImportRestrictions,
+                { regex: "^(node:)?process$", message: chatControlEnvironmentMessage },
+              ],
+            },
+          ],
         },
       },
       {
@@ -302,6 +336,24 @@ export default defineConfig({
         },
       },
       {
+        files: ["apps/mobile/src/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                privatePackageImports,
+                {
+                  regex: "(^|/)(backend|desktop|frontend)(/|$)",
+                  message:
+                    "The phone uses shared contracts and its transport, not another application.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
         files: ["apps/*/src/**"],
         rules: { "no-console": "error" },
       },
@@ -323,6 +375,30 @@ export default defineConfig({
             ]),
           ),
           "react/jsx-key": "error",
+        },
+      },
+      {
+        files: ["apps/frontend/src/**"],
+        plugins: ["jsx-a11y"],
+        rules: {
+          "jsx-a11y/anchor-has-content": "off",
+          "jsx-a11y/aria-role": ["error", { ignoreNonDOM: true }],
+          "jsx-a11y/interactive-supports-focus": "off",
+          "jsx-a11y/no-autofocus": "off",
+          "jsx-a11y/no-noninteractive-element-interactions": "off",
+          "jsx-a11y/no-noninteractive-tabindex": "off",
+          "jsx-a11y/prefer-tag-over-role": "off",
+        },
+      },
+      {
+        files: ["apps/mobile/**"],
+        plugins: ["react"],
+        rules: {
+          "react/jsx-key": "error",
+          "react/rules-of-hooks": "error",
+          "react/immutability": "off",
+          "react/purity": "off",
+          "react/refs": "off",
         },
       },
     ],

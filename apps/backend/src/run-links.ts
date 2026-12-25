@@ -1,11 +1,12 @@
 import {
   definitionLink,
+  runNumberText,
   type FactoryOperations,
   type Result,
   type RunDetail,
 } from "@agent-easel/contracts";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
-import { textResult } from "./authoring-tools.ts";
+import { textResult } from "./tool-replies.ts";
 import { invocationScope, type RunReadOperations } from "./run-read-tools.ts";
 
 export type RunLinkOperations = RunReadOperations &
@@ -15,6 +16,13 @@ type LinkedRun = {
   number: number | null;
   title: string;
   project: { id: string; name: string };
+};
+type LinkedReply = Parameters<typeof blockLink>[2] & {
+  code: unknown;
+  id: unknown;
+  runId: unknown;
+  run: LinkedRun;
+  runs: LinkedRun[];
 };
 const runTools = new Set([
   "factory_list_runs",
@@ -51,7 +59,7 @@ function blockLink(
       projectId: run.project.id,
       serverId,
     },
-    `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title} · ${value.blockName}${value.invocationId ? ` · Invocation ${value.invocationNumber ?? value.invocationId}` : ""}${placement ? ` · ${placement}` : ""}`,
+    `${run.number === null ? run.id : runNumberText(run.number)} · ${run.title} · ${value.blockName}${value.invocationId ? ` · Invocation ${value.invocationNumber ?? value.invocationId}` : ""}${placement ? ` · ${placement}` : ""}`,
     run.project.name,
   );
 }
@@ -87,14 +95,14 @@ export async function withRunLinks(
     const link = (run: LinkedRun) =>
       definitionLink(
         { kind: "run", id: run.id, projectId: run.project.id, serverId: server.value },
-        `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title}`,
+        `${run.number === null ? run.id : runNumberText(run.number)} · ${run.title}`,
         run.project.name,
       );
-    const value = JSON.parse(first.text);
+    const value = JSON.parse(first.text) as LinkedReply;
     if (name === "factory_list_runs")
       return textResult(false, {
         ...value,
-        runs: (value.runs as LinkedRun[]).map((run) => ({ ...run, link: link(run) })),
+        runs: value.runs.map((run) => ({ ...run, link: link(run) })),
       });
     if (name === "factory_read_run")
       return textResult(false, { ...value, run: { ...value.run, link: link(value.run) } });

@@ -287,7 +287,7 @@ function marksLostBody(response: Response, record: CallRecord): Response {
       try {
         const chunk = await source.read();
         if (chunk.done) controller.close();
-        else controller.enqueue(chunk.value);
+        else controller.enqueue(chunk.value as Uint8Array);
       } catch {
         record.unavailable = true;
         controller.error(
@@ -466,7 +466,7 @@ export class LiveT3Connection implements T3Authorization, T3Calls {
       init?.method === "POST" &&
       typeof init.body === "string" &&
       new URL(input instanceof Request ? input.url : input).href === new URL(endpoint).href &&
-      JSON.parse(init.body).method === "tools/call";
+      (JSON.parse(init.body) as { method?: unknown }).method === "tools/call";
     if (fence && !toolCall) this.dispatchCredentials(endpoint);
     if (toolCall) {
       if (!(await fence.authorizeDispatch())) throw new T3Failure("refused", "Dispatch cancelled.");
