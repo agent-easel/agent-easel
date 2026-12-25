@@ -25,7 +25,7 @@ test(
     await expect(
       await revealPhoneText(screen, /revoke this phone at any time in Settings/),
     ).toBeVisible();
-    await expect(screen.getByText("Disconnect this phone")).toBeVisible();
+    await expect(await revealPhoneText(screen, "Disconnect this phone")).toBeVisible();
     await expect(screen.getByText(/approve|revoke device|other devices/i)).toBeHidden();
   },
 );
