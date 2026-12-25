@@ -1,10 +1,10 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { UpdateChannel } from "@agent-easel/contracts";
 import type {
   AppearancePreference,
   DesktopAlertSettings,
 } from "@agent-easel/contracts/desktop-bridge";
+import { openJsonFile, replaceJsonFile } from "./json-file.ts";
 import { parseWindowBounds, type WindowBounds } from "./window-bounds.ts";
 
 /** How this client trusts its server: a pinned Factory authority, or the system's trust store. */
@@ -110,25 +110,13 @@ export class SettingsStore {
   /** An unreadable or unknown file is preserved beside a fresh one instead of overwritten. */
   static async open(directory: string): Promise<SettingsStore> {
     const path = join(directory, "desktop-settings.json");
-    let text: string;
-    try {
-      text = await readFile(path, "utf8");
-    } catch {
-      return new SettingsStore(path, initialSettings, null);
-    }
-    let parsed: DesktopSettings | undefined;
-    try {
-      parsed = parseSettings(JSON.parse(text));
-    } catch {
-      parsed = undefined;
-    }
-    if (parsed) return new SettingsStore(path, parsed, null);
-    const kept = `${path}.unreadable-${Date.now()}`;
-    await rename(path, kept);
+    const { value, keptAt } = await openJsonFile(path, parseSettings);
     return new SettingsStore(
       path,
-      initialSettings,
-      `Desktop settings could not be read and were kept at ${kept}. Choose this computer's role again.`,
+      value ?? initialSettings,
+      keptAt === undefined
+        ? null
+        : `Desktop settings could not be read and were kept at ${keptAt}. Choose this computer's role again.`,
     );
   }
 
@@ -146,8 +134,7 @@ export class SettingsStore {
       const patch = typeof change === "function" ? change(this.current) : change;
       if (patch === null) return this.current;
       const next: DesktopSettings = { ...this.current, ...patch, version: 1 };
-      await writeFile(`${this.path}.next`, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-      await rename(`${this.path}.next`, this.path);
+      await replaceJsonFile(this.path, JSON.stringify(next, null, 2));
       this.current = next;
       return next;
     });

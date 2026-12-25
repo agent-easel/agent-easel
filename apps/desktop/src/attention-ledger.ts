@@ -1,6 +1,6 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { NotificationPermission } from "@agent-easel/contracts/desktop-bridge";
+import { openJsonFile, replaceJsonFile } from "./json-file.ts";
 
 /** Why a pending appearance has not been notified yet; it stays eligible for catch-up. */
 export type DeferReason =
@@ -163,25 +163,10 @@ export class AttentionLedger {
   /** An unreadable file is kept beside a fresh ledger: catch-up then notifies once per Run. */
   static async open(directory: string, delivered: ReadonlySet<string>): Promise<AttentionLedger> {
     const path = join(directory, fileName);
-    let text: string;
-    try {
-      text = await readFile(path, "utf8");
-    } catch {
-      return new AttentionLedger(path, { version: 1, servers: {} });
-    }
-    let parsed: LedgerFile | undefined;
-    try {
-      parsed = parseLedger(JSON.parse(text));
-    } catch {
-      parsed = undefined;
-    }
-    if (!parsed) {
-      await rename(path, `${path}.unreadable-${Date.now()}`);
-      return new AttentionLedger(path, { version: 1, servers: {} });
-    }
-    for (const [server, ledger] of Object.entries(parsed.servers))
-      parsed.servers[server] = withoutResolved(ledger, delivered);
-    return new AttentionLedger(path, parsed);
+    const { value: data = { version: 1, servers: {} } } = await openJsonFile(path, parseLedger);
+    for (const [server, ledger] of Object.entries(data.servers))
+      data.servers[server] = withoutResolved(ledger, delivered);
+    return new AttentionLedger(path, data);
   }
 
   /** Forgetting a server deletes its history: reconnecting later starts fresh. */
@@ -236,8 +221,7 @@ export class AttentionLedger {
     const before = structuredClone(this.data);
     const result = change();
     try {
-      await writeFile(`${this.path}.next`, JSON.stringify(this.data) + "\n", { mode: 0o600 });
-      await rename(`${this.path}.next`, this.path);
+      await replaceJsonFile(this.path, JSON.stringify(this.data));
     } catch (error) {
       this.data = before;
       throw error;

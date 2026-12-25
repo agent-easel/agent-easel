@@ -12,7 +12,7 @@ export type UpdateRequest =
   | { readonly type: "update-channel"; readonly channel: UpdateChannel };
 
 type HostMessage =
-  | { readonly type: "ready"; readonly port: number; readonly home: string }
+  | { readonly type: "ready"; readonly port: number }
   | { readonly type: "failed"; readonly message: string }
   | { readonly type: "stopped" }
   | (UpdateRequest & { readonly id: number });
@@ -24,7 +24,6 @@ export class BackendSupervisor {
   private child: UtilityProcess | null = null;
   private current: BackendState = { state: "stopped", message: null };
   port: number | null = null;
-  home: string | null = null;
 
   constructor(
     private readonly entry: string,
@@ -54,7 +53,6 @@ export class BackendSupervisor {
     child.on("message", (message: HostMessage) => {
       if (message.type === "ready") {
         this.port = message.port;
-        this.home = message.home;
         this.publishUpdate();
         this.set({ state: "running", message: null });
       }

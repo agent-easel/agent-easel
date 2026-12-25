@@ -73,7 +73,7 @@ try {
     applicationVersion: process.env.FACTORY_APPLICATION_VERSION ?? "desktop",
     applicationUpdates: hostUpdates(),
   });
-  parent.postMessage({ type: "ready", port: server.address.port, home: config.home });
+  parent.postMessage({ type: "ready", port: server.address.port });
   parent.on("message", (event: { data: Message }) => {
     if (event.data.type !== "shutdown") return;
     // Orderly exit releases the database lock; it is not Stop and leaves T3 work alone.
