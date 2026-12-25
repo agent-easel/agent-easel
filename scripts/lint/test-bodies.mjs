@@ -36,25 +36,45 @@ function testIdentifier(callee) {
   }
 }
 
-function isMatchingTestImport(identifier, sourceCode, allowedNames) {
+const supportModulePattern = /^\.\/support\/[^/]+\.ts$/;
+
+function importOf(identifier, sourceCode) {
   for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
     const binding = scope.set.get(identifier.name);
     if (!binding) continue;
 
     const definition = binding.defs[0];
-    if (definition?.type !== "ImportBinding") return false;
-
-    const source = definition.parent.source.value;
-    if (!testModules.has(source) && source !== "./support/test.ts") return false;
+    if (definition?.type !== "ImportBinding") return undefined;
 
     const specifier = definition.node;
-    return (
-      (specifier.type === "ImportDefaultSpecifier" && source === "node:test") ||
-      (specifier.type === "ImportSpecifier" &&
-        allowedNames.includes(specifier.imported.name ?? specifier.imported.value))
-    );
+    return {
+      source: definition.parent.source.value,
+      isDefault: specifier.type === "ImportDefaultSpecifier",
+      name:
+        specifier.type === "ImportSpecifier"
+          ? (specifier.imported.name ?? specifier.imported.value)
+          : undefined,
+    };
   }
-  return false;
+  return undefined;
+}
+
+function isMatchingTestImport(identifier, sourceCode, allowedNames) {
+  const imported = importOf(identifier, sourceCode);
+  if (!imported) return false;
+  if (!testModules.has(imported.source) && imported.source !== "./support/test.ts") return false;
+  return (
+    (imported.isDefault && imported.source === "node:test") || allowedNames.includes(imported.name)
+  );
+}
+
+function isExtendedTestImport(identifier, sourceCode) {
+  const imported = importOf(identifier, sourceCode);
+  return Boolean(
+    imported?.name &&
+    supportModulePattern.test(imported.source) &&
+    /^test$|Test$/.test(imported.name),
+  );
 }
 
 const testOnlyNames = ["it", "test"];
@@ -101,21 +121,44 @@ const straightLine = {
 
 const focusedOrSkipped = new Set(["only", "skip"]);
 
+function focusingOption(argument) {
+  if (argument.type !== "ObjectExpression") return undefined;
+  return argument.properties.find(
+    (property) =>
+      property.type === "Property" &&
+      focusedOrSkipped.has(property.key.name ?? property.key.value) &&
+      property.value.type === "Literal" &&
+      Boolean(property.value.value),
+  );
+}
+
 const noFocusedOrSkipped = {
   create(context) {
+    function isTest(callee) {
+      const identifier = testIdentifier(callee);
+      return Boolean(
+        identifier &&
+        (isMatchingTestImport(identifier, context.sourceCode, describeOrTestNames) ||
+          isExtendedTestImport(identifier, context.sourceCode)),
+      );
+    }
+
+    function report(node, form) {
+      context.report({
+        node,
+        message: `Do not commit focused or skipped tests (${form}). Fix or remove the test instead.`,
+      });
+    }
+
     return {
       MemberExpression(node) {
         const prop = node.computed ? node.property.value : node.property.name;
-        if (!focusedOrSkipped.has(prop)) return;
-        const identifier = testIdentifier(node.object);
-        if (
-          identifier &&
-          isMatchingTestImport(identifier, context.sourceCode, describeOrTestNames)
-        ) {
-          context.report({
-            node,
-            message: `Do not commit focused or skipped tests (.${prop}). Fix or remove the test instead.`,
-          });
+        if (focusedOrSkipped.has(prop) && isTest(node.object)) report(node, `.${prop}`);
+      },
+      CallExpression(node) {
+        const option = node.arguments.map(focusingOption).find(Boolean);
+        if (option && isTest(node.callee)) {
+          report(option, `{ ${option.key.name ?? option.key.value} }`);
         }
       },
     };

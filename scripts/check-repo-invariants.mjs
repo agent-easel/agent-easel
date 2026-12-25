@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const depSections = ["dependencies", "devDependencies", "optionalDependencies"];
@@ -152,6 +152,46 @@ export function checkPackageInvariants(packages, manifestVersion) {
   return issues;
 }
 
+export function checkToolchain(rootPkg, nodeVersionFiles) {
+  const { node, pnpm } = rootPkg.engines;
+  const issues = [];
+  for (const [path, content] of nodeVersionFiles.entries()) {
+    if (content.trim() !== node) {
+      issues.push(`${path}: ${content.trim()} !== engines.node (${node}) in package.json`);
+    }
+  }
+  if (rootPkg.packageManager !== `pnpm@${pnpm}`) {
+    issues.push(
+      `package.json: packageManager (${rootPkg.packageManager}) !== engines.pnpm (${pnpm})`,
+    );
+  }
+  return issues;
+}
+
+const actionUsePattern = /^\s*(?:-\s+)?uses:\s*(\S+)[ \t]*(.*)$/gm;
+
+export function checkActionPins(workflows) {
+  const issues = [];
+  const pinned = new Map();
+  for (const [path, content] of workflows.entries()) {
+    for (const [, use, comment] of content.matchAll(actionUsePattern)) {
+      if (use.startsWith("./")) continue;
+      const [action, ref = ""] = use.split("@");
+      if (!/^[0-9a-f]{40}$/.test(ref) || !/^# v\d+(?:\.\d+)*$/.test(comment)) {
+        issues.push(`${path}: pin ${use} to a full commit SHA followed by "# vX.Y.Z"`);
+        continue;
+      }
+      const repository = action.split("/", 2).join("/");
+      const pin = `${ref} ${comment}`;
+      const first = pinned.get(repository) ?? pin;
+      pinned.set(repository, first);
+      if (pin !== first)
+        issues.push(`${path}: ${repository} is pinned to ${pin} here and ${first} elsewhere`);
+    }
+  }
+  return issues;
+}
+
 function workspaceGlobs(workspace) {
   const globs = [];
   let inPackages = false;
@@ -203,14 +243,27 @@ function loadRepoState(cwd) {
     }
   }
 
+  const readTracked = (paths) =>
+    new Map(paths.map((path) => [path, readFileSync(resolve(cwd, path), "utf8")]));
   const manifest = JSON.parse(readFileSync(resolve(cwd, ".release-please-manifest.json"), "utf8"));
-  return { fileMap, packages, manifestVersion: manifest["."] };
+  return {
+    fileMap,
+    packages,
+    manifestVersion: manifest["."],
+    nodeVersionFiles: readTracked([".node-version", ".nvmrc"]),
+    workflows: readTracked(
+      tracked.filter((path) => /^\.github\/.+\.ya?ml$/.test(path) && fileMap.has(path)),
+    ),
+  };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { fileMap, packages, manifestVersion } = loadRepoState(rootDir);
+if (import.meta.main) {
+  const { fileMap, packages, manifestVersion, nodeVersionFiles, workflows } =
+    loadRepoState(rootDir);
   const issues = [
     ...checkPackageInvariants(packages, manifestVersion),
+    ...checkToolchain(packages.get("package.json"), nodeVersionFiles),
+    ...checkActionPins(workflows),
     ...checkMarkdownLinks(fileMap),
   ];
   if (issues.length > 0) {

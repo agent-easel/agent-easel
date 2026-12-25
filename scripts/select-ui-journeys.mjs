@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, globSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
 const reviewAndRootProse = new Set([
   "README.md",
@@ -183,7 +182,7 @@ function selectForCi([base, head, ...extra]) {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args[0] === "--affected") affected(args.slice(1));
   else selectForCi(args);

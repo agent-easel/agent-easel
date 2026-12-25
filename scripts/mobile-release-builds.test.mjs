@@ -457,7 +457,7 @@ for (const { label, upload, verdict } of [
     verdict: { kind: "rejected", buildNumber: 1, storeId: "asc-9" },
   },
 ]) {
-  await test(`${label}`, async () => {
+  await test(label, async () => {
     // Arrange
     const remote = disposableRemote();
     await allocate(remote, { candidate: candidate({ platforms: ["ios"] }) });

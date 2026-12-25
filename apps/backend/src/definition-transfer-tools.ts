@@ -163,7 +163,7 @@ function importDefinitions(
 ): Promise<Result<unknown>> | Result<never> {
   if (typeof document !== "string") return invalid("document", "Pass the document's JSON text.");
   try {
-    return factory.commitImport({ ...commit, document: JSON.parse(document) });
+    return factory.commitImport({ ...commit, document: JSON.parse(document) as unknown });
   } catch {
     return invalid("document", "The document is not JSON.");
   }

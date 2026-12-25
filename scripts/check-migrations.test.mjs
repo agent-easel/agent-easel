@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  findLateMigrations,
   findMutatedReleasedMigrations,
   resolveMigrationBase,
   validateMigrationFiles,
@@ -172,4 +173,19 @@ await test("fails instead of skipping when no released baseline resolves", (t) =
     resolveWithoutBase,
     /Cannot compare migrations with released history: origin\/main/,
   );
+});
+
+await test("rejects a new migration numbered at or below the newest released one", (t) => {
+  // Arrange
+  const cwd = branchOffReleasedMigrations001And002(t);
+  writeFileSync(join(cwd, migrationsDir, "002_late.sql"), "CREATE TABLE l (id TEXT);\n");
+  writeFileSync(join(cwd, migrationsDir, "003_next.sql"), "CREATE TABLE n (id TEXT);\n");
+
+  // Act
+  const issues = findLateMigrations(cwd, resolveMigrationBase(cwd, {}));
+
+  // Assert
+  assert.deepEqual(issues, [
+    "002_late.sql: must be numbered above 002; installations that already ran 002 would skip it",
+  ]);
 });

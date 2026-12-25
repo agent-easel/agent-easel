@@ -16,6 +16,13 @@ type LinkedRun = {
   title: string;
   project: { id: string; name: string };
 };
+type LinkedReply = Parameters<typeof blockLink>[2] & {
+  code: unknown;
+  id: unknown;
+  runId: unknown;
+  run: LinkedRun;
+  runs: LinkedRun[];
+};
 const runTools = new Set([
   "factory_list_runs",
   "factory_read_run",
@@ -90,11 +97,11 @@ export async function withRunLinks(
         `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title}`,
         run.project.name,
       );
-    const value = JSON.parse(first.text);
+    const value = JSON.parse(first.text) as LinkedReply;
     if (name === "factory_list_runs")
       return textResult(false, {
         ...value,
-        runs: (value.runs as LinkedRun[]).map((run) => ({ ...run, link: link(run) })),
+        runs: value.runs.map((run) => ({ ...run, link: link(run) })),
       });
     if (name === "factory_read_run")
       return textResult(false, { ...value, run: { ...value.run, link: link(value.run) } });

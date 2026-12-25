@@ -379,9 +379,9 @@ function checkFinish(finish: unknown, issue: IssueReporter): ReadonlySet<string>
 
 function checkFlowInput(
   flowInput: unknown,
-  blockIds: ReadonlySet<string>,
-  targetableBlockIds: ReadonlySet<string>,
-  joinBlockIds: ReadonlySet<string>,
+  blockIds: ReadonlySet<unknown>,
+  targetableBlockIds: ReadonlySet<unknown>,
+  joinBlockIds: ReadonlySet<unknown>,
   issue: IssueReporter,
 ) {
   const path = "graph.flowInput";
@@ -398,7 +398,7 @@ function checkFlowInput(
   if (flowInput.position !== undefined && !isCanvasPosition(flowInput.position))
     issue("invalid_position", `${path}.position`, CANVAS_COORD_MESSAGE);
   const targets = new Set<string>();
-  flowInput.targetBlockIds.forEach((target, i) => {
+  flowInput.targetBlockIds.forEach((target: unknown, i) => {
     if (target === FINISH_BLOCK_ID && !blockIds.has(target))
       issue(
         "flow_input_finish",

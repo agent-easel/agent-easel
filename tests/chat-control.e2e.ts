@@ -906,11 +906,7 @@ async function cardRunId(baseUrl: string | undefined, thread: string) {
     cards(created).some((message) => message.channelId === thread),
   );
   const number = Number(
-    CARD.exec(
-      cards(messages)
-        .filter((message) => message.channelId === thread)
-        .at(-1)!.content,
-    )![1],
+    CARD.exec(cards(messages).findLast((message) => message.channelId === thread)!.content)![1],
   );
   const navigation = (await (
     await fetch(new URL("/api/run-navigation", baseUrl))

@@ -95,13 +95,8 @@ function validatedHarness(
       "agent.execution.providerInstanceId",
       `${provider?.reporting.explanation ?? "T3 Code no longer offers the selected provider."} Choose another provider for ${agent.name} in Studio → Agents.`,
     );
-  const settingsStatus = agentSettingsStatus(agent.execution, capabilities);
-  if (
-    Object.values(settingsStatus).some(
-      (s) => !Array.isArray(s) && "state" in s && s.state !== "available",
-    ) ||
-    settingsStatus.options.some((o) => o.state !== "available")
-  )
+  const { options, ...settings } = agentSettingsStatus(agent.execution, capabilities);
+  if ([...Object.values(settings), ...options].some((setting) => setting.state !== "available"))
     blocked(
       "settings_unavailable",
       "agent.execution",
