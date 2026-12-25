@@ -13,8 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
 import { TextLink } from "@/components/ui/text-link";
 import { cn } from "@/lib/utils";
-import { api } from "../api.ts";
-import { StudioLink } from "./app-link.tsx";
+import { api, errorMessage } from "../api.ts";
+import { StudioTextLink } from "./app-link.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 import { FINISH_SELECTION, type CanvasBlockSelection } from "../flow-graph.ts";
 import type { RuleFocus } from "./condition-rules.tsx";
@@ -250,7 +250,7 @@ async function fetchFindingsPage(
       forCursor: rootCursor,
       issues: previous,
       nextCursor,
-      error: cause instanceof Error ? cause.message : "Could not load more findings.",
+      error: errorMessage(cause, "Could not load more findings."),
     };
   }
 }
@@ -334,11 +334,12 @@ function ReadinessIssueList({
               onSelect={() => selectIssue(issue, graph, onSelect)}
             />
             {issue.nested && flowIds.has(issue.nested.flowId) && (
-              <TextLink asChild className="shrink-0 pr-3 text-xs">
-                <StudioLink selection={{ tab: "flows", flowId: issue.nested.flowId }}>
-                  Open Flow
-                </StudioLink>
-              </TextLink>
+              <StudioTextLink
+                className="shrink-0 pr-3 text-xs"
+                selection={{ tab: "flows", flowId: issue.nested.flowId }}
+              >
+                Open Flow
+              </StudioTextLink>
             )}
             {issue.code === "flow_input_required" && newAgent}
           </li>

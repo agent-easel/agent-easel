@@ -7,6 +7,7 @@ import {
 import { byCreation, draftTitle, type SavedRunDraft } from "./run-draft.ts";
 import { runBranches } from "./components/run-repositories.tsx";
 import { parseRunReference } from "./run-reference.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 export type RunListProjectSelection = { readonly id: string; readonly title: string };
 
@@ -17,18 +18,11 @@ export type RunListView = {
 };
 
 let view: RunListView = { search: "", project: null, needsYou: false };
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 
 function change(next: RunListView) {
   view = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  notify();
 }
 
 export const runListView = {

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 import type { FactoryProject } from "@agent-easel/contracts";
 import { FolderGit2, RefreshCw, Workflow } from "lucide-react";
 import { RadioGroup } from "radix-ui";
@@ -43,7 +43,7 @@ export function OwnerBadge({ owner }: { owner: StudioOwner }) {
  * One owner's group: icon, name, repository path and count. A Project gone from T3 keeps its name
  * and a Not in T3 tag, and no path. A `placement` rule is the name's tooltip.
  */
-export function OwnerGroupHeader({
+function OwnerGroupHeader({
   owner,
   count,
   placement,
@@ -91,6 +91,18 @@ export function OwnerGroupHeader({
         {count}
       </span>
     </h2>
+  );
+}
+
+export function OwnerGroupSection({
+  children,
+  ...header
+}: ComponentProps<typeof OwnerGroupHeader> & { children: ReactNode }) {
+  return (
+    <section aria-label={header.owner.title} className="flex flex-col gap-2">
+      <OwnerGroupHeader {...header} />
+      {children}
+    </section>
   );
 }
 

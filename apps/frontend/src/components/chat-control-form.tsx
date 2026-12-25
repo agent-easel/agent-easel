@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { ApiError } from "../api.ts";
+import { ApiError, errorMessage } from "../api.ts";
 import { MutationGate } from "../client-gate.tsx";
 import { fieldAria, fieldBorder, type FieldState } from "./field-state.ts";
 import { SettingsDraftDialog, type useSettingsDraftGuard } from "./settings-draft-guard.tsx";
@@ -15,9 +15,7 @@ export const chatControlError = (cause: unknown, fallback: string) =>
     ? [cause.message, ...cause.detail.issues.map((issue) => issue.message)]
         .filter((text, index, all) => all.indexOf(text) === index)
         .join(" ")
-    : cause instanceof Error
-      ? cause.message
-      : fallback;
+    : errorMessage(cause, fallback);
 
 /** A refused or lost save: its explanation and the input fields the host named. */
 export interface SaveFailure {

@@ -1,6 +1,5 @@
 import type { RunDetail, WaitArrival } from "@agent-easel/contracts";
 import { FastForward } from "lucide-react";
-import { useState } from "react";
 import { MutationGate } from "@/client-gate";
 import { Button } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
@@ -10,6 +9,7 @@ import { AgentMarkdown } from "./agent-text.tsx";
 import { ExecutionStateBadge } from "./execution-state.tsx";
 import { clockTime, dayAndTime } from "../time-format.ts";
 import { sectionLabelClass } from "./page.tsx";
+import { useRequest } from "../use-request.ts";
 
 const OUTCOME: Record<WaitArrival["state"], string> = {
   pending: "waiting",
@@ -33,20 +33,9 @@ function arrivalTiming(arrival: WaitArrival) {
  * update replaces the control with the arrival's outcome.
  */
 export function ContinueNow({ arrival, label }: { arrival: WaitArrival; label: string }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function submit() {
-    setBusy(true);
-    setError("");
-    return await api
-      .continueWaitArrival(arrival.id)
-      .catch((caught: unknown) => {
-        setError(caught instanceof Error ? caught.message : "Could not continue this arrival.");
-      })
-      .finally(() => {
-        setBusy(false);
-      });
-  }
+  const { busy, error, send } = useRequest();
+  const submit = () =>
+    send(() => api.continueWaitArrival(arrival.id), "Could not continue this arrival.");
   return (
     <>
       <MutationGate>

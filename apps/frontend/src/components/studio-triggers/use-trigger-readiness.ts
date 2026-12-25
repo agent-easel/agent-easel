@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { TriggerReadiness } from "@agent-easel/contracts";
-import { api } from "../../api.ts";
+import { api, errorMessage } from "../../api.ts";
 
 type ReadinessRead =
   | { readonly status: "checking" }
@@ -27,8 +27,7 @@ export function useTriggerReadiness(projectId: string, triggerId: string) {
             key,
             value: {
               status: "failed",
-              message:
-                cause instanceof Error ? cause.message : "AgentEasel could not check readiness.",
+              message: errorMessage(cause, "AgentEasel could not check readiness."),
             },
           });
       },

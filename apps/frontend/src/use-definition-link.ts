@@ -1,32 +1,28 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { parseDefinitionLink } from "@agent-easel/contracts";
-import { api } from "./api.ts";
+import { api, errorMessage } from "./api.ts";
 import { useServerId } from "./client-scope.ts";
 import { useTransport, OfflineError } from "./transport.ts";
 import { studioMask, type StudioSelection } from "./settings-navigation.ts";
 import type { LinkWarningState } from "./components/link-warning.tsx";
 import { resolveRunBlockLink } from "./run-block-link.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 let requested: { url: string; from: string } | null = null;
 let blockFocusRequest = 0;
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 const requests = {
   focusRequest: () => ++blockFocusRequest,
   get: () => requested,
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  },
+  subscribe,
   open(url: string, from: string) {
     requested = { url, from };
-    for (const listener of listeners) listener();
+    notify();
   },
   clear() {
     requested = null;
-    for (const listener of listeners) listener();
+    notify();
   },
 };
 
@@ -134,9 +130,7 @@ export function useDefinitionLink() {
             label,
             cause instanceof OfflineError
               ? "Waiting for the selected server to reconnect."
-              : cause instanceof Error
-                ? cause.message
-                : "The recorded Block can't be read.",
+              : errorMessage(cause, "The recorded Block can't be read."),
             cause instanceof OfflineError,
           );
         });

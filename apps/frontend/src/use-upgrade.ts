@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ApplicationUpdate, ServerUpdate, UpdateChannel } from "@agent-easel/contracts";
-import { api } from "./api.ts";
+import { api, errorMessage } from "./api.ts";
 import { useClientScope } from "./client-scope.ts";
 import type { DesktopState } from "@agent-easel/contracts/desktop-bridge";
 import { desktopBridge } from "./desktop-bridge.ts";
@@ -38,7 +38,7 @@ const upToDateMs = 4000;
 const serverRestartMs = 10 * 60_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const describe = (cause: unknown) =>
-  cause instanceof Error ? cause.message : "AgentEasel could not complete the update.";
+  errorMessage(cause, "AgentEasel could not complete the update.");
 
 /** The most urgent state across targets decides the single control the user sees. */
 function phaseOf(

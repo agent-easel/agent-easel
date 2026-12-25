@@ -1,4 +1,3 @@
-import { MutationGate, useMutationsAllowed } from "@/client-gate";
 import { useState } from "react";
 import type {
   FactoryProject,
@@ -6,30 +5,21 @@ import type {
   TriggerDefinition,
   ValidationIssue,
 } from "@agent-easel/contracts";
-import { ChevronRight, FolderGit2, Trash2, Workflow } from "lucide-react";
-import { ApiError } from "../api.ts";
+import { Workflow } from "lucide-react";
+import { ApiError, errorMessage } from "../api.ts";
 import { StatusBadge } from "../components/status-badge.tsx";
-import { Button } from "@/components/ui/button";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { DefinitionImportControl } from "../components/definition-import-control.tsx";
 import {
+  OwnedRowMenu,
   StudioListBody,
   StudioListHeader,
   StudioListRow,
-  StudioRowIcon,
-  StudioRowMenu,
   editedLabel,
   studioListClass,
 } from "../components/studio-list.tsx";
-import { OwnerFilter, OwnerGroupHeader } from "../components/studio-owner.tsx";
+import { OwnerFilter, OwnerGroupSection } from "../components/studio-owner.tsx";
 import { ChangeOwnerDialog, DuplicateFlowDialog } from "../components/studio-owner-dialogs.tsx";
-import {
-  CantRemoveDialog,
-  namedBlockers,
-  racedBlockers,
-  triggerBlockers,
-} from "../components/studio-removal.tsx";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { RemoveFlowDialog } from "../components/studio-removal.tsx";
 import {
   ownerGroups,
   useStudioOwners,
@@ -40,8 +30,7 @@ import {
 } from "../studio-definitions.ts";
 import { useStudioNavigation } from "../settings-navigation.ts";
 import { openImported } from "../definition-import.ts";
-
-const flowCount = (count: number) => `${count} ${count === 1 ? "Flow" : "Flows"}`;
+import { counted } from "@/lib/utils";
 
 /** The row's readiness. A missing folder wins over the graph; a lost connection is not a row state. */
 function flowReason(flow: FlowDraft, owner: StudioOwner) {
@@ -133,12 +122,11 @@ function FlowGroups({
   return (
     <div className="flex flex-col gap-2">
       {groups.map(({ owner, items }) => (
-        <section
+        <OwnerGroupSection
           key={owner.projectId ?? "global"}
-          aria-label={owner.title}
-          className="flex flex-col gap-2"
+          owner={owner}
+          count={counted(items.length, "Flow")}
         >
-          <OwnerGroupHeader owner={owner} count={flowCount(items.length)} />
           {items.map((flow) => (
             <FlowRow
               key={flow.id}
@@ -148,7 +136,7 @@ function FlowGroups({
               onRemove={() => onRemove(flow)}
             />
           ))}
-        </section>
+        </OwnerGroupSection>
       ))}
     </div>
   );
@@ -169,13 +157,9 @@ function FlowRow({
   const blocks = flow.graph.blocks.length;
   return (
     <StudioListRow
-      icon={
-        <StudioRowIcon>
-          <Workflow aria-hidden className="size-4" strokeWidth={1.5} />
-        </StudioRowIcon>
-      }
+      icon={Workflow}
       name={flow.name}
-      meta={`${blocks} ${blocks === 1 ? "block" : "blocks"} · Revision ${flow.revision}`}
+      meta={`${counted(blocks, "block")} · Revision ${flow.revision}`}
       reason={reason}
       badge={
         owner.gone ? undefined : reason === null ? (
@@ -189,43 +173,17 @@ function FlowRow({
           {editedLabel(flow.updatedAt)}
         </span>
       }
-      menu={<FlowRowMenu name={flow.name} onChangeOwner={onChangeOwner} onRemove={onRemove} />}
-      selection={owner.gone ? undefined : { tab: "flows", flowId: flow.id }}
-      chevron={
-        owner.gone ? null : (
-          <ChevronRight
-            aria-hidden
-            className="size-4 shrink-0 text-muted-foreground"
-            strokeWidth={1.5}
-          />
-        )
+      menu={
+        <OwnedRowMenu
+          kind="Flow"
+          name={flow.name}
+          onChangeOwner={onChangeOwner}
+          onRemove={onRemove}
+        />
       }
+      selection={owner.gone ? undefined : { tab: "flows", flowId: flow.id }}
+      chevron={!owner.gone}
     />
-  );
-}
-
-function FlowRowMenu({
-  name,
-  onChangeOwner,
-  onRemove,
-}: {
-  name: string;
-  onChangeOwner: () => void;
-  onRemove: () => void;
-}) {
-  const allowed = useMutationsAllowed();
-  return (
-    <StudioRowMenu label={`${name} actions`} tooltip="Flow actions">
-      <DropdownMenuItem disabled={!allowed} onSelect={onChangeOwner}>
-        <FolderGit2 aria-hidden strokeWidth={1.5} />
-        Change owner…
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem variant="destructive" disabled={!allowed} onSelect={onRemove}>
-        <Trash2 aria-hidden strokeWidth={1.5} />
-        Remove…
-      </DropdownMenuItem>
-    </StudioRowMenu>
   );
 }
 
@@ -274,17 +232,17 @@ function FlowListDialogs({
       />
     );
   return (
-    <FlowRemoveDialog
+    <FlowRemoveFromList
       flow={dialog.flow}
       projects={projects}
-      triggers={triggers.filter((trigger) => trigger.flowId === dialog.flow.id)}
+      triggers={triggers}
       definitions={definitions}
       onClose={onClose}
     />
   );
 }
 
-function FlowRemoveDialog({
+function FlowRemoveFromList({
   flow,
   projects,
   triggers,
@@ -297,28 +255,9 @@ function FlowRemoveDialog({
   definitions: StudioDefinitions;
   onClose: () => void;
 }) {
-  const openStudio = useStudioNavigation();
   const [removing, setRemoving] = useState(false);
   const [issues, setIssues] = useState<readonly ValidationIssue[]>([]);
   const [error, setError] = useState("");
-  const raced = namedBlockers(issues, "flow_in_use").filter(
-    (blocker) => !triggers.some((trigger) => trigger.id === blocker.id),
-  );
-  if (triggers.length > 0 || raced.length > 0)
-    return (
-      <CantRemoveDialog open name={flow.name} label="Triggers" onClose={onClose}>
-        {triggerBlockers(
-          triggers,
-          projects,
-          (id) => void openStudio({ tab: "triggers", triggerId: id }),
-        )}
-        {racedBlockers(
-          raced,
-          "Trigger",
-          (id) => void openStudio({ tab: "triggers", triggerId: id }),
-        )}
-      </CantRemoveDialog>
-    );
   async function confirm() {
     setRemoving(true);
     setError("");
@@ -327,45 +266,23 @@ function FlowRemoveDialog({
       onClose();
     } catch (cause) {
       setIssues(cause instanceof ApiError ? cause.detail.issues : []);
-      setError(cause instanceof Error ? cause.message : "AgentEasel could not remove this Flow.");
+      setError(errorMessage(cause, "AgentEasel could not remove this Flow."));
       setRemoving(false);
     }
   }
   return (
-    <Dialog
+    <RemoveFlowDialog
       open
-      onOpenChange={(next) => {
-        if (!next && !removing) onClose();
-      }}
-    >
-      <DialogContent
-        title={<>Remove “{flow.name}”?</>}
-        description="Removing this Flow keeps its saved revisions for existing Runs."
-        closeDisabled={removing}
-        actions={
-          <>
-            <Button type="button" variant="outline" disabled={removing} onClick={onClose}>
-              Cancel
-            </Button>
-            <MutationGate>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={removing}
-                onClick={() => void confirm()}
-              >
-                {removing ? "Removing…" : "Remove Flow"}
-              </Button>
-            </MutationGate>
-          </>
-        }
-      >
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-      </DialogContent>
-    </Dialog>
+      flowId={flow.id}
+      name={flow.name}
+      triggers={triggers}
+      projects={projects}
+      dirty={false}
+      removing={removing}
+      error={error}
+      issues={issues}
+      onClose={onClose}
+      onConfirm={() => void confirm()}
+    />
   );
 }

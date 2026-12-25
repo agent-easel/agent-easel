@@ -21,15 +21,15 @@ import { ChoiceMenu } from "@/components/choice-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { RUN_IMAGE_DELETION_LIMIT } from "@agent-easel/domain-validation";
-import { api } from "../api.ts";
+import { api, errorMessage } from "../api.ts";
 import { MutationGate } from "../client-gate.tsx";
 import { revalidateRunImages, useRunImageSource } from "../run-images.ts";
 import { useProjects } from "../use-projects.ts";
 import { StatusBadge } from "./status-badge.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 import { SettingsGroup, SettingsPage } from "./settings-page.tsx";
+import { counted } from "@/lib/utils";
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const lifecycleLabel = { settled: "Settled", archived: "Archived" } as const;
 const imageType = (image: EligibleRunImage) => image.mimeType.slice("image/".length).toUpperCase();
 const runLabel = (run: RunImageReference) =>
@@ -39,7 +39,7 @@ const unique = (values: readonly string[]) => [...new Set(values)];
 function runsSummary(runs: readonly RunImageReference[]) {
   const states = unique(runs.map((run) => lifecycleLabel[run.lifecycle])).join(", ");
   const numbers = runs.map((run) => (run.number === null ? run.title : runNumberText(run.number)));
-  return [runs.length > 1 && count(runs.length, "Run"), numbers.join(", "), states]
+  return [runs.length > 1 && counted(runs.length, "Run"), numbers.join(", "), states]
     .filter(Boolean)
     .join(" · ");
 }
@@ -167,7 +167,7 @@ function RunImageProblems({
             `Active Runs still use ${kept === 1 ? "the retained image" : `${kept} retained images`}.`}
           {kept > 0 && other > 0 && " "}
           {other > 0 &&
-            `${count(other, "file")} ${other === 1 ? "was" : "were"} unavailable for deletion.`}
+            `${counted(other, "file")} ${other === 1 ? "was" : "were"} unavailable for deletion.`}
         </ProblemCard>
       )}
     </>
@@ -175,7 +175,7 @@ function RunImageProblems({
 }
 
 function deletionResultTitle(kept: number, skipped: number) {
-  const countText = `${count(skipped, "image")} ${skipped === 1 ? "was" : "were"}`;
+  const countText = `${counted(skipped, "image")} ${skipped === 1 ? "was" : "were"}`;
   return `${countText} ${kept === skipped ? "kept" : "skipped"}`;
 }
 
@@ -215,7 +215,7 @@ function RunImageActions({
       {removable > 0 && (
         <MutationGate>
           <Button variant="destructive" onClick={onDelete}>
-            Delete {count(removable, "image")}…
+            Delete {counted(removable, "image")}…
           </Button>
         </MutationGate>
       )}
@@ -262,7 +262,7 @@ function useEligibleImages(projectId: string, listed: number) {
       (images) => answer({ images }),
       (cause: unknown) =>
         answer({
-          error: cause instanceof Error ? cause.message : "Run images could not be listed.",
+          error: errorMessage(cause, "Run images could not be listed."),
         }),
     );
     return () => {
@@ -302,7 +302,7 @@ function useImageDeletion(deleted: () => void) {
     return await deleteImages(digests, record)
       .then(() => setPending(null))
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : "Run images could not be deleted.");
+        setError(errorMessage(cause, "Run images could not be deleted."));
         setPending(null);
       })
       .finally(() => {
@@ -343,7 +343,7 @@ function otherProjectsNote(images: readonly EligibleRunImage[], project: Factory
     image.runs.some((run) => run.project.id !== project.id),
   ).length;
   if (shared === 0) return " Images in other projects are kept.";
-  return ` ${count(shared, "image")} ${shared === 1 ? "is" : "are"} also used by Runs in other projects; those Runs show “Image unavailable” too.`;
+  return ` ${counted(shared, "image")} ${shared === 1 ? "is" : "are"} also used by Runs in other projects; those Runs show “Image unavailable” too.`;
 }
 
 /** The confirmation's title, description and action for one image or every listed image. */
@@ -356,7 +356,7 @@ function deletionCopy({ scope, images }: Deletion, project: FactoryProject | nul
       action: "Delete image",
     };
   }
-  const title = count(images.length, "image");
+  const title = counted(images.length, "image");
   return {
     title: `Delete ${title}${project ? ` in ${project.title}` : ""}?`,
     description: `Their Runs keep their history and show “Image unavailable”.${project ? otherProjectsNote(images, project) : ""}`,
@@ -457,7 +457,7 @@ function RunImageSummary({
   );
   return (
     <p className="text-sm text-muted-foreground">
-      {count(images.length, "image")} · {storageSize(bytes)} · {count(runs.size, "Run")}
+      {counted(images.length, "image")} · {storageSize(bytes)} · {counted(runs.size, "Run")}
       {project && ` in ${project.title}`}
     </p>
   );

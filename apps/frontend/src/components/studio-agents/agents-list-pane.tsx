@@ -1,7 +1,5 @@
-import { useMutationsAllowed } from "@/client-gate";
-import { Bot, FolderGit2, Trash2 } from "lucide-react";
+import { Bot } from "lucide-react";
 import type { AgentCapabilities, AgentDefinition, FlowDraft } from "@agent-easel/contracts";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import {
   agentRuntimeMeta,
   flowUsageLabel,
@@ -10,8 +8,8 @@ import {
 } from "@/lib/agent-display";
 import { StatusBadge } from "../status-badge.tsx";
 import { NeedsModel } from "../needs-model.tsx";
-import { OwnerGroupHeader } from "../studio-owner.tsx";
-import { StudioListMessage, StudioListRow, StudioRowIcon, StudioRowMenu } from "../studio-list.tsx";
+import { OwnerGroupSection } from "../studio-owner.tsx";
+import { OwnedRowMenu, StudioListMessage, StudioListRow } from "../studio-list.tsx";
 import {
   allOwners,
   ownerGroups,
@@ -22,6 +20,7 @@ import {
   type useStudioOwners,
 } from "../../studio-definitions.ts";
 import { agentReportingStatus, useReportingState } from "../../reporting-state.tsx";
+import { counted } from "@/lib/utils";
 
 export function AgentsListColumn({
   agents,
@@ -51,11 +50,7 @@ export function AgentsListColumn({
     <div className="flex w-full min-w-0 flex-col gap-2 md:w-100 md:shrink-0">
       {creatingNew && (
         <StudioListRow
-          icon={
-            <StudioRowIcon>
-              <Bot aria-hidden className="size-4" strokeWidth={1.5} />
-            </StudioRowIcon>
-          }
+          icon={Bot}
           name="New Agent"
           meta="Draft · not saved yet"
           menu={<span className="size-7" />}
@@ -161,19 +156,17 @@ function AgentOwnerSection({
   onChangeOwner: (agent: AgentDefinition) => void;
   onRemove: (agent: AgentDefinition) => void;
 }) {
-  const count = `${items.length} ${items.length === 1 ? "Agent" : "Agents"}`;
   const placedAgents = items.length === 1 ? "this Agent" : "these Agents";
   return (
-    <section aria-label={owner.title} className="flex flex-col gap-2">
-      <OwnerGroupHeader
-        owner={owner}
-        count={count}
-        placement={
-          owner.projectId !== null && !owner.gone
-            ? `Only ${owner.title} Flows can place ${placedAgents}.`
-            : undefined
-        }
-      />
+    <OwnerGroupSection
+      owner={owner}
+      count={counted(items.length, "Agent")}
+      placement={
+        owner.projectId !== null && !owner.gone
+          ? `Only ${owner.title} Flows can place ${placedAgents}.`
+          : undefined
+      }
+    >
       {items.map((agent) => (
         <AgentRow
           key={agent.id}
@@ -186,7 +179,7 @@ function AgentOwnerSection({
           onRemove={() => onRemove(agent)}
         />
       ))}
-    </section>
+    </OwnerGroupSection>
   );
 }
 
@@ -231,11 +224,7 @@ function AgentRow({
   );
   return (
     <StudioListRow
-      icon={
-        <StudioRowIcon>
-          <Bot aria-hidden className="size-4" strokeWidth={1.5} />
-        </StudioRowIcon>
-      }
+      icon={Bot}
       name={agent.name}
       meta={meta}
       wrap
@@ -245,34 +234,16 @@ function AgentRow({
           {flowUsageLabel(placingFlows(flows, agent.id).length)}
         </span>
       }
-      menu={<AgentRowMenu name={agent.name} onChangeOwner={onChangeOwner} onRemove={onRemove} />}
+      menu={
+        <OwnedRowMenu
+          kind="Agent"
+          name={agent.name}
+          onChangeOwner={onChangeOwner}
+          onRemove={onRemove}
+        />
+      }
       selection={owner.gone ? undefined : { tab: "agents", agentId: agent.id }}
     />
-  );
-}
-
-function AgentRowMenu({
-  name,
-  onChangeOwner,
-  onRemove,
-}: {
-  name: string;
-  onChangeOwner: () => void;
-  onRemove: () => void;
-}) {
-  const allowed = useMutationsAllowed();
-  return (
-    <StudioRowMenu label={`${name} actions`} tooltip="Agent actions">
-      <DropdownMenuItem disabled={!allowed} onSelect={onChangeOwner}>
-        <FolderGit2 aria-hidden strokeWidth={1.5} />
-        Change owner…
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem variant="destructive" disabled={!allowed} onSelect={onRemove}>
-        <Trash2 aria-hidden strokeWidth={1.5} />
-        Remove…
-      </DropdownMenuItem>
-    </StudioRowMenu>
   );
 }
 

@@ -5,6 +5,7 @@ import {
   type RunViewLiveMessage,
 } from "@agent-easel/contracts";
 import type { LiveSession, LiveWatch, OpenLiveSession } from "@agent-easel/contracts/live-session";
+import { createListeners } from "../lib/listeners.ts";
 
 /**
  * `connecting`: no socket is open and none has failed since the window attached.
@@ -142,7 +143,7 @@ const idleSubscription = (): Subscription => ({
 /** The window's single live connection and its ref-counted scopes. */
 export class LiveOwner {
   private readonly entries = new Map<string, Entry>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
   private readonly subscriptions: Record<Channel, Subscription> = {
     connection: idleSubscription(),
     view: idleSubscription(),
@@ -164,12 +165,7 @@ export class LiveOwner {
     this.environment = environment;
   }
 
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  subscribe = this.listeners.subscribe;
 
   view<V>(key: string): LiveScopeView<V> {
     return (this.entries.get(key)?.view ?? emptyView) as LiveScopeView<V>;
@@ -481,7 +477,7 @@ export class LiveOwner {
       if (this.state === "live") this.attempts = 0;
     }
     this.environment.publish(this.delivery());
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 
   private delivery(): LiveDelivery {

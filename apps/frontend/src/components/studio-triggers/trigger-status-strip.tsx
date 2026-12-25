@@ -10,6 +10,7 @@ import { TriggerHealth } from "./trigger-health.tsx";
 import { problemHeadline } from "./trigger-text.ts";
 import { StartedRuns } from "./started-runs.tsx";
 import { TriggerGuidance } from "./trigger-notices.tsx";
+import { counted } from "@/lib/utils";
 
 function nextCheck(trigger: TriggerDefinition) {
   if (!trigger.enabled) return "Off";
@@ -30,11 +31,7 @@ function LatestCheck({
   return (
     <>
       Last check {clockTime(check.checkedAt)} ·{" "}
-      {runs?.length ? (
-        <StartedRuns runs={runs} />
-      ) : (
-        `Started ${check.started} ${check.started === 1 ? "Run" : "Runs"}`
-      )}
+      {runs?.length ? <StartedRuns runs={runs} /> : `Started ${counted(check.started, "Run")}`}
       {check.waiting > 0 && ` · ${check.waiting} waiting for a free slot`} · {nextCheck(trigger)}
     </>
   );
@@ -68,8 +65,7 @@ export function TriggerStatusStrip({
           {error ? (
             <span className="text-foreground">
               {moved ? "Repository changed" : problemHeadline(error)} · since{" "}
-              {dayAndTime(error.firstSeenAt)},{" "}
-              {error.count === 1 ? "1 check" : `${error.count} checks`}
+              {dayAndTime(error.firstSeenAt)}, {counted(error.count, "check")}
             </span>
           ) : (
             <LatestCheck trigger={trigger} checked={checked} />

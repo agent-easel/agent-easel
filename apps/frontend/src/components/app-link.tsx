@@ -1,5 +1,6 @@
 import { createLink } from "@tanstack/react-router";
 import { forwardRef, type ComponentProps } from "react";
+import { TextLink } from "@/components/ui/text-link";
 import { cn } from "@/lib/utils";
 import {
   useSettingsOptions,
@@ -51,6 +52,32 @@ type StudioLinkProps = {
 export function StudioLink({ selection, ...props }: StudioLinkProps) {
   const options = useStudioOptions(selection);
   return <AppLink {...options} {...props} />;
+}
+
+type TextLinkLook = Pick<ComponentProps<typeof TextLink>, "tone" | "trailingIcon" | "className">;
+
+export function SettingsTextLink({
+  selection,
+  children,
+  ...look
+}: TextLinkLook & { selection: SettingsSelection; children: React.ReactNode }) {
+  return (
+    <TextLink asChild {...look}>
+      <SettingsLink selection={selection}>{children}</SettingsLink>
+    </TextLink>
+  );
+}
+
+export function StudioTextLink({
+  selection,
+  children,
+  ...look
+}: TextLinkLook & { selection: StudioSelection; children: React.ReactNode }) {
+  return (
+    <TextLink asChild {...look}>
+      <StudioLink selection={selection}>{children}</StudioLink>
+    </TextLink>
+  );
 }
 
 /** Opens an Agent over the current Flow and any Trigger that opened that Flow. */

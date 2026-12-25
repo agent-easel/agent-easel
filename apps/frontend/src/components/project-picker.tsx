@@ -23,6 +23,7 @@ import { useLiveLaunchChoices } from "../live/launch-choices.ts";
 import { cn } from "../lib/utils.ts";
 import { selectFieldClass, toolbarPillClass, toolbarStatusClass } from "./page.tsx";
 import { ProjectIcon } from "./project-icon.tsx";
+import { useRequest } from "../use-request.ts";
 
 function projectListStatus(catalog: ProjectCatalog | null, matched: number, query: string) {
   if (catalog === null) return "Loading projects…";
@@ -106,24 +107,8 @@ function ProjectTriggerSummary({
  */
 export function useProjectCatalog() {
   const catalog = useLiveLaunchChoices().value?.catalog ?? null;
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function act(action: () => Promise<unknown>) {
-    setBusy(true);
-    setError("");
-    return await action()
-      .then(() => {
-        return true;
-      })
-      .catch((e: unknown) => {
-        setError(e instanceof Error ? e.message : "Project operation failed.");
-        return false;
-      })
-      .finally(() => {
-        setBusy(false);
-      });
-  }
+  const { busy, error, send } = useRequest();
+  const act = (action: () => Promise<unknown>) => send(action, "Project operation failed.");
 
   return { catalog, error, busy, act };
 }

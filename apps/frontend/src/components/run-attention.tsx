@@ -1,7 +1,7 @@
 import { targetsBlock } from "../run-evidence.ts";
-import { AgentMarkdown, AgentTextPreview, WorkingReport } from "./agent-text.tsx";
-import { MutationGate, useMutationsAllowed } from "@/client-gate";
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { AgentMarkdown, WorkingReport } from "./agent-text.tsx";
+import { MutationGate } from "@/client-gate";
+import { useId, type ReactNode } from "react";
 import {
   attentionPresentation,
   awaitsReviewInT3,
@@ -10,13 +10,9 @@ import {
   type RunBlock,
   type RunDetail,
 } from "@agent-easel/contracts";
-import { ChoiceMenu } from "./choice-menu.tsx";
-import { ProblemCard } from "./problem-card.tsx";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Surface } from "@/components/ui/surface";
 import { TextLink } from "@/components/ui/text-link";
-import { Textarea } from "@/components/ui/textarea";
 import { api } from "../api.ts";
 import {
   blockedWorkers,
@@ -30,20 +26,20 @@ import {
   settlementCopy,
   settlementPrimary,
 } from "../attention-copy.ts";
-import { blockExitRecipients, capturedExits } from "../flow-graph.ts";
+import { capturedExits } from "../flow-graph.ts";
 import { reviewInT3Since } from "../run-block-state.ts";
 import { useLiveNavigation } from "../live/navigation.ts";
 import { cn } from "../lib/utils.ts";
 import { clockTime, dayAndTime } from "../time-format.ts";
-import { exitDisplayName } from "../connection-label.ts";
 import { Disclosure } from "./disclosure.tsx";
+import { HumanResponseForm } from "./human-response-form.tsx";
 import { InspectorHeading } from "./inspector-section.tsx";
 import { OpenInT3 } from "./open-in-t3.tsx";
-import { fieldLabelClass } from "./page.tsx";
 import { runActions, useRunActions } from "./run-actions.tsx";
 import { useSettleRun } from "./settle-run.tsx";
 import { RUN_STATE_LABELS, StatusBadge } from "./status-badge.tsx";
 import { TechnicalDetails, type TechnicalDetail } from "./technical-details.tsx";
+import { useRequest } from "../use-request.ts";
 
 /** What a matter is about: its Block, or the Run for a Run-level matter. */
 const attentionSubject = (item: RunAttention) => item.blockName ?? "Run";
@@ -493,19 +489,12 @@ function SettlementProblem({ run, item }: { run: RunDetail; item: RunAttention }
 /** Retry settlement, the Run's only settlement retry, with Open in T3 for the first blocked worker. */
 function SettlementActions({ run }: { run: RunDetail }) {
   const { settle, dialog } = useSettleRun();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, send } = useRequest();
   const link = blockedWorkers(run).find((worker) => worker.link)?.link;
   const primary = settlementPrimary(run);
   async function retry() {
     if (busy) return;
-    setBusy(true);
-    setError("");
-    return await settle(run.id, true)
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : "Could not retry settlement.");
-      })
-      .finally(() => setBusy(false));
+    await send(() => settle(run.id, true), "Could not retry settlement.");
   }
   const retryButton = (
     <MutationGate>
@@ -751,239 +740,13 @@ function PendingHuman({ run, item }: { run: RunDetail; item: RunAttention }) {
         AgentEasel is settling this Run and stopping its workers, so it accepts no answers.
       </p>
     );
-  return <HumanResponseForm run={run} blockName={attentionSubject(item)} occurrence={occurrence} />;
-}
-
-/** Figma RD18: each decision names where it leads, or that it ends the branch. */
-function decisionLabel(
-  recipientsOf: ReturnType<typeof blockExitRecipients>,
-  exit: { id: string; name: string },
-) {
-  const recipients = recipientsOf(exit.id).filter(Boolean);
-  return recipients.length
-    ? `${exit.name} → ${recipients.join(", ")}`
-    : `${exit.name} — ends this branch`;
-}
-
-/** Why Submit answer is unavailable, or null while it can be sent. */
-function submitBlocker({
-  online,
-  confirming,
-  decided,
-  messageMissing,
-}: {
-  online: boolean;
-  confirming: boolean;
-  decided: boolean;
-  messageMissing: boolean;
-}) {
-  if (!online) return "AgentEasel offline";
-  if (confirming) return "A Discord confirmation is waiting";
-  if (!decided) return "Choose a decision first";
-  if (messageMissing) return "Add your changes";
-  return null;
-}
-
-/** Whether `until` has not passed yet; it turns false at that moment without another Run update. */
-function useStillBefore(until: string | null) {
-  const [passed, setPassed] = useState<string | null>(null);
-  useEffect(() => {
-    if (!until) return;
-    const timer = window.setTimeout(
-      () => setPassed(until),
-      Math.max(0, Date.parse(until) - Date.now()),
-    );
-    return () => window.clearTimeout(timer);
-  }, [until]);
-  return until !== null && passed !== until;
-}
-
-/** Sends one answer; a refusal keeps the chosen decision and the typed text for another try. */
-function useHumanAnswer(occurrenceId: string) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function send(exitId: string, message: string, onSent: () => void) {
-    setBusy(true);
-    setError("");
-    return await api
-      .answerHumanOccurrence(occurrenceId, { exitId, message })
-      .then(onSent)
-      .catch((caught: unknown) => {
-        setError(caught instanceof Error ? caught.message : "Could not submit this answer.");
-      })
-      .finally(() => {
-        setBusy(false);
-      });
-  }
-  return { error, busy, send };
-}
-
-/** A Human step answers with one of its exits; an exit with Message required needs a message. */
-function HumanResponseForm({
-  run,
-  blockName,
-  occurrence,
-}: {
-  run: RunDetail;
-  blockName: string;
-  occurrence: HumanOccurrence;
-}) {
-  const [exitId, setExitId] = useState("");
-  const [message, setMessage] = useState("");
-  const { error, busy, send } = useHumanAnswer(occurrence.id);
-  const online = useMutationsAllowed();
-  const confirming = useStillBefore(occurrence.chatConfirmationUntil);
-  const exits = capturedExits(run.definitions, occurrence.blockId);
-  const recipients = useMemo(
-    () => blockExitRecipients(run.definitions.flow.graph, occurrence.blockId),
-    [run.definitions.flow.graph, occurrence.blockId],
-  );
-  const selected = exits.find((exit) => exit.id === exitId);
-  const messageRequired = !!selected?.messageRequired;
-  const blocker = submitBlocker({
-    online,
-    confirming,
-    decided: !!selected,
-    messageMissing: messageRequired && !message.trim(),
-  });
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (selected && !blocker) void send(selected.id, message, () => setMessage(""));
-  }
-  const locked = busy || !online || confirming;
   return (
-    <form aria-label={`Answer ${blockName}`} className="flex flex-col gap-3" onSubmit={submit}>
-      {occurrence.context && (
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <AgentTextPreview
-            text={occurrence.context}
-            readLabel="Read full context"
-            variant="needs-input"
-            heading={{
-              kind: "text",
-              title: `${blockName} · context`,
-              provenance: [occurrenceSource(run, occurrence), clockTime(occurrence.appearedAt)]
-                .filter(Boolean)
-                .join(" · "),
-              t3Link: null,
-            }}
-          />
-        </div>
-      )}
-      <DecisionSelect
-        value={exitId}
-        disabled={locked}
-        options={exits.map((exit) => ({
-          id: exit.id,
-          label: decisionLabel(recipients, {
-            id: exit.id,
-            name: exitDisplayName(exit),
-          }),
-        }))}
-        onChange={setExitId}
-      />
-      <ResponseField
-        messageRequired={messageRequired}
-        disabled={locked}
-        value={message}
-        onChange={setMessage}
-      />
-      {error && (
-        <ProblemCard tone="error" density="compact" title="Couldn’t submit your answer">
-          {error}
-        </ProblemCard>
-      )}
-      <SubmitAnswer busy={busy} blocker={blocker} />
-    </form>
-  );
-}
-
-/** Submit answer: filled only when it can be sent, otherwise neutral with the reason beside it;
- * while sending it reads Submitting… with no reason. */
-function SubmitAnswer({ busy, blocker }: { busy: boolean; blocker: string | null }) {
-  const reasonId = useId();
-  const reason = busy ? null : blocker;
-  return (
-    <div className="flex flex-wrap items-center gap-2.5">
-      <Button
-        type="submit"
-        variant={busy || blocker ? "outline" : "default"}
-        disabled={busy || !!blocker}
-        aria-describedby={reason ? reasonId : undefined}
-      >
-        {busy ? "Submitting…" : "Submit answer"}
-      </Button>
-      {reason && (
-        <p id={reasonId} className="text-xs text-muted-foreground">
-          {reason}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function DecisionSelect({
-  value,
-  disabled,
-  options,
-  onChange,
-}: {
-  value: string;
-  disabled: boolean;
-  options: readonly { id: string; label: string }[];
-  onChange: (exitId: string) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id} className={fieldLabelClass}>
-        Decision
-      </Label>
-      <ChoiceMenu
-        id={id}
-        label="Decision"
-        value={value}
-        choices={options}
-        disabled={disabled}
-        placeholder="Choose a decision"
-        className="h-8 border-input bg-background"
-        required
-        onChange={onChange}
-      />
-    </div>
-  );
-}
-
-function ResponseField({
-  messageRequired,
-  disabled,
-  value,
-  onChange,
-}: {
-  messageRequired: boolean;
-  disabled: boolean;
-  value: string;
-  onChange: (message: string) => void;
-}) {
-  const label = messageRequired ? "Requested changes (required)" : "Response (optional)";
-  const ariaLabel = messageRequired ? "Requested changes" : "Response";
-  const id = useId();
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id} className={fieldLabelClass}>
-        {label}
-      </Label>
-      <Textarea
-        id={id}
-        placeholder="Type your response…"
-        aria-label={ariaLabel}
-        required={messageRequired}
-        disabled={disabled}
-        maxLength={100000}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
+    <HumanResponseForm
+      run={run}
+      blockName={attentionSubject(item)}
+      source={occurrenceSource(run, occurrence)}
+      occurrence={occurrence}
+    />
   );
 }
 
@@ -1028,21 +791,10 @@ function RequestReportButton({
   waiting: boolean;
   link: string | null | undefined;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, send } = useRequest();
   const reasonId = useId();
-  async function submit() {
-    setBusy(true);
-    setError("");
-    return await api
-      .requestReport(runId, { blockId })
-      .catch((caught: unknown) => {
-        setError(caught instanceof Error ? caught.message : "Could not request report.");
-      })
-      .finally(() => {
-        setBusy(false);
-      });
-  }
+  const submit = () =>
+    send(() => api.requestReport(runId, { blockId }), "Could not request report.");
   const openInT3 = link && <OpenInT3 href={link} />;
   return (
     <div className="flex flex-col gap-2">

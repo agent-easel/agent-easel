@@ -6,13 +6,12 @@ import { FlowList } from "../routes/flows.tsx";
 import { FlowDetail } from "../routes/flow-editor.tsx";
 import { StudioAgentsPage } from "../routes/agents.tsx";
 import { StudioTriggersPage } from "../routes/triggers.tsx";
-import { StudioLink } from "./app-link.tsx";
+import { StudioLink, StudioTextLink } from "./app-link.tsx";
 import { CreateFlow } from "./create-flow.tsx";
 import { triggersInError } from "./studio-triggers/trigger-health.tsx";
 import { Dialog, DialogContent, DialogSurface } from "./ui/dialog";
 import { Button } from "./ui/button";
 import { NavRow } from "./ui/nav-row";
-import { TextLink } from "./ui/text-link";
 import { WorkspaceDialogHeader } from "./workspace-dialog-header.tsx";
 import { cn } from "@/lib/utils";
 import { type StudioDraft, useStudioDraftGuard } from "../use-studio-draft-guard.ts";
@@ -89,9 +88,9 @@ function breadcrumbParent(label: string, selection: StudioSelection) {
   return {
     label,
     link: (
-      <TextLink asChild tone="neutral" className="shrink-0 font-normal">
-        <StudioLink selection={selection}>{label}</StudioLink>
-      </TextLink>
+      <StudioTextLink tone="neutral" className="shrink-0 font-normal" selection={selection}>
+        {label}
+      </StudioTextLink>
     ),
   };
 }

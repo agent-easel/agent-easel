@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Flag } from "lucide-react";
 import type { FlowEnding } from "@agent-easel/contracts";
-import { cn } from "@/lib/utils";
+import { cn, counted } from "@/lib/utils";
 
 export type FinishBlockState =
   | { readonly kind: "authoring"; readonly unconnected: ReadonlySet<string> }
@@ -16,7 +16,7 @@ export function finishShowsRows(state: FinishBlockState, endings: number) {
 function finishSummary(state: FinishBlockState, endings: number) {
   if (endings === 0) return "No endings";
   if (state.kind === "none-reached") return "No ending reached";
-  return endings === 1 ? "1 ending" : `${endings} endings`;
+  return counted(endings, "ending");
 }
 
 export function finishIdentity(state: FinishBlockState, endings: number, trailing?: ReactNode) {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { RunDetail, SubflowInvocation, SubflowInvocationPage } from "@agent-easel/contracts";
-import { api } from "../api.ts";
+import { api, errorMessage } from "../api.ts";
 import { useMutationsAllowed } from "@/client-gate";
 import { Button } from "@/components/ui/button";
 import { TextLink } from "@/components/ui/text-link";
@@ -134,7 +134,7 @@ function InvocationHistory({
     try {
       setPage(await api.listSubflowInvocations(runId, placement.id, "10", cursor));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not read invocation history.");
+      setError(errorMessage(cause, "Could not read invocation history."));
     }
     setLoading(false);
   }
@@ -202,7 +202,7 @@ function InvocationStops({ run, invocation }: { run: RunDetail; invocation: Subf
     try {
       await api.retrySubflowStop(run.id, invocation.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not retry Stop.");
+      setError(errorMessage(cause, "Could not retry Stop."));
     }
     setPending(false);
   }

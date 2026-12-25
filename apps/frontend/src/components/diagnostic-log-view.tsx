@@ -17,7 +17,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Surface } from "@/components/ui/surface";
 import { TextLink } from "@/components/ui/text-link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, counted } from "@/lib/utils";
 import { MutationGate } from "@/client-gate";
 import { diagnosticExportPath, useDiagnosticLog, type DiagnosticRetry } from "../diagnostic-log.ts";
 import { clockTime, clockTimeWithSeconds } from "../time-format.ts";
@@ -53,8 +53,6 @@ const stepIcons: Record<DiagnosticStepOutcome, { icon: LucideIcon; label: string
     failed: { icon: X, label: "failed", tone: "text-destructive" },
     skipped: { icon: CircleDashed, label: "skipped", tone: "text-subtle-foreground" },
   };
-
-const count = (n: number) => `${n} ${n === 1 ? "attempt" : "attempts"}`;
 
 function DiagnosticStepLine({ at, outcome, name, detail, reason }: StepLineProps) {
   const { icon: Icon, label, tone } = stepIcons[outcome];
@@ -220,7 +218,7 @@ export function DiagnosticCopyPreview({
           {text}
         </pre>
         <p className="text-2xs text-muted-foreground">
-          {count(attempts.length)} on screen · paths and identities already redacted
+          {counted(attempts.length, "attempt")} on screen · paths and identities already redacted
         </p>
         {failed && (
           <ProblemCard tone="error" density="compact" title="Copy unavailable here">

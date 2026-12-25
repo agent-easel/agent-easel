@@ -25,7 +25,6 @@ import {
   canvasGraph,
   FINISH_SELECTION,
   FLOW_INPUT,
-  type FlowCanvasSelection as CanvasBlockSelection,
   canConnect,
   exitRecipients,
   type BlockPosition,
@@ -33,6 +32,7 @@ import {
   type CanvasNode,
   type FlowWire,
   type WireTarget,
+  type FlowCanvasSelection as CanvasBlockSelection,
 } from "../flow-graph.ts";
 import { AUTHORING_DIMENSIONS, type WireSource } from "@agent-easel/flow-layout";
 import {
@@ -54,9 +54,8 @@ import {
   type Placement,
 } from "./canvas-surface.tsx";
 import { DragButton } from "./drag-button.tsx";
-import { finishIdentity } from "./finish-block.tsx";
 import { StatusBadge } from "./status-badge.tsx";
-import { blockIdentity, conditionRoutes, IdentityRows } from "./flow-block.tsx";
+import { blockIdentity, conditionRoutes } from "./flow-block.tsx";
 import { BLOCK_KINDS, blockReference, isSingleOutput, type ReferenceTone } from "../block-kind.ts";
 import { issueTag, outputKey, type ReadinessMarks } from "./flow-readiness.tsx";
 import { useSettings, useStudio } from "../settings-navigation.ts";
@@ -609,59 +608,6 @@ function authoringFinish({
   };
 }
 
-/** The identity rows of a new block as this canvas draws them, for the block library's drag ghost. */
-export function BlockPreview({
-  kind,
-  name,
-  label,
-  value,
-  className,
-  style,
-}: {
-  kind: FlowBlock["kind"];
-  name: string;
-  label: string;
-  value: string;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  const rows = AUTHORING_DIMENSIONS.block;
-  const identity = blockIdentity({ kind, name, label, value });
-  return (
-    <div
-      aria-hidden
-      className={cn(
-        "rounded-lg bg-card",
-        BLOCK_KINDS[kind].dashedFrame && "border-dashed border-border-strong",
-        className,
-      )}
-      style={{ ...style, width: rows.width, borderWidth: rows.border }}
-    >
-      <IdentityRows rows={rows} header={identity.header} title={identity.title} />
-    </div>
-  );
-}
-
-const NO_UNCONNECTED_ENDINGS: ReadonlySet<string> = new Set();
-
-export function FinishPreview({ className, style }: { className?: string; style?: CSSProperties }) {
-  const rows = AUTHORING_DIMENSIONS.block;
-  const identity = finishIdentity({ kind: "authoring", unconnected: NO_UNCONNECTED_ENDINGS }, 0);
-  return (
-    <div
-      aria-hidden
-      className={cn("rounded-lg bg-card", className)}
-      style={{ ...style, width: rows.width, borderWidth: rows.border }}
-    >
-      <IdentityRows
-        rows={{ header: rows.header, title: AUTHORING_DIMENSIONS.finish.title }}
-        header={identity.header}
-        title={identity.title}
-      />
-    </div>
-  );
-}
-
 /** How a gesture in progress involves one block. */
 function blockGesture(drag: MoveDrag | null, connect: ConnectDrag | null, blockId: string) {
   const source = connect?.source;
@@ -783,6 +729,7 @@ function authoringContent({
   };
 }
 
+const NO_UNCONNECTED_ENDINGS: ReadonlySet<string> = new Set();
 const EMPTY_BLOCKED_SUBFLOWS: ReadonlyMap<string, SubflowCollapseReason> = new Map();
 const NO_COLLAPSED_PATHS: ReadonlySet<string> = new Set();
 

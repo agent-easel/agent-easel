@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 import { ProjectPicker, useProjectCatalog } from "../components/project-picker.tsx";
 import { TextLink } from "@/components/ui/text-link";
-import { SettingsLink, StudioLink } from "../components/app-link.tsx";
+import { SettingsTextLink, StudioTextLink } from "../components/app-link.tsx";
 import { ProblemCard } from "../components/problem-card.tsx";
 import { toolbarPillClass } from "../components/page.tsx";
 import { fixedShortcuts, formatShortcut } from "../keyboard-shortcuts.ts";
@@ -457,32 +457,29 @@ function RefreshProjects({ model }: { model: Composer }) {
 function CauseLink({ cause }: { cause: StartCause }) {
   if (cause.destination === "reporting")
     return (
-      <TextLink asChild trailingIcon={ChevronRight}>
-        <SettingsLink selection={{ tab: "agent-reporting" }}>
-          Open Settings → Agent reporting
-        </SettingsLink>
-      </TextLink>
+      <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "agent-reporting" }}>
+        Open Settings → Agent reporting
+      </SettingsTextLink>
     );
   if (cause.destination === "connection")
     return (
-      <TextLink asChild trailingIcon={ChevronRight}>
-        <SettingsLink selection={{ tab: "connection" }}>
-          Open T3 Code connection settings
-        </SettingsLink>
-      </TextLink>
+      <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "connection" }}>
+        Open T3 Code connection settings
+      </SettingsTextLink>
     );
   if (cause.destination === "flows")
     return (
-      <TextLink asChild trailingIcon={ChevronRight}>
-        <StudioLink selection={{ tab: "flows", flowId: cause.flowId }}>
-          Open Studio → Flows
-        </StudioLink>
-      </TextLink>
+      <StudioTextLink
+        trailingIcon={ChevronRight}
+        selection={{ tab: "flows", flowId: cause.flowId }}
+      >
+        Open Studio → Flows
+      </StudioTextLink>
     );
   return (
-    <TextLink asChild trailingIcon={ChevronRight}>
-      <StudioLink selection={{ tab: "agents" }}>Open Studio → Agents</StudioLink>
-    </TextLink>
+    <StudioTextLink trailingIcon={ChevronRight} selection={{ tab: "agents" }}>
+      Open Studio → Agents
+    </StudioTextLink>
   );
 }
 
@@ -570,9 +567,9 @@ function connectionLaunchNotice(model: Composer) {
         icon={Info}
         title="Connect AgentEasel to T3 Code"
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <SettingsLink selection={{ tab: "connection" }}>Open T3 Code connection</SettingsLink>
-          </TextLink>
+          <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "connection" }}>
+            Open T3 Code connection
+          </SettingsTextLink>
         }
       />
     );
@@ -584,11 +581,9 @@ function connectionLaunchNotice(model: Composer) {
         icon={Unplug}
         title="T3 Code is disconnected"
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <SettingsLink selection={{ tab: "connection" }}>
-              Open T3 Code connection settings
-            </SettingsLink>
-          </TextLink>
+          <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "connection" }}>
+            Open T3 Code connection settings
+          </SettingsTextLink>
         }
       >
         Your draft is kept and Project and Flow show their last known values. Start is available
@@ -602,11 +597,9 @@ function connectionLaunchNotice(model: Composer) {
         tone="attention"
         title="Authorize AgentEasel in T3 Code"
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <SettingsLink selection={{ tab: "connection" }}>
-              Open T3 Code connection settings
-            </SettingsLink>
-          </TextLink>
+          <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "connection" }}>
+            Open T3 Code connection settings
+          </SettingsTextLink>
         }
       >
         T3 Code is running but hasn’t granted this AgentEasel access. Approve it in T3 Code — your
@@ -620,11 +613,9 @@ function connectionLaunchNotice(model: Composer) {
         tone="attention"
         title="T3 Code version is incompatible"
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <SettingsLink selection={{ tab: "connection" }}>
-              Open T3 Code connection settings
-            </SettingsLink>
-          </TextLink>
+          <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "connection" }}>
+            Open T3 Code connection settings
+          </SettingsTextLink>
         }
       >
         Update T3 Code and check again. Until then AgentEasel can show history but can’t start Runs.
@@ -742,9 +733,9 @@ function setupLaunchNotice(model: Composer) {
         icon={Info}
         title="Create your first Agent"
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <StudioLink selection={{ tab: "agents" }}>Go to Agents</StudioLink>
-          </TextLink>
+          <StudioTextLink trailingIcon={ChevronRight} selection={{ tab: "agents" }}>
+            Go to Agents
+          </StudioTextLink>
         }
       />
     );
@@ -756,9 +747,9 @@ function setupLaunchNotice(model: Composer) {
         icon={Info}
         title="Set up an Agent"
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <StudioLink selection={{ tab: "agents" }}>Go to Agents</StudioLink>
-          </TextLink>
+          <StudioTextLink trailingIcon={ChevronRight} selection={{ tab: "agents" }}>
+            Go to Agents
+          </StudioTextLink>
         }
       />
     );
@@ -770,9 +761,9 @@ function setupLaunchNotice(model: Composer) {
         icon={Info}
         title="Create your first Flow"
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <StudioLink selection={{ tab: "flows" }}>Go to Flows</StudioLink>
-          </TextLink>
+          <StudioTextLink trailingIcon={ChevronRight} selection={{ tab: "flows" }}>
+            Go to Flows
+          </StudioTextLink>
         }
       >
         Your draft is kept while you are away.
@@ -785,9 +776,9 @@ function setupLaunchNotice(model: Composer) {
         tone="error"
         title={`No ready Flows for ${card.projectTitle}`}
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <StudioLink selection={{ tab: "flows" }}>Open Flows in Studio</StudioLink>
-          </TextLink>
+          <StudioTextLink trailingIcon={ChevronRight} selection={{ tab: "flows" }}>
+            Open Flows in Studio
+          </StudioTextLink>
         }
       />
     );
@@ -799,11 +790,12 @@ function setupLaunchNotice(model: Composer) {
         tone="error"
         title={`“${card.flowName}” isn’t ready to run`}
         action={
-          <TextLink asChild trailingIcon={ChevronRight}>
-            <StudioLink selection={{ tab: "flows", flowId: card.flowId }}>
-              Open {card.flowName} in Flows
-            </StudioLink>
-          </TextLink>
+          <StudioTextLink
+            trailingIcon={ChevronRight}
+            selection={{ tab: "flows", flowId: card.flowId }}
+          >
+            Open {card.flowName} in Flows
+          </StudioTextLink>
         }
       >
         {card.issues.length ? `${card.issues.join(" ")} ${flowStay}` : flowStay}

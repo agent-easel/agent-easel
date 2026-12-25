@@ -24,7 +24,7 @@ import { TitleMark, titleOutcome, titleStateLabel } from "./run-title-generation
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { timelineRows, type TimelineFilter, type TimelineRow } from "../run-timeline-rows.ts";
-import { cn } from "@/lib/utils";
+import { cn, counted } from "@/lib/utils";
 
 type RunEvent = RunDetail["events"][number];
 
@@ -600,7 +600,7 @@ function StatusUpdates({
   const first = row.events[0];
   const last = row.events.at(-1) ?? first;
   const statuses = [...new Set(row.events.flatMap((event) => event.engineStatus ?? []))];
-  const updates = `${row.events.length} T3 Code status ${row.events.length === 1 ? "update" : "updates"}`;
+  const updates = counted(row.events.length, "T3 Code status update");
   const text = [`${updates} from ${nameOf(run, row.blockId)}`, statuses.join(" ↔ ")]
     .filter(Boolean)
     .join(" · ");

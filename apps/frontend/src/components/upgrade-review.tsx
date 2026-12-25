@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "../api.ts";
 import { upgradeScope, type UpgradeFailure, type UpgradeTarget } from "../use-upgrade.ts";
+import { counted } from "@/lib/utils";
 
 function targetTitle(target: UpgradeTarget) {
   if (target.kind === "client") return "Client · This device";
@@ -46,7 +47,7 @@ export function UpgradeReview({
       ? "The server updates before the client restarts."
       : server
         ? openRuns
-          ? `AgentEasel restarts while ${openRuns} open Run${openRuns === 1 ? "" : "s"} keep going.`
+          ? `AgentEasel restarts while ${counted(openRuns, "open Run")} keep going.`
           : "AgentEasel restarts and open Runs keep going."
         : "The desktop app restarts to apply the update.";
   return (

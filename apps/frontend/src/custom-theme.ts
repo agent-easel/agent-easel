@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { CustomThemePresentation } from "@agent-easel/contracts";
 import { parseCustomThemeJson, parseStoredCustomTheme } from "@agent-easel/domain-validation";
 import { applyCustomColors } from "./appearance.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 const storageKey = "factory.custom-theme";
 
@@ -26,7 +27,7 @@ export type ApplyCustomThemeResult =
 const EMPTY_STATE: CustomThemeState = { presentation: null, rawJson: null };
 let current: CustomThemeState = EMPTY_STATE;
 let generation = 0;
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 
 export function beginThemeUpload(): number {
   generation += 1;
@@ -39,10 +40,6 @@ export function isCurrentThemeUpload(token: number): boolean {
 
 export function cancelThemeUploads() {
   generation += 1;
-}
-
-function notify() {
-  for (const listener of listeners) listener();
 }
 
 function readStoredTheme(): CustomThemeState {
@@ -107,13 +104,6 @@ export function resetCustomTheme() {
   } catch {
     return;
   }
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }
 
 export function useCustomTheme(): CustomThemeState {

@@ -20,7 +20,7 @@ import {
 } from "@agent-easel/contracts";
 import { ChevronRight, Ellipsis, Info, Moon, PanelRight, Unplug, Workflow } from "lucide-react";
 import { attentionPending, RunAttentionDetails } from "../components/run-attention.tsx";
-import { SettingsLink, StudioLink } from "../components/app-link.tsx";
+import { SettingsTextLink, StudioTextLink } from "../components/app-link.tsx";
 import { StatusBadge } from "../components/status-badge.tsx";
 import { NotLiveMarker } from "../components/run-header-status.tsx";
 import {
@@ -34,7 +34,6 @@ import type { CanvasBlockSelection } from "../flow-graph.ts";
 import { RunTimeline } from "../components/run-timeline.tsx";
 import { ExecutionCanvas } from "../components/execution-canvas.tsx";
 import { clockTime, dayAndTime } from "../time-format.ts";
-import { TextLink } from "@/components/ui/text-link";
 import { ProblemCard } from "../components/problem-card.tsx";
 import { useConnectionState } from "../connection-state.tsx";
 import { RunActionItems, runActions } from "../components/run-actions.tsx";
@@ -46,7 +45,7 @@ import {
 } from "../run-inspector-preference.ts";
 import { useShortcutPreferences } from "../shortcut-preferences.ts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { api } from "../api.ts";
+import { api, errorMessage } from "../api.ts";
 import { useProjects } from "../use-projects.ts";
 import { useLiveRun } from "../live/run.ts";
 import { useLiveDelivery } from "../transport.ts";
@@ -252,9 +251,7 @@ function useNestedAttention({
       },
       (cause: unknown) => {
         if (navigationRequestRef.current === request)
-          setNavigationError(
-            cause instanceof Error ? cause.message : "Could not open the attention item.",
-          );
+          setNavigationError(errorMessage(cause, "Could not open the attention item."));
       },
     );
   };
@@ -574,9 +571,13 @@ function RunFlowName({ run }: { run: RunDetail }) {
   );
   if (run.currentFlowRevision === null) return <span className="truncate font-medium">{name}</span>;
   return (
-    <TextLink asChild tone="neutral" className="block truncate">
-      <StudioLink selection={{ tab: "flows", flowId: run.flowId }}>{name}</StudioLink>
-    </TextLink>
+    <StudioTextLink
+      tone="neutral"
+      className="block truncate"
+      selection={{ tab: "flows", flowId: run.flowId }}
+    >
+      {name}
+    </StudioTextLink>
   );
 }
 
@@ -684,11 +685,9 @@ function CanvasOverlay({
           title="T3 Code is disconnected"
           className="w-140"
           action={
-            <TextLink asChild trailingIcon={ChevronRight}>
-              <SettingsLink selection={{ tab: "connection" }}>
-                Open T3 Code connection settings
-              </SettingsLink>
-            </TextLink>
+            <SettingsTextLink trailingIcon={ChevronRight} selection={{ tab: "connection" }}>
+              Open T3 Code connection settings
+            </SettingsTextLink>
           }
         >
           Showing what AgentEasel last observed. Blocks won’t advance here until AgentEasel

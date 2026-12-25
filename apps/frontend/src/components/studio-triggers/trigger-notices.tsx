@@ -9,7 +9,7 @@ import {
   type TriggerDraftModel,
   type TriggerDraftSnapshot,
 } from "../../trigger-draft.ts";
-import { StudioLink } from "../app-link.tsx";
+import { StudioTextLink } from "../app-link.tsx";
 import { ProblemCard } from "../problem-card.tsx";
 import { TechnicalDetails } from "../technical-details.tsx";
 import type { TriggerActions } from "./trigger-actions.ts";
@@ -130,17 +130,16 @@ export function TriggerFieldNotices({
           tone="error"
           title="The selected Flow isn’t ready"
           action={
-            <TextLink asChild trailingIcon={ChevronRight}>
-              <StudioLink
-                selection={{
-                  tab: "flows",
-                  flowId: content.flowId,
-                  fromTrigger: saved?.id ?? "new",
-                }}
-              >
-                Open Flow
-              </StudioLink>
-            </TextLink>
+            <StudioTextLink
+              trailingIcon={ChevronRight}
+              selection={{
+                tab: "flows",
+                flowId: content.flowId,
+                fromTrigger: saved?.id ?? "new",
+              }}
+            >
+              Open Flow
+            </StudioTextLink>
           }
         >
           {flowProblem}

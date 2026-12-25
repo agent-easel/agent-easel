@@ -10,6 +10,7 @@ import {
   type ShortcutBindings,
   type ShortcutId,
 } from "./keyboard-shortcuts.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 const storageKey = "factory.keyboardShortcuts";
 type Preferences = {
@@ -27,13 +28,11 @@ const initial: Preferences = {
 };
 let preferences = initial;
 let loaded = false;
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
+export { subscribe as subscribeShortcutPreferences };
 
 function readStorage(raw: string): ParsedShortcutStorage | undefined {
   return parseShortcutStorage(raw, getShortcutPlatform());
-}
-function emit() {
-  for (const listener of listeners) listener();
 }
 function loadPreferences() {
   if (loaded || typeof window === "undefined") return;
@@ -70,7 +69,7 @@ function loadPreferences() {
             ? "Stored keyboard shortcuts could not be restored. Defaults are in use."
             : undefined),
       };
-      emit();
+      notify();
     } catch {
       preferences = {
         ...preferences,
@@ -78,7 +77,7 @@ function loadPreferences() {
         conflicts: [],
         storageIssue: "Stored keyboard shortcuts could not be restored. Defaults are in use.",
       };
-      emit();
+      notify();
     }
   });
 }
@@ -86,18 +85,8 @@ export function getShortcutPreferences() {
   loadPreferences();
   return preferences;
 }
-export function subscribeShortcutPreferences(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
 export function useShortcutPreferences() {
-  const state = useSyncExternalStore(
-    subscribeShortcutPreferences,
-    getShortcutPreferences,
-    () => initial,
-  );
+  const state = useSyncExternalStore(subscribe, getShortcutPreferences, () => initial);
   return {
     ...state,
     hint: (id: ShortcutId) => formatShortcut(state.bindings[id]),
@@ -118,7 +107,7 @@ function persist(bindings: ShortcutBindings, conflicts: ShortcutId[]) {
   } catch {
     preferences = { ...preferences, sessionOnly: true };
   }
-  emit();
+  notify();
 }
 export function saveShortcutBinding(id: ShortcutId, binding: ShortcutBinding) {
   const current = getShortcutPreferences();
@@ -151,5 +140,5 @@ export function resetShortcutBindings(id?: ShortcutId) {
 }
 export function setShortcutRecording(recording: boolean) {
   preferences = { ...getShortcutPreferences(), recording };
-  emit();
+  notify();
 }
