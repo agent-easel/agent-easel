@@ -236,6 +236,7 @@ test("an arrival number that is not a whole number from 1 stays shown as invalid
 
   // Act
   await screen.getByLabel("Rule 1 check 1 arrival number").fill("2.5");
+  await chooseInCheck(screen, "Rule 1 check 1 operator", "at most");
 
   // Assert
   await expect(screen.getByLabel("Rule 1 check 1 arrival number")).toHaveValue("2.5");

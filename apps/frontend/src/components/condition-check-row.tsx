@@ -47,7 +47,7 @@ interface CheckRowProps {
 }
 
 export function CheckRow(props: CheckRowProps) {
-  const { check, label, field, onChange, onRemove } = props;
+  const { check, label, field, entry, onChange, onRemove } = props;
   const id = useId();
   const { operators } = CONDITION_CHECKS[check.kind];
   return (
@@ -75,7 +75,9 @@ export function CheckRow(props: CheckRowProps) {
           placeholder=""
           className={selectClass}
           popupClassName="w-40"
-          onChange={(operator) => onChange(checkWithOperator(check, operator as CheckOperator))}
+          onChange={(operator) =>
+            onChange(checkWithOperator(check, operator as CheckOperator), entry)
+          }
         />
         <span data-rule-field={field} className="contents">
           <CheckValue {...props} id={`${id}-value`} />
