@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { RUN_NUMBER_PREFIX } from "@agent-easel/contracts";
+import { memo, useCallback, useState } from "react";
+import { RUN_NUMBER_PREFIX, type RunDetail } from "@agent-easel/contracts";
 import { SegmentedControl } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
@@ -44,7 +44,7 @@ const REFRESH_ACTION = ios
 const numberLabel = (number: number | null) =>
   number === null ? "Run" : `${RUN_NUMBER_PREFIX}${String(number)}`;
 
-function RunDetailBody({
+const RunDetailBody = memo(function RunDetailBody({
   bundle,
   error,
   projectTitle,
@@ -56,7 +56,7 @@ function RunDetailBody({
   error: string | null;
   projectTitle: string | null;
   onOpenSubflow: (invocationId: string) => void;
-  onStartAgain: () => void;
+  onStartAgain: (run: RunDetail) => void;
   canStartAgain: boolean;
 }) {
   const [tab, setTab] = useState("progress");
@@ -86,13 +86,13 @@ function RunDetailBody({
         <InputPanel
           run={run}
           options={{ projectTitle, time: dayAndTime }}
-          onStartAgain={onStartAgain}
+          onStartAgain={() => onStartAgain(run)}
           canStartAgain={canStartAgain}
         />
       ) : null}
     </>
   );
-}
+});
 
 const paramsOf = (params: unknown) =>
   (params as { readonly runId?: string } | undefined)?.runId ?? "";
@@ -105,6 +105,15 @@ export function RunDetailScreen() {
   const { rows } = useRuns();
   useMarkRunViewed(runId);
   const projectTitle = rows.find((row) => row.id === runId)?.project.title ?? null;
+  const openSubflow = useCallback(
+    (invocationId: string) =>
+      navigation.navigate("SubflowTimeline", { runId, scope: invocationId }),
+    [navigation, runId],
+  );
+  const startAgain = useCallback(
+    (run: RunDetail) => navigation.navigate("NewRun", { draft: startAgainDraft(run), again: true }),
+    [navigation],
+  );
   return (
     <DetailShell
       title={ios ? "Run" : numberLabel(bundle?.detail.number ?? null)}
@@ -122,15 +131,8 @@ export function RunDetailScreen() {
             bundle={bundle}
             error={error}
             projectTitle={projectTitle}
-            onOpenSubflow={(invocationId) =>
-              navigation.navigate("SubflowTimeline", { runId, scope: invocationId })
-            }
-            onStartAgain={() =>
-              navigation.navigate("NewRun", {
-                draft: startAgainDraft(bundle.detail),
-                again: true,
-              })
-            }
+            onOpenSubflow={openSubflow}
+            onStartAgain={startAgain}
             canStartAgain={!unreachable}
           />
         </Dimmed>

@@ -3,6 +3,7 @@ import type { LocalStore } from "../../src/access/local-store.ts";
 
 export class PhoneStorage implements LocalStore {
   readonly values = new Map<string, string>();
+  readonly written: string[] = [];
 
   read(key: string): Promise<string | undefined> {
     return Promise.resolve(this.values.get(key));
@@ -10,6 +11,7 @@ export class PhoneStorage implements LocalStore {
 
   write(key: string, value: string): Promise<void> {
     this.values.set(key, value);
+    this.written.push(value);
     return Promise.resolve();
   }
 }

@@ -10,7 +10,6 @@ interface LibraryState {
   readonly library: LibrarySnapshot | null;
   readonly error: string | null;
   readonly fetchedAt: string | null;
-  readonly refreshing: boolean;
 }
 
 export interface SerializedLibrary extends Omit<
@@ -37,7 +36,7 @@ const codec: ResourceCodec<LibrarySnapshot, SerializedLibrary> = {
 export class LibraryStore {
   private readonly resource: PairedResource<LibrarySnapshot, SerializedLibrary>;
   private seen: unknown;
-  private state: LibraryState = { library: null, error: null, fetchedAt: null, refreshing: false };
+  private state: LibraryState = { library: null, error: null, fetchedAt: null };
 
   constructor(options: {
     readonly load: (current: () => void) => Promise<LibrarySnapshot>;

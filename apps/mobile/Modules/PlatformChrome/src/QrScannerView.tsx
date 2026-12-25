@@ -2,7 +2,9 @@ import { NitroModules } from "nitro-core";
 import { registerView, viewPropsSetters, type SharedViewProps } from "nitro-ui-renderer";
 import type { QrScanner, ScannerStatus } from "./specs/QrScanner.nitro";
 
-const NativeQrScanner = NitroModules.getHybridClass<typeof QrScanner>("app.deviceaccess.QrScanner");
+const NativeQrScanner = NitroModules.getHybridClass<typeof QrScanner>(
+  "app.platformchrome.QrScanner",
+);
 
 export interface QrScannerViewProps extends SharedViewProps {
   active: boolean;
@@ -12,11 +14,11 @@ export interface QrScannerViewProps extends SharedViewProps {
 
 declare module "nitro-ui-renderer" {
   interface ViewDefinitionMap {
-    DeviceAccessQrScanner: { view: QrScanner; props: QrScannerViewProps };
+    PlatformChromeQrScanner: { view: QrScanner; props: QrScannerViewProps };
   }
 }
 
-export const QrScannerView = registerView("DeviceAccessQrScanner", () => new NativeQrScanner(), {
+export const QrScannerView = registerView("PlatformChromeQrScanner", () => new NativeQrScanner(), {
   ...viewPropsSetters,
   active: (view: QrScanner, active: boolean) => {
     view.active = active;

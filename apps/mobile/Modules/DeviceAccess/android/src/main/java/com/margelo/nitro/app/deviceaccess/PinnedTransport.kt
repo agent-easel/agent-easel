@@ -9,7 +9,8 @@ import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
@@ -18,9 +19,13 @@ class AccessException(kind: String) : IOException("DeviceAccess:$kind")
 fun fingerprintOf(certificate: X509Certificate): String =
   MessageDigest.getInstance("SHA-256").digest(certificate.encoded).joinToString(":") { "%02X".format(it) }
 
+// The refusal travels as the cause of the failed handshake, so it belongs to the request that met it.
+private class PinRefused(message: String?, cause: Throwable? = null) : CertificateException(message, cause)
+
+private fun Throwable.refusesPin() = generateSequence(this) { it.cause }.any { it is PinRefused }
+
 // Pinning limits the issuer to one certificate authority; HttpsURLConnection still verifies the host name.
 private class PinnedTrustManager(private val fingerprint: String?) : X509TrustManager {
-  @Volatile var refused = false
   @Volatile var presented: String? = null
 
   override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
@@ -32,10 +37,7 @@ private class PinnedTrustManager(private val fingerprint: String?) : X509TrustMa
       throw CertificateException("Presented chain read without trusting it.")
     }
     val anchor = chain.firstOrNull { fingerprintOf(it) == fingerprint }
-    if (anchor == null) {
-      refused = true
-      throw CertificateException("The presented authority is not the pinned one.")
-    }
+      ?: throw PinRefused("The presented authority is not the pinned one.")
     val store = KeyStore.getInstance(KeyStore.getDefaultType())
     store.load(null, null)
     store.setCertificateEntry("pinned", anchor)
@@ -45,8 +47,7 @@ private class PinnedTrustManager(private val fingerprint: String?) : X509TrustMa
     try {
       delegate.checkServerTrusted(chain, authType)
     } catch (error: CertificateException) {
-      refused = true
-      throw error
+      throw PinRefused(error.message, error)
     }
   }
 
@@ -54,20 +55,32 @@ private class PinnedTrustManager(private val fingerprint: String?) : X509TrustMa
 }
 
 // The status and raw bytes of one reply; text answers are decoded by the caller that needs text.
-class PinnedReply(val status: Int, val body: ByteArray)
+class PinnedReply(val status: Int, val body: ByteArray, val etag: String?)
 
 object PinnedTransport {
   private const val TIMEOUT_MS = 15_000
+  private val lock = Any()
+  private var kept: Pair<String, SSLSocketFactory>? = null
 
-  private fun open(origin: String, path: String, trust: PinnedTrustManager): HttpsURLConnection {
+  private fun socketsFor(trust: PinnedTrustManager): SSLSocketFactory {
+    val context = SSLContext.getInstance("TLS")
+    context.init(null, arrayOf(trust), null)
+    return context.socketFactory
+  }
+
+  // The platform reuses an open connection only for the same socket factory, so one is kept per fingerprint.
+  private fun keptSockets(fingerprint: String): SSLSocketFactory = synchronized(lock) {
+    kept?.takeIf { it.first == fingerprint }?.second
+      ?: socketsFor(PinnedTrustManager(fingerprint)).also { kept = fingerprint to it }
+  }
+
+  private fun open(origin: String, path: String, sockets: SSLSocketFactory): HttpsURLConnection {
     val base = URL(origin)
     if (base.protocol != "https" || !path.startsWith("/")) throw AccessException("invalid-request")
     val url = URL(origin + path)
     if (url.host != base.host || url.port != base.port) throw AccessException("invalid-request")
-    val context = SSLContext.getInstance("TLS")
-    context.init(null, arrayOf(trust), null)
     val connection = url.openConnection() as HttpsURLConnection
-    connection.sslSocketFactory = context.socketFactory
+    connection.sslSocketFactory = sockets
     connection.instanceFollowRedirects = false
     connection.useCaches = false
     connection.connectTimeout = TIMEOUT_MS
@@ -77,7 +90,7 @@ object PinnedTransport {
 
   fun presentedFingerprint(origin: String): String {
     val trust = PinnedTrustManager(null)
-    val connection = open(origin, "/", trust)
+    val connection = open(origin, "/", socketsFor(trust))
     connection.requestMethod = "HEAD"
     try {
       connection.connect()
@@ -96,8 +109,15 @@ object PinnedTransport {
     headers: Map<String, String>,
     body: ByteArray?,
   ): PinnedReply {
-    val trust = PinnedTrustManager(fingerprint)
-    val connection = open(origin, path, trust)
+    // The platform repeats a read that meets a kept connection the server has just closed.
+    // A write must not be sent twice, so it opens its own.
+    val reads = method == "GET"
+    val connection = open(
+      origin,
+      path,
+      if (reads) keptSockets(fingerprint) else socketsFor(PinnedTrustManager(fingerprint)),
+    )
+    var answered = false
     try {
       connection.requestMethod = method
       for ((name, value) in headers) connection.setRequestProperty(name, value)
@@ -111,15 +131,17 @@ object PinnedTransport {
       val status = connection.responseCode
       val stream = if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream
       val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-      return PinnedReply(status, bytes)
+      answered = true
+      return PinnedReply(status, bytes, connection.getHeaderField("etag"))
     } catch (error: AccessException) {
       throw error
-    } catch (error: SSLException) {
-      throw AccessException(if (trust.refused || error is javax.net.ssl.SSLPeerUnverifiedException) "untrusted" else "unreachable")
-    } catch (_: IOException) {
-      throw AccessException(if (trust.refused) "untrusted" else "unreachable")
+    } catch (error: IOException) {
+      throw AccessException(
+        if (error.refusesPin() || error is SSLPeerUnverifiedException) "untrusted" else "unreachable",
+      )
     } finally {
-      connection.disconnect()
+      // A completely read answer returns its connection for the next read; disconnecting would close it.
+      if (!reads || !answered) connection.disconnect()
     }
   }
 }

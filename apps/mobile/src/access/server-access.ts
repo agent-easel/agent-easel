@@ -17,6 +17,7 @@ export interface PinnedRequest {
 export interface PinnedResponse {
   readonly status: number;
   readonly body: string;
+  readonly etag?: string;
 }
 
 export interface PinnedBytesResponse {

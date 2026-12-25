@@ -38,6 +38,7 @@ import {
   RequestLimiter,
 } from "./client-transport.ts";
 import {
+  compactAnswer,
   definitionBody,
   importBody,
   readJsonBody,
@@ -788,7 +789,10 @@ function handleHttpRequestInner(
       return resultResponse(failure("validation", "Invalid request URL."));
     }
     const apiResponse = yield* dispatchApi(request, target, binding, peer);
-    if (apiResponse !== undefined) return apiResponse;
+    if (apiResponse !== undefined)
+      return binding.surface === "remote" && request.method === "GET"
+        ? yield* compactAnswer(apiResponse, request.headers)
+        : apiResponse;
     if (
       target.pathname.startsWith("/api/") ||
       !isSafeMethod(request.method) ||

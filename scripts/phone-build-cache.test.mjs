@@ -43,7 +43,7 @@ await test("journeys, phone tests, Android, backend and simulator execution reus
   write("tests/mobile-connect.e2e.ts", "journey");
   write("apps/mobile/test/App.test.tsx", "unit");
   write("apps/mobile/android/app/build.gradle.kts", "android");
-  write("apps/mobile/Modules/DeviceAccess/android/build.gradle", "module");
+  write("apps/mobile/Modules/PlatformChrome/android/build.gradle", "module");
   write("apps/backend/src/server.ts", "backend");
   const updated = workflow.replace("runs-on: macos-15", "runs-on: macos-next");
   write(workflowPath, updated);
@@ -155,7 +155,7 @@ await test("the APK tracks shared, native, signing and tool inputs, and ignores 
   const changed = [
     "apps/mobile/android/app/debug.keystore",
     "apps/mobile/android/gradle/wrapper/gradle-wrapper.properties",
-    "apps/mobile/Modules/DeviceAccess/android/build.gradle",
+    "apps/mobile/Modules/PlatformChrome/android/build.gradle",
     "apps/mobile/android/app/src/main/AndroidManifest.xml",
     "apps/mobile/src/App.tsx",
     "packages/contracts/src/index.ts",

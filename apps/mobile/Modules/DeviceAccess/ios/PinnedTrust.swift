@@ -46,7 +46,7 @@ enum AccessError: Error, LocalizedError, CustomStringConvertible {
   var errorDescription: String? { description }
 }
 
-final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class PinnedTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   private let fingerprint: String?
   private let lock = NSLock()
   private var refused = false
@@ -96,27 +96,46 @@ final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked 
   }
 }
 
+struct PinnedReply {
+  let status: Int
+  let body: Data
+  let etag: String?
+}
+
 enum PinnedTransport {
   private static let timeout: TimeInterval = 15
+  private static let lock = NSLock()
+  nonisolated(unsafe) private static var kept: (fingerprint: String, session: URLSession)?
 
-  private static func session(delegate: PinnedSessionDelegate) -> URLSession {
+  private static func newSession() -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = timeout
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
     configuration.httpShouldSetCookies = false
     configuration.urlCache = nil
-    return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    return URLSession(configuration: configuration)
+  }
+
+  // A session keeps its connections open between requests, and each was checked against this one fingerprint.
+  // A replaced session is only let go: a request that just took it may still start on it.
+  private static func keptSession(for fingerprint: String) -> URLSession {
+    lock.withLock {
+      if let kept, kept.fingerprint == fingerprint { return kept.session }
+      let session = newSession()
+      kept = (fingerprint, session)
+      return session
+    }
   }
 
   static func presentedFingerprint(origin: String) async throws -> String {
     guard let url = URL(string: origin), url.scheme == "https" else { throw AccessError.invalidRequest }
-    let delegate = PinnedSessionDelegate(fingerprint: nil)
-    let session = session(delegate: delegate)
+    let trust = PinnedTaskDelegate(fingerprint: nil)
+    let session = newSession()
     defer { session.invalidateAndCancel() }
     var request = URLRequest(url: url)
     request.httpMethod = "HEAD"
-    _ = try? await session.data(for: request)
-    guard let fingerprint = delegate.presentedFingerprint else { throw AccessError.unreachable }
+    _ = try? await session.data(for: request, delegate: trust)
+    guard let fingerprint = trust.presentedFingerprint else { throw AccessError.unreachable }
     return fingerprint
   }
 
@@ -127,25 +146,28 @@ enum PinnedTransport {
     path: String,
     headers: [String: String],
     body: Data?
-  ) async throws -> (status: Int, body: Data) {
+  ) async throws -> PinnedReply {
     guard let base = URL(string: origin), base.scheme == "https", path.hasPrefix("/"),
       let url = URL(string: origin + path), url.host == base.host, url.port == base.port
     else { throw AccessError.invalidRequest }
-    let delegate = PinnedSessionDelegate(fingerprint: fingerprint)
-    let session = session(delegate: delegate)
-    defer { session.finishTasksAndInvalidate() }
+    // The platform repeats a read that meets a kept connection the server has just closed.
+    // A write must not be sent twice, so it opens its own.
+    let reads = method == "GET"
+    let session = reads ? keptSession(for: fingerprint) : newSession()
+    defer { if !reads { session.finishTasksAndInvalidate() } }
+    let trust = PinnedTaskDelegate(fingerprint: fingerprint)
     var request = URLRequest(url: url)
     request.httpMethod = method
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
     request.httpBody = body
     do {
-      let (data, response) = try await session.data(for: request)
+      let (data, response) = try await session.data(for: request, delegate: trust)
       guard let http = response as? HTTPURLResponse else { throw AccessError.unreachable }
-      return (http.statusCode, data)
+      return PinnedReply(status: http.statusCode, body: data, etag: http.value(forHTTPHeaderField: "etag"))
     } catch let error as AccessError {
       throw error
     } catch {
-      throw delegate.refusedTrust ? AccessError.untrusted : AccessError.unreachable
+      throw trust.refusedTrust ? AccessError.untrusted : AccessError.unreachable
     }
   }
 }

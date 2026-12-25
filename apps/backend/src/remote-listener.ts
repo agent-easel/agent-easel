@@ -12,6 +12,8 @@ import {
 } from "./remote-certificates.ts";
 import { failure } from "./result.ts";
 
+const KEEP_CONNECTIONS_BETWEEN_POLLS_MS = 65_000;
+
 type HandlerFor = (nodeServer: Server) => Parameters<typeof listen>[3];
 
 function reachableAddresses(host: string, port: number, allowedHosts: readonly string[]) {
@@ -57,6 +59,7 @@ export function remoteAccessController(
         cert: certificate.cert,
         minVersion: "TLSv1.2",
       }) as HttpsServer & Server;
+      nodeServer.keepAliveTimeout = KEEP_CONNECTIONS_BETWEEN_POLLS_MS;
       listener = await listen(nodeServer, settings.host, settings.port, handlerFor(nodeServer));
       problem = null;
     } catch (error) {

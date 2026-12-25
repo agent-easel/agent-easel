@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ScreenHeader, type ScreenHeaderAction } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import { useGrowingRows } from "./use-growing-rows.ts";
 import { useTap } from "./use-tap.ts";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
 import { Dimmed, ServerUnreachableBanner } from "./ServerUnreachableBanner.tsx";
@@ -62,6 +63,7 @@ export function RunListScreen({
   newRun,
   server,
   gap = Spacing[3],
+  total,
   children,
 }: {
   readonly title: string;
@@ -71,8 +73,10 @@ export function RunListScreen({
   readonly newRun?: () => void;
   readonly server: ServerStatus;
   readonly gap?: number;
-  readonly children: ReactNode;
+  readonly total: number;
+  readonly children: (mounted: number) => ReactNode;
 }) {
+  const rows = useGrowingRows(total);
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <ScreenHeader
@@ -83,10 +87,12 @@ export function RunListScreen({
         onAction={onAction}
       />
       <ScrollView
+        ref={rows.scroll}
+        onScroll={rows.onScroll}
         layout={{ flex: 1 }}
         contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
       >
-        <ScrollViewContent layout={{ alignSelf: "stretch" }}>
+        <ScrollViewContent ref={rows.content} layout={{ alignSelf: "stretch" }}>
           <View
             layout={{
               gap,
@@ -113,7 +119,7 @@ export function RunListScreen({
               </Text>
             ) : null}
             <Dimmed dim={server.unreachable} gap={gap}>
-              {children}
+              {children(rows.mounted)}
             </Dimmed>
           </View>
         </ScrollViewContent>

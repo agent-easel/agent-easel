@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import { HttpServerResponse } from "effect/http";
@@ -181,6 +184,37 @@ function matchesEntityTag(ifNoneMatch: string | undefined, tag: string) {
     .split(",")
     .map((candidate) => candidate.trim().replace(/^W\//, ""))
     .some((candidate) => candidate === tag || candidate === "*");
+}
+
+const compress = promisify(gzip);
+const COMPRESS_FROM_BYTES = 1024;
+
+export function compactAnswer(
+  response: HttpServerResponse.HttpServerResponse,
+  requested: Readonly<Record<string, string | undefined>>,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> {
+  const { body, headers, status } = response;
+  const type = headers["content-type"] ?? "";
+  if (status !== 200 || body._tag !== "Uint8Array" || !type.startsWith("application/json"))
+    return Effect.succeed(response);
+  const etag = `W/"${createHash("sha256").update(body.body).digest("base64url")}"`;
+  const tagged = { "cache-control": headers["cache-control"] ?? "no-store", etag };
+  if (matchesEntityTag(requested["if-none-match"], etag.slice(2)))
+    return Effect.succeed(HttpServerResponse.empty({ status: 304, headers: tagged }));
+  if (
+    body.body.length < COMPRESS_FROM_BYTES ||
+    !/\bgzip\b/.test(requested["accept-encoding"] ?? "")
+  )
+    return Effect.succeed(HttpServerResponse.setHeaders(response, tagged));
+  return Effect.map(
+    Effect.promise(() => compress(body.body)),
+    (data) =>
+      HttpServerResponse.uint8Array(data, {
+        status,
+        contentType: type,
+        headers: { ...tagged, "content-encoding": "gzip", vary: "accept-encoding" },
+      }),
+  );
 }
 
 /**

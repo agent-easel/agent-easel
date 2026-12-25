@@ -164,3 +164,60 @@ test("an unchanged answer is rewritten once its stored refresh time is a minute 
   // Assert
   assert.equal((await open().read("runs"))?.fetchedAt, LATER);
 });
+
+test("a changed answer rewrites its own entry and leaves the others untouched", async () => {
+  // Arrange
+  const { open, storage } = phone();
+  const cache = open();
+  await cache.write("library", { flows: ["large"] }, AT);
+  await cache.write("runs", ["old"], AT);
+  storage.written.length = 0;
+
+  // Act
+  await cache.write("runs", ["new"], LATER);
+
+  // Assert
+  assert.equal(storage.written.filter((text) => text.includes("large")).length, 0);
+  assert.deepEqual((await open().read("runs"))?.data, ["new"]);
+  assert.deepEqual((await open().read("library"))?.data, { flows: ["large"] });
+});
+
+test("leaving a pairing keeps none of its answers in the phone's storage", async () => {
+  // Arrange
+  const { open, pairing, scope, storage } = phone();
+  const cache = open();
+  await cache.write("runs", ["secret Run"], AT);
+  await cache.write("detail:run-1", { title: "secret detail" }, AT);
+
+  // Act
+  pairing.pairWith(null);
+  scope.advance();
+  await cache.read("runs");
+
+  // Assert
+  assert.deepEqual(
+    [...storage.values.values()].filter((text) => text !== ""),
+    [],
+  );
+});
+
+test("a Run detail beyond the most recent eight is erased from the phone's storage", async () => {
+  // Arrange
+  const { open, storage } = phone();
+  const cache = open();
+
+  // Act
+  await Promise.all(
+    Array.from({ length: 9 }, (_, n) =>
+      cache.write(
+        `detail:run-${String(n)}`,
+        { title: `Run ${String(n)}` },
+        new Date(Date.UTC(2026, 11, 7, 10, n)).toISOString(),
+      ),
+    ),
+  );
+
+  // Assert
+  assert.equal([...storage.values.values()].filter((text) => text.includes("Run 0")).length, 0);
+  assert.equal([...storage.values.values()].filter((text) => text.includes("Run 1")).length, 1);
+});
