@@ -168,3 +168,48 @@ it("the compared revisions expose edits to Finish position and the ending contra
     "      PR URL",
   ]);
 });
+
+it("a Subflow's ending is named where a Condition checks for it and on the wire that leaves by it", () => {
+  // Arrange
+  const position = { x: 0, y: 0 };
+  const ending: FlowEnding = {
+    id: "delivered",
+    name: "Delivered",
+    description: "",
+    output: "optional",
+    outputDescription: "",
+  };
+  const release = { graph: { finish: { position, endings: [ending] } } };
+  const content: FlowContent = {
+    name: "Ship",
+    workspace: { mode: "checkout" },
+    graph: {
+      flowInput: { position, targetBlockIds: ["release"] },
+      blocks: [
+        { id: "release", name: "Release", position, kind: "subflow", flowId: "release-flow" },
+        {
+          id: "gate",
+          name: "Gate",
+          position,
+          kind: "condition",
+          rules: [
+            checkedRule("shipped", "Shipped", [
+              { kind: "source", operator: "is", blockId: "release", exitId: "delivered" },
+            ]),
+          ],
+          otherwise: { id: "otherwise" },
+        },
+      ],
+      connections: [{ sourceBlockId: "release", exitId: "delivered", targetBlockId: "gate" }],
+    },
+  };
+
+  // Act
+  const lines = comparedFlowLines(content, [], new Map([["release-flow", release]]));
+
+  // Assert
+  expect(lines).toContainEqual(
+    expect.objectContaining({ text: "      Came from is Release · Delivered" }),
+  );
+  expect(lines).toContainEqual(expect.objectContaining({ text: "  Release · Delivered → Gate" }));
+});

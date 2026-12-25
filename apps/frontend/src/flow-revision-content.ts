@@ -1,5 +1,5 @@
 import type { AgentDefinition, FlowBlock, FlowFinishBlock } from "@agent-easel/contracts";
-import { effectiveExits } from "@agent-easel/domain-validation";
+import { effectiveExits, type ExitFlows } from "@agent-easel/domain-validation";
 import { BLOCK_KINDS } from "./block-kind.ts";
 import { checkText } from "./condition-checks.ts";
 import type { FlowContent } from "./flow-draft.ts";
@@ -14,7 +14,7 @@ function textLines(label: string, text: string): string[] {
 function blockSettings(
   block: FlowBlock,
   agent: AgentDefinition | undefined,
-  { graph, agents }: Parameters<typeof checkText>[1],
+  names: Parameters<typeof checkText>[1],
 ): RevisionLine[] {
   switch (block.kind) {
     case "human":
@@ -37,9 +37,7 @@ function blockSettings(
             `    ${rule.name || "(unnamed)"}${rule.checks.length > 1 ? ` · Match ${rule.match}` : ""}`,
             rule.id,
           ),
-          ...rule.checks.map((check) =>
-            revisionLine(`      ${checkText(check, { graph, agents })}`, check),
-          ),
+          ...rule.checks.map((check) => revisionLine(`      ${checkText(check, names)}`, check)),
         ]),
         "    Otherwise",
       ];
@@ -78,6 +76,7 @@ function finishLines(finish: FlowFinishBlock): RevisionLine[] {
 export function comparedFlowLines(
   { name, workspace, graph }: FlowContent,
   agents: readonly AgentDefinition[],
+  flows?: ExitFlows,
 ): RevisionLine[] {
   const blocks = new Map(graph.blocks.map((block) => [block.id, block]));
   const endings = new Map(graph.finish?.endings.map((ending) => [ending.id, ending.name]));
@@ -87,7 +86,7 @@ export function comparedFlowLines(
   const exits = new Map(
     graph.blocks.map((block) => [
       block.id,
-      new Map(effectiveExits(block, agents).map((exit) => [exit.id, exit.name])),
+      new Map(effectiveExits(block, agents, flows).map((exit) => [exit.id, exit.name])),
     ]),
   );
   return [
@@ -102,7 +101,7 @@ export function comparedFlowLines(
     ...graph.blocks.flatMap((block) => [
       revisionLine(`  ${blockName(block)} · ${BLOCK_KINDS[block.kind].name}`, block.id),
       `    Position  ${positionLabel(block.position)}`,
-      ...blockSettings(block, agentFor(block), { graph, agents }),
+      ...blockSettings(block, agentFor(block), { graph, agents, flows }),
     ]),
     ...(graph.finish ? finishLines(graph.finish) : []),
     "",
