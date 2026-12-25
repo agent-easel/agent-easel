@@ -163,7 +163,7 @@ await test("phone app changes skip the desktop journeys", () => {
   const paths = [
     "apps/mobile/src/screens/ConnectScreen.tsx",
     "apps/mobile/ios/NitroUI/LaunchScreen.storyboard",
-    "tests/mobile-connect.e2e.ts",
+    "tests/mobile-pairing.e2e.ts",
     "tests/support/mobile.ts",
     "tests/support/phone-trust.ts",
     "tests/support/phone-pairing.ts",
@@ -222,12 +222,12 @@ await test("a patch to a desktop dependency runs the desktop journeys", () => {
 
 await test("local selection maps phone app changes to every phone journey", () => {
   // Arrange
-  const specs = new Set(["tests/mobile-connect.e2e.ts", "tests/smoke.e2e.ts"]);
+  const specs = new Set(["tests/mobile-pairing.e2e.ts", "tests/smoke.e2e.ts"]);
   const paths = ["apps/mobile/src/App.tsx", "tests/support/mobile.ts"];
 
   // Act
   const selected = selectAffectedJourneys(paths, specs);
 
   // Assert
-  assert.deepEqual(selected, ["tests/mobile-connect.e2e.ts"]);
+  assert.deepEqual(selected, ["tests/mobile-pairing.e2e.ts"]);
 });

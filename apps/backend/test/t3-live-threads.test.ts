@@ -10,7 +10,7 @@ import { launchFixture } from "./support/launch-fixture.ts";
 import { screenshots } from "./support/run-images.ts";
 import { factoryHarness } from "./support/factory.ts";
 import { prepared } from "./support/prepared-runner.ts";
-import { oauthT3 } from "./support/oauth-t3.ts";
+import { oauthClient, oauthT3 } from "./support/oauth-t3.ts";
 import {
   capturedWorker,
   repositoryWorker,
@@ -409,7 +409,7 @@ it("sendMessage returns the exact queued run reference from the live SDK", async
   let approval = "";
   const live = makeLiveT3({
     credentialsDirectory: join(dirname(h.databasePath), "credentials"),
-    callbackPort: 0,
+    ...oauthClient,
     openBrowser: async (url) => {
       approval = url;
     },
@@ -445,7 +445,7 @@ it("sendMessage rejects malformed live responses as uncertain", async (c) => {
   let approval = "";
   const live = makeLiveT3({
     credentialsDirectory: join(dirname(h.databasePath), "credentials"),
-    callbackPort: 0,
+    ...oauthClient,
     openBrowser: async (url) => {
       approval = url;
     },
@@ -491,7 +491,7 @@ it("a thread read without a pending native request count is rejected rather than
   let approval = "";
   const live = makeLiveT3({
     credentialsDirectory: join(dirname(h.databasePath), "credentials"),
-    callbackPort: 0,
+    ...oauthClient,
     openBrowser: async (url) => {
       approval = url;
     },

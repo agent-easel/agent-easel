@@ -49,6 +49,8 @@ async function requestBody(request: IncomingMessage): Promise<Buffer> {
 const structuredTool = (tool: ToolHandler | undefined) =>
   tool && (async (args: ToolArguments) => ({ content: [], structuredContent: await tool(args) }));
 
+export const oauthClient = { callbackPort: 0, handshakeTimeoutMs: 60_000 };
+
 /** Controlled external OAuth/MCP HTTP boundary; synthetic credentials exist only in memory. */
 export async function oauthT3(
   options: {

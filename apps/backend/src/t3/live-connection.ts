@@ -82,7 +82,9 @@ export interface LiveT3ConnectionOptions {
   readonly credentialsDirectory: string;
   readonly callbackPort?: number;
   readonly openBrowser?: (url: string) => Promise<void>;
+  readonly handshakeTimeoutMs?: number;
 }
+const HANDSHAKE_TIMEOUT_MS = 10_000;
 const browser = async (url: string) => {
   const command =
     process.platform === "darwin" ? "open" : process.platform === "win32" ? "rundll32" : "xdg-open";
@@ -305,6 +307,7 @@ function marksLostBody(response: Response, record: CallRecord): Response {
 /** OAuth files are endpoint-bound; only opaque grant lineage leaves this boundary. */
 export class LiveT3Connection implements T3Authorization, T3Calls {
   private readonly options: LiveT3ConnectionOptions;
+  private readonly handshakeTimeoutMs: number;
   private callback: CallbackListener | undefined;
   private released: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -316,6 +319,7 @@ export class LiveT3Connection implements T3Authorization, T3Calls {
   private readonly connections = new Map<string, Connection>();
   constructor(options: LiveT3ConnectionOptions) {
     this.options = options;
+    this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
     mkdirSync(options.credentialsDirectory, { recursive: true, mode: 0o700 });
     chmodSync(options.credentialsDirectory, 0o700);
     // Theme colors once used a separately paired orchestration:read session; its stored token
@@ -717,7 +721,7 @@ export class LiveT3Connection implements T3Authorization, T3Calls {
     const transport = this.transport(endpoint, this.provider(endpoint, true, attempt));
     const client = new Client({ name: "agenteasel", version: "0.0.0" });
     try {
-      await client.connect(transport, { timeout: 10_000 });
+      await client.connect(transport, { timeout: this.handshakeTimeoutMs });
       // No OAuth challenge is not evidence of an approved identity.
       if (!this.read(endpoint).tokens) this.expire(endpoint, "approval-required");
     } catch (error) {
@@ -824,7 +828,7 @@ export class LiveT3Connection implements T3Authorization, T3Calls {
   ): Promise<T3Probe<A>> {
     const client = new Client({ name: "agenteasel", version: "0.0.0" });
     try {
-      await client.connect(this.transport(endpoint), { timeout: 10_000 });
+      await client.connect(this.transport(endpoint), { timeout: this.handshakeTimeoutMs });
       return await this.answer(endpoint, client, read);
     } catch (error) {
       return this.probeFailure(
@@ -920,7 +924,7 @@ export class LiveT3Connection implements T3Authorization, T3Calls {
     const connection: Connection = {
       client: classifiedCall(async () => {
         await client.connect(this.transport(endpoint, this.provider(endpoint, false)), {
-          timeout: 10_000,
+          timeout: this.handshakeTimeoutMs,
         });
         return client;
       }),

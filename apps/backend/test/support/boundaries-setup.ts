@@ -11,7 +11,7 @@ import type { LiveT3ContractOptions } from "../../src/t3/live-contract.ts";
 import type { T3Connection } from "@agent-easel/contracts";
 import { factoryHarness } from "./factory.ts";
 import { ControlledT3 } from "./controlled-t3.ts";
-import { oauthT3 } from "./oauth-t3.ts";
+import { oauthClient, oauthT3 } from "./oauth-t3.ts";
 
 export function hostStatus(url: string, host: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -66,7 +66,7 @@ export async function authorizedLiveOAuth(
   const live = makeLiveT3({
     ...setup.contract,
     credentialsDirectory: join(dirname(harness.databasePath), "credentials"),
-    callbackPort: 0,
+    ...oauthClient,
     openBrowser: async (url) => {
       authorizationUrl = url;
     },
@@ -75,7 +75,7 @@ export async function authorizedLiveOAuth(
   const configured = await factory.configureConnection({ endpoint: external.endpoint });
   expect(configured.ok).toBe(true);
   const started = await factory.authorizeConnection();
-  expect(started.ok).toBe(true);
+  expect(started).toMatchObject({ ok: true, value: { authorizationPending: true } });
   expect((await fetch(external.approvalUrl(authorizationUrl))).status).toBe(200);
   const ready = await factory.recheckConnection();
   expect(ready.ok).toBe(true);
