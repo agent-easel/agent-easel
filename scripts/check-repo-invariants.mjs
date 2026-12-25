@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseDocument, visit } from "yaml";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const depSections = ["dependencies", "devDependencies", "optionalDependencies"];
@@ -168,21 +169,29 @@ export function checkToolchain(rootPkg, nodeVersionFiles) {
   return issues;
 }
 
-const actionUsePattern = /^\s*(?:-\s+)?uses:\s*(\S+)[ \t]*(.*)$/gm;
+function actionUses(content) {
+  const uses = [];
+  visit(parseDocument(content), {
+    Pair(_, { key, value }) {
+      if (key.value === "uses") uses.push({ use: String(value?.value), version: value?.comment });
+    },
+  });
+  return uses;
+}
 
 export function checkActionPins(workflows) {
   const issues = [];
   const pinned = new Map();
   for (const [path, content] of workflows.entries()) {
-    for (const [, use, comment] of content.matchAll(actionUsePattern)) {
+    for (const { use, version } of actionUses(content)) {
       if (use.startsWith("./")) continue;
       const [action, ref = ""] = use.split("@");
-      if (!/^[0-9a-f]{40}$/.test(ref) || !/^# v\d+(?:\.\d+)*$/.test(comment)) {
+      if (!/^[0-9a-f]{40}$/.test(ref) || !/^ v\d+(?:\.\d+)*$/.test(version)) {
         issues.push(`${path}: pin ${use} to a full commit SHA followed by "# vX.Y.Z"`);
         continue;
       }
       const repository = action.split("/", 2).join("/");
-      const pin = `${ref} ${comment}`;
+      const pin = `${ref} #${version}`;
       const first = pinned.get(repository) ?? pin;
       pinned.set(repository, first);
       if (pin !== first)
