@@ -80,7 +80,10 @@ export default defineConfig({
       "check:migrations": { command: "node scripts/check-migrations.mjs", cache: false },
       // Tests and the build start only after the static checks pass: they would compete with
       // them for CPU, and a static failure makes their result moot.
-      "gate:dynamic": { command: "true", dependsOn: ["test", "build"], cache: false },
+      "gate:dynamic": {
+        command: "vp run --concurrency-limit 8 build && vp run --concurrency-limit 8 test",
+        cache: false,
+      },
       "gate:check": {
         command:
           "vp run --concurrency-limit 8 gate:static && vp run --concurrency-limit 8 gate:dynamic",

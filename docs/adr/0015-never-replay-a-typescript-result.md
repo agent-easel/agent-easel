@@ -15,6 +15,9 @@ Commands from `package.json` are therefore no longer replayed by default, which 
 which also runs the compiler, opts out. The test suites opt back in, because their files are recorded correctly and they are the
 slow part. `scripts/gate-cache.test.mjs` fails if any compiler step of the push gate could be replayed.
 
+The gate now finishes the build before it starts the tests. The package builds write their output on every run, and the script tests
+read some of it.
+
 The cost is small: all typechecks take about 2 seconds and the whole static gate about 10. An unchanged repeat used to take under
 one second.
 
