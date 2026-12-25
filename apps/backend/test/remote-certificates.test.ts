@@ -33,9 +33,10 @@ it("a device whose clock runs hours behind accepts a certificate issued just now
   expect(Date.parse(authority.validFrom)).toBeLessThan(deviceTime);
 });
 
-it("an issued certificate names this host under its own authority for at most 397 days", async (context) => {
+it("an issued certificate names this host under its own authority for 397 days", async (context) => {
   // Arrange
-  const longestDays = 397;
+  const validDays = (certificate: X509Certificate) =>
+    Math.round((Date.parse(certificate.validTo) - Date.parse(certificate.validFrom)) / DAY_MS);
 
   // Act
   const { leaf, authority } = await issue(context);
@@ -46,7 +47,6 @@ it("an issued certificate names this host under its own authority for at most 39
   expect(authority.ca).toBe(true);
   expect(leaf.ca).toBe(false);
   expect(leaf.subjectAltName).toBe("DNS:localhost, IP Address:127.0.0.1");
-  expect(Date.parse(leaf.validTo) - Date.parse(leaf.validFrom)).toBeLessThanOrEqual(
-    longestDays * DAY_MS,
-  );
+  expect(validDays(leaf)).toBe(397);
+  expect(validDays(authority)).toBe(3650);
 });
