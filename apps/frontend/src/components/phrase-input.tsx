@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,6 @@ export function PhraseInput({
   onChange: (phrases: readonly string[]) => void;
 }) {
   const [typed, setTyped] = useState("");
-  const field = useRef<HTMLInputElement>(null);
   const text = typed.trim();
   const typing = text !== "" && phrases.at(-1) === text;
   const chips = typing ? phrases.slice(0, -1) : phrases;
@@ -34,10 +33,9 @@ export function PhraseInput({
       role="group"
       aria-label={label}
       className={cn(
-        "flex min-h-7 min-w-0 cursor-text flex-wrap items-center gap-1 rounded-md border border-input bg-background px-1 py-0.75 transition-[color,box-shadow] has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50",
+        "flex min-h-7 min-w-0 flex-wrap items-center gap-1 rounded-md border border-input bg-background px-1 py-0.75 transition-[color,box-shadow] has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50",
         problem["aria-invalid"] && "border-destructive",
       )}
-      onClick={() => field.current?.focus()}
     >
       {chips.map((phrase, index) => (
         <Badge
@@ -58,7 +56,6 @@ export function PhraseInput({
       ))}
       {chips.length < limit && (
         <input
-          ref={field}
           aria-label={`${label}: add a phrase`}
           {...problem}
           className="h-5 min-w-12 flex-1 bg-transparent px-1 text-xs outline-none placeholder:text-subtle-foreground"
