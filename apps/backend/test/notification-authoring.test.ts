@@ -113,7 +113,7 @@ it("a loop of only a Notification and a Continuation would notify forever and is
   ]);
 });
 
-it("a Flow with a Notification exports at format version 8 and imports as a copy with its message", async (c) => {
+it("a Flow with a Notification exports and imports as a copy with its message", async (c) => {
   // Arrange
   const draft = await conditionDraft(c);
   const saved = await draft.save({
@@ -133,7 +133,6 @@ it("a Flow with a Notification exports at format version 8 and imports as a copy
   );
 
   // Assert
-  expect(document.formatVersion).toBe(8);
   const copy = assertOk(await draft.factory.getFlow(committed.flowId!));
   expect(copy.graph.blocks[1]).toStrictEqual(notify);
   expect(copy.readiness).toStrictEqual({ ready: true, issues: [] });

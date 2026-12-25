@@ -30,7 +30,7 @@ it("an exported Agent holds its latest saved revision and a model hint without e
     value: {
       document: {
         format: "agenteasel/definitions",
-        formatVersion: 8,
+        formatVersion: 9,
         kind: "agent",
         factoryVersion: "source",
         exportedAt: expect.any(String),
@@ -125,7 +125,7 @@ it("an exported Flow bundles a shared Agent once and gives a block without a sav
     value: {
       document: {
         format: "agenteasel/definitions",
-        formatVersion: 8,
+        formatVersion: 9,
         kind: "flow",
         factoryVersion: "source",
         exportedAt: expect.any(String),
@@ -230,7 +230,7 @@ it("export follows first-placement depth-first order and bundles a shared child 
 
   // Assert
   expect(exported.document).toMatchObject({
-    formatVersion: 8,
+    formatVersion: 9,
     rootFlowKey: "flow-1",
     flows: [
       {

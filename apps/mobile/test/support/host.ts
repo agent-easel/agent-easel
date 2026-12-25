@@ -42,7 +42,7 @@ export class Host implements ServerAccess {
   readonly listeners = new Map<string, Listener>();
   readonly received: { method: string; path: string; body?: string; credential?: string }[] = [];
   readonly clients = new Map<string, Client>();
-  protocol = { protocol: 30, minimumPeerProtocol: 30, application: "1.0.0" };
+  protocol = { protocol: 31, minimumPeerProtocol: 31, application: "1.0.0" };
   private codes = new Set<string>();
   private slot: (StoredConnection & { credential: string }) | undefined;
   private issued = 0;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import {
   runOperations,
+  type FlowBlock,
   type OperationDefinition,
   type OperationOutput,
   type OperationParameterValues,
@@ -354,6 +355,42 @@ test("a restarted phone opens the cached Run with its Subflow visits and refresh
   assert.equal(shown.fetchedAt, refreshed);
   assert.deepEqual(shown.bundle?.detail, inner);
   assert.deepEqual([...(shown.bundle?.invocations.keys() ?? [])], ["inv-1"]);
+});
+
+test("a Subflow whose Condition still has the rules of an older host opens with its progress", () => {
+  // Arrange
+  const older = {
+    id: "gate",
+    name: "Gate",
+    kind: "condition",
+    position: { x: 0, y: 0 },
+    rules: [{ id: "third", name: "Third round", fromArrival: 3 }],
+    otherwise: { id: "otherwise" },
+  } as unknown as FlowBlock;
+  const detail = detailRun({
+    definitions: {
+      ...inner.definitions,
+      subflows: [draft(REVIEW, "Review", graph([agentBlock("review", "Reviewer"), older]))],
+    },
+    subflows: [placement("sub", "tpl-sub", null, 1)],
+    blocks: [],
+  });
+  const visit = invocation("inv-1", 1, "sub", REVIEW, {
+    blocks: [
+      { ...runBlock("inv-1/review", "Reviewer", "working"), templateBlockId: "review" },
+      { ...runBlock("inv-1/gate", "Gate", "finished"), templateBlockId: "gate" },
+    ],
+  });
+  const bundle = { detail, invocations: new Map([["inv-1", visit]]), evidence: new Map() };
+
+  // Act
+  const opened = runScope(bundle, ["inv-1"]);
+
+  // Assert
+  assert.deepEqual(
+    opened.definitions.flow.graph.blocks.map((block) => block.id),
+    ["inv-1/review", "inv-1/gate"],
+  );
 });
 
 test("a pairing change empties the open Run and drops an answer still on its way", async () => {

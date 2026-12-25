@@ -39,14 +39,38 @@ export interface WaitDuration {
 export const CONDITION_ARRIVAL_MAX = Number.MAX_SAFE_INTEGER;
 /** The fixed id of a Condition's last output, selected when no rule matches. */
 export const CONDITION_OTHERWISE_ID = "otherwise";
-/** One ordered Condition rule: from arrival `fromArrival` onward, select this rule's output, whose
- * wires leave by the rule's `id`, so renaming or reordering the rule keeps them. */
+export const CONDITION_CHECK_LIMIT = 20;
+export const CONDITION_PHRASE_LIMIT = 50;
+export const CONDITION_PHRASE_LENGTH_LIMIT = 200;
+export type ConditionCheck =
+  | {
+      readonly kind: "arrival";
+      readonly operator: "at-least" | "at-most";
+      readonly number: number | null;
+    }
+  | {
+      readonly kind: "message";
+      readonly operator: "contains-any" | "contains-none";
+      readonly phrases: readonly string[];
+    }
+  | { readonly kind: "message"; readonly operator: "empty" | "not-empty" }
+  | {
+      readonly kind: "source";
+      readonly operator: "is" | "is-not";
+      readonly blockId: string | null;
+      readonly exitId: string | null;
+    }
+  | {
+      readonly kind: "flow-input";
+      readonly operator: "contains-any" | "contains-none";
+      readonly phrases: readonly string[];
+    };
 export interface ConditionRule {
   readonly id: string;
   /** Stored trimmed; blank only in a draft, where readiness reports it. */
   readonly name: string;
-  /** A whole number from 1 to `CONDITION_ARRIVAL_MAX`; null while the draft has none. */
-  readonly fromArrival: number | null;
+  readonly match: "all" | "any";
+  readonly checks: readonly ConditionCheck[];
 }
 export type AgentRevisitContext = "keep" | "fresh";
 export type FlowBlock = BlockBase &
@@ -71,7 +95,6 @@ export type FlowBlock = BlockBase &
       }
     | {
         readonly kind: "condition";
-        /** Checked in order; the first rule whose threshold the arrival number reaches selects. */
         readonly rules: readonly ConditionRule[];
         /** Always present and always last; it cannot be renamed, removed or reordered. */
         readonly otherwise: { readonly id: typeof CONDITION_OTHERWISE_ID };

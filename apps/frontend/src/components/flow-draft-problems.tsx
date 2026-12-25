@@ -64,6 +64,7 @@ export function FlowDraftProblems({
   owner,
   projects,
   agents,
+  flows,
   onSelect,
   onChangeOwner,
 }: {
@@ -72,6 +73,7 @@ export function FlowDraftProblems({
   owner: StudioOwner;
   projects: readonly FactoryProject[];
   agents: readonly AgentDefinition[];
+  flows: readonly FlowDraft[];
   onSelect: IssueSelect;
   onChangeOwner: () => void;
 }) {
@@ -96,6 +98,7 @@ export function FlowDraftProblems({
         key="conflict"
         local={state.content}
         agents={agents}
+        flows={flows}
         conflict={state.conflict}
         onCompare={draft.compareLatest}
         onTakeLatest={draft.takeLatest}
@@ -117,6 +120,7 @@ function newerRevision(conflict: FlowRevisionConflict) {
 function ConflictNotice({
   local,
   agents,
+  flows,
   conflict,
   onCompare,
   onTakeLatest,
@@ -124,6 +128,7 @@ function ConflictNotice({
 }: {
   local: FlowContent;
   agents: readonly AgentDefinition[];
+  flows: readonly FlowDraft[];
   conflict: FlowRevisionConflict;
   onCompare: () => void;
   onTakeLatest: (revision: number) => void;
@@ -132,6 +137,8 @@ function ConflictNotice({
   const [comparisonOpen, setComparisonOpen] = useState(false);
   const latest = conflict.status === "compared" ? conflict.latest : null;
   const revision = newerRevision(conflict);
+  const lines = (content: FlowContent) =>
+    comparedFlowLines(content, agents, new Map(flows.map((flow) => [flow.id, flow])));
   return (
     <>
       <ProblemCard
@@ -185,8 +192,8 @@ function ConflictNotice({
             }
           >
             <RevisionComparison
-              mine={comparedFlowLines(local, agents)}
-              theirs={comparedFlowLines(latest, agents)}
+              mine={lines(local)}
+              theirs={lines(latest)}
               revision={latest.revision}
             />
           </DialogContent>

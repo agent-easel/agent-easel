@@ -15,7 +15,7 @@ import {
   inheritedExits,
   type IssueReporter,
 } from "./block-exits.ts";
-import { checkCondition } from "./flow.ts";
+import { conditionReadiness } from "./condition.ts";
 import { joinSlots } from "./join.ts";
 import { mayPlaceAgent, mayPlaceFlow, type OwningProject } from "./placement.ts";
 import { continuationsWithoutWorker } from "./worker-binding.ts";
@@ -86,71 +86,10 @@ function waitReadiness(
     add("wait_duration_range", `${path}.duration`, `${label} must wait from 1 minute to 7 days.`);
 }
 
-function conditionReadiness(
-  block: Extract<FlowBlockInput, { kind: "condition" }>,
-  path: string,
-  add: IssueReporter,
-) {
-  const label = blockLabel(block);
-  const names = new Set([CONDITION_OTHERWISE.name]);
-  let lowest = Infinity;
-  block.rules.forEach((rule, j) => {
-    const rulePath = `${path}.rules.${j}`;
-    const name = rule.name.trim();
-    const row = `${label}: rule ${j + 1}${name ? ` "${name}"` : ""}`;
-    if (!name)
-      add("condition_rule_name_required", `${rulePath}.name`, `${row} needs an output name.`);
-    else if (names.has(name))
-      add(
-        "condition_rule_name_duplicate",
-        `${rulePath}.name`,
-        `${row} has the same name as another output of the Condition. Rename it.`,
-      );
-    names.add(name);
-    if (rule.fromArrival === null) {
-      add(
-        "condition_threshold_required",
-        `${rulePath}.fromArrival`,
-        `${row} needs the arrival number it applies from.`,
-      );
-      return;
-    }
-    if (rule.fromArrival >= lowest)
-      add(
-        "condition_rule_shadowed",
-        `${rulePath}.fromArrival`,
-        `${row} is never selected: an earlier rule already matches from arrival ${lowest}. Order rules from the highest arrival number down.`,
-      );
-    else if (rule.fromArrival === 1)
-      add(
-        "condition_threshold_first_arrival",
-        `${rulePath}.fromArrival`,
-        `${row} matches every arrival from the first, so Otherwise is never selected. Use arrival 2 or later.`,
-      );
-    lowest = Math.min(lowest, rule.fromArrival);
-  });
-}
-
-export function conditionStartReady(
-  block: Extract<FlowBlockInput, { kind: "condition" }>,
-  connections: FlowGraphInput["connections"],
-) {
-  let ready = true;
-  const add: IssueReporter = () => {
-    ready = false;
-  };
-  checkCondition({ ...block }, "", add);
-  conditionReadiness(block, "", add);
-  const outputs = new Set([CONDITION_OTHERWISE.id, ...block.rules.map((rule) => rule.id)]);
-  return (
-    ready &&
-    connections.every((edge) => edge.sourceBlockId !== block.id || outputs.has(edge.exitId))
-  );
-}
-
 function blockReadiness(
   block: FlowBlockInput,
   path: string,
+  connections: FlowGraphInput["connections"],
   agents: readonly ReadinessAgent[],
   flows: ReadinessFlows,
   flowProject: OwningProject,
@@ -159,7 +98,7 @@ function blockReadiness(
   const label = blockLabel(block);
   if (!block.name.trim()) add("block_name_required", `${path}.name`, `Name block ${block.id}.`);
   if (block.kind === "wait") waitReadiness(block, path, add);
-  if (block.kind === "condition") conditionReadiness(block, path, add);
+  if (block.kind === "condition") conditionReadiness(block, connections, label, path, add);
   if (block.kind === "continuation" && !block.prompt.trim())
     add(
       "continuation_prompt_required",
@@ -551,7 +490,7 @@ export function flowReadiness(
       );
   });
   graph.blocks.forEach((block, i) =>
-    blockReadiness(block, `graph.blocks.${i}`, agents, flows, flowProject, add),
+    blockReadiness(block, `graph.blocks.${i}`, graph.connections, agents, flows, flowProject, add),
   );
   connectionReadiness(graph, agents, flows, add);
   conditionOutputReadiness(graph, add);

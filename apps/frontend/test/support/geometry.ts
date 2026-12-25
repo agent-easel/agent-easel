@@ -1,5 +1,6 @@
 import { CONDITION_OTHERWISE_ID, type FlowBlock } from "@agent-easel/contracts";
 import { canvasGraph, type CanvasBlock, type CanvasGraph } from "../../src/flow-graph.ts";
+import { arrivalRule } from "./conditions.ts";
 
 export function geometryGraph(): CanvasGraph {
   const block: CanvasBlock = {
@@ -66,7 +67,7 @@ export function wiringGraph(): CanvasGraph {
           id: "gate",
           name: "Gate",
           kind: "condition",
-          rules: [{ id: "early", name: "Early", fromArrival: 2 }],
+          rules: [arrivalRule("early", "Early", 2)],
           otherwise: { id: CONDITION_OTHERWISE_ID },
           position: { x: 300, y: 600 },
         },
@@ -95,11 +96,13 @@ const SIZE_LIMIT_RULES = 4_998;
  * Otherwise reach Human step `review`, 5,000 connections in all.
  */
 export function sizeLimitConditionGraph(): CanvasGraph {
-  const rules = Array.from({ length: SIZE_LIMIT_RULES }, (_, index) => ({
-    id: `rule-${String(index).padStart(31, "0")}`,
-    name: `Route ${index + 1}`,
-    fromArrival: SIZE_LIMIT_RULES - index + 1,
-  }));
+  const rules = Array.from({ length: SIZE_LIMIT_RULES }, (_, index) =>
+    arrivalRule(
+      `rule-${String(index).padStart(31, "0")}`,
+      `Route ${index + 1}`,
+      SIZE_LIMIT_RULES - index + 1,
+    ),
+  );
   return canvasGraph(
     {
       flowInput: { position: { x: 40, y: 60 }, targetBlockIds: ["worker"] },

@@ -1,5 +1,4 @@
 import {
-  CONDITION_ARRIVAL_MAX,
   CONDITION_OTHERWISE_ID,
   FINISH_BLOCK_ID,
   type CreateFlowInput,
@@ -28,6 +27,7 @@ import {
   isRecord,
   type IssueReporter,
 } from "./block-exits.ts";
+import { checkCondition, trimConditionRule } from "./condition.ts";
 import {
   parseDuplicateCommitTarget,
   parseExpectedOwner,
@@ -178,66 +178,6 @@ function checkBlockFields(
   checkKindFields(block, path, issue);
   if (block.position !== undefined && !isCanvasPosition(block.position))
     issue("invalid_position", `${path}.position`, CANVAS_COORD_MESSAGE);
-}
-
-const CONDITION_RULE_FIELDS = ["id", "name", "fromArrival"];
-
-/** A threshold is null or a whole arrival number SQLite and JSON both hold exactly; it is never
- * rounded or coerced. Its order and the reachability of each output are readiness rules. */
-const isConditionThreshold = (value: unknown) =>
-  value === null ||
-  (typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 1 &&
-    value <= CONDITION_ARRIVAL_MAX);
-
-/** A Condition's rules and its fixed Otherwise. Rule ids share one scope with the Otherwise id
- * because wires leave by them; names stay free text, bounded only by the save budget. */
-export function checkCondition(block: Record<string, unknown>, path: string, issue: IssueReporter) {
-  const otherwise = block.otherwise;
-  if (
-    !isRecord(otherwise) ||
-    Object.keys(otherwise).length !== 1 ||
-    otherwise.id !== CONDITION_OTHERWISE_ID
-  )
-    issue(
-      "invalid_condition_otherwise",
-      `${path}.otherwise`,
-      `A Condition ends with the fixed Otherwise output, {"id": "${CONDITION_OTHERWISE_ID}"}.`,
-    );
-  if (!Array.isArray(block.rules)) {
-    issue("invalid_condition_rules", `${path}.rules`, "Supply the Condition's rules in order.");
-    return;
-  }
-  const ids = new Set([CONDITION_OTHERWISE_ID]);
-  block.rules.forEach((rule: unknown, i) => {
-    const rulePath = `${path}.rules.${i}`;
-    if (!isRecord(rule)) {
-      issue("invalid_condition_rule", rulePath, "Supply a rule with an ID, name and arrival.");
-      return;
-    }
-    if (Object.keys(rule).some((key) => !CONDITION_RULE_FIELDS.includes(key)))
-      issue(
-        "condition_rule_fields_forbidden",
-        rulePath,
-        "A Condition rule has only an ID, a name and the arrival it applies from.",
-      );
-    if (!isId(rule.id) || ids.has(rule.id))
-      issue(
-        "invalid_condition_rule_id",
-        `${rulePath}.id`,
-        `Rule IDs must be unique within the Condition and differ from "${CONDITION_OTHERWISE_ID}".`,
-      );
-    else ids.add(rule.id);
-    if (typeof rule.name !== "string")
-      issue("invalid_condition_rule_name", `${rulePath}.name`, "Name the rule's output as text.");
-    if (!isConditionThreshold(rule.fromArrival))
-      issue(
-        "invalid_condition_threshold",
-        `${rulePath}.fromArrival`,
-        `Enter a whole arrival number from 1 to ${CONDITION_ARRIVAL_MAX}, or leave it empty.`,
-      );
-  });
 }
 
 const WAIT_UNITS: readonly string[] = ["minutes", "hours", "days"] satisfies WaitUnit[];
@@ -790,7 +730,7 @@ function trimGraphText(graph: FlowGraphInput): FlowGraphInput {
       if (block.kind === "condition")
         return {
           ...block,
-          rules: block.rules.map((rule) => ({ ...rule, name: rule.name.trim() })),
+          rules: block.rules.map(trimConditionRule),
         };
       return block;
     }),

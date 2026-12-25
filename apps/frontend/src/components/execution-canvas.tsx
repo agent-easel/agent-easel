@@ -37,7 +37,7 @@ import {
   type CanvasPort,
 } from "./canvas-surface.tsx";
 import type { FinishBlockState } from "./finish-block.tsx";
-import { conditionRoutes } from "./flow-block.tsx";
+import { ConditionRoute, conditionRoutes } from "./flow-block.tsx";
 import { pendingArrivals } from "../wait-display.ts";
 import { conditionActivityText } from "../condition-arrivals.ts";
 import { FlowInputPrompt, runPromptText } from "./run-prompt.tsx";
@@ -317,10 +317,11 @@ function ExecutionExit({
   const label = connectionLabel(exit);
   return (
     <>
-      {exit.source === "condition" && (
-        <span className="truncate text-2xs tracking-label text-subtle-foreground">{route}</span>
+      {exit.source === "condition" ? (
+        <ConditionRoute className="text-subtle-foreground">{route}</ConditionRoute>
+      ) : (
+        <span className="flex-1" />
       )}
-      <span className="flex-1" />
       <span
         className={cn(
           "truncate pr-1 text-xs font-medium",
@@ -612,7 +613,12 @@ function executionBlock(
   const workingMessage = recorded?.state === "working" ? recorded.workingMessage : null;
   const observation = recorded ? blockObservation(recorded, unavailable) : "unvisited";
   const chosen = chosenExitIds(run, block, recorded);
-  const route = conditionRoutes(block);
+  const { flow, agents, subflows } = run.definitions;
+  const route = conditionRoutes(block, {
+    graph: flow.graph,
+    agents,
+    flows: new Map(subflows?.map((child) => [child.id, child])),
+  });
   return {
     className: cn(
       frameColor[state ?? "not-started"],

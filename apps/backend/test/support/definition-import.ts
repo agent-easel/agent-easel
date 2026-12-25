@@ -16,11 +16,13 @@ import { factoryHarness } from "./factory.ts";
 import {
   agentBlock,
   blockExit,
+  conditionBlock,
   connection,
   continuationStep,
   controlledExecution,
   flowInput,
   humanStep,
+  OTHERWISE,
 } from "./scenarios.ts";
 
 export const historicalFlowReceipts = historicalFlowImport.receipts;
@@ -192,6 +194,51 @@ export function fullLegacyFlowFile(formatVersion: 1 | 2 = 2) {
       },
     },
   };
+}
+
+export function arrivalRuleFile(formatVersion: 2 | 8) {
+  const gate = {
+    ...conditionBlock("gate", "Escalate", []),
+    rules: [{ id: "ask", name: "Ask a person", fromArrival: 3 }],
+  };
+  const flow = {
+    name: "Escalating review",
+    workspace: { mode: "checkout" },
+    graph: {
+      blocks: [gate, humanStep("review", "Review")],
+      connections: [connection("gate", "ask", "review"), connection("gate", OTHERWISE, "review")],
+      flowInput: flowInput(),
+    },
+  };
+  return {
+    ...agentFile(undefined, { formatVersion, agents: [] }),
+    kind: "flow",
+    ...(formatVersion === 8
+      ? { flows: [{ key: "flow-1", ...flow }], rootFlowKey: "flow-1" }
+      : { flow }),
+  };
+}
+
+const ARRIVAL_RULE_FINGERPRINTS = {
+  2: "6f7beeaeeb005c1ed1597235a7c333656b41dcda38ed3e57d529e3c2ed3664b1",
+  8: "624ce45be113e744d06b2a57cb01fafd97d0d7b68592053bc8c7fac3e5878cd3",
+};
+
+export async function factoryWithArrivalRuleReceipt(context: TestContext, formatVersion: 2 | 8) {
+  const { factory, harness } = await openFactoryWithApprovedT3(context);
+  const flow = assertOk(await factory.createFlow({ name: "Escalating review" }));
+  const request = {
+    requestId: "import-1",
+    document: arrivalRuleFile(formatVersion),
+    selections: {},
+  };
+  using database = new DatabaseSync(harness.databasePath);
+  database
+    .prepare(
+      "INSERT INTO definition_import_receipts (request_id, fingerprint_version, fingerprint, flow_id, created_at) VALUES (?, 2, ?, ?, ?)",
+    )
+    .run(request.requestId, ARRIVAL_RULE_FINGERPRINTS[formatVersion], flow.id, flow.updatedAt);
+  return { factory, request, flowId: flow.id };
 }
 
 /** The bytes a chosen file sends to review: JSON text as written, or a value as exported. */

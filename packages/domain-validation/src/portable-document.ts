@@ -13,6 +13,7 @@ import {
   type PortableDocumentFormat,
   type OperationError,
   type PortableAgent,
+  type PortableBundleVersion,
   type PortableDocument,
   type PortableFlow,
   type PortableFlowBlock,
@@ -24,6 +25,7 @@ import {
 } from "@agent-easel/contracts";
 import { validateCreateAgent, validateExecutionSettings, validateModelReference } from "./agent.ts";
 import { isRecord } from "./block-exits.ts";
+import { conditionCheckFields } from "./condition.ts";
 import { validateCreateFlow } from "./flow.ts";
 import { OWNING_PROJECT_ID_LIMIT, parseOwningProject } from "./placement.ts";
 
@@ -89,7 +91,8 @@ const CONNECTION_FIELDS = ["sourceBlockId", "exitId", "targetBlockId"];
 const POSITION_FIELDS = ["x", "y"];
 const DURATION_FIELDS = ["amount", "unit"];
 const BLOCK_FIELDS = ["id", "name", "kind", "position"];
-const CONDITION_RULE_FIELDS = ["id", "name", "fromArrival"];
+const ARRIVAL_RULE_FIELDS = ["id", "name", "fromArrival"];
+const CONDITION_RULE_FIELDS = ["id", "name", "match", "checks"];
 const CONDITION_OTHERWISE_FIELDS = ["id"];
 
 /**
@@ -100,6 +103,7 @@ const CONDITION_OTHERWISE_FIELDS = ["id"];
 interface FormatReader {
   readonly version: PortableFormatVersion;
   readonly finish: "none" | "required" | "optional";
+  readonly ruleFields: readonly string[];
   readonly kindFields: ReadonlyMap<unknown, readonly string[]>;
   readonly kindChoice: string;
 }
@@ -115,6 +119,7 @@ const VERSION_1_KIND_FIELDS: ReadonlyMap<unknown, readonly string[]> = new Map([
 const VERSION_1: FormatReader = {
   version: 1,
   finish: "none",
+  ruleFields: ARRIVAL_RULE_FIELDS,
   kindFields: VERSION_1_KIND_FIELDS,
   kindChoice: "an Agent, Human, Wait or Continuation block",
 };
@@ -123,6 +128,7 @@ const VERSION_1: FormatReader = {
 const VERSION_2: FormatReader = {
   version: 2,
   finish: "none",
+  ruleFields: ARRIVAL_RULE_FIELDS,
   kindFields: new Map([...VERSION_1_KIND_FIELDS, ["condition", ["rules", "otherwise"]]]),
   kindChoice: "an Agent, Human, Wait, Continuation or Condition block",
 };
@@ -160,18 +166,27 @@ const VERSION_7: FormatReader = {
 
 const VERSION_8: FormatReader = {
   ...VERSION_7,
-  version: PORTABLE_DOCUMENT_VERSION,
+  version: 8,
   kindFields: new Map([...VERSION_7.kindFields, ["notification", ["message"]]]),
   kindChoice: "an Agent, Human, Wait, Continuation, Condition, Subflow, Join or Notification block",
 };
 
-const isBundleVersion = (version: unknown): version is 5 | 6 | 7 | 8 =>
-  version === 5 || version === 6 || version === 7 || version === 8;
+const VERSION_9: FormatReader = {
+  ...VERSION_8,
+  version: PORTABLE_DOCUMENT_VERSION,
+  ruleFields: CONDITION_RULE_FIELDS,
+};
+
+const BUNDLE_READERS = [VERSION_5, VERSION_6, VERSION_7, VERSION_8, VERSION_9];
+
+const isBundleVersion = (version: unknown): version is PortableBundleVersion =>
+  BUNDLE_READERS.some((reader) => reader.version === version);
 
 const READERS: ReadonlyMap<unknown, FormatReader> = new Map(
-  [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8].map(
-    (reader) => [reader.version, reader],
-  ),
+  [VERSION_1, VERSION_2, VERSION_3, VERSION_4, ...BUNDLE_READERS].map((reader) => [
+    reader.version,
+    reader,
+  ]),
 );
 
 type Issues = ValidationIssue[];
@@ -495,7 +510,7 @@ function checkBlockShape(
     checkFields(fields.duration, `${path}.duration`, DURATION_FIELDS, [], subject, issues);
   if (fields.kind === "condition") {
     checkList(fields.rules, `${path}.rules`, subject, issues).forEach((rule, index) =>
-      checkFields(rule, `${path}.rules.${index}`, CONDITION_RULE_FIELDS, [], subject, issues),
+      checkRuleShape(rule, `${path}.rules.${index}`, subject, reader, issues),
     );
     if ("otherwise" in fields)
       checkFields(
@@ -507,6 +522,22 @@ function checkBlockShape(
         issues,
       );
   }
+}
+
+function checkRuleShape(
+  rule: unknown,
+  path: string,
+  subject: string,
+  reader: FormatReader,
+  issues: Issues,
+) {
+  const fields = checkFields(rule, path, reader.ruleFields, [], subject, issues);
+  if (!fields || !("checks" in fields)) return;
+  checkList(fields.checks, `${path}.checks`, subject, issues).forEach((check, index) => {
+    const checkFieldNames = isRecord(check) ? conditionCheckFields(check) : [];
+    if (checkFieldNames)
+      checkFields(check, `${path}.checks.${index}`, checkFieldNames, [], subject, issues);
+  });
 }
 
 function checkWorkspaceShape(workspace: unknown, path: string, issues: Issues) {
@@ -817,7 +848,7 @@ function flowDocument(
   if (!agents.ok) return agents;
   const decoded: PortableFlowEntry[] = [];
   for (const flow of flows) {
-    const result = decodeFlow(flow);
+    const result = decodeFlow(flow, reader);
     if (!result.ok) return result;
     decoded.push({ key: flow.fields.key as string, ...result.value });
   }
@@ -846,6 +877,7 @@ function flowIssue(
   blocks: readonly unknown[],
   prefix: string,
   flow: unknown,
+  reader: FormatReader,
 ): ValidationIssue {
   const block = /^graph\.blocks\.(\d+)/.exec(entry.path);
   const index = Number(block?.[1]);
@@ -854,12 +886,25 @@ function flowIssue(
     : prefix === "flow"
       ? "The Flow"
       : flowLabel(flow, Number(prefix.split(".")[1]));
-  const path = entry.path.replace(/^(graph\.blocks\.\d+)\.(agent|flow)Id$/, "$1.$2Key");
+  const own = entry.path.replace(/^(graph\.blocks\.\d+)\.(agent|flow)Id$/, "$1.$2Key");
+  const path =
+    reader.ruleFields === ARRIVAL_RULE_FIELDS
+      ? own.replace(/(\.rules\.\d+)\.checks\.0\.number$/, "$1.fromArrival")
+      : own;
   return issue(entry.code, `${prefix}.${path}`, `${subject}: ${entry.message}`);
 }
 
+const checkedRule = ({ fromArrival, ...rule }: Record<string, unknown>) => ({
+  ...rule,
+  match: "all",
+  checks: [{ kind: "arrival", operator: "at-least", number: fromArrival }],
+});
+
 /** The Flow domain validator over the file's Flow, with each Agent block's key in its id's place. */
-function decodeFlow({ fields: flow, path }: CheckedFlow): Result<PortableFlow> {
+function decodeFlow(
+  { fields: flow, path }: CheckedFlow,
+  reader: FormatReader,
+): Result<PortableFlow> {
   const blocks = flowBlocks(flow);
   const validated = validateCreateFlow(
     {
@@ -869,6 +914,11 @@ function decodeFlow({ fields: flow, path }: CheckedFlow): Result<PortableFlow> {
         blocks: blocks.map(({ agentKey, flowKey, ...block }) => {
           if (block.kind === "agent") return { ...block, agentId: agentKey };
           if (block.kind === "subflow") return { ...block, flowId: flowKey };
+          if (block.kind === "condition" && reader.ruleFields === ARRIVAL_RULE_FIELDS)
+            return {
+              ...block,
+              rules: (block.rules as Record<string, unknown>[]).map(checkedRule),
+            };
           return block;
         }),
       },
@@ -878,7 +928,7 @@ function decodeFlow({ fields: flow, path }: CheckedFlow): Result<PortableFlow> {
   if (!validated.ok)
     return rejected(
       "validation",
-      validated.error.issues.map((entry) => flowIssue(entry, blocks, path, flow)),
+      validated.error.issues.map((entry) => flowIssue(entry, blocks, path, flow, reader)),
     );
   const { name, graph, workspace } = validated.value;
   // The checked shape required every position, Revisit instruction and the workspace.

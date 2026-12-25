@@ -6,7 +6,7 @@ import type {
   SubflowInvocationPath,
   SubflowPlacementSummary,
 } from "@agent-easel/contracts";
-import { subflowRun } from "@agent-easel/domain-validation";
+import { subflowRun, withSourceIds } from "@agent-easel/domain-validation";
 import { api, errorMessage } from "./api.ts";
 import { selectExecutionTargets } from "./execution-focus.ts";
 import { placementKey } from "./subflow-preview.ts";
@@ -27,6 +27,17 @@ type Placement = {
   readonly invocation: SubflowInvocation | null;
   readonly summary: SubflowPlacementSummary | undefined;
 };
+
+export function subflowRunWithSources(run: RunDetail, invocation: SubflowInvocation): RunDetail {
+  const scoped = subflowRun(run, invocation);
+  const { flow } = scoped.definitions;
+  const ids = new Map(invocation.blocks.map((block) => [block.templateBlockId, block.blockId]));
+  const blocks = flow.graph.blocks.map((block) => withSourceIds(block, (id) => ids.get(id) ?? id));
+  return {
+    ...scoped,
+    definitions: { ...scoped.definitions, flow: { ...flow, graph: { ...flow.graph, blocks } } },
+  };
+}
 
 function indexRunSubflows(
   run: RunDetail,
@@ -77,7 +88,7 @@ function indexRunSubflows(
         };
         const blocks = new Map(visible.blocks.map((inner) => [inner.templateBlockId!, inner]));
         visit(runtime.path, {
-          run: subflowRun(visibleRun, visible),
+          run: subflowRunWithSources(visibleRun, visible),
           blocks,
           invocation,
         });

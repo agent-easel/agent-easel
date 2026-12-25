@@ -2089,7 +2089,14 @@
               {
                 "id": "third",
                 "name": "Third round",
-                "fromArrival": 3
+                "match": "all",
+                "checks": [
+                  {
+                    "kind": "arrival",
+                    "operator": "at-least",
+                    "number": 3
+                  }
+                ]
               }
             ],
             "otherwise": {
@@ -2264,7 +2271,14 @@
               {
                 "id": "third",
                 "name": "Third round",
-                "fromArrival": 3
+                "match": "all",
+                "checks": [
+                  {
+                    "kind": "arrival",
+                    "operator": "at-least",
+                    "number": 3
+                  }
+                ]
               }
             ],
             "otherwise": {

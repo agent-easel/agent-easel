@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { CommitImportInput, ImportResult, Result } from "@agent-easel/contracts";
+import type { CommitImportInput, ImportResult, PortableFlow, Result } from "@agent-easel/contracts";
 import { failure } from "./result.ts";
 
 /**
@@ -29,13 +29,31 @@ function canonicalJson(value: unknown): string {
 const sha256 = (content: unknown) =>
   createHash("sha256").update(canonicalJson(content)).digest("hex");
 
+function withRecordedArrivalRules<Flow extends PortableFlow>(flow: Flow) {
+  const blocks = flow.graph.blocks.map((block) =>
+    block.kind === "condition"
+      ? {
+          ...block,
+          rules: block.rules.map(({ id, name, checks: [check] }) => ({
+            id,
+            name,
+            fromArrival: check?.kind === "arrival" ? check.number : null,
+          })),
+        }
+      : block,
+  );
+  return { ...flow, graph: { ...flow.graph, blocks } };
+}
+
 function fingerprintDocument(
   document: CommitImportInput["document"],
   legacyRevisitContext?: "keep",
 ) {
-  if (document.kind !== "flow" || document.formatVersion === 4 || "flows" in document)
-    return document;
-  const { flow } = document;
+  if (document.kind !== "flow" || document.formatVersion === 9) return document;
+  if ("flows" in document)
+    return { ...document, flows: document.flows.map(withRecordedArrivalRules) };
+  const flow = withRecordedArrivalRules(document.flow);
+  if (document.formatVersion === 4) return { ...document, flow };
   const blocks = flow.graph.blocks.map((block) =>
     block.kind === "agent" ? { ...block, revisitContext: legacyRevisitContext } : block,
   );

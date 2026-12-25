@@ -15,7 +15,13 @@ import {
 } from "../subflow-preview.ts";
 import { StudioTextLink } from "./app-link.tsx";
 import { FinishEndingList, finishIdentity, finishShowsRows } from "./finish-block.tsx";
-import { blockIdentity, conditionRoutes, flowInputIdentity, IdentityRows } from "./flow-block.tsx";
+import {
+  blockIdentity,
+  ConditionRoute,
+  conditionRoutes,
+  flowInputIdentity,
+  IdentityRows,
+} from "./flow-block.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 
 type Geometry = ReturnType<typeof createCanvasGeometry>;
@@ -140,12 +146,9 @@ function PreviewBlockCard({
     );
   }
   const rows = dimensions.block;
-  const reference = blockReference(block, {
-    graph: preview.childFlow.graph,
-    agents,
-    flows,
-  }).card;
-  const route = conditionRoutes(block);
+  const names = { graph: preview.childFlow.graph, agents, flows };
+  const reference = blockReference(block, names).card;
+  const route = conditionRoutes(block, names);
   const identity = blockIdentity({
     kind: block.kind,
     name: block.name || "Unnamed block",
@@ -180,12 +183,11 @@ function PreviewBlockCard({
             className="flex items-center gap-1.5 pr-3.5 pl-3"
             style={{ height: rows.exitRow }}
           >
-            {exit.source === "condition" && (
-              <span className="truncate text-2xs tracking-label text-muted-foreground">
-                {route(exit.id)}
-              </span>
+            {exit.source === "condition" ? (
+              <ConditionRoute>{route(exit.id)}</ConditionRoute>
+            ) : (
+              <span className="flex-1" />
             )}
-            <span className="flex-1" />
             <span className="truncate text-xs text-muted-foreground">{studioExitLabel(exit)}</span>
           </li>
         ))}

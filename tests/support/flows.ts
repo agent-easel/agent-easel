@@ -8,6 +8,7 @@ import {
 } from "../../packages/domain-validation/src/index.ts";
 import type {
   AgentDefinition,
+  ConditionRule,
   FlowDraft,
   FlowWorkspace,
   Result,
@@ -129,6 +130,13 @@ export async function saveSingleAgentFlow(
   return created.id;
 }
 
+export const arrivalRule = (id: string, name: string, number: number): ConditionRule => ({
+  id,
+  name,
+  match: "all",
+  checks: [{ kind: "arrival", operator: "at-least", number }],
+});
+
 /**
  * Saves a new checkout Flow at the definition size limit: the Flow input starts one block of the
  * named saved Agent (`worker`, named Coder), whose `exitId` reaches Condition Escalate, and
@@ -154,7 +162,7 @@ export async function saveConditionAtSizeLimit(
     kind: "condition",
     name: "Escalate",
     position: { x: 380, y: 60 },
-    rules: [] as { id: string; name: string; fromArrival: number }[],
+    rules: [] as ConditionRule[],
     otherwise: { id: "otherwise" },
   };
   const graph = {
@@ -181,11 +189,13 @@ export async function saveConditionAtSizeLimit(
   const body = { name, workspace: { mode: "checkout" }, graph };
   const budget = DEFINITION_REQUEST_LIMIT_BYTES - 1_000;
   const withRules = (count: number, padding: number) => {
-    condition.rules = Array.from({ length: count }, (_, index) => ({
-      id: `rule-${String(index).padStart(31, "0")}`,
-      name: `Route ${index + 1}${padding ? ` ${"·".repeat(padding)}` : ""}`,
-      fromArrival: count - index + 1,
-    }));
+    condition.rules = Array.from({ length: count }, (_, index) =>
+      arrivalRule(
+        `rule-${String(index).padStart(31, "0")}`,
+        `Route ${index + 1}${padding ? ` ${"·".repeat(padding)}` : ""}`,
+        count - index + 1,
+      ),
+    );
     const wired = wiring === "every" ? condition.rules : condition.rules.slice(-1);
     graph.connections.splice(
       2,

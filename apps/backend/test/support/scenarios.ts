@@ -4,6 +4,8 @@ import { crc32, deflateSync } from "node:zlib";
 import type {
   AgentExecutionSettings,
   BlockExit,
+  ConditionCheck,
+  ConditionRule,
   CreateAgentInput,
   CreateTriggerInput,
   EndingOutput,
@@ -534,11 +536,14 @@ export const continuationStep = (
   prompt: string,
   position: Position = { x: 0, y: 0 },
 ): ScenarioContinuation => ({ id, name, kind: "continuation", prompt, position });
-export const conditionRule = (id: string, name: string, fromArrival: number | null) => ({
-  id,
-  name,
-  fromArrival,
-});
+export const checkedRule = (
+  id: string,
+  name: string,
+  checks: readonly ConditionCheck[],
+  match: ConditionRule["match"] = "all",
+): ConditionRule => ({ id, name, match, checks });
+export const conditionRule = (id: string, name: string, fromArrival: number | null) =>
+  checkedRule(id, name, [{ kind: "arrival", operator: "at-least", number: fromArrival }]);
 export const conditionBlock = (
   id: string,
   name: string,
@@ -1456,6 +1461,30 @@ export const parallelConditionFlow: ReadyFlowShape = (world) =>
       connection("worker", "done", "gate"),
       connection("second", "done", "gate"),
       connection("gate", "escalate", "review"),
+      connection("gate", OTHERWISE, "follow-up"),
+    ],
+  }));
+
+export const sortingConditionFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Sorting condition", (agentId) => ({
+    flowInput: flowInput("worker", "second"),
+    blocks: [
+      entryWorker(agentId),
+      agentBlock("second", "Second entry", agentId),
+      gate([
+        checkedRule("ui", "UI work", [
+          { kind: "source", operator: "is", blockId: "worker", exitId: "done" },
+          { kind: "message", operator: "contains-any", phrases: [".tsx"] },
+          { kind: "flow-input", operator: "contains-any", phrases: ["accessible"] },
+        ]),
+      ]),
+      reviewStep,
+      followUp(agentId),
+    ],
+    connections: [
+      connection("worker", "done", "gate"),
+      connection("second", "done", "gate"),
+      connection("gate", "ui", "review"),
       connection("gate", OTHERWISE, "follow-up"),
     ],
   }));

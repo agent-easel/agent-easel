@@ -12,8 +12,10 @@ import { startServer } from "../src/server.ts";
 import { ControlledT3 } from "./support/controlled-t3.ts";
 import {
   agentFile,
+  arrivalRuleFile,
   exportedAgent,
   factoryFailingInserts,
+  factoryWithArrivalRuleReceipt,
   factoryWithHistoricalFlowReceipt,
   factoryWithVersion1Receipt,
   fileBody,
@@ -40,6 +42,7 @@ import { factoryHarness } from "./support/factory.ts";
 import {
   agentBlock,
   blockExit,
+  checkedRule,
   conditionBlock,
   conditionRule,
   connection,
@@ -112,7 +115,7 @@ it("a newer format version is rejected before its definitions are read and asks 
 
   // Act
   const review = await factory.reviewImport(
-    fileBody(agentFile({ unreadable: true }, { formatVersion: 9 })),
+    fileBody(agentFile({ unreadable: true }, { formatVersion: 10 })),
   );
 
   // Assert
@@ -122,7 +125,7 @@ it("a newer format version is rejected before its definitions are read and asks 
       code: "unsupported_format_version",
       path: "formatVersion",
       message:
-        "This file uses format version 9, which this AgentEasel cannot read. Update AgentEasel to import it.",
+        "This file uses format version 10, which this AgentEasel cannot read. Update AgentEasel to import it.",
     },
   ]);
 });
@@ -527,7 +530,21 @@ it("a committed Flow file arrives as exported with its Agents' keys replaced by 
           conditionBlock(
             "gate",
             "Escalate",
-            [conditionRule("ask", "Ask a person", 3), conditionRule("later", "", null)],
+            [
+              conditionRule("ask", "Ask a person", 3),
+              conditionRule("later", "", null),
+              checkedRule(
+                "ui",
+                "UI work",
+                [
+                  { kind: "source", operator: "is", blockId: "review", exitId: "fail" },
+                  { kind: "message", operator: "contains-any", phrases: [".tsx", "design"] },
+                  { kind: "message", operator: "empty" },
+                  { kind: "flow-input", operator: "contains-none", phrases: ["backend"] },
+                ],
+                "any",
+              ),
+            ],
             { x: 640, y: 240 },
           ),
         ],
@@ -544,7 +561,7 @@ it("a committed Flow file arrives as exported with its Agents' keys replaced by 
     }),
   );
   const { document } = assertOk(await factory.exportFlow(created.id));
-  expect(document.formatVersion).toBe(8);
+  expect(document.formatVersion).toBe(9);
 
   // Act
   const committed = assertOk(
@@ -729,7 +746,7 @@ it("a full-size child Flow without Finish can be exported and reimported in a ve
 
   // Assert
   assert(copied.ok);
-  expect(document.formatVersion).toBe(8);
+  expect(document.formatVersion).toBe(9);
   const child = copied.value.flows?.find(({ key }) => key === "flow-2");
   assert(child);
   const restored = assertOk(await factory.getFlow(child.id));
@@ -1145,6 +1162,85 @@ it.for(historicalVersion2Files)(
     expect(database.prepare("PRAGMA data_version").get()).toStrictEqual(before);
   },
 );
+
+it.for([2, 8] as const)(
+  "a version-%i file's Condition rule imports as one check of the arrival it applied from",
+  async (formatVersion, context) => {
+    // Arrange
+    const { factory } = await openFactoryWithApprovedT3(context);
+
+    // Act
+    const committed = assertOk(
+      await factory.commitImport({
+        requestId: "import-1",
+        document: arrivalRuleFile(formatVersion),
+        selections: {},
+      }),
+    );
+
+    // Assert
+    const flow = assertOk(await factory.getFlow(committed.flowId!));
+    expect(flow.graph.blocks[0]).toMatchObject({
+      kind: "condition",
+      rules: [conditionRule("ask", "Ask a person", 3)],
+    });
+  },
+);
+
+it.for([2, 8] as const)(
+  "after upgrading, a retried commit of a version-%i file with Condition rules replays the receipt the earlier release recorded",
+  async (formatVersion, context) => {
+    // Arrange
+    const { factory, request, flowId } = await factoryWithArrivalRuleReceipt(
+      context,
+      formatVersion,
+    );
+
+    // Act
+    const retried = await factory.commitImport(request);
+
+    // Assert
+    expect(retried).toStrictEqual({ ok: true, value: { agents: [], flowId } });
+    expect(assertOk(await factory.listFlows())).toHaveLength(1);
+  },
+);
+
+it("a version-8 file is rejected at the arrival number its rule got wrong", async (context) => {
+  // Arrange
+  const { factory } = await openFactoryWithApprovedT3(context);
+  const text = JSON.stringify(arrivalRuleFile(8)).replace('"fromArrival":3', '"fromArrival":2.5');
+
+  // Act
+  const review = await factory.reviewImport(fileBody(text));
+
+  // Assert
+  assert(!review.ok);
+  expect(review.error.issues).toMatchObject([
+    {
+      code: "invalid_condition_arrival",
+      path: "flows.0.graph.blocks.0.rules.0.fromArrival",
+    },
+  ]);
+});
+
+it("a version-8 file holding Condition checks is rejected at the rule, as version 8 has none", async (context) => {
+  // Arrange
+  const { factory } = await openFactoryWithApprovedT3(context);
+  const text = JSON.stringify(arrivalRuleFile(8)).replace(
+    '"fromArrival":3',
+    '"match":"all","checks":[]',
+  );
+
+  // Act
+  const review = await factory.reviewImport(fileBody(text));
+
+  // Assert
+  assert(!review.ok);
+  expect(review.error.issues[0]).toMatchObject({
+    code: "unknown_field",
+    path: "flows.0.graph.blocks.0.rules.0.match",
+  });
+});
 
 it.for([1, 2, 3])(
   "a version-%i Flow file rejects the version-4 Revisit context field",
