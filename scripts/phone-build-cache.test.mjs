@@ -40,7 +40,7 @@ await test("journeys, phone tests, Android, backend and simulator execution reus
   // Arrange
   const { key, write } = checkout(t);
   const before = key();
-  write("tests/mobile-connect.e2e.ts", "journey");
+  write("tests/mobile-pairing.e2e.ts", "journey");
   write("apps/mobile/test/App.test.tsx", "unit");
   write("apps/mobile/android/app/build.gradle.kts", "android");
   write("apps/mobile/Modules/PlatformChrome/android/build.gradle", "module");
@@ -147,7 +147,7 @@ await test("the APK tracks shared, native, signing and tool inputs, and ignores 
   write("apps/mobile/ios/Simulator.entitlements", "ios");
   write("apps/mobile/Modules/DeviceAccess/ios/ConnectionStore.swift", "ios");
   write("apps/mobile/Modules/DeviceAccess/Package.swift", "ios");
-  write("tests/mobile-connect.e2e.ts", "test");
+  write("tests/mobile-pairing.e2e.ts", "test");
   write("apps/mobile/test/App.test.tsx", "test");
 
   // Act

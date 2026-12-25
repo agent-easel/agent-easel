@@ -5,7 +5,7 @@ import type { ProjectIcon } from "@agent-easel/contracts";
 import { makeLiveT3 } from "../../src/index.ts";
 import { factoryHarness } from "./factory.ts";
 import { ControlledT3 } from "./controlled-t3.ts";
-import { oauthT3 } from "./oauth-t3.ts";
+import { oauthClient, oauthT3 } from "./oauth-t3.ts";
 
 export async function iconProject(context: TestContext, projectIcon: ProjectIcon) {
   const harness = await factoryHarness(context);
@@ -36,7 +36,7 @@ export async function liveIconProjects(context: TestContext) {
   const factory = await harness.open({
     t3: makeLiveT3({
       credentialsDirectory: join(dirname(harness.databasePath), "credentials"),
-      callbackPort: 0,
+      ...oauthClient,
       openBrowser: async (url) => {
         authorizationUrl = url;
       },

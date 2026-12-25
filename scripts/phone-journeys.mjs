@@ -4,12 +4,12 @@ import { globSync } from "node:fs";
 const groups = {
   ios: [
     ["run-detail", "run-attention"],
-    ["inbox", "library", "connect"],
+    ["inbox", "library"],
     ["connection", "offline"],
     ["pairing", "run-start"],
   ],
   android: [
-    ["inbox", "run-detail", "pairing", "connect"],
+    ["inbox", "run-detail", "pairing"],
     ["run-start", "connection", "offline", "library", "run-attention"],
   ],
 };

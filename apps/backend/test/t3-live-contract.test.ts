@@ -13,7 +13,7 @@ import {
 } from "./support/boundaries-setup.ts";
 import { factoryHarness } from "./support/factory.ts";
 import { launchFixture } from "./support/launch-fixture.ts";
-import { oauthT3 } from "./support/oauth-t3.ts";
+import { oauthClient, oauthT3 } from "./support/oauth-t3.ts";
 
 it("launch support permits an absent runtime mode without inventing replay proof", async (c) => {
   // Arrange
@@ -169,7 +169,7 @@ it("send replay proof stays independent from launch recovery scope", async (c) =
   let approval = "";
   const live = makeLiveT3({
     credentialsDirectory: join(dirname(h.databasePath), "credentials"),
-    callbackPort: 0,
+    ...oauthClient,
     openBrowser: async (url) => {
       approval = url;
     },

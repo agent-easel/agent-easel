@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeLiveT3 } from "../src/index.ts";
 import { factoryHarness } from "./support/factory.ts";
-import { oauthT3 } from "./support/oauth-t3.ts";
+import { oauthClient, oauthT3 } from "./support/oauth-t3.ts";
 import {
   failedReopen,
   liveT3,
@@ -318,7 +318,7 @@ it("a browser open failure during authorize stays actionable and never leaks the
   const factory = await harness.open({
     t3: makeLiveT3({
       credentialsDirectory: join(dirname(harness.databasePath), "credentials"),
-      callbackPort: 0,
+      ...oauthClient,
       openBrowser: async () => {
         throw new Error("Private browser failure");
       },

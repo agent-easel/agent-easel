@@ -2,12 +2,12 @@ import { assert, expect, type TestContext } from "@effect/vitest";
 import { dirname, join } from "node:path";
 import { makeLiveT3 } from "../../src/index.ts";
 import { factoryHarness } from "./factory.ts";
-import { oauthT3 } from "./oauth-t3.ts";
+import { oauthClient, oauthT3 } from "./oauth-t3.ts";
 
 export function liveT3(credentialsDirectory: string, onUrl: (url: string) => void) {
   return makeLiveT3({
     credentialsDirectory,
-    callbackPort: 0,
+    ...oauthClient,
     openBrowser: async (url) => {
       onUrl(url);
     },
