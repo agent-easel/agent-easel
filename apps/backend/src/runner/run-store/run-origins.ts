@@ -17,7 +17,7 @@ export const readRunOrigins = (sql: SqlClient.SqlClient, runId?: string, archive
     issue_url: string;
     issue_title: string;
   }>`SELECT o.* FROM run_trigger_origins o JOIN runs r ON r.id=o.run_id
-  WHERE ((${runId ?? null} IS NULL AND (r.archived_at IS NOT NULL)=${archived ? 1 : 0}) OR o.run_id=${runId ?? null})`.pipe(
+  WHERE ${runId === undefined ? sql`(r.archived_at IS NOT NULL)=${archived ? 1 : 0}` : sql`o.run_id=${runId}`}`.pipe(
     Effect.map(
       (rows) =>
         new Map(

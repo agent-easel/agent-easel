@@ -66,7 +66,8 @@ export function refreshWorkerLink(
   bindingId: string,
   link: string | null,
 ) {
-  return sql`UPDATE run_thread_bindings SET link=COALESCE(${link},link) WHERE id=${bindingId}`;
+  if (link === null) return Effect.void;
+  return sql`UPDATE run_thread_bindings SET link=${link} WHERE id=${bindingId} AND link IS NOT ${link}`;
 }
 
 /** The stored record as a delivery, once its kind is a launch or a send. */

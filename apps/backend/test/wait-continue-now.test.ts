@@ -111,6 +111,7 @@ it.effect("a repeated Continue now reports already forwarded and delivers nothin
     const followUpLaunch = nextLaunch(f.world);
     assert((yield* f.factory.continueWaitArrival(waiting.arrival.id)).ok);
     yield* Effect.promise(() => followUpLaunch);
+    assert((yield* f.factory.reconcileRuns()).ok);
     const before = yield* f.factory.getRun(worker.runId);
     assert(before.ok);
 

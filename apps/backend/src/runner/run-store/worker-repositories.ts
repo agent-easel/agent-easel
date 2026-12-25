@@ -5,6 +5,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 /** Navigation and Run detail read the same per-worker observations in their snapshot transaction. */
 export function readWorkerRepositories(sql: SqlClient.SqlClient, runId?: string) {
   return Effect.gen(function* () {
+    const listed = runId === undefined ? sql`run.archived_at IS NULL` : sql`b.run_id=${runId}`;
     const workers = yield* sql<
       Omit<RunWorkerRepository, "pullRequests"> & { bindingId: string; runId: string }
     >`
@@ -13,14 +14,12 @@ export function readWorkerRepositories(sql: SqlClient.SqlClient, runId?: string)
       FROM worker_repositories w JOIN run_thread_bindings b ON b.id=w.binding_id
       JOIN runs run ON run.id=b.run_id
       JOIN run_blocks r ON r.run_id=b.run_id AND r.block_id=b.block_id AND r.thread_id=b.thread_id
-      WHERE ((${runId ?? null} IS NULL AND run.archived_at IS NULL) OR b.run_id=${runId ?? null})
-      ORDER BY b.rowid`;
+      WHERE ${listed} ORDER BY b.rowid`;
     const prs = yield* sql<RunPullRequest & { bindingId: string }>`
       SELECT p.binding_id AS bindingId,p.host,p.repository,p.number,p.url,p.state
       FROM worker_pull_requests p JOIN run_thread_bindings b ON b.id=p.binding_id
-      JOIN runs r ON r.id=b.run_id
-      WHERE ((${runId ?? null} IS NULL AND r.archived_at IS NULL) OR b.run_id=${runId ?? null})
-      ORDER BY p.host,p.repository,p.number`;
+      JOIN runs run ON run.id=b.run_id
+      WHERE ${listed} ORDER BY p.host,p.repository,p.number`;
     const byBinding = new Map<string, RunPullRequest[]>();
     for (const { bindingId, ...pr } of prs) {
       const entries = byBinding.get(bindingId) ?? [];

@@ -34,11 +34,17 @@ export function makeLiveChanges() {
       mark((scope) => scope.kind === "view" && (scope.navigation || scope.runIds.has(runId)));
       for (const listener of runListeners) listener(runId, groupsChanged);
     },
+    runObserved(runId: string) {
+      mark((scope) => scope.kind === "view" && scope.runIds.has(runId));
+    },
     /** Navigation rows and the composer's catalog show project titles and availability. */
     projectsChanged() {
       mark(
         (scope) => (scope.kind === "view" && scope.navigation) || scope.kind === "launchChoices",
       );
+    },
+    projectsObserved() {
+      mark((scope) => scope.kind === "launchChoices");
     },
     /**
      * Flow and Agent definitions are Studio's content, decide which Flows the composer offers and

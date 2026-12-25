@@ -29,8 +29,7 @@ export default {
   asar: true,
   asarUnpack: ["build/native/fs-ext/build/Release/*.node", "build/native/notifications.node"],
   // stage.mjs already built the native modules for this Electron ABI.
-  npmRebuild: false,
-  nodeGypRebuild: false,
+  beforeBuild: () => false,
   electronFuses: {
     runAsNode: false,
     enableCookieEncryption: true,

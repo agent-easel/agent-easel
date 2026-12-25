@@ -6,7 +6,7 @@ import type { WorkerThread } from "../worker-thread.ts";
 import { now } from "../../time.ts";
 import { currentReports } from "./current-report.ts";
 import { guardsHold } from "./guards.ts";
-import { recordExecution } from "./observation.ts";
+import { recordExecution, recordExecutionTimes } from "./observation.ts";
 import { clearSnooze } from "./presentation.ts";
 import { settleReportRejections } from "./report-diagnostics.ts";
 import type { RunnerDatabase } from "./database.ts";
@@ -73,6 +73,12 @@ export function recordSettledExecutions(
             time,
           );
       }
+      yield* recordExecutionTimes(
+        sql,
+        { runId, threadId: worker.threadId },
+        worker.executions,
+        time,
+      );
     }
   });
 }

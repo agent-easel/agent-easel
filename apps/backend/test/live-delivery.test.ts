@@ -1,6 +1,11 @@
+import { StatementSync } from "node:sqlite";
+import { setTimeout as wait } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { assert, expect, it } from "@effect/vitest";
+import { assert, expect, it, vi } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type {
   ConnectionLiveMessage,
@@ -9,7 +14,7 @@ import type {
 } from "@agent-easel/contracts";
 import { ControlledT3 } from "./support/controlled-t3.ts";
 import { factoryHarness } from "./support/factory.ts";
-import { prepared } from "./support/prepared-runner.ts";
+import { prepared, preparedService } from "./support/prepared-runner.ts";
 import {
   appliedRun,
   liveReads,
@@ -29,6 +34,7 @@ import {
   workerFinal,
   workerWorking,
   workingReport,
+  workingReportedIdle,
 } from "./support/scenarios.ts";
 
 import { makeLiveChanges } from "../src/live-changes.ts";
@@ -38,6 +44,34 @@ const WORKING = "Opened PR #42; waiting for its CI checks.";
 
 const showsWorking = (messages: readonly RunLiveMessage[]) =>
   appliedRun(messages)?.blocks[0]?.workingMessage === WORKING;
+
+const firstRunNeedsInput = (message: NavigationLiveMessage | undefined) =>
+  (message?._tag === "changed" ? message.upserts : message?.rows)?.[0]?.attention.needsInput;
+
+it("a sweep that finds an idle worker as it was costs open navigation no read", async (c) => {
+  // Arrange
+  const { f, world, input } = await prepared(c, handoffFlow);
+  await workingReportedIdle(world, await workerAtWork(world, input));
+  assert((await f.reconcileRuns()).ok);
+  const statements = vi.spyOn(StatementSync.prototype, "all");
+  c.onTestFinished(() => statements.mockRestore());
+  const navigationReads = () =>
+    statements.mock.contexts.filter((statement) =>
+      (statement as StatementSync).sourceSQL.includes("AS last_activity_at"),
+    ).length;
+  assert((await f.reconcileRuns()).ok);
+  const navigation = subscribe(c, watchNavigation(f.live));
+  await navigation.until((messages) => messages.length > 0);
+  const opened = navigationReads();
+
+  // Act
+  assert((await f.reconcileRuns()).ok);
+  await wait(100);
+
+  // Assert
+  expect(opened).toBeGreaterThan(0);
+  expect(navigationReads()).toBe(opened);
+});
 
 it("an accepted Block report reaches open Run and navigation subscribers without another read", async (c) => {
   // Arrange
@@ -361,5 +395,28 @@ it.effect("live subscribers neither multiply Runner observations nor own handoff
     expect(run.value.blocks.find((block) => block.blockId === "parallel-block")).toMatchObject({
       threadId: "thread-2",
     });
+  }),
+);
+
+it.effect("a visit whose progress becomes overdue reaches navigation without another change", (c) =>
+  Effect.gen(function* () {
+    // Arrange
+    const f = yield* preparedService(c, handoffFlow, { connectionRetryMs: 30 * 60_000 });
+    yield* Effect.promise(() => workerAtWork(f.world, f.input));
+    const subscribed = yield* Deferred.make<void>();
+    const needsInput = yield* watchNavigation(f.factory.live).pipe(
+      Stream.map(({ messages }) => firstRunNeedsInput(messages[0])),
+      Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+      Stream.takeUntil((needed) => needed === true),
+      Stream.runCollect,
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(subscribed);
+
+    // Act
+    yield* TestClock.adjust(4 * 60 * 60_000);
+
+    // Assert
+    expect(yield* Fiber.join(needsInput)).toStrictEqual([false, true]);
   }),
 );

@@ -14,6 +14,7 @@ import {
   divergingLaterAgentsFlow,
   modelLessLaterFlow,
   projectWorkerFlow,
+  workerAtWork,
 } from "./support/scenarios.ts";
 import { assertOk, ownerChangedInStorage } from "./support/domain-setup.ts";
 import { clearStoredExecution } from "./support/run-worker.ts";
@@ -539,3 +540,29 @@ function divergeAgentsAfterFlowRead(databasePath: string, reviewerId: string, mi
   };
   return { restore, fired: () => fired, seen: () => seen };
 }
+
+it("a reconciliation checks T3 Code's contract as often for two Runs as for one", async (c) => {
+  // Arrange
+  const { f, t3, input, world } = await prepared(c);
+  await workerAtWork(world, input);
+  let checks = 0;
+  t3.contract.beforeInspection = () => {
+    checks += 1;
+  };
+  const checksDuring = async (work: () => Promise<{ ok: boolean }>) => {
+    const before = checks;
+    assert((await work()).ok);
+    return checks - before;
+  };
+  const forOne = await checksDuring(() => f.reconcileRuns());
+  assert((await f.startRun({ ...input, requestId: "second", title: "Second work" })).ok);
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Act
+  const forTwo = await checksDuring(() => f.reconcileRuns());
+
+  // Assert
+  expect(forOne).toBeGreaterThan(0);
+  expect(forTwo).toBe(forOne);
+});
