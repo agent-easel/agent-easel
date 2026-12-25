@@ -367,6 +367,7 @@ const phrases: Record<string, (run: RunDetail, event: RunEvent) => EventPhrase> 
   "continuation-prompt-sent": continuationPromptSent,
   "continuation-forwarded": said("response forwarded"),
   "continuation-passed": continuationPassed,
+  "notification-sent": said("notification sent"),
   "subflow-ending-accepted": (_run, event) => ({
     actorId: event.blockId,
     text: "Invocation ending accepted",

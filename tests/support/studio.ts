@@ -163,6 +163,12 @@ export async function saveFlowWithReadiness(screen: Screen, readiness: "Ready" |
   await expect(readinessSummary(screen, readiness)).toBeVisible();
 }
 
+export async function savedReadinessIssues(screen: Screen, readiness: RegExp) {
+  await saveFlowWithReadiness(screen, readiness);
+  await readinessSummary(screen, readiness).tap();
+  return screen.getByRole("list", "Readiness issues");
+}
+
 /** The Agent editor's status line names the saved revision `revision` with no unsaved changes. */
 export async function expectSavedAgentRevision(screen: Screen, revision: number) {
   await expect(screen.getByText(new RegExp(`^Saved · Revision ${revision} · `))).toBeVisible();

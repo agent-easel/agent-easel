@@ -8,6 +8,7 @@ import {
   mattersNeedingOwner,
   type RunAttentionMatter,
   type RunNavigationEntry,
+  type RunNotification,
 } from "@agent-easel/contracts";
 import type {
   DesktopAlertSettings,
@@ -194,12 +195,15 @@ function withdrawable(ledger: ServerLedger, rows: readonly RunNavigationEntry[])
         : [],
     ),
   );
-  return withdrawWhere(ledger, (notification) =>
-    notification.kind === "completion"
-      ? settledCycles.get(notification.runId) !== notification.cycle
-      : notification.matters.some(({ id }) => !pending.has(id)) ||
-        !notification.matters.some(({ id }) => eligible.has(id)),
-  );
+  return withdrawWhere(ledger, (notification) => {
+    if (notification.kind === "block") return false;
+    if (notification.kind === "completion")
+      return settledCycles.get(notification.runId) !== notification.cycle;
+    return (
+      notification.matters.some(({ id }) => !pending.has(id)) ||
+      !notification.matters.some(({ id }) => eligible.has(id))
+    );
+  });
 }
 
 /** Marks the matching notifications withdrawn and returns their ids. */
@@ -242,6 +246,8 @@ function notificationRoute(
 ): DesktopRoute {
   if (notification.kind === "completion")
     return { kind: "run", runId: notification.runId, blockId: null, revealOverview: true };
+  if (notification.kind === "block")
+    return { kind: "run", runId: notification.runId, blockId: notification.blockId };
   const announced = new Set(notification.matters.map(({ id }) => id));
   const pending = (
     rows.find((row) => row.id === notification.runId)?.attention.matters ?? []
@@ -407,6 +413,55 @@ function seeCompletions(ledger: ServerLedger, completions: readonly Completion[]
     ledger.completions!.runs[row.id] = { cycle, state: "seen" };
 }
 
+type BlockMessage = { readonly row: RunNavigationEntry; readonly sent: RunNotification };
+
+type BlockMessageFate = "show" | "wait" | "skip";
+
+function observeBlockMessages(
+  ledger: ServerLedger,
+  rows: readonly RunNavigationEntry[],
+  fate: BlockMessageFate,
+): BlockMessage[] {
+  const all = rows
+    .flatMap((row) => (row.notifications ?? []).map((sent) => ({ row, sent })))
+    .sort((a, b) => a.sent.sentAt.localeCompare(b.sent.sentAt));
+  const latest = all.at(-1)?.sent.sentAt ?? "";
+  const through = (ledger.blocksNotifiedThrough ??= latest);
+  const due = all.filter(({ row, sent }) => sent.sentAt > through && !row.presentation.snoozed);
+  if ((fate !== "wait" || due.length === 0) && latest > through)
+    ledger.blocksNotifiedThrough = latest;
+  return fate === "skip" ? [] : due;
+}
+
+function intendBlockMessages(
+  ledger: ServerLedger,
+  server: string,
+  messages: readonly BlockMessage[],
+  notifiedThroughBefore: string,
+  showRunDetails: boolean,
+): AlertNotification[] {
+  return messages.map(({ row, sent }) => {
+    const id = randomUUID();
+    ledger.notifications[id] = {
+      kind: "block",
+      runId: row.id,
+      blockId: sent.blockId,
+      notifiedThroughBefore,
+      postedAt: new Date().toISOString(),
+      withdrawn: false,
+    };
+    const details = showRunDetails
+      ? [row.project.title, row.title].filter(Boolean).join(" · ")
+      : "";
+    return {
+      id,
+      groupId: groupOf(server),
+      title: sent.blockName,
+      body: [sent.message, details].filter(Boolean).join("\n"),
+    };
+  });
+}
+
 const announcesCompletions = (settings: DesktopAlertSettings) =>
   settings.notifications && settings.notifyRunFinished;
 
@@ -414,6 +469,7 @@ type Decision = {
   readonly retry: boolean;
   readonly held: HeldCompletion | null;
   readonly withheld: AppearanceState | null;
+  readonly blockMessages: BlockMessageFate;
   readonly settings: DesktopAlertSettings;
 };
 
@@ -421,8 +477,10 @@ function decide(
   ledger: ServerLedger,
   server: string,
   rows: readonly RunNavigationEntry[],
-  { retry, held, withheld, settings }: Decision,
+  { retry, held, withheld, blockMessages, settings }: Decision,
 ) {
+  const notifiedThroughBefore = ledger.blocksNotifiedThrough ?? "";
+  const messages = observeBlockMessages(ledger, rows, blockMessages);
   const announcements = observe(ledger, rows, retry);
   const completions = announcesCompletions(settings)
     ? observeCompletions(ledger, rows, retry, held)
@@ -432,6 +490,7 @@ function decide(
     withheld?.state === "deferred" && withheld.reason === "permission-undetermined";
   return {
     due: announcements.length > 0 || completions.length > 0,
+    messagesWait: blockMessages === "wait" && messages.length > 0,
     withdrawn: withdrawable(ledger, rows),
     shown: withheld
       ? account(ledger, announcements, withheld)
@@ -439,6 +498,16 @@ function decide(
           ...intend(ledger, server, announcements, settings.showRunDetails),
           ...intendCompletions(ledger, server, completions, settings.showRunDetails),
         ],
+    messages:
+      blockMessages === "show"
+        ? intendBlockMessages(
+            ledger,
+            server,
+            messages,
+            notifiedThroughBefore,
+            settings.showRunDetails,
+          )
+        : [],
     trigger: waitsForPrompt ? completions[0] : undefined,
   };
 }
@@ -730,6 +799,11 @@ export class AttentionCoordinator {
     return deferred(permission === "denied" ? "permission-denied" : "permission-undetermined");
   }
 
+  private blockMessageFate(permission: NotificationPermission): BlockMessageFate {
+    if (!this.settings.notifications || permission === "denied") return "skip";
+    return permission === "granted" ? "show" : "wait";
+  }
+
   private enqueue(task: () => Promise<void>): Promise<void> {
     const run = this.queue.then(() => (this.closed ? undefined : task()));
     // A failed ledger write must not stop later deliveries; it is reported and not acted on.
@@ -745,25 +819,34 @@ export class AttentionCoordinator {
     if (this.epoch !== epoch) return this.abandon(server, [], retry);
     const withheld = this.withheld(this.observed);
     const held = this.releasable(server);
-    const { due, shown, withdrawn, trigger } = await this.ledger.change(server, (ledger) =>
-      decide(ledger, server, rows, { retry, held, withheld, settings: this.settings }),
+    const blockMessages = this.blockMessageFate(this.observed);
+    const { due, shown, messages, messagesWait, withdrawn, trigger } = await this.ledger.change(
+      server,
+      (ledger) =>
+        decide(ledger, server, rows, {
+          retry,
+          held,
+          withheld,
+          blockMessages,
+          settings: this.settings,
+        }),
     );
     if (held) this.heldCompletion = null;
     if (withdrawn.length > 0) this.port.withdraw(withdrawn);
-    if (this.epoch !== epoch) return this.abandon(server, shown, retry);
+    if (this.epoch !== epoch) return this.abandon(server, [...shown, ...messages], retry);
     if (retry) this.owedCatchUp = false;
+    for (const message of messages) this.post(server, message);
     // A window was focused meanwhile: the owner sees the Run list, so these count as seen.
     if (shown.length > 0 && this.focused)
       return this.unpost(server, shown, { state: "foreground-accounted" });
-    if (due) this.askForPermission(server, trigger);
+    if (due || messagesWait) this.askForPermission(server, trigger, messagesWait);
     for (const notification of shown) this.post(server, notification);
   }
 
-  private askForPermission(server: string, trigger: Completion | undefined) {
+  private askForPermission(server: string, trigger: Completion | undefined, messagesWait: boolean) {
     // Asked only when a banner would otherwise show now, never at launch.
-    const bannerWaitsForPermission =
-      !this.focused && this.settings.notifications && this.observed === "undetermined";
-    if (!bannerWaitsForPermission || this.requesting) return;
+    const bannerWaits = messagesWait || (!this.focused && this.settings.notifications);
+    if (!bannerWaits || this.observed !== "undetermined" || this.requesting) return;
     this.heldCompletion = trigger ? { server, runId: trigger.row.id, cycle: trigger.cycle } : null;
     this.request();
   }
@@ -821,7 +904,9 @@ export class AttentionCoordinator {
     await this.ledger.change(server, (ledger) => {
       for (const { id } of notifications) {
         const notification = ledger.notifications[id];
-        if (notification?.kind === "completion") unpostCompletion(ledger, notification, state);
+        if (notification?.kind === "block")
+          ledger.blocksNotifiedThrough = notification.notifiedThroughBefore;
+        else if (notification?.kind === "completion") unpostCompletion(ledger, notification, state);
         else unpostAttention(ledger, notification, state);
         delete ledger.notifications[id];
       }

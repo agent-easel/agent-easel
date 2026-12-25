@@ -34,6 +34,14 @@ const continuation: FlowBlock = {
   prompt: "Address the review.",
 };
 
+const notificationBlock = (message: string): FlowBlock => ({
+  id: "notify",
+  name: "Spec ready",
+  position,
+  kind: "notification",
+  message,
+});
+
 /** A Flow holding `blocks` and `connections`, with the saved Agents its canvas knows. */
 const flowWith = (
   blocks: FlowBlock[],
@@ -173,7 +181,25 @@ it("a Continuation without an Agent before it says so as absent", () => {
   });
 });
 
-it("only a Wait's and a Continuation's output are a single unnamed output", () => {
+it.for([
+  ["The spec is ready.", { value: "The spec is ready.", tone: "plain" }],
+  ["", { value: "no message", tone: "absent" }],
+] as const)("a Notification with the message %j reads %j on its card", ([message, card]) => {
+  // Arrange
+  const block = notificationBlock(message);
+
+  // Act
+  const reference = blockReference(block, flowWith([block]));
+
+  // Assert
+  expect(reference).toStrictEqual({
+    card: { label: "", ...card },
+    line: { text: card.value, tone: card.tone },
+    header: "Notification",
+  });
+});
+
+it("only a Wait's, a Continuation's and a Notification's output are a single unnamed output", () => {
   // Arrange
   const agent = savedAgent();
   const review: FlowBlock = {
@@ -188,8 +214,8 @@ it("only a Wait's and a Continuation's output are a single unnamed output", () =
     revisitContext: "keep",
   };
   const approval: FlowBlock = { id: "approval", name: "Approval", position, kind: "human" };
-  const exits = [review, approval, waitBlock(null), continuation].flatMap((block) =>
-    effectiveExits(block, [agent]),
+  const exits = [review, approval, waitBlock(null), continuation, notificationBlock("")].flatMap(
+    (block) => effectiveExits(block, [agent]),
   );
 
   // Act
@@ -203,5 +229,6 @@ it("only a Wait's and a Continuation's output are a single unnamed output", () =
     ["human", false],
     ["wait", true],
     ["continuation", true],
+    ["notification", true],
   ]);
 });

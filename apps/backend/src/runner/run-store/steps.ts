@@ -101,6 +101,7 @@ export type TimelineEvent = { readonly runId: string; readonly observedAt: strin
       readonly blockId: string;
       readonly intentId: string;
     }
+  | { readonly kind: "notification-sent"; readonly blockId: string; readonly intentId: string }
   | {
       readonly kind: "send-acknowledged" | "launch-acknowledged" | "continuation-prompt-sent";
       readonly blockId: string;
@@ -183,6 +184,7 @@ function storedDeliveryEvent(event: DeliveryEvent) {
       case "continuation-queued":
       case "continuation-forwarded":
       case "continuation-passed":
+      case "notification-sent":
         return { ...about, sourceKey: `${event.kind}:${event.intentId}` };
       case "send-acknowledged":
       case "launch-acknowledged":

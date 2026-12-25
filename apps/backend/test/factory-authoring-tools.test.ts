@@ -30,7 +30,9 @@ it("MCP describes the graph once, on factory_create_flow, and refers the save an
   // Assert
   const description = graphDescription("factory_create_flow");
   expect(description.length).toBeLessThanOrEqual(500);
-  expect(description.match(/\b(agent|human|wait|continuation|condition|subflow|join)\b/g)).toEqual(
+  expect(
+    description.match(/\b(agent|human|wait|continuation|condition|subflow|join|notification)\b/g),
+  ).toEqual(
     expect.arrayContaining([
       "agent",
       "human",
@@ -39,6 +41,7 @@ it("MCP describes the graph once, on factory_create_flow, and refers the save an
       "condition",
       "subflow",
       "join",
+      "notification",
     ]),
   );
   expect(description).toContain("connections");
@@ -715,7 +718,8 @@ it("factory_check_flow_draft identifies an unknown block kind and a fractional C
       {
         code: "invalid_block_kind",
         path: "graph.blocks.0.kind",
-        message: "Use an Agent, Human, Wait, Continuation, Condition, Subflow or Join block.",
+        message:
+          "Use an Agent, Human, Wait, Continuation, Condition, Subflow, Join or Notification block.",
       },
       {
         code: "invalid_condition_threshold",

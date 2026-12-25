@@ -69,6 +69,7 @@ const journeyAreas = [
       "flow-readiness",
       "condition-block",
       "join-block",
+      "notification-block",
       "wait-block",
       "continuation",
       "canvas-viewport",

@@ -10,6 +10,7 @@ AgentEasel is the only product name (never "Factory" or "T3 Factory"; write "T3 
 - **Agent**: Reusable prompt + optional execution settings + exits. Global Agents may carry per-Project execution overrides inside revisions.
 - **Run**: One execution instance (`EASEL-N` in UI/search; `#N` stays issue/PR notation). Freezes root Flow + referenced Agent revisions at Start; later edits/removals never rewrite history.
 - **Block / Worker**: One step in a Run; reuses its T3 Code thread across revisits. Reports identify their Block by AgentEasel's Block id, never model-supplied guesses.
+- **Notification Block**: A Block without a worker: the desktop app shows the message its author wrote in the Flow as a macOS notification, and the Run goes on with the arriving message unchanged. Distinct from the app's own alerts for Needs input, Problem and finished Runs. _Avoid_: Alert Block.
 - **Ending / Run result**: First reached Finish ending ends the Run (`finish` settlement) and records at most one immutable Run result. _Avoid_: End block.
 - **Settled / Archived**: Automatic settlement may reopen on a late report; manual settlement and Archive never reopen. Archive interrupts workers once without confirming termination or undoing edits. _Avoid_: Stop Run.
 - **Needs input / Problem**: Attention states on a Run. Never claim a silent worker is "waiting for your reply" (AgentEasel does not parse T3 chat); a worker says that itself with `needsInput` on a `working` report, which raises no attention. _Avoid_: Inbox.

@@ -39,6 +39,7 @@ type BlockRow = {
   agent_id: string | null;
   flow_id: string | null;
   prompt: string | null;
+  message: string | null;
   revisit_instruction: string | null;
   revisit_context: AgentRevisitContext | null;
   x: number;
@@ -120,11 +121,12 @@ export const appendFlowRevision = Effect.fnUntraced(function* (
     (block, ordinal) =>
       Effect.gen(function* () {
         const duration = block.kind === "wait" ? block.duration : null;
-        yield* sql`INSERT INTO flow_revision_blocks (flow_revision_id, block_id, ordinal, kind, name, agent_id, flow_id, prompt, revisit_instruction, revisit_context, x, y, wait_amount, wait_unit)
+        yield* sql`INSERT INTO flow_revision_blocks (flow_revision_id, block_id, ordinal, kind, name, agent_id, flow_id, prompt, message, revisit_instruction, revisit_context, x, y, wait_amount, wait_unit)
         VALUES (${revisionId}, ${block.id}, ${ordinal}, ${block.kind}, ${block.name},
           ${block.kind === "agent" ? block.agentId : null},
           ${block.kind === "subflow" ? block.flowId : null},
           ${block.kind === "continuation" ? block.prompt : null},
+          ${block.kind === "notification" ? block.message : null},
           ${block.kind === "agent" ? block.revisitInstruction : null},
           ${block.kind === "agent" ? block.revisitContext : null}, ${block.position.x}, ${block.position.y},
           ${duration?.amount ?? null}, ${duration?.unit ?? null})`;
@@ -228,6 +230,8 @@ const toBlock = (
     };
   if (row.kind === "continuation")
     return { ...base, kind: "continuation", prompt: row.prompt ?? "" };
+  if (row.kind === "notification")
+    return { ...base, kind: "notification", message: row.message ?? "" };
   return {
     ...base,
     kind: "agent",

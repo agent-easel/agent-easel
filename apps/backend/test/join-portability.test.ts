@@ -11,7 +11,7 @@ import {
   JOIN_OUTPUT,
 } from "./support/scenarios.ts";
 
-it("a Flow with a Join exports at format version 7 and imports as a copy with its Join, sources and output wire", async (context) => {
+it("a Flow with a Join exports at the current format version and imports as a copy with its Join, sources and output wire", async (context) => {
   // Arrange
   const { factory } = await openFactoryWithApprovedT3(context);
   const coder = assertOk(await factory.createAgent(sampleAgentInput("Coder")));
@@ -40,7 +40,7 @@ it("a Flow with a Join exports at format version 7 and imports as a copy with it
     }),
   );
   const { document } = assertOk(await factory.exportFlow(created.id));
-  expect(document.formatVersion).toBe(7);
+  expect(document.formatVersion).toBe(8);
 
   // Act
   const committed = await factory.commitImport({

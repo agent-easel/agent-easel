@@ -4,7 +4,12 @@ import { test } from "./support/test.ts";
 import type { Browser } from "@e2e-dev/web";
 import { expect, type App, type Screen } from "e2e";
 import { saveSingleAgentFlow } from "./support/flows.ts";
-import { expectFlowSaved, readinessSummary, saveFlowWithReadiness } from "./support/studio.ts";
+import {
+  expectFlowSaved,
+  readinessSummary,
+  savedReadinessIssues,
+  saveFlowWithReadiness,
+} from "./support/studio.ts";
 import type { StudioFixtures } from "./support/studio.ts";
 import { readHistoryRun } from "./support/run-history.ts";
 import { applyRunState, prepareScenario } from "./support/scenarios.ts";
@@ -87,15 +92,12 @@ test("a Wait added from the library and saved without a duration is a readiness 
 test("the readiness issues name a Wait's missing duration", async ({ app, screen, browser }) => {
   // Arrange
   await unsavedWait({ app, screen, browser });
-  await saveFlowWithReadiness(screen, /^Not ready\s*1 issue$/);
 
   // Act
-  await screen.getByRole("button", /^Not ready/).tap();
+  const issues = await savedReadinessIssues(screen, /^Not ready\s*1 issue$/);
 
   // Assert
-  await expect(screen.getByRole("list", "Readiness issues")).toContainText(
-    "Enter how long Cool down waits.",
-  );
+  await expect(issues).toContainText("Enter how long Cool down waits.");
   await app.screenshot("wait-readiness-missing-duration");
 });
 

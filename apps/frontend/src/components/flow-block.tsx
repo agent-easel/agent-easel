@@ -12,6 +12,7 @@ const KIND_ICON_COLORS: Record<FlowBlock["kind"], string> = {
   continuation: "text-brand-cyan",
   condition: "text-muted-foreground",
   subflow: "text-muted-foreground",
+  notification: "text-muted-foreground",
 };
 
 /** One formatter for every row: `toLocaleString` builds a new one per call, which thousands of

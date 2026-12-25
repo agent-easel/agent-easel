@@ -107,6 +107,7 @@ it.for([
   [27, serverUpdate],
   [28, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
   [29, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
+  [30, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
 ] as const)(
   "the current client, which reads the Diagnostic log, refuses a protocol %i server only when it predates 28",
   async ([protocol, expected], c) => {
@@ -136,30 +137,20 @@ it("a protocol 20 client, which would skip the host's First-run setup, is told t
   expect(reply.body.error.message).toMatch(/Update this client/);
 });
 
-it("a protocol 28 client, which cannot request access as a phone, is still served by the current server", async (c) => {
+it("a protocol 29 client, which cannot draw a Notification, is told to update itself while the current client is served", async (c) => {
   // Arrange
   const server = await remoteServer(c);
-  const old = await server.approved("Laptop", "desktop", { protocol: 28, minimum: 28 });
+  const current = await server.approved("Laptop");
+  assert((await current.send("GET", "/api/flows")).body.ok);
+  const old = server.client("desktop", { protocol: 29, minimum: 28 });
 
   // Act
   const reply = await old.send("GET", "/api/flows");
 
   // Assert
-  expect(reply.status).toBe(200);
-  expect(reply.body.ok).toBe(true);
-});
-
-it("a protocol 27 client, which never reads the Diagnostic log, is still served by the current server", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const old = await server.approved("Laptop", "desktop", { protocol: 27, minimum: 27 });
-
-  // Act
-  const reply = await old.send("GET", "/api/flows");
-
-  // Assert
-  expect(reply.status).toBe(200);
-  expect(reply.body.ok).toBe(true);
+  expect(reply.status).toBe(426);
+  assert(!reply.body.ok);
+  expect(reply.body.error.message).toMatch(/Update this client/);
 });
 
 it("a protocol 26 client, which cannot read the Settled cycle of a navigation row, is told to update itself while the current client is served", async (c) => {

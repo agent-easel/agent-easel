@@ -92,6 +92,15 @@ function BlockNow({
   return (
     <>
       <WorkingReportSection run={run} recorded={recorded} />
+      {block.kind === "notification" && (
+        <InspectorSection title="Message" label="Message">
+          <Surface tone="inset" className="px-3 py-2">
+            <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+              {block.message}
+            </p>
+          </Surface>
+        </InspectorSection>
+      )}
       {block.kind === "wait" && <WaitArrivals run={run} blockId={block.id} />}
       {block.kind === "condition" && (
         <ConditionArrivals key={`${run.id}:${block.id}`} run={run} blockId={block.id} />
@@ -180,7 +189,7 @@ function ExitRow({
 
 function BlockExits({ run, block }: { run: RunDetail; block: FlowBlock }) {
   const recipients = blockExitRecipients(run.definitions.flow.graph, block.id);
-  if (block.kind === "join")
+  if (block.kind === "join" || block.kind === "notification")
     return (
       <InspectorSection title="Output">
         <ul className="flex flex-col gap-2.5">

@@ -266,7 +266,7 @@ class Reader {
             kind: "visit",
             key: `continuation:${visit.id}`,
             blockId: block.id,
-            blockKind: "continuation",
+            blockKind: block.kind === "notification" ? "notification" : "continuation",
             name: block.name,
             state: continuationStates[visit.state],
             at: visit.arrivedAt,
