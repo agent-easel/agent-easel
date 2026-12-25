@@ -4,9 +4,15 @@ import type {
   ReportingInstallation,
   Result,
   T3Connection,
-  ValidationIssue,
 } from "@agent-easel/contracts";
-import { textResult, toolArguments } from "./authoring-tools.ts";
+import {
+  answerToolCall,
+  failed,
+  operationFailed,
+  recheckNext,
+  textResult,
+  toolArguments,
+} from "./tool-replies.ts";
 
 export type StartDiagnosisOperations = Pick<
   FactoryOperations,
@@ -61,13 +67,8 @@ export const startDiagnosisTools: Tool[] = [
   },
 ];
 
-const validation = (path: string, message: string, next: string): CallToolResult =>
-  textResult(true, {
-    code: "validation",
-    message,
-    issues: [{ code: "invalid_argument", path, message }],
-    next,
-  });
+const validation = (path: string, message: string, next: string) =>
+  failed("validation", message, next, [{ code: "invalid_argument", path, message }]);
 
 const unsupportedArguments = (args: Record<string, unknown>, allowed: readonly string[]) =>
   Object.keys(args).some((key) => !allowed.includes(key))
@@ -77,21 +78,6 @@ const unsupportedArguments = (args: Record<string, unknown>, allowed: readonly s
         "Call the tool again with its documented arguments.",
       )
     : undefined;
-
-const failedNext = "Recheck the AgentEasel backend, then call the tool again.";
-
-function failedResult(error: {
-  code: string;
-  message: string;
-  issues: readonly ValidationIssue[];
-}) {
-  return textResult(true, {
-    code: error.code,
-    message: error.message,
-    issues: error.issues,
-    next: failedNext,
-  });
-}
 
 function connectionNext(connection: T3Connection) {
   switch (connection.state) {
@@ -113,7 +99,7 @@ async function getT3Connection(factory: StartDiagnosisOperations, args: Record<s
   if (recheck !== undefined && typeof recheck !== "boolean")
     return validation("recheck", "recheck must be true or false.", "Send a boolean or omit it.");
   const read = recheck ? await factory.recheckConnection() : await factory.getConnection();
-  if (!read.ok) return failedResult(read.error);
+  if (!read.ok) return operationFailed(read.error);
   const connection = read.value;
   return textResult(false, {
     rechecked: recheck === true,
@@ -141,7 +127,7 @@ async function checkStart(factory: StartDiagnosisOperations, args: Record<string
     return validation("flowId", "Send a saved Flow id.", "Find one with factory_list_flows.");
   const checked = await factory.checkStart(projectId, flowId);
   if (!checked.ok && !["validation", "not_found"].includes(checked.error.code))
-    return failedResult(checked.error);
+    return operationFailed(checked.error);
   const connection = await factory.getConnection();
   const connectionState = connection.ok
     ? {
@@ -208,7 +194,7 @@ async function listReportingInstallations(
   const refused = unsupportedArguments(args, []);
   if (refused) return refused;
   const listed = await factory.getReportingInstallations();
-  if (!listed.ok) return failedResult(listed.error);
+  if (!listed.ok) return operationFailed(listed.error);
   return textResult(false, {
     installations: listed.value.map(installationView),
     note: POINT_IN_TIME,
@@ -226,7 +212,7 @@ async function installReporting(factory: StartDiagnosisOperations, args: Record<
       "Take one from factory_list_reporting_installations.",
     );
   const listed = await factory.getReportingInstallations();
-  if (!listed.ok) return failedResult(listed.error);
+  if (!listed.ok) return operationFailed(listed.error);
   const target = listed.value.find((candidate) => candidate.id === targetId);
   if (!target)
     return validation(
@@ -242,12 +228,10 @@ async function installReporting(factory: StartDiagnosisOperations, args: Record<
     );
   const installed = await factory.installReporting({ targetId });
   if (!installed.ok)
-    return textResult(true, {
-      code: installed.error.code,
-      message: installed.error.message,
-      issues: installed.error.issues,
-      next: "Read the message; the user fixes the target's configuration or permissions. Then list the targets again.",
-    });
+    return operationFailed(
+      installed.error,
+      "Read the message; the user fixes the target's configuration or permissions. Then list the targets again.",
+    );
   return textResult(false, {
     installation: installationView(installed.value),
     next: `${FRESH_SESSION} Then call factory_check_start again for the Project and Flow.`,
@@ -270,17 +254,10 @@ export async function callStartDiagnosisTool(
   args: unknown,
 ): Promise<CallToolResult | undefined> {
   if (!Object.hasOwn(diagnosisCalls, name)) return undefined;
-  try {
-    return await diagnosisCalls[name]!(factory, toolArguments(args));
-  } catch {
-    return textResult(true, {
-      code: "internal",
-      message: "AgentEasel could not complete this call.",
-      issues: [],
-      next:
-        name === "factory_install_reporting"
-          ? "The outcome is unknown. List the reporting targets again to see what was written."
-          : failedNext,
-    });
-  }
+  return answerToolCall(
+    () => diagnosisCalls[name]!(factory, toolArguments(args)),
+    name === "factory_install_reporting"
+      ? "The outcome is unknown. List the reporting targets again to see what was written."
+      : recheckNext,
+  );
 }

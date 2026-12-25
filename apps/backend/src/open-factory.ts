@@ -68,27 +68,12 @@ export async function openFactory(options: FactoryOptions): Promise<AgentEasel> 
     await runtime.dispose();
     throw error;
   }
-  const {
-    runtime: reports,
-    startTextRun,
-    checkStart,
-    subscribeRunUpdates,
-    listRunReadSnapshot,
-    readRunByReference,
-    setRuntimeBackendUrl,
-    live,
-    ...operations
-  } = service;
+  const { runtime: reports, setRuntimeBackendUrl, live, ...operations } = service;
   const facade = promiseOperations(runtime, operations);
   let closing: Promise<void> | undefined;
   return {
     ...facade,
     runtime: promiseOperations(runtime, reports),
-    startTextRun: (input) => runtime.runPromise(startTextRun(input)),
-    checkStart: (projectId, flowId) => runtime.runPromise(checkStart(projectId, flowId)),
-    subscribeRunUpdates: (input) => runtime.runPromise(subscribeRunUpdates(input)),
-    listRunReadSnapshot: (words) => runtime.runPromise(listRunReadSnapshot(words)),
-    readRunByReference: (reference) => runtime.runPromise(readRunByReference(reference)),
     setRuntimeBackendUrl,
     live,
     close: () => (closing ??= runtime.dispose()),

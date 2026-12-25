@@ -1,6 +1,6 @@
 import { definitionsAtBlock } from "./run-definitions.ts";
 import type { Result } from "@agent-easel/contracts";
-import { handoffRecipients, HUMAN_EXITS } from "@agent-easel/domain-validation";
+import { HUMAN_EXITS } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import { failure } from "../../result.ts";
 import type { HumanRow } from "../runner-types.ts";
@@ -92,8 +92,6 @@ export function openRunHuman(database: RunnerDatabase) {
               return settledAnswer(occurrence, runId, { content, requestId });
             const time = yield* now;
             const definitions = yield* definitionsAtBlock(sql, runRow, occurrence.block_id);
-            const graph = definitions.flow.graph;
-            const recipients = handoffRecipients(graph.connections, occurrence.block_id, exit.id);
             const answerMessage = message || null;
             yield* sql`UPDATE human_occurrences SET state='answered',pending_context=NULL,settled_at=${time},exit_id=${exit.id},answer_fingerprint=${content},answer_request_id=${requestId ?? null},answer_message=${answerMessage} WHERE id=${id} AND state='pending'`;
             yield* createHandoffs(
@@ -104,7 +102,6 @@ export function openRunHuman(database: RunnerDatabase) {
                 id,
                 blockId: occurrence.block_id,
                 exitId: exit.id,
-                recipients,
                 message: message ?? "",
                 at: time,
                 origin: storedProvenance(occurrence),

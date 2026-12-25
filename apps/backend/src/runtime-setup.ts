@@ -1,4 +1,4 @@
-import { explicitReadiness } from "./explicit-readiness.ts";
+import { reportingInstallationProblem } from "./explicit-readiness.ts";
 import * as Semaphore from "effect/Semaphore";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -223,18 +223,20 @@ const openRuntimeSetup = Effect.fn(function* (
     yield* Effect.gen(function* () {
       const s = yield* selection(input, checked, capturedAgent);
       issues.push(...runtimeContractIssues(s.c));
-      const installed = yield* explicitReadiness(
-        {
-          ok: true,
-          value: { ready: true, issues: [], checkedAt: yield* now, instructions: "" },
-        },
-        s.a.execution,
-        ops.getReportingInstallations,
+      const installationProblem = reportingInstallationProblem(
+        s.a.execution.providerInstanceId,
+        yield* ops.getReportingInstallations(),
+        "Studio → Agents",
       );
       // Git and the installation lookup awaited after selection, so every piece of evidence held
       // under the snapshot's context only when the connection still has it now.
       sameContext(readyConnection(yield* ops.getConnection()).context.id, s.snapshot);
-      if (installed.ok) issues.push(...installed.value.issues);
+      if (installationProblem !== undefined)
+        issues.push({
+          code: "reporting_installation",
+          path: "runtime",
+          message: installationProblem,
+        });
       const reporting = reportSupport(s.snapshot.support);
       if (!reporting.supported)
         issues.push({

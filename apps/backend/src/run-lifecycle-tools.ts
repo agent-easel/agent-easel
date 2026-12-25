@@ -5,16 +5,24 @@ import type {
   RunSettlementWorker,
   ValidationIssue,
 } from "@agent-easel/contracts";
-import { textResult } from "./authoring-tools.ts";
 import {
   UNTRUSTED_TEXT_NOTICE,
-  failed,
   issue,
-  readFailed,
   unsupportedArgument,
   type RunReadOperations,
 } from "./run-read-tools.ts";
 import { referenceOf } from "./runner/run-reference.ts";
+import {
+  answerToolCall,
+  failed,
+  findRunNext,
+  invalidArguments,
+  operationFailed,
+  recheckNext,
+  runNotFound,
+  textResult,
+  toolArguments,
+} from "./tool-replies.ts";
 
 export type RunLifecycleOperations = Pick<
   FactoryOperations,
@@ -147,9 +155,9 @@ const refused = (tool: LifecycleTool, error: ErrorOf) => {
       : error.code === "validation"
         ? `Correct the listed arguments and call ${tool} again.`
         : error.code === "not_found"
-          ? "Use the Run id or EASEL-N number from the Start receipt, or find the Run with factory_list_runs."
-          : "Recheck the AgentEasel backend, then call the tool again.";
-  return failed(error.code, error.message, error.issues, next);
+          ? findRunNext
+          : recheckNext;
+  return operationFailed(error, next);
 };
 
 type ErrorOf = Extract<Result<unknown>, { ok: false }>["error"];
@@ -310,21 +318,10 @@ async function lifecycleCall(
   args: Record<string, unknown>,
 ) {
   const issues = argumentIssues(tool, args);
-  if (issues.length > 0)
-    return failed(
-      "validation",
-      "These arguments are invalid.",
-      issues,
-      `Correct the listed arguments and call ${tool} again.`,
-    );
+  if (issues.length > 0) return invalidArguments(tool, issues);
   const before = await stateOf(factory, referenceOf(args.run as string));
-  if (!before.ok) return readFailed(before.error);
-  if (before.value === null)
-    return refused(tool, {
-      code: "not_found",
-      message: "No Run has this reference.",
-      issues: [],
-    });
+  if (!before.ok) return operationFailed(before.error);
+  if (before.value === null) return runNotFound();
   const applied = await actions[tool](factory, before.value, args);
   if (!applied.ok) return refused(tool, applied.error);
   const after = await stateOf(factory, { id: before.value.id });
@@ -332,7 +329,6 @@ async function lifecycleCall(
     return failed(
       "internal",
       "The action was accepted but AgentEasel could not read the Run afterwards.",
-      [],
       "Read the Run with factory_read_run to see its lifecycle before acting again.",
     );
   const { extra, ...reply } = applied.value;
@@ -351,15 +347,8 @@ export async function callRunLifecycleTool(
   args: unknown,
 ): Promise<CallToolResult | undefined> {
   if (!Object.hasOwn(actions, name)) return undefined;
-  const input = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
-  try {
-    return await lifecycleCall(name as LifecycleTool, factory, input);
-  } catch {
-    return failed(
-      "internal",
-      "AgentEasel could not complete this call.",
-      [],
-      "Read the Run with factory_read_run before acting again, since the action may have been applied.",
-    );
-  }
+  return answerToolCall(
+    () => lifecycleCall(name as LifecycleTool, factory, toolArguments(args)),
+    "Read the Run with factory_read_run before acting again, since the action may have been applied.",
+  );
 }

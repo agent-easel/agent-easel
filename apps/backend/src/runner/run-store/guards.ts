@@ -50,6 +50,22 @@ export function guardsHold(
   );
 }
 
+export const invocationActive = (sql: SqlClient.SqlClient, block: "b" | "run_blocks") =>
+  sql`NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=${sql.literal(block)}.invocation_id AND i.state<>'active')`;
+
+export const openRunHolds = (
+  sql: SqlClient.SqlClient,
+  ownerToken: string,
+  run: { readonly id: string; readonly generation: number },
+) =>
+  guardsHold(sql, ownerToken, run.id, {
+    owner: true,
+    notArchived: true,
+    liveEnvironment: true,
+    gateOpen: true,
+    generation: run.generation,
+  });
+
 export function pendingHandoffHolds(
   sql: SqlClient.SqlClient,
   ownerToken: string,
@@ -57,14 +73,7 @@ export function pendingHandoffHolds(
   handoffId: string,
 ) {
   return Effect.gen(function* () {
-    const held = yield* guardsHold(sql, ownerToken, current.id, {
-      owner: true,
-      notArchived: true,
-      liveEnvironment: true,
-      gateOpen: true,
-      generation: current.generation,
-    });
-    if (!held) return false;
+    if (!(yield* openRunHolds(sql, ownerToken, current))) return false;
     const pending =
       yield* sql`SELECT id FROM operation_intents WHERE id=${handoffId} AND kind='handoff' AND state='pending'`;
     return pending.length > 0;

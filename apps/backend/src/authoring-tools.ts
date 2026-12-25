@@ -9,6 +9,7 @@ import type {
 } from "@agent-easel/contracts";
 import { agentSettingsStatus } from "./agents.ts";
 import { MCP_FLOW_BLOCK_ID_LIMIT } from "./mcp-argument-limits.ts";
+import { answerToolCall, operationFailed, textResult, toolArguments } from "./tool-replies.ts";
 
 /** The definition operations Studio's API uses; authoring tools call nothing else. */
 export type AuthoringOperations = Pick<
@@ -406,7 +407,6 @@ const nextSteps: Record<Subject, Partial<Record<string, string>>> = {
     not_found: "Find a current id with factory_list_flows or factory_list_agents.",
   },
 };
-const unavailableNext = "Recheck the AgentEasel backend, then call the tool again.";
 
 type Call = (args: Record<string, unknown>) => Promise<Result<unknown>>;
 
@@ -650,38 +650,17 @@ const authoringCalls = (factory: AuthoringOperations): Record<string, [Subject, 
   ],
 });
 
-/** A Factory tool result: one JSON text item, flagged as an error when the call failed. */
-export const textResult = (isError: boolean, reply: unknown): CallToolResult => ({
-  isError,
-  content: [{ type: "text", text: JSON.stringify(reply) }],
-});
-
-export const toolArguments = (args: unknown) =>
-  typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
-
-export async function answerDefinitionCall(
+export function answerDefinitionCall(
   steps: Partial<Record<string, string>>,
   call: () => Promise<Result<unknown>>,
 ): Promise<CallToolResult> {
-  try {
+  return answerToolCall(async () => {
     const result = await call();
     if (result.ok) return textResult(false, result.value);
-    const { code, message, issues } = result.error;
+    const { code, issues } = result.error;
     const issueNext = issues.map((issue) => steps[issue.code]).find((next) => next !== undefined);
-    return textResult(true, {
-      code,
-      message,
-      issues,
-      next: issueNext ?? steps[code] ?? unavailableNext,
-    });
-  } catch {
-    return textResult(true, {
-      code: "internal",
-      message: "AgentEasel could not complete this call.",
-      issues: [],
-      next: steps.internal ?? unavailableNext,
-    });
-  }
+    return operationFailed(result.error, issueNext ?? steps[code]);
+  }, steps.internal);
 }
 
 /** Answers an authoring tool call, or `undefined` when `name` is not an authoring tool. */

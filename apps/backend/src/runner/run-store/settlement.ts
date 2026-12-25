@@ -94,6 +94,7 @@ export function markSettled(
     yield* sql`UPDATE runs SET settled_at=${time} WHERE id=${runId}`;
     yield* clearSnooze(sql, runId);
     yield* appendTimelineEvent(sql, { kind: "run-settled", runId, reason, observedAt: time });
+    yield* sql`UPDATE runtime_reports SET completion_eligible_at=COALESCE(completion_eligible_at,${time}) WHERE run_id=${runId}`;
   });
 }
 
@@ -213,7 +214,6 @@ export function openRunSettlement(database: RunnerDatabase) {
           const time = yield* now;
           yield* recordSettledExecutions(sql, id, workers, time);
           yield* markSettled(sql, id, "automatic", time);
-          yield* sql`UPDATE runtime_reports SET completion_eligible_at=COALESCE(completion_eligible_at,${time}) WHERE run_id=${id}`;
           // Terminal activations have no handoff release to settle their recovery diagnostics.
           const reports = yield* sql<{
             block_id: string;
@@ -275,12 +275,7 @@ export function openRunSettlement(database: RunnerDatabase) {
   function claimSettledRunThreadSettlement(run: RunRow, threadId: string, executionId: string) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
-        const held = yield* guardsHold(sql, ownerToken, run.id, {
-          owner: true,
-          notArchived: true,
-          liveEnvironment: true,
-        });
-        if (!held) return false;
+        if (!(yield* database.runHeldInEnvironment(sql, run))) return false;
         const rows =
           yield* sql`INSERT INTO t3_thread_settlements(run_id,thread_id,execution_id,attempted_at) SELECT ${run.id},${threadId},${executionId},${yield* now} FROM runs WHERE id=${run.id} AND settled_at IS NOT NULL ON CONFLICT DO NOTHING RETURNING thread_id`;
         return rows.length > 0;

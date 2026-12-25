@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
-import { textResult } from "./authoring-tools.ts";
 import {
   RUN_IMAGE_LIMIT,
   RUN_IMAGE_MAX_BYTES,
@@ -17,6 +16,14 @@ import type {
   RunTitleSetting,
 } from "@agent-easel/contracts";
 import type { RunUpdateSubscription } from "./run-updates.ts";
+import {
+  answerToolCall,
+  failed,
+  operationFailed,
+  recheckNext,
+  textResult,
+  toolArguments,
+} from "./tool-replies.ts";
 
 /** What the launch tools call: the Project catalog, the Run title setting and the shared Start operation. */
 export type LaunchOperations = Pick<
@@ -171,18 +178,12 @@ async function listProjects(factory: LaunchOperations, args: Record<string, unkn
     workspaceRoot !== undefined &&
     (typeof workspaceRoot !== "string" || !isAbsolute(workspaceRoot))
   )
-    return textResult(true, {
-      code: "validation",
-      message: "workspaceRoot must be an absolute path.",
-      issues: [
-        {
-          code: "workspace_root",
-          path: "workspaceRoot",
-          message: "Send an absolute path.",
-        },
-      ],
-      next: "Pass projectWorkspaceRoot from t3_worktree_status, or omit workspaceRoot.",
-    });
+    return failed(
+      "validation",
+      "workspaceRoot must be an absolute path.",
+      "Pass projectWorkspaceRoot from t3_worktree_status, or omit workspaceRoot.",
+      [{ code: "workspace_root", path: "workspaceRoot", message: "Send an absolute path." }],
+    );
   const connection = await factory.recheckConnection();
   const catalog = await factory.recheckProjects();
   const titles = await factory.getRunTitleSetting();
@@ -223,12 +224,12 @@ async function listProjects(factory: LaunchOperations, args: Record<string, unkn
 async function stageRunImage(factory: LaunchOperations, args: Record<string, unknown>) {
   const { mimeType, dataBase64 } = args;
   const invalid = (message: string) =>
-    textResult(true, {
-      code: "validation",
+    failed(
+      "validation",
       message,
-      issues: [{ code: "image_upload", path: "dataBase64", message }],
-      next: "Nothing was staged. Send the chosen image's bytes as base64 with its mimeType.",
-    });
+      "Nothing was staged. Send the chosen image's bytes as base64 with its mimeType.",
+      [{ code: "image_upload", path: "dataBase64", message }],
+    );
   if (
     typeof mimeType !== "string" ||
     typeof dataBase64 !== "string" ||
@@ -239,20 +240,13 @@ async function stageRunImage(factory: LaunchOperations, args: Record<string, unk
   const data = Buffer.from(dataBase64, "base64");
   const sha256 = createHash("sha256").update(data).digest("hex");
   const staged = await factory.stageRunImage(sha256, { mimeType, data });
-  if (!staged.ok) {
-    const { code, message, issues } = staged.error;
-    return textResult(true, {
-      code,
-      message,
-      issues,
-      next: "Nothing was staged. Explain what needs attention to the user.",
-    });
-  }
+  if (!staged.ok)
+    return operationFailed(
+      staged.error,
+      "Nothing was staged. Explain what needs attention to the user.",
+    );
   return textResult(false, staged.value);
 }
-
-const refusal = ({ code, message, issues }: OperationError, next: string) =>
-  textResult(true, { code, message, issues, next });
 
 const hasIssue = (error: OperationError, code: string) =>
   error.issues.some((issue) => issue.code === code);
@@ -260,7 +254,7 @@ const hasIssue = (error: OperationError, code: string) =>
 async function startRun(factory: LaunchOperations, args: Record<string, unknown>) {
   const result = await factory.startTextRun(args);
   if (!result.ok)
-    return refusal(
+    return operationFailed(
       result.error,
       hasIssue(result.error, "start_key_conflict")
         ? "This requestId was accepted with other content. Review the submission with the user again; a confirmed submission gets a new requestId."
@@ -307,12 +301,11 @@ const subscribeNext: Partial<Record<OperationError["code"], string>> = {
 async function subscribeRunUpdates(factory: LaunchOperations, args: Record<string, unknown>) {
   const result = await factory.subscribeRunUpdates(args);
   if (!result.ok)
-    return refusal(
+    return operationFailed(
       result.error,
       hasIssue(result.error, "t3_unavailable")
         ? "Nothing was bound. Call again with the same arguments once T3 Code is connected, or follow the Run with factory_read_run."
-        : (subscribeNext[result.error.code] ??
-            "Recheck the AgentEasel backend, then call the tool again."),
+        : subscribeNext[result.error.code],
     );
   const { runId, runNumber, threadId } = result.value;
   return textResult(false, {
@@ -340,18 +333,8 @@ export async function callLaunchTool(
   args: unknown,
 ): Promise<CallToolResult | undefined> {
   if (!Object.hasOwn(launchCalls, name)) return undefined;
-  const input = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
-  try {
-    return await launchCalls[name]!(factory, input);
-  } catch {
-    return textResult(true, {
-      code: "internal",
-      message: "AgentEasel could not complete this call.",
-      issues: [],
-      next:
-        name === "factory_start_run"
-          ? unavailableNext
-          : "Recheck the AgentEasel backend, then call the tool again.",
-    });
-  }
+  return answerToolCall(
+    () => launchCalls[name]!(factory, toolArguments(args)),
+    name === "factory_start_run" ? unavailableNext : recheckNext,
+  );
 }

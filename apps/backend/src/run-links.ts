@@ -5,7 +5,7 @@ import {
   type RunDetail,
 } from "@agent-easel/contracts";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
-import { textResult } from "./authoring-tools.ts";
+import { textResult } from "./tool-replies.ts";
 import { invocationScope, type RunReadOperations } from "./run-read-tools.ts";
 
 export type RunLinkOperations = RunReadOperations &
