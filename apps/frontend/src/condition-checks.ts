@@ -66,6 +66,11 @@ export function checkWithOperator(check: ConditionCheck, operator: CheckOperator
   return { ...check, operator } as ConditionCheck;
 }
 
+export type RuleEntries = readonly (string | undefined)[];
+
+export const invalidEntries = ({ checks }: ConditionRule, typed: RuleEntries): RuleEntries =>
+  checks.map((check, at) => (check.kind === "arrival" ? typed[at] : undefined));
+
 type FlowNames = {
   readonly graph: FlowGraph;
   readonly agents: Parameters<typeof effectiveExits>[1];

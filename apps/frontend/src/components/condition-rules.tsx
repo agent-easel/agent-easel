@@ -14,7 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { randomId } from "@/lib/ids";
-import { incomingSources, newCheck } from "../condition-checks.ts";
+import {
+  incomingSources,
+  invalidEntries,
+  newCheck,
+  type RuleEntries,
+} from "../condition-checks.ts";
 import type { FlowWire } from "../flow-graph.ts";
 import { PanelHeading, TargetSelect } from "./block-exit-configuration.tsx";
 import { CheckRow } from "./condition-check-row.tsx";
@@ -34,8 +39,6 @@ type RuleField =
   | `checks.${number}`
   | `checks.${number}.kind`;
 export type RuleFocus = { readonly ruleId: string; readonly field: RuleField };
-
-export type RuleEntries = readonly (string | undefined)[];
 
 /** How the editor around a Condition's panel takes part in editing its rules. */
 export interface ConditionEditing {
@@ -171,7 +174,7 @@ export function ConditionOutputs({
                 count={rules.length}
                 top={tops[start + offset]!}
                 measure={measure}
-                entries={editing.entries.get(rule.id) ?? noEntries}
+                entries={invalidEntries(rule, editing.entries.get(rule.id) ?? noEntries)}
                 issues={issues}
                 sources={sources}
                 target={target(rule.id, `output ${rule.name || "unnamed"}`)}
@@ -304,15 +307,14 @@ function RuleChecks({
   const id = useId();
   const { checks } = rule;
   const tag = fieldIssue(issues, `rules.${index}`);
-  const invalidEntry = checks.findIndex((_, at) => entries[at] !== undefined);
+  const hasInvalidEntry = entries.some((text) => text !== undefined);
   const problemOf = (at: number) =>
     entries[at] !== undefined || fieldProblem(issues, `rules.${index}.checks.${at}`)
       ? `${id}-detail`
       : undefined;
   const editChecks = (next: readonly ConditionCheck[], nextEntries?: RuleEntries) =>
     actions.edit(index, { ...rule, checks: next }, nextEntries);
-  const withEntry = (at: number, text: string | undefined) =>
-    checks.map((_, position) => (position === at ? text : entries[position]));
+  const withEntry = (at: number, text: string | undefined) => entries.with(at, text);
   return (
     <>
       {checks.length > 1 && (
@@ -367,7 +369,7 @@ function RuleChecks({
             <Plus aria-hidden /> Add check
           </Button>
         )}
-        {invalidEntry >= 0 ? (
+        {hasInvalidEntry ? (
           <StatusBadge id={`${id}-detail`} role="alert" kind="error" className="ml-auto">
             1 to {maximum}
           </StatusBadge>

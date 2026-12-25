@@ -49,6 +49,18 @@ export async function saveConditionFlow(
   return id;
 }
 
+export async function saveRulesElsewhere(
+  baseUrl: string | undefined,
+  flowId: string,
+  rules: readonly ConditionRule[],
+) {
+  const flow = await readFlow(baseUrl, flowId);
+  const blocks = flow.graph.blocks.map((block) =>
+    block.kind === "condition" ? { ...block, rules } : block,
+  );
+  await saveFlowElsewhere(baseUrl, flow, { graph: { ...flow.graph, blocks } });
+}
+
 export async function chooseInCheck(screen: Screen, menu: string, option: string) {
   await screen.getByRole("combobox", new RegExp(`^${menu}: `)).tap();
   await screen.getByRole("option", option, { exact: true }).tap();

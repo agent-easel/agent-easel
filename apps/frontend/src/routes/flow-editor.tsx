@@ -63,7 +63,8 @@ import {
   type BlockIssue,
   type IssueSelect,
 } from "../components/flow-readiness.tsx";
-import type { ConditionEditing, RuleEntries, RuleFocus } from "../components/condition-rules.tsx";
+import type { ConditionEditing, RuleFocus } from "../components/condition-rules.tsx";
+import { invalidEntries, type RuleEntries } from "../condition-checks.ts";
 import { FlowWorkspaceControl } from "../components/flow-workspace-control.tsx";
 import {
   DefinitionExportDialog,
@@ -389,7 +390,12 @@ function useArrivalEntries(graph: FlowGraph) {
   );
   const invalid = [...entries].some(([blockId, rules]) => {
     const block = graph.blocks.find((item) => item.id === blockId);
-    return block?.kind === "condition" && block.rules.some((rule) => rules.has(rule.id));
+    return (
+      block?.kind === "condition" &&
+      block.rules.some((rule) =>
+        invalidEntries(rule, rules.get(rule.id) ?? []).some((text) => text !== undefined),
+      )
+    );
   });
   function onEntries(blockId: string, ruleId: string, typed: RuleEntries) {
     setEntries((current) => {

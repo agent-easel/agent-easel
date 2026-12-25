@@ -15,6 +15,7 @@ import {
   chooseInCheck,
   openOneRuleCondition,
   saveConditionFlow,
+  saveRulesElsewhere,
 } from "./support/conditions.ts";
 import {
   approveFirstReviewAtLength,
@@ -245,6 +246,34 @@ test("an arrival number that is not a whole number from 1 stays shown as invalid
   );
   await expect(screen.getByRole("button", "Save")).toBeDisabled();
   await screen.getByLabel("Rule 1 check 1 arrival number").fill("");
+  await expect(screen.getByRole("button", "Save")).toBeEnabled();
+});
+
+test("an invalid arrival number stops blocking Save once a newer revision has no such check", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await browser.setViewport({ width: 1920, height: 1000 });
+  const rule = arrivalRule("human", "Human", 3);
+  const flowId = await saveConditionFlow(
+    app.baseUrl,
+    "Check removed elsewhere",
+    [{ ...rule, checks: [...rule.checks, { kind: "arrival", operator: "at-most", number: 5 }] }],
+    [["human", "review"]],
+  );
+  await app.open(`/studio/flows/${flowId}`);
+  await screen.getByRole("button", "Condition Escalate").tap();
+  await screen.getByLabel("Rule 1 check 2 arrival number").fill("2.5");
+  await screen.getByRole("button", "Condition Escalate").tap();
+
+  // Act
+  await saveRulesElsewhere(app.baseUrl, flowId, [rule]);
+
+  // Assert
+  await expect(screen.getByLabel("Rule 1 check 2 arrival number")).toHaveCount(0);
+  await screen.getByLabel("Rule 1 output name").fill("Ask a person");
   await expect(screen.getByRole("button", "Save")).toBeEnabled();
 });
 
