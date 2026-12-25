@@ -13,7 +13,8 @@ compiler's files. We did not turn it on again to repeat the comparison.
 
 Commands from `package.json` are therefore no longer replayed by default, which is the runner's own default. The backend build,
 which also runs the compiler, opts out. The test suites opt back in, because their files are recorded correctly and they are the
-slow part. `scripts/gate-cache.test.mjs` fails if any compiler step of the push gate could be replayed.
+slow part. The static check `check:gate-cache` fails if any compiler step of the push gate could be replayed. It is never replayed
+itself, so it does not depend on the recording it guards against.
 
 The gate now finishes the build before it starts the tests. The package builds write their output on every run, and the script tests
 read some of it.

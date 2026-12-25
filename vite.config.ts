@@ -39,6 +39,7 @@ export default defineConfig({
         dependsOn: [
           "format:check",
           "check:e2e-configs",
+          "check:gate-cache",
           "check:migrations",
           "check:repo-invariants",
           "check:product-name",
@@ -77,6 +78,7 @@ export default defineConfig({
         cache: false,
       },
       "lint:comments": { command: "node scripts/check-comments.mjs", cache: false },
+      "check:gate-cache": { command: "node scripts/check-gate-cache.mjs", cache: false },
       "check:migrations": { command: "node scripts/check-migrations.mjs", cache: false },
       // Tests and the build start only after the static checks pass: they would compete with
       // them for CPU, and a static failure makes their result moot.
