@@ -12,19 +12,19 @@ passed, and each needed another round. The worktrees made after that protection 
 compiler's files. We did not turn it on again to repeat the comparison.
 
 Commands from `package.json` are therefore no longer replayed by default, which is the runner's own default. The backend build,
-which also runs the compiler, opts out. The web, desktop, landing page and phone test suites opt back in, because their files are
-recorded correctly. The static check `check:gate-cache` fails if any compiler step of the push gate could be replayed. It is never
-replayed itself, so it does not depend on the recording it guards against.
+which also runs the compiler, opts out. The static check `check:gate-cache` fails if any compiler step of the push gate could be
+replayed. It is never replayed itself, so it does not depend on the recording it guards against.
 
 The cost is small: all typechecks take about 2 seconds and the whole static gate about 10. An unchanged repeat used to take under
 one second.
 
-## The backend suite and the script tests always run
+## The test suites always run too
 
-Their records are complete, but making them costs more than a replay saves. These tests commit to SQLite and start processes all the
-time, and the runner's library follows every file they touch. On the owner's Mac, with temporary files in memory, the push gate took
-256 seconds with both suites recorded and 61 seconds with neither. A repeat with nothing changed takes 73 seconds instead of 23, but
-only 16 of 272 earlier pushes replayed every task.
+They were replayed at first, because their files are recorded correctly. Recording them cost more than a replay saved. The backend
+suite and the script tests commit to SQLite and start processes all the time, and the runner's library follows every file they
+touch. On the owner's Mac, with temporary files in memory, the push gate took 256 seconds with the suites recorded and 55 seconds
+without. The other suites need about 3 seconds together, so they are not recorded either. A repeat with nothing changed took 23
+seconds when everything was replayed, but only 16 of 272 earlier pushes were such a repeat.
 
 The backend suite also puts its temporary files on the in-memory disk `/Volumes/agenteasel-tmp/t` when that disk is mounted, as the
 hosted jobs do with `/dev/shm`. Run directly, it took 28 seconds there and 142 seconds on the internal disk. The disk is optional.
@@ -33,7 +33,5 @@ hosted jobs do with `/dev/shm`. Run directly, it took 28 seconds there and 142 s
 
 - **List the compiler's input files for each task.** The replay would be sound only while every list is complete, for every compiler
   task and for the generated and dependency types it loads. A missing entry fails in the same silent way.
-- **Turn the cache off everywhere.** Every push would also run the web, desktop, landing page and phone suites again, though nothing
-  is wrong with their records.
 - **Rely on hosted checks.** They start from an empty cache and did catch both errors, but only after the change had been handed over
   for review.
