@@ -63,6 +63,9 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
     item.largeTitleDisplayMode = largeTitle ? .always : .never
     if largeTitle {
       screen.navigationController?.navigationBar.prefersLargeTitles = true
+      // UIKit only finds a scroll view that is the screen's first subview, and this header comes before it.
+      // Without one, the large title stays over the rows instead of collapsing into the bar.
+      screen.setContentScrollView(screen.view.nearestScrollView, for: .top)
     }
     item.rightBarButtonItems = actions.reversed().map(barButtonItem)
     item.leftBarButtonItem = navigation.map(barButtonItem)
@@ -139,6 +142,17 @@ final class HybridNativeScreenHeader: HybridNativeScreenHeaderSpec {
     } catch {
       UIErrorHandler.report(error)
     }
+  }
+}
+
+private extension UIView {
+  var nearestScrollView: UIScrollView? {
+    var level = subviews
+    while !level.isEmpty {
+      if let found = level.lazy.compactMap({ $0 as? UIScrollView }).first { return found }
+      level = level.flatMap(\.subviews)
+    }
+    return nil
   }
 }
 
