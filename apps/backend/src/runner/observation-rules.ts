@@ -34,10 +34,17 @@ export function decidingRun(
 /** The status of the current report of the Block's activation, if any. */
 type ReportStatus = "finished" | "working" | undefined;
 
-/** Missing report: the thread is finished, its latest run completed, and the current activation
- * has no current report. */
-export function missingReport({ finished, latest }: WorkerThread, current: ReportStatus) {
-  return finished && latest?.status === "completed" && !current;
+export function owesDecision(
+  { finished, latest }: WorkerThread,
+  report: {
+    readonly status: ReportStatus;
+    readonly needsInput: boolean;
+    readonly executionId: string | null;
+  } | null,
+) {
+  if (!finished || latest?.status !== "completed" || report?.status === "finished") return false;
+  const awaitsUserThisTurn = report?.needsInput && report.executionId === latest.runId;
+  return !awaitsUserThisTurn;
 }
 
 export function blockState(

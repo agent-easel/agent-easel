@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import type {
   ConditionArrivalPage,
+  FlowBlock,
   Result,
   RunDetail,
   RunImageMimeType,
@@ -38,7 +39,7 @@ const imageIdentity = (row: ImageRow): NonNullable<RuntimeReply["image"]> => ({
 
 /** The arguments each read accepts beside the Block id. */
 const READ_FIELDS = {
-  block: [],
+  block: ["full"],
   run: ["run"],
   image: ["imageId"],
   conditionArrivals: ["conditionBlockId", "limit", "cursor"],
@@ -57,6 +58,22 @@ const EVIDENCE_READS: Partial<
   >
 > = { conditionArrivals: readConditionArrivals, join: readJoin };
 
+const ARGUMENT_CHECKS: Partial<
+  Record<
+    keyof typeof READ_FIELDS,
+    (
+      fields: Readonly<Record<string, unknown>>,
+    ) => "IMAGE_ID_REQUIRED" | "INVALID_ARGUMENT" | undefined
+  >
+> = {
+  block: (fields) =>
+    "full" in fields && typeof fields.full !== "boolean" ? "INVALID_ARGUMENT" : undefined,
+  image: (fields) => {
+    if (!("imageId" in fields)) return "IMAGE_ID_REQUIRED";
+    return typeof fields.imageId === "string" && fields.imageId ? undefined : "INVALID_ARGUMENT";
+  },
+};
+
 /** Block, Run, image and Condition evidence reads addressed by the Block id from the worker's
  * message; a Condition evidence read names a Condition of that Block's Run. */
 export function openBlockTools(
@@ -74,11 +91,8 @@ export function openBlockTools(
       const fields = (input as { arguments: Record<string, unknown> }).arguments;
       const evidence = EVIDENCE_READS[kind];
       if (evidence) return yield* evidence(store, publicId, fields);
-      if (kind === "image") {
-        if (!("imageId" in fields)) return reportDiagnostic({ code: "IMAGE_ID_REQUIRED" });
-        if (typeof fields.imageId !== "string" || !fields.imageId)
-          return reportDiagnostic({ code: "INVALID_ARGUMENT" });
-      }
+      const invalid = ARGUMENT_CHECKS[kind]?.(fields);
+      if (invalid) return reportDiagnostic({ code: invalid });
       const block = yield* store.locateBlock(publicId);
       if (!block) return reportDiagnostic({ code: "UNKNOWN_BLOCK" });
       if (kind === "subflowInvocations")
@@ -272,6 +286,7 @@ function blockView(
   // A later visit can re-read the Revisit instruction its message carried, e.g. after compaction.
   const revisitInstruction =
     graphBlock.kind === "agent" && visits.length > 1 ? graphBlock.revisitInstruction : "";
+  const inputsInThread = threadHoldsInputs(detail, block, graphBlock, visits);
   const exits = exitsWithEndings(graphBlock, definitions.flow.graph, definitions.agents);
   const continuationActivationId = continuation ? current?.id : undefined;
   return {
@@ -282,6 +297,7 @@ function blockView(
     reason: continuation ? "continuation" : visitReason(cause),
     ...(continuation ? { prompt: graphBlock.prompt } : {}),
     ...(revisitInstruction ? { revisitInstruction, revisitRule: REVISIT_RULE } : {}),
+    ...(inputsInThread ? { inputsInThread } : {}),
     exits: continuation ? [] : exits.map(workerExit),
     ...(continuation
       ? { output: { messageRequired: exits[0]!.messageRequired, endings: exits[0]!.endings } }
@@ -294,6 +310,21 @@ function blockView(
     },
     allowedTransitions: blockTransitions(detail.gateOpen, Boolean(current), invocation),
   };
+}
+
+function threadHoldsInputs(
+  detail: RunDetail,
+  block: RunDetail["blocks"][number],
+  graphBlock: FlowBlock,
+  visits: RunDetail["activations"],
+) {
+  const current = visits.at(-1);
+  if (!current) return false;
+  return (
+    block.workingMessage !== null ||
+    detail.reports.some((report) => report.activationId === current.id) ||
+    (graphBlock.kind === "agent" && visits.length > 1 && graphBlock.revisitContext !== "fresh")
+  );
 }
 
 function blockTransitions(gateOpen: boolean, hasVisit: boolean, invocation?: { state: string }) {

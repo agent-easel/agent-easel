@@ -495,7 +495,13 @@ it.for([
       allowedTransitions: ["working", "finished"],
     });
     expect(reply.isError).toBe(false);
-    expect(toolReply(reply)).toStrictEqual({ ...block, link: expect.any(Object) });
+    const { runId: _run, blockId: _block, invocationId: _invocation, ...visit } = block;
+    const { reportId: _report, blockId: _source, ...delivered } = block.inputs!.results[0]!;
+    expect(toolReply(reply)).toStrictEqual({
+      ...visit,
+      link: { label: expect.any(String), url: expect.any(String) },
+      inputs: { ...block.inputs, results: [delivered] },
+    });
     expect(await f.f.getRun(worker.runId)).toStrictEqual(run);
     expect(prompt.message).not.toContain("Implemented the requested result.");
   },

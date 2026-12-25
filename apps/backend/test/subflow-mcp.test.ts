@@ -1,5 +1,10 @@
 import { assert, expect, it } from "@effect/vitest";
-import { authoringMcpClient, clonesMcpClient, toolReply } from "./support/factory-mcp.ts";
+import {
+  authoringMcpClient,
+  clonesMcpClient,
+  storedFlow,
+  toolReply,
+} from "./support/factory-mcp.ts";
 import { assertOk, sampleAgentInput } from "./support/domain-setup.ts";
 import { placingGraph, releaseGraph, reviewPanelGraph } from "./support/subflow.ts";
 
@@ -20,7 +25,7 @@ it("an MCP-saved Subflow reads back with the same nested readiness Studio shows"
   // Assert
   expect(created.isError).toBe(false);
   const flow = toolReply(created);
-  expect(flow.graph.blocks[1]).toStrictEqual({
+  expect((await storedFlow(client, flow.id)).graph.blocks[1]).toStrictEqual({
     id: "review",
     name: "Review",
     kind: "subflow",

@@ -381,13 +381,11 @@ it("factory_get_run includes each Condition's summary", async (c) => {
     {
       blockId: "gate",
       arrivals: 2,
-      pending: 0,
       latest: { arrivalNumber: 2, outputId: "escalate", acceptedAt: expect.any(String) },
     },
     {
       blockId: "final",
       arrivals: 2,
-      pending: 0,
       latest: { arrivalNumber: 2, outputId: "otherwise", acceptedAt: expect.any(String) },
     },
   ]);

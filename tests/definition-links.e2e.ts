@@ -3,14 +3,19 @@ import { test } from "./support/test.ts";
 import { openDesktopWindow, routeWindow } from "./support/sidebar.ts";
 import { desktopBridgeOptions, desktopBridgeScript } from "./support/desktop-bridge.ts";
 import { approvedBrowser, openRemoteBrowser } from "./support/remote-access.ts";
-import { changedLinkContext, mcp, recheckLinkRead } from "./support/navigation-links.ts";
+import {
+  changedLinkContext,
+  createdFlow,
+  mcp,
+  recheckLinkRead,
+} from "./support/navigation-links.ts";
 
 test("a real MCP definition link opens the renamed Flow, not a same-name Flow, and preserves a dirty editor on cancel", async ({
   app,
   screen,
   browser,
 }) => {
-  const flow = await mcp(app.baseUrl, "factory_create_flow", { name: "Link journey review" });
+  const flow = await createdFlow(app.baseUrl, { name: "Link journey review" });
   await mcp(app.baseUrl, "factory_create_flow", { name: "Link journey review" });
   await mcp(app.baseUrl, "factory_save_flow", {
     flowId: flow.id,

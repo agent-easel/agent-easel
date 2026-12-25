@@ -79,6 +79,38 @@ it("a missing report whose requested report turn ended without one reads as no v
   expect(recovery).toStrictEqual({ state: "no-valid-report" });
 });
 
+it("a missing report raised after a requested turn ended undecided reads as no valid report", () => {
+  // Arrange
+  const undecided = {
+    ...attention("worker", "missing-report"),
+    id: "undecided",
+    executionId: "requested-turn",
+  };
+  const worker = { ...block("worker"), executionId: "requested-turn", engineStatus: "completed" };
+  const run = {
+    ...runDetail(),
+    blocks: [worker],
+    attention: [undecided],
+    recoveries: [
+      {
+        attentionId: null,
+        blockId: "worker",
+        sourceExecutionId: "idle-turn",
+        intentId: "intent",
+        executionId: "requested-turn",
+        requestedAt: "2026-12-25T10:00:00Z",
+        settledAt: null,
+      },
+    ],
+  };
+
+  // Act
+  const recovery = reportRecoveryState(run, worker, [undecided.id]);
+
+  // Assert
+  expect(recovery).toStrictEqual({ state: "no-valid-report" });
+});
+
 it("an Attention card hides only the thread it links, not every binding on its Block", () => {
   // Arrange
   const run = {

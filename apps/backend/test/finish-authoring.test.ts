@@ -1,6 +1,6 @@
 import { assert, expect, it } from "@effect/vitest";
 import type { FlowEnding } from "@agent-easel/contracts";
-import { authoringMcpClient, toolReply } from "./support/factory-mcp.ts";
+import { authoringMcpClient, storedFlow, toolReply } from "./support/factory-mcp.ts";
 import { assertOk, sampleAgentInput } from "./support/domain-setup.ts";
 import { prepared } from "./support/prepared-runner.ts";
 import { agentBlock, connection, flowInput } from "./support/scenarios.ts";
@@ -45,6 +45,13 @@ function finishGraph(agentId: string, endings: readonly object[], connections: r
   };
 }
 
+const withoutRevisitDefaults = <G extends { readonly blocks: readonly object[] }>(graph: G) => ({
+  ...graph,
+  blocks: graph.blocks.map((block) =>
+    Object.fromEntries(Object.entries(block).filter(([key]) => !key.startsWith("revisit"))),
+  ),
+});
+
 it("factory_create_flow stores the Finish block's endings and ending-targeted wires, and factory_get_flow returns them unchanged and ready", async (c) => {
   // Arrange
   const { factory, client } = await authoringMcpClient(c);
@@ -83,13 +90,10 @@ it("factory_create_flow stores the Finish block's endings and ending-targeted wi
   // Assert
   expect(result.isError).toBe(false);
   const created = toolReply(result);
-  expect(created.graph).toStrictEqual(graph);
   expect(created.readiness).toStrictEqual({ ready: true, issues: [] });
-  expect(
-    toolReply(
-      await client.callTool({ name: "factory_get_flow", arguments: { flowId: created.id } }),
-    ),
-  ).toStrictEqual(created);
+  const stored = await storedFlow(client, created.id);
+  expect(stored.graph).toStrictEqual(withoutRevisitDefaults(graph));
+  expect(stored).toMatchObject(created);
 });
 
 it("factory_save_flow renaming an ending keeps its ID and wires, and factory_get_flow returns the saved revision", async (c) => {
@@ -126,13 +130,10 @@ it("factory_save_flow renaming an ending keeps its ID and wires, and factory_get
   expect(result.isError).toBe(false);
   const saved = toolReply(result);
   expect(saved.revision).toBe(2);
-  expect(saved.graph.finish.endings).toStrictEqual([{ ...delivered, name: "Merged" }]);
-  expect(saved.graph.connections).toStrictEqual(renamed.connections);
-  expect(
-    toolReply(
-      await client.callTool({ name: "factory_get_flow", arguments: { flowId: created.id } }),
-    ),
-  ).toStrictEqual(saved);
+  const stored = await storedFlow(client, created.id);
+  expect(stored.graph.finish.endings).toStrictEqual([{ ...delivered, name: "Merged" }]);
+  expect(stored.graph.connections).toStrictEqual(renamed.connections);
+  expect(stored).toMatchObject(saved);
 });
 
 it("blank, duplicate and unwired endings save as a draft whose readiness names each ending row, arranged with Finish rightmost", async (c) => {
@@ -173,14 +174,17 @@ it("blank, duplicate and unwired endings save as a draft whose readiness names e
   // Assert
   expect(result.isError).toBe(false);
   const created = toolReply(result);
-  expect(created.graph.connections).toStrictEqual(graph.connections);
+  const stored = await storedFlow(client, created.id);
+  expect(stored.graph.connections).toStrictEqual(graph.connections);
   const rightmostBlock = Math.max(
-    ...created.graph.blocks.map((block: { position: { x: number } }) => block.position.x),
+    ...stored.graph.blocks.map((block: { position: { x: number } }) => block.position.x),
   );
-  expect(created.graph.finish.position.x).toBeGreaterThan(rightmostBlock);
-  expect(created.graph.finish.endings.map((ending: { name: string }) => ending.name)).toStrictEqual(
-    ["", "Done", "Done"],
-  );
+  expect(stored.graph.finish.position.x).toBeGreaterThan(rightmostBlock);
+  expect(stored.graph.finish.endings.map((ending: { name: string }) => ending.name)).toStrictEqual([
+    "",
+    "Done",
+    "Done",
+  ]);
   expect(created.readiness.issues).toStrictEqual([
     {
       code: "ending_name_required",
@@ -226,12 +230,7 @@ it("a Flow saved without finish has no Finish block, so the author removes one b
 
   // Assert
   expect(result.isError).toBe(false);
-  expect(toolReply(result).graph).toStrictEqual(plain);
-  expect(
-    toolReply(
-      await client.callTool({ name: "factory_get_flow", arguments: { flowId: created.id } }),
-    ).graph,
-  ).toStrictEqual(plain);
+  expect((await storedFlow(client, created.id)).graph).toStrictEqual(withoutRevisitDefaults(plain));
 });
 
 it("a Flow without endings is ready, and a Flow input wire to Finish is refused without saving", async (c) => {

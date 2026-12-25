@@ -113,6 +113,7 @@ export type TimelineEvent = { readonly runId: string; readonly observedAt: strin
       readonly blockId: string;
       readonly executionId: string;
       readonly intentId: string;
+      readonly automatic?: { readonly attempt: number; readonly maxAttempts: number };
     }
   | {
       readonly kind: "content-filter-retry-scheduled";
@@ -165,6 +166,11 @@ function storedDeliveryEvent(event: DeliveryEvent) {
         return {
           ...about,
           executionId: event.executionId,
+          ...(event.automatic
+            ? {
+                engineStatus: `attempt ${event.automatic.attempt} of ${event.automatic.maxAttempts}`,
+              }
+            : {}),
           sourceKey: "recovery:" + event.intentId,
         };
       case "content-filter-retry-scheduled":

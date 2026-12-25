@@ -13,28 +13,19 @@ export type StartDiagnosisOperations = Pick<
   "getConnection" | "recheckConnection" | "getReportingInstallations" | "installReporting"
 > & { checkStart(projectId: string, flowId: string): Promise<Result<undefined>> };
 
-const POINT_IN_TIME =
-  "This is a point-in-time check of the current state. AgentEasel's Start revalidates every blocker when it runs, so ready now does not promise that a later Start is accepted.";
+const POINT_IN_TIME = "A point-in-time check: Start revalidates every blocker when it runs.";
 const FRESH_SESSION =
   "A harness session keeps the tools and skills it loaded at start: after installing or repairing reporting, open a new agent session before relying on it.";
 
 export const startDiagnosisTools: Tool[] = [
   {
     name: "factory_check_start",
-    description: `Local inspect-only Start preflight refreshes T3 Code and Projects. Checks ownership, capabilities, readiness, Agent settings, reporting and worktree prerequisites, excluding prompt, images and completed issues. Start rechecks. For reporting blockers list installations, repair only on user instruction, then recheck.`,
+    description: `Read-only Start preflight, without prompt, images and completed issues. For reporting blockers see factory_list_reporting_installations; repair only on user instruction.`,
     inputSchema: {
       type: "object",
       properties: {
-        projectId: {
-          type: "string",
-          minLength: 1,
-          description: "Project id.",
-        },
-        flowId: {
-          type: "string",
-          minLength: 1,
-          description: "Global or this Project's saved Flow.",
-        },
+        projectId: { type: "string" },
+        flowId: { type: "string" },
       },
       required: ["projectId", "flowId"],
       additionalProperties: false,
@@ -42,34 +33,27 @@ export const startDiagnosisTools: Tool[] = [
   },
   {
     name: "factory_get_t3_connection",
-    description: `Local inspect-only T3 Code status, approval and contract diagnostics. Recheck contacts T3 Code without starting authorization. Credentials, OAuth and clients stay in Settings. Verify readiness via factory_check_start.`,
+    description: `Read-only T3 Code connection status. Approval stays in Settings.`,
     inputSchema: {
       type: "object",
       properties: {
-        recheck: {
-          type: "boolean",
-          description: "Contact T3 Code now (default cached).",
-        },
+        recheck: { type: "boolean", description: "Contact T3 Code now." },
       },
       additionalProperties: false,
     },
   },
   {
     name: "factory_list_reporting_installations",
-    description: `Read local harness configs for targets, status and install/repair actions. Conflicts, inaccessible homes, unsupported providers and remote hosts need manual attention. Start rechecks.`,
+    description: `Local harness reporting targets, their status and offered action.`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "factory_install_reporting",
-    description: `Only on user instruction after factory_check_start. Writes factory-runtime config and skills for listed install/repair target. Unknown, installed or manual-fix targets refused. Credentials, OAuth and clients unchanged. Open fresh session and repeat factory_check_start.`,
+    description: `Only on user instruction. Writes factory-runtime config and skills for a target that offers it. Then open a fresh session.`,
     inputSchema: {
       type: "object",
       properties: {
-        targetId: {
-          type: "string",
-          minLength: 1,
-          description: "Listed installation target id.",
-        },
+        targetId: { type: "string", description: "From factory_list_reporting_installations." },
       },
       required: ["targetId"],
       additionalProperties: false,
