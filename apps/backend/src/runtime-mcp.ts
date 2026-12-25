@@ -22,6 +22,7 @@ import {
 } from "./definition-transfer-tools.ts";
 import { MCP_ARGUMENTS_LIMIT_BYTES } from "./http-support.ts";
 import { mcpArgumentsFit } from "./mcp-argument-limits.ts";
+import { compactResult } from "./mcp-replies.ts";
 import {
   callLaunchTool,
   launchTools,
@@ -54,31 +55,24 @@ import {
 } from "./definition-links.ts";
 import { runLinkTool, withRunLinks, type RunLinkOperations } from "./run-links.ts";
 
-const blockIdProperty = {
-  type: "string",
-  description:
-    "Your Block id from the Factory Block id line of this thread's Factory message. Only the Block's own worker passes it; subagents do not call Factory tools.",
-} as const;
+const blockIdProperty = { type: "string", description: "Your Factory Block id." } as const;
 
 const tools: Tool[] = [
   {
     name: "factory_update_block",
     description:
-      "Report your Block's current state. working requires a nonempty progress or waiting message and no exit. finished requires an exact exit name or ID (omit for a prompted Continuation) and a result message when required by the exit or Continuation output. Finish only when all work is complete. A later finished report replaces the result. After hand-off the same exit only updates the result, while a different exit also starts its next Blocks. Identical reports return the same acknowledgement (code, reportId, acceptedAt, state, allowedTransitions, next).",
+      "Report your Block's state, never from a subagent. working: a progress message, no exit. finished: only when all work is complete, with a listed exit (none for a prompted Continuation) and its required message. A later finished report replaces the result; after hand-off a different exit also starts its next Blocks. Identical repeats are safe.",
     inputSchema: {
       type: "object",
       properties: {
         blockId: blockIdProperty,
         to: { type: "string", enum: ["working", "finished"] },
-        exit: {
-          type: "string",
+        exit: { type: "string", description: "Name, or id if listed." },
+        message: { type: "string" },
+        needsInput: {
+          type: "boolean",
           description:
-            "finished only: exact exit name or ID from the exits factory_get_block lists.",
-        },
-        message: {
-          type: "string",
-          description:
-            "working: what you are doing or waiting on. finished: the result for the next Block.",
+            "working only: this turn stops until the user acts. Ask in its final message.",
         },
       },
       required: ["blockId", "to"],
@@ -88,26 +82,28 @@ const tools: Tool[] = [
   {
     name: "factory_get_block",
     description:
-      "Visit state, reason, inputs, exits, allowed reports. Reports use inputs.results with inputs.feedback null. Confirmed same-thread report Continuations keep provenance with a null message. Other feedback: inputs.feedback. Prompted Continuations: output, no exits. Ending output (none/optional/required) governs Run result; required implies messageRequired. Map [Image N: name] by inputs.images.ordinal; fetch via factory_get_run_image. Revisits: revisitInstruction/revisitRule.",
+      "Your visit's state, inputs, exits and allowed reports. Block reports are in inputs.results, other feedback in inputs.feedback; a null message is already in this thread. Prompted Continuations have output, no exits. [Image N: name] is inputs.images by ordinal. Later visits and reads after a report omit what this thread holds.",
     inputSchema: {
       type: "object",
-      properties: { blockId: blockIdProperty },
+      properties: {
+        blockId: blockIdProperty,
+        full: {
+          type: "boolean",
+          description: "Omit nothing, e.g. after compaction.",
+        },
+      },
       required: ["blockId"],
       additionalProperties: false,
     },
   },
   {
     name: "factory_get_run_image",
-    description:
-      "Fetch one original Run prompt image as image content. Use a relevant imageId from inputs.images. Read-only and safe to repeat.",
+    description: "Fetch one original Run prompt image.",
     inputSchema: {
       type: "object",
       properties: {
         blockId: blockIdProperty,
-        imageId: {
-          type: "string",
-          description: "An imageId from factory_get_block inputs.images.",
-        },
+        imageId: { type: "string", description: "From factory_get_block inputs.images." },
       },
       required: ["blockId", "imageId"],
       additionalProperties: false,
@@ -116,16 +112,12 @@ const tools: Tool[] = [
   {
     name: "factory_get_run",
     description:
-      "Run with latest Block results, Condition and Join summaries. result is null until an ending, output null for outputless endings. Unicode code point limits: 2,000 for input, 1,500 per Block result and 3,000 for result.output. String, null or {text, truncated: true, length (original)}. Optional subflows: {placementBlockId, name, parentInvocationId (nested), total, queued, defaultInvocation {id, number, state, endingName?} or null}. Use placementBlockId for history.",
+      "Your Run with latest Block results and Condition, Join and Subflow summaries. Omitted fields are null, false, 0 or empty. Long text is cut to {text, truncated, length}.",
     inputSchema: {
       type: "object",
       properties: {
         blockId: blockIdProperty,
-        run: {
-          type: "string",
-          description:
-            "Optional check that the Run id or number as EASEL-12 names your Block’s own Run.",
-        },
+        run: { type: "string", description: "Optional check: your Run's id or EASEL-N." },
       },
       required: ["blockId"],
       additionalProperties: false,
@@ -134,26 +126,19 @@ const tools: Tool[] = [
   {
     name: "factory_get_condition_arrivals",
     description:
-      "Read one page of numbered Condition arrivals in your Block's Run, oldest first. Entries include acceptance time, source Block and Worker, matched rule {id, name} (null for Otherwise), selected output and recipients {blockId, targetEndingId (null for ordinary Blocks), current disposition (pending, acknowledged or cancelled)}. Unwired outputs have no recipients. Selection alone does not confirm delivery. nextCursor keeps the first page's high-water mark. Omit cursor for newer arrivals. Read-only and safe to repeat.",
+      "A Condition's arrivals in your Run, oldest first, with matched rule (null for Otherwise) and recipients. Selection does not confirm delivery. nextCursor keeps the first page's range; omit cursor for newer arrivals.",
     inputSchema: {
       type: "object",
       properties: {
         blockId: blockIdProperty,
-        conditionBlockId: {
-          type: "string",
-          description: "The Condition's blockId from the conditions factory_get_run lists.",
-        },
+        conditionBlockId: { type: "string", description: "From factory_get_run conditions." },
         limit: {
           type: "integer",
           minimum: 1,
           maximum: CONDITION_ARRIVAL_PAGE_MAX,
-          description: `Arrivals per page, 1 to ${CONDITION_ARRIVAL_PAGE_MAX}; ${CONDITION_ARRIVAL_PAGE_DEFAULT} when omitted.`,
+          description: `Default ${CONDITION_ARRIVAL_PAGE_DEFAULT}.`,
         },
-        cursor: {
-          type: "string",
-          description:
-            "The nextCursor of the previous page for this Condition; omit it for a first page.",
-        },
+        cursor: { type: "string" },
       },
       required: ["blockId", "conditionBlockId"],
       additionalProperties: false,
@@ -162,15 +147,12 @@ const tools: Tool[] = [
   {
     name: "factory_get_join",
     description:
-      "Read your Run's Join for its collecting round, ordered source names with oldest waiting arrival {exitId, exitName, arrivedAt} (null if pending), later queue count and oldest queued arrival, and latest {round, outcome (forwarded or cancelled), at}. Combined messages reach recipients as feedback and are omitted here. Read-only and safe to repeat.",
+      "Your Run's Join: collecting round, sources with their oldest waiting arrival (null if pending), queued arrivals and latest outcome, without message text.",
     inputSchema: {
       type: "object",
       properties: {
         blockId: blockIdProperty,
-        joinBlockId: {
-          type: "string",
-          description: "The Join's blockId from the joins factory_get_run lists.",
-        },
+        joinBlockId: { type: "string", description: "From factory_get_run joins." },
       },
       required: ["blockId", "joinBlockId"],
       additionalProperties: false,
@@ -178,13 +160,15 @@ const tools: Tool[] = [
   },
   {
     name: "factory_get_subflow_invocations",
-    description:
-      "Read a Subflow placement's invocation history in your Run, newest first. Get its Block id from factory_get_run or an invocation's inner Blocks. A cursor keeps that placement and the first page's high-water mark.",
+    description: "A Subflow placement's invocations in your Run, newest first.",
     inputSchema: {
       type: "object",
       properties: {
         blockId: blockIdProperty,
-        placementBlockId: { type: "string" },
+        placementBlockId: {
+          type: "string",
+          description: "From factory_get_run or an invocation's inner Blocks.",
+        },
         limit: { type: "integer", minimum: 1, maximum: SUBFLOW_INVOCATION_PAGE_MAX },
         cursor: { type: "string" },
       },
@@ -195,15 +179,15 @@ const tools: Tool[] = [
   {
     name: "factory_set_run_title",
     description:
-      "Only the title thread submits its titleGenerationId, with no Block id. Factory trims the title and accepts one nonempty line of up to 120 Unicode code points without control characters or truncation. Retry a rejection while pending. The first accepted title is final. Repeating it returns the same acknowledgement.",
+      "Title threads only. One line, up to 120 characters. Retry a rejection while pending. The first accepted title is final.",
     inputSchema: {
       type: "object",
       properties: {
         titleGenerationId: {
           type: "string",
-          description: "The titleGenerationId stated in this thread's Factory title message.",
+          description: "From the title message.",
         },
-        title: { type: "string", description: "The Run title." },
+        title: { type: "string" },
       },
       required: ["titleGenerationId", "title"],
       additionalProperties: false,
@@ -313,8 +297,7 @@ export function runtimeMcpHandler(
           ...triggerTools,
         ],
       }));
-      server.setRequestHandler("tools/call", async (request) => {
-        const { name, arguments: args } = request.params;
+      const answer = async (name: string, args: unknown): Promise<CallToolResult> => {
         if (name !== "factory_stage_run_image" && !mcpArgumentsFit(name, args))
           return textResult(true, {
             code: "validation",
@@ -352,7 +335,10 @@ export function runtimeMcpHandler(
             content: [{ type: "text", text: `Unknown tool ${name}.` }],
           }
         );
-      });
+      };
+      server.setRequestHandler("tools/call", async ({ params: { name, arguments: args } }) =>
+        compactResult(name, await answer(name, args), args),
+      );
       return server;
     },
     // A Flow save carries a whole graph, as Studio's Flow document body does.

@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { parseDefinitionLink } from "@agent-easel/contracts";
 import { assertOk, sampleAgentInput } from "./support/domain-setup.ts";
 import { promptAnswered, promptSent } from "./support/continuation.ts";
 import {
@@ -456,7 +457,7 @@ it("factory_get_run exposes compact nested Subflow navigation through MCP", asyn
   const reply = toolReply(overview);
   expect(reply).not.toHaveProperty("definitions");
   expect(JSON.stringify(reply)).not.toContain("Private captured Agent prompt");
-  expect(reply.link.target).toMatchObject({ kind: "run", id: started.id });
+  expect(parseDefinitionLink(reply.link.url)).toMatchObject({ kind: "run", id: started.id });
   const root = reply.subflows.find(
     (placement: { placementBlockId: string }) => placement.placementBlockId === "inner-0",
   );
@@ -468,7 +469,6 @@ it("factory_get_run exposes compact nested Subflow navigation through MCP", asyn
     placementBlockId: "inner-0",
     name: "Inner 0",
     total: 1,
-    queued: 0,
     defaultInvocation: { id: expect.any(String), number: 1, state: "active" },
   });
   expect(nested).toEqual({
@@ -476,16 +476,12 @@ it("factory_get_run exposes compact nested Subflow navigation through MCP", asyn
     name: "Inner 0",
     parentInvocationId: root.defaultInvocation.id,
     total: 1,
-    queued: 0,
     defaultInvocation: { id: expect.any(String), number: 1, state: "active" },
   });
   expect(nested.placementBlockId).not.toBe(root.placementBlockId);
   expect(reply.subflows).toContainEqual({
     placementBlockId: "inner-1",
     name: "Inner 1",
-    total: 0,
-    queued: 0,
-    defaultInvocation: null,
   });
   const history = await client.callTool({
     name: "factory_get_subflow_invocations",

@@ -5,7 +5,7 @@ import { startedRun } from "./support/chat-runs.ts";
 import { factoryMcpClient, toolReply } from "./support/factory-mcp.ts";
 import { workerAtWork } from "./support/scenarios.ts";
 
-it("advertises core Worker tools within the 600-byte description budget", async (c) => {
+it("advertises core Worker tools within the 450-byte description budget", async (c) => {
   // Arrange
   const fixture = await prepared(c);
   const client = await factoryMcpClient(c, fixture.f);
@@ -28,7 +28,7 @@ it("advertises core Worker tools within the 600-byte description budget", async 
     name,
     bytes: Buffer.byteLength(tools.find((tool) => tool.name === name)?.description ?? "", "utf8"),
   }));
-  expect(sizes.filter(({ bytes }) => bytes === 0 || bytes > 600)).toEqual([]);
+  expect(sizes.filter(({ bytes }) => bytes === 0 || bytes > 450)).toEqual([]);
 });
 
 it("normal MCP Run lookup and worker reads return the same stable EASEL link without changing the Run", async (c) => {
@@ -62,33 +62,32 @@ it("normal MCP Run lookup and worker reads return the same stable EASEL link wit
   const worker = await call("factory_get_run", { blockId: workerRun.blockId });
   const block = await call("factory_get_block", { blockId: workerRun.blockId });
   // Assert
-  expect(read.run.link).toMatchObject({
+  expect(read.run.link).toStrictEqual({
     label: `EASEL-${run.number} · Same title · Run · Project ${fixture.project.title}`,
-    target: { kind: "run", id: run.id, projectId: fixture.project.id },
     url: expect.stringMatching(/^https:\/\/agenteasel\.app\/open#v1\/run\//),
   });
-  expect(parseDefinitionLink(read.run.link.url)).toEqual(read.run.link.target);
+  expect(parseDefinitionLink(read.run.link.url)).toMatchObject({
+    kind: "run",
+    id: run.id,
+    projectId: fixture.project.id,
+  });
   expect(byId.run.link).toEqual(read.run.link);
-  expect(listed.runs.find((entry: { id: string }) => entry.id === run.id).link).toEqual(
-    read.run.link,
-  );
-  expect(listed.runs.find((entry: { id: string }) => entry.id === other.id).link.url).not.toBe(
-    read.run.link.url,
-  );
+  const listedRun = (number: number | null) =>
+    listed.runs.find((entry: { number: number }) => entry.number === number);
+  expect(listedRun(run.number).link).toEqual(read.run.link);
+  expect(listedRun(other.number).link.url).not.toBe(read.run.link.url);
   expect(worker.link).toEqual(read.run.link);
   expect(worker.input).toEqual({ text: "😀".repeat(2_000), truncated: true, length: 2_001 });
-  expect(block.link).toMatchObject({
-    label: expect.stringContaining(`EASEL-${run.number}`),
-    target: {
-      kind: "run-block",
-      id: run.id,
-      blockId: run.blocks[0]!.blockId,
-      invocationId: null,
-      projectId: fixture.project.id,
-    },
+  expect(block.link.label).toContain(`EASEL-${run.number}`);
+  const blockTarget = parseDefinitionLink(block.link.url);
+  assert(blockTarget?.kind === "run-block");
+  expect(blockTarget).toMatchObject({
+    id: run.id,
+    blockId: run.blocks[0]!.blockId,
+    invocationId: null,
+    projectId: fixture.project.id,
   });
-  expect(parseDefinitionLink(block.link.url)).toEqual(block.link.target);
-  expect(await fixture.f.getRunBlockLocation(run.id, block.link.target.blockId)).toEqual({
+  expect(await fixture.f.getRunBlockLocation(run.id, blockTarget.blockId)).toEqual({
     ok: true,
     value: { blockId: run.blocks[0]!.blockId, invocationId: null },
   });
@@ -96,7 +95,7 @@ it("normal MCP Run lookup and worker reads return the same stable EASEL link wit
     ok: true,
     value: null,
   });
-  expect(await fixture.f.getRunBlockLocation("missing-run", block.link.target.blockId)).toEqual({
+  expect(await fixture.f.getRunBlockLocation("missing-run", blockTarget.blockId)).toEqual({
     ok: true,
     value: null,
   });
@@ -145,17 +144,10 @@ it("failed Run references never receive a navigation link and tool discovery exp
   expect(toolReply(mismatch).link).toBeUndefined();
   const description = (name: string) =>
     discovery.tools.find((tool) => tool.name === name)?.description;
-  const operatorGuidance = "Render [link.label](link.url) unchanged, including EASEL-N.";
-  const workerGuidance =
-    /^(?=.*link \{url, label, target\})(?=.*link\.label as a Markdown link to link\.url)(?=.*EASEL-N)(?=.*unchanged)/;
-  expect(description("factory_list_runs")).toContain(operatorGuidance);
-  expect(description("factory_read_run")).toContain(operatorGuidance);
-  const runDescription = description("factory_get_run");
-  expect(runDescription).toMatch(workerGuidance);
-  expect(runDescription).toContain(
-    "2,000 for input, 1,500 per Block result and 3,000 for result.output",
-  );
-  expect(runDescription).toContain("placementBlockId, name, parentInvocationId");
-  expect(runDescription).toContain("defaultInvocation");
-  expect(description("factory_get_block")).toMatch(workerGuidance);
+  const guidance = "Show links as [label](url) unchanged, with EASEL-N.";
+  expect(description("factory_list_runs")).toContain(guidance);
+  expect(description("factory_read_run")).toContain(guidance);
+  expect(description("factory_get_run")).toContain(guidance);
+  expect(description("factory_get_block")).toContain(guidance);
+  expect(description("factory_get_run")).toContain("cut to {text, truncated, length}");
 });

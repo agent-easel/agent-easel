@@ -1,4 +1,13 @@
-import { Bot, CornerDownLeft, Hourglass, Merge, Split, User, Workflow } from "lucide-react";
+import {
+  BellRing,
+  Bot,
+  CornerDownLeft,
+  Hourglass,
+  Merge,
+  Split,
+  User,
+  Workflow,
+} from "lucide-react";
 import type { AgentDefinition, FlowBlock, FlowDraft, FlowGraph } from "@agent-easel/contracts";
 import { joinSlots, type EffectiveExit, type ExitSource } from "@agent-easel/domain-validation";
 import { continuedThread } from "./flow-graph.ts";
@@ -103,6 +112,16 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     singleOutput: true,
     observed: { references: false, freshness: false },
   },
+  notification: {
+    Icon: BellRing,
+    label: "NOTIFICATION",
+    executionLabel: "NOTIFICATION",
+    name: "Notification",
+    workerThread: false,
+    dashedFrame: false,
+    singleOutput: true,
+    observed: { references: false, freshness: false },
+  },
 };
 
 /** The kind of block each exit source belongs to: Agent and Flow-local exits leave Agent blocks. */
@@ -114,6 +133,7 @@ const EXIT_SOURCE_KINDS: Record<ExitSource, FlowBlock["kind"]> = {
   join: "join",
   continuation: "continuation",
   condition: "condition",
+  notification: "notification",
   ending: "subflow",
 };
 
@@ -219,6 +239,11 @@ export function blockReference(
         line: { text: `${kind} · waits for every source`, tone: "plain" },
         header: `${kind} · waits for every source`,
       };
+    case "notification": {
+      const text = block.message || "no message";
+      const tone: ReferenceTone = block.message ? "plain" : "absent";
+      return { card: { label: "", value: text, tone }, line: { text, tone }, header: kind };
+    }
   }
 }
 

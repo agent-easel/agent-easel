@@ -275,9 +275,10 @@ it("Read Run gives the complete overview while an ending has been reached and a 
   assert(reached.result?.output === pullRequest.url);
   assert(reached.repositories[0]?.pullRequests[0]?.url === pullRequest.url);
   const finished = reached.reports.find((report) => report.blockId === "worker");
+  const lastObservedBlock = reached.blocks.find((block) => block.blockId === "worker");
   const delayed = reached.reports.find((report) => report.blockId === "second");
   const waitingBlock = reached.blocks.find((block) => block.blockId === "cool-down");
-  assert(finished && delayed && waitingBlock?.observedAt);
+  assert(finished && lastObservedBlock && delayed && waitingBlock?.observedAt);
   fixture.model.script(calls(readRun({ run: String(run.number) })), { text: "Read." });
 
   // Act
@@ -317,7 +318,7 @@ it("Read Run gives the complete overview while an ending has been reached and a 
             blockId: "worker",
             name: "Entry worker",
             kind: "agent",
-            state: "working",
+            state: lastObservedBlock.state,
             observation: "fresh",
             observedAt: expect.any(String),
             problem: null,

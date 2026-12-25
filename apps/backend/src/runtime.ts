@@ -3,9 +3,8 @@ import { reportDiagnostic } from "./runtime-report-diagnostic.ts";
 import { blockIdArgument } from "./runtime-block-id.ts";
 import type { RuntimeReply, RuntimeReport } from "./runtime-types.ts";
 
-/** factory_update_block arguments: the Block id, the transition and its optional exit and message. */
 function blockUpdate(input: unknown): { publicId: string; report: RuntimeReport } | RuntimeReply {
-  const publicId = blockIdArgument(input, ["to", "exit", "message"]);
+  const publicId = blockIdArgument(input, ["to", "exit", "message", "needsInput"]);
   if (typeof publicId !== "string") return publicId;
   const fields = (input as { arguments: Record<string, unknown> }).arguments;
   if (fields.to === "waiting") return { code: "WAITING_RETIRED" };
@@ -13,12 +12,16 @@ function blockUpdate(input: unknown): { publicId: string; report: RuntimeReport 
   if ("exit" in fields && typeof fields.exit !== "string") return { code: "INVALID_ARGUMENT" };
   if ("message" in fields && typeof fields.message !== "string")
     return { code: "INVALID_ARGUMENT" };
+  const needsInput = fields.needsInput ?? false;
+  if (typeof needsInput !== "boolean" || (needsInput && fields.to !== "working"))
+    return { code: "INVALID_ARGUMENT" };
   return {
     publicId,
     report: {
       status: fields.to,
       ...("exit" in fields ? { exit: fields.exit as string } : {}),
       ...("message" in fields ? { message: fields.message as string } : {}),
+      ...(needsInput ? { needsInput } : {}),
     },
   };
 }

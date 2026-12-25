@@ -1,7 +1,12 @@
 import { expect } from "e2e";
 import { test } from "./support/test.ts";
 import { openDesktopWindow, routeWindow } from "./support/sidebar.ts";
-import { changedLinkContext, mcp, rememberCanvasView } from "./support/navigation-links.ts";
+import {
+  changedLinkContext,
+  createdFlow,
+  mcp,
+  rememberCanvasView,
+} from "./support/navigation-links.ts";
 import type { Browser } from "@e2e-dev/web";
 
 async function flowBlockBoxes(browser: Browser, selector: string) {
@@ -221,7 +226,7 @@ test("MCP Flow Block link selects and reveals an off-screen Block, restores focu
   screen,
   browser,
 }) => {
-  const flow = await mcp(app.baseUrl, "factory_create_flow", {
+  const flow = await createdFlow(app.baseUrl, {
     name: "Block link parent",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["near"] },
@@ -342,7 +347,7 @@ test("MCP nested Flow Block inspection selects the exact repeated placement with
   screen,
   browser,
 }) => {
-  const child = await mcp(app.baseUrl, "factory_create_flow", {
+  const child = await createdFlow(app.baseUrl, {
     name: "Repeated review",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
@@ -352,7 +357,7 @@ test("MCP nested Flow Block inspection selects the exact repeated placement with
       connections: [],
     },
   });
-  const root = await mcp(app.baseUrl, "factory_create_flow", {
+  const root = await createdFlow(app.baseUrl, {
     name: "Repeated parent",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["first"] },
@@ -451,7 +456,7 @@ test("nested Studio inspection can expand a collapsed Subflow and restores ordin
       connections: [],
     },
   });
-  const middle = await mcp(app.baseUrl, "factory_create_flow", {
+  const middle = await createdFlow(app.baseUrl, {
     name: "Middle",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
@@ -468,7 +473,7 @@ test("nested Studio inspection can expand a collapsed Subflow and restores ordin
       connections: [],
     },
   });
-  const root = await mcp(app.baseUrl, "factory_create_flow", {
+  const root = await createdFlow(app.baseUrl, {
     name: "Collapse parent",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["outer"] },
@@ -530,7 +535,7 @@ test("nested preview hit testing cannot connect parent wires to same-ID child Bl
     position: { x: 1000, y: 0 },
     endings: [{ id: "done", name: "Done", description: "", output: "none", outputDescription: "" }],
   };
-  const child = await mcp(app.baseUrl, "factory_create_flow", {
+  const child = await createdFlow(app.baseUrl, {
     name: "Child targets",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["shared"] },

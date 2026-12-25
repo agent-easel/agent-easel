@@ -50,8 +50,13 @@ export function reportRecoveryState(
   block: RunBlock | undefined,
   attentionIds: readonly string[],
 ): { state: "missing" | "no-valid-report" } | { state: "requested"; recovery: Recovery } {
-  const recovery = run.recoveries.findLast(
-    (r) => r.attentionId !== null && attentionIds.includes(r.attentionId),
+  const executionIds = run.attention.flatMap((item) =>
+    attentionIds.includes(item.id) ? [item.executionId] : [],
+  );
+  const recovery = run.recoveries.some(
+    (r) =>
+      (r.attentionId !== null && attentionIds.includes(r.attentionId)) ||
+      (r.executionId !== null && executionIds.includes(r.executionId)),
   );
   const inFlight = block && pendingRecovery(run, block);
   if (inFlight) return { state: "requested", recovery: inFlight };

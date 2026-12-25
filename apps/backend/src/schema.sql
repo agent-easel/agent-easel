@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: human_answer_message
+-- Newest applied migration: notification_blocks
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -567,7 +567,7 @@ CREATE TABLE "flow_revision_blocks" (
   flow_revision_id TEXT NOT NULL REFERENCES flow_revisions(id),
   block_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
-  kind TEXT NOT NULL CHECK (kind IN ('agent', 'human', 'continuation', 'wait', 'condition', 'subflow', 'join')),
+  kind TEXT NOT NULL CHECK (kind IN ('agent', 'human', 'continuation', 'wait', 'condition', 'subflow', 'join', 'notification')),
   name TEXT NOT NULL,
   -- Unresolved by design: drafts may name a missing Agent, and history outlives the Agent.
   agent_id TEXT CHECK (kind = 'agent' OR agent_id IS NULL),
@@ -575,6 +575,8 @@ CREATE TABLE "flow_revision_blocks" (
   flow_id TEXT CHECK (kind = 'subflow' OR flow_id IS NULL),
   -- The prompt a Continuation sends once per Run; empty only in a draft.
   prompt TEXT CHECK ((kind = 'continuation') = (prompt IS NOT NULL)),
+  -- The text a Notification shows; empty only in a draft.
+  message TEXT CHECK ((kind = 'notification') = (message IS NOT NULL)),
   -- The instruction an Agent block's later visits receive, stored trimmed; empty when unset.
   revisit_instruction TEXT CHECK ((kind = 'agent') = (revisit_instruction IS NOT NULL)),
   -- Whether an Agent block's later visits keep or clear provider context ('keep' or 'fresh').
@@ -1048,6 +1050,9 @@ CREATE INDEX run_join_events ON run_events(run_id,block_id,sequence)
 WHERE kind IN ('join-round-forwarded','join-round-cancelled')
 ;
 
+CREATE INDEX run_notification_events ON run_events(run_id,block_id,sequence) WHERE kind='notification-sent'
+;
+
 CREATE TABLE "run_executions" (
   run_id TEXT NOT NULL,
   block_id TEXT NOT NULL,
@@ -1055,7 +1060,7 @@ CREATE TABLE "run_executions" (
   execution_id TEXT NOT NULL,
   engine_status TEXT,
   report_status TEXT,
-  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id), failure_reason TEXT CHECK (failure_reason IS NULL OR failure_reason IN ('content-filter', 'other')), failure_settled_by_report INTEGER NOT NULL DEFAULT 0 CHECK (failure_settled_by_report IN (0, 1)),
+  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id), failure_reason TEXT CHECK (failure_reason IS NULL OR failure_reason IN ('content-filter', 'other')), failure_settled_by_report INTEGER NOT NULL DEFAULT 0 CHECK (failure_settled_by_report IN (0, 1)), idle_since TEXT,
   PRIMARY KEY(run_id,thread_id,execution_id),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
@@ -1598,7 +1603,7 @@ CREATE TABLE "working_reports" (
   message TEXT NOT NULL,
   acknowledgement_json TEXT NOT NULL,
   accepted_at TEXT NOT NULL,
-  replaced_at TEXT,
+  replaced_at TEXT, needs_input INTEGER NOT NULL DEFAULT 0 CHECK (needs_input IN (0, 1)),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
 

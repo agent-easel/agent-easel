@@ -153,19 +153,25 @@ const VERSION_6: FormatReader = {
 
 const VERSION_7: FormatReader = {
   ...VERSION_6,
-  version: PORTABLE_DOCUMENT_VERSION,
+  version: 7,
   kindFields: new Map([...VERSION_6.kindFields, ["join", []]]),
   kindChoice: "an Agent, Human, Wait, Continuation, Condition, Subflow or Join block",
 };
 
-const isBundleVersion = (version: unknown): version is 5 | 6 | 7 =>
-  version === 5 || version === 6 || version === 7;
+const VERSION_8: FormatReader = {
+  ...VERSION_7,
+  version: PORTABLE_DOCUMENT_VERSION,
+  kindFields: new Map([...VERSION_7.kindFields, ["notification", ["message"]]]),
+  kindChoice: "an Agent, Human, Wait, Continuation, Condition, Subflow, Join or Notification block",
+};
+
+const isBundleVersion = (version: unknown): version is 5 | 6 | 7 | 8 =>
+  version === 5 || version === 6 || version === 7 || version === 8;
 
 const READERS: ReadonlyMap<unknown, FormatReader> = new Map(
-  [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7].map((reader) => [
-    reader.version,
-    reader,
-  ]),
+  [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8].map(
+    (reader) => [reader.version, reader],
+  ),
 );
 
 type Issues = ValidationIssue[];

@@ -12,6 +12,8 @@ export type CurrentReport = {
   readonly fingerprint: string;
   readonly acknowledgement: RuntimeReply;
   readonly message: string | null;
+  readonly executionId: string | null;
+  readonly needsInput: boolean;
 };
 
 /**
@@ -29,8 +31,8 @@ export function currentReports(sql: SqlClient.SqlClient, runId: string | null) {
       created_at: string;
       report: string | null;
     }>`SELECT a.run_id,a.block_id,a.id AS activation_id,a.created_at,COALESCE(
-      (SELECT json_object('status','working','acceptedAt',accepted_at,'fingerprint',fingerprint,'acknowledgement',json(acknowledgement_json),'message',message) FROM working_reports WHERE activation_id=a.id AND replaced_at IS NULL),
-      (SELECT json_object('status','finished','acceptedAt',accepted_at,'fingerprint',fingerprint,'acknowledgement',json(acknowledgement_json),'message',result_message) FROM runtime_reports WHERE activation_id=a.id AND status='finished' ORDER BY rowid DESC LIMIT 1)) AS report
+      (SELECT json_object('status','working','acceptedAt',accepted_at,'fingerprint',fingerprint,'acknowledgement',json(acknowledgement_json),'message',message,'executionId',execution_id,'needsInput',json(iif(needs_input,'true','false'))) FROM working_reports WHERE activation_id=a.id AND replaced_at IS NULL),
+      (SELECT json_object('status','finished','acceptedAt',accepted_at,'fingerprint',fingerprint,'acknowledgement',json(acknowledgement_json),'message',result_message,'executionId',execution_id,'needsInput',json('false')) FROM runtime_reports WHERE activation_id=a.id AND status='finished' ORDER BY rowid DESC LIMIT 1)) AS report
       FROM run_activations a WHERE (${runId} IS NULL OR a.run_id=${runId}) AND a.rowid=(SELECT MAX(l.rowid) FROM run_activations l WHERE l.run_id=a.run_id AND l.block_id=a.block_id)`,
     (rows) =>
       rows.map((row) => ({
@@ -72,6 +74,8 @@ export function repeatedReport(
       (entry) => entry.blockId === block.block_id,
     )?.report;
     if (current?.fingerprint !== fingerprint) return undefined;
+    const needsInputInLaterTurn = current.needsInput && current.executionId !== block.execution_id;
+    if (needsInputInLaterTurn) return undefined;
     const pending =
       yield* sql`SELECT id FROM run_attention WHERE run_id=${runRow.id} AND block_id=${block.block_id} AND settled_at IS NULL AND kind IN ('execution-failed','missing-report')`;
     return pending.length ? undefined : current.acknowledgement;

@@ -1,5 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { authoringMcpClient, clonesMcpClient, toolReply } from "./support/factory-mcp.ts";
+import {
+  authoringMcpClient,
+  clonesMcpClient,
+  storedFlow,
+  toolReply,
+} from "./support/factory-mcp.ts";
 import { parseDefinitionLink } from "@agent-easel/contracts";
 
 async function deepSavedPlacement(
@@ -28,7 +33,7 @@ async function deepSavedPlacement(
       },
     }),
   );
-  const leaf = flow;
+  const leaf = await storedFlow(client, flow.id);
   const placementPath: string[] = [];
   const placementFlowIds: string[] = [];
   for (let index = depth - 1; index >= 0; index--) {
@@ -57,7 +62,7 @@ async function deepSavedPlacement(
       }),
     );
   }
-  return { flow, leaf, placementPath, placementFlowIds };
+  return { flow: await storedFlow(client, flow.id), leaf, placementPath, placementFlowIds };
 }
 
 it("deep multi-Block inspection retains root metadata, bounds bulk links and retrieves an omitted exact target", async (c) => {
@@ -75,7 +80,7 @@ it("deep multi-Block inspection retains root metadata, bounds bulk links and ret
     }),
   );
   // Assert
-  expect(bulk.link.target.id).toBe(flow.id);
+  expect(parseDefinitionLink(bulk.link.url)).toMatchObject({ kind: "flow", id: flow.id });
   expect(bulk.graph).toEqual(flow.graph);
   expect(bulk.blockInspection.blocks).toHaveLength(10);
   expect(bulk.blockInspection.linkCoverage).toMatchObject({
@@ -276,7 +281,7 @@ it("ordinary maximum-size Global root inspection, compact reads and exact select
   );
   const discovery = await client.listTools();
   // Assert
-  expect(root.graph).toEqual(created.graph);
+  expect(root.graph.blocks.map((block: { id: string }) => block.id)).toEqual(ids);
   expect(root.link).toEqual(created.link);
   expect(root.blockInspection.blocks).toHaveLength(500);
   expect(root.blockInspection.linkCoverage).toMatchObject({
@@ -285,7 +290,7 @@ it("ordinary maximum-size Global root inspection, compact reads and exact select
     omitted: 0,
     truncated: false,
   });
-  expect(selected.graph).toEqual(created.graph);
+  expect(selected.graph).toEqual(root.graph);
   expect(selected.blockInspection.blocks).toHaveLength(1);
   expect(selected.blockInspection.blocks[0].link.target).toMatchObject({
     blockId: "new",
@@ -306,7 +311,7 @@ it("ordinary maximum-size Global root inspection, compact reads and exact select
     returned: 0,
     selectedBlockId: "Step 0",
   });
-  expect(normal.graph).toEqual(created.graph);
+  expect(normal.graph).toEqual(root.graph);
   expect(normal.blockInspection).toBeUndefined();
   expect(compact.find((flow: { id: string }) => flow.id === created.id).link).toEqual(created.link);
   const tool = discovery.tools.find((tool) => tool.name === "factory_get_flow")!;
@@ -434,7 +439,7 @@ it("Flow inspection returns Block links scoped to the exact repeated Subflow pla
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
     },
   });
-  const root = await call("factory_create_flow", {
+  const created = await call("factory_create_flow", {
     name: "Parent review",
     graph: {
       blocks: ["first", "second"].map((id) => ({
@@ -448,6 +453,7 @@ it("Flow inspection returns Block links scoped to the exact repeated Subflow pla
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
     },
   });
+  const root = await storedFlow(client, created.id);
   // Act
   const read = await call("factory_get_flow", { flowId: root.id, placementPath: ["second"] });
   // Assert
@@ -513,7 +519,7 @@ it("MCP returns a readable stable definition link when creating and reading a re
         expectedRevision: created.revision,
         expectedProjectId: null,
         name: "Renamed review",
-        graph: created.graph,
+        graph: (await storedFlow(client, created.id)).graph,
       },
     }),
   );
@@ -523,8 +529,13 @@ it("MCP returns a readable stable definition link when creating and reading a re
   // Assert
   expect(created.link).toMatchObject({
     label: "Review · Flow · Global",
-    target: { kind: "flow", id: created.id, projectId: null, serverId: expect.any(String) },
     url: expect.stringMatching(/^https:\/\/agenteasel\.app\/open#v1\/flow\//),
+  });
+  expect(parseDefinitionLink(created.link.url)).toMatchObject({
+    kind: "flow",
+    id: created.id,
+    projectId: null,
+    serverId: expect.any(String),
   });
   expect(new URL(created.link.url).search).toBe("");
   expect(read.link).toEqual(saved.link);
@@ -571,10 +582,13 @@ it("MCP links distinguish duplicate Project and Global Agents through compact re
   expect(listed.find((entry: { id: string }) => entry.id === project.id).link).toEqual(
     project.link,
   );
-  expect(moved.link.target).toMatchObject({ id: global.id, projectId: first.id });
-  expect(duplicate.link.target.id).not.toBe(project.link.target.id);
-  expect(imported.agents[0].link).toMatchObject({
-    target: { kind: "agent", id: imported.agents[0].id, projectId: first.id },
-    label: expect.stringContaining("Project"),
+  expect(parseDefinitionLink(moved.link.url)).toMatchObject({ id: global.id, projectId: first.id });
+  expect(parseDefinitionLink(duplicate.link.url)).toMatchObject({ id: duplicate.id });
+  expect(duplicate.id).not.toBe(project.id);
+  expect(imported.agents[0].link.label).toContain("Project");
+  expect(parseDefinitionLink(imported.agents[0].link.url)).toMatchObject({
+    kind: "agent",
+    id: imported.agents[0].id,
+    projectId: first.id,
   });
 });

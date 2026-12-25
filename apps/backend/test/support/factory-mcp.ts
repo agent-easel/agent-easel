@@ -2,6 +2,7 @@ import { expect, type TestContext } from "@effect/vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { AgentEasel } from "../../src/index.ts";
 import { runtimeMcpHandler } from "../../src/runtime-mcp.ts";
+import type { RuntimeReply } from "../../src/runtime-types.ts";
 import {
   discoveredClones,
   openFactoryWithApprovedT3,
@@ -69,6 +70,15 @@ export const setRunTitle = (client: Client, titleGenerationId: string, title: st
 export const toolReply = (result: { content: unknown }) =>
   JSON.parse((result.content as [{ text: string }])[0].text);
 
+export const storedFlow = async (client: Client, flowId: string) =>
+  toolReply(await client.callTool({ name: "factory_get_flow", arguments: { flowId } }));
+
+const deliveredResult = ({
+  reportId: _reportId,
+  blockId: _blockId,
+  ...result
+}: NonNullable<NonNullable<RuntimeReply["inputs"]>["results"]>[number]) => result;
+
 export async function expectBlockInputs(
   c: TestContext,
   factory: AgentEasel,
@@ -79,13 +89,18 @@ export async function expectBlockInputs(
   const args = { blockId };
   const block = await factory.runtime.block({ arguments: args });
   const client = await factoryMcpClient(c, factory);
-  const reply = await client.callTool({ name: "factory_get_block", arguments: args });
+  const reply = await client.callTool({
+    name: "factory_get_block",
+    arguments: { ...args, full: true },
+  });
   expect(block).toMatchObject({ code: "BLOCK", reason });
   expect(block.inputs).toStrictEqual(inputs);
   expect(reply.isError).toBe(false);
   const mcpBlock = toolReply(reply);
   expect(mcpBlock).toMatchObject({ code: "BLOCK", reason });
-  expect(mcpBlock.inputs).toStrictEqual(inputs);
+  expect(mcpBlock.inputs).toStrictEqual(
+    inputs && { ...inputs, results: inputs.results.map(deliveredResult) },
+  );
   return block;
 }
 

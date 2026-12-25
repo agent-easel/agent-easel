@@ -4,6 +4,7 @@ import {
   clonesMcpClient,
   factoryMcpClient,
   mcpFlowToDuplicate,
+  storedFlow,
   toolReply,
 } from "./support/factory-mcp.ts";
 import {
@@ -15,40 +16,41 @@ import {
 /** A listed definition's name and owning Project. */
 type Owned = { readonly name: string; readonly projectId: string | null };
 
-it.for(["factory_create_flow", "factory_save_flow", "factory_check_flow_draft"])(
-  "MCP advertises a concise graph reference on %s",
-  async (name, c) => {
-    // Arrange
-    const { client } = await authoringMcpClient(c);
+it("MCP describes the graph once, on factory_create_flow, and refers the save and draft check to it", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
 
-    // Act
-    const { tools } = await client.listTools();
-    const tool = tools.find((tool) => tool.name === name);
-    const graph = tool?.inputSchema.properties?.graph as { description?: string } | undefined;
-    const description = graph?.description ?? "";
+  // Act
+  const { tools } = await client.listTools();
+  const graphDescription = (name: string) => {
+    const graph = tools.find((tool) => tool.name === name)?.inputSchema.properties?.graph;
+    return (graph as { description?: string } | undefined)?.description ?? "";
+  };
 
-    // Assert
-    expect(description.length).toBeGreaterThanOrEqual(500);
-    expect(description.length).toBeLessThanOrEqual(700);
-    expect(
-      description.match(/\b(agent|human|wait|continuation|condition|subflow|join)\b/g),
-    ).toEqual(
-      expect.arrayContaining([
-        "agent",
-        "human",
-        "wait",
-        "continuation",
-        "condition",
-        "subflow",
-        "join",
-      ]),
-    );
-    expect(description).toContain("connections");
-    expect(description).toContain("flowInput");
-    expect(description).toContain("optional finish");
-    expect(description).toContain("factory-configure");
-  },
-);
+  // Assert
+  const description = graphDescription("factory_create_flow");
+  expect(description.length).toBeLessThanOrEqual(500);
+  expect(
+    description.match(/\b(agent|human|wait|continuation|condition|subflow|join|notification)\b/g),
+  ).toEqual(
+    expect.arrayContaining([
+      "agent",
+      "human",
+      "wait",
+      "continuation",
+      "condition",
+      "subflow",
+      "join",
+      "notification",
+    ]),
+  );
+  expect(description).toContain("connections");
+  expect(description).toContain("flowInput");
+  expect(description).toContain("optional finish");
+  expect(description).toContain("factory-configure");
+  expect(graphDescription("factory_save_flow")).toContain("factory_create_flow");
+  expect(graphDescription("factory_check_flow_draft")).toContain("factory_create_flow");
+});
 
 it("a partial-position save arranges the whole graph after creating a ready Flow at revision 1 without positions", async (c) => {
   // Arrange
@@ -95,15 +97,16 @@ it("a partial-position save arranges the whole graph after creating a ready Flow
   expect(created.isError).toBe(false);
   const flow = toolReply(created);
   expect(flow).toMatchObject({ revision: 1, workspace, readiness: { ready: true, issues: [] } });
-  expect(flow.graph).toMatchObject(graph);
-  expect(flow.graph.flowInput.position.x).toBeGreaterThanOrEqual(-10000);
-  expect(flow.graph.flowInput.position.x).toBeLessThanOrEqual(10000);
-  expect(flow.graph.flowInput.position.y).toBeGreaterThanOrEqual(-10000);
-  expect(flow.graph.flowInput.position.y).toBeLessThanOrEqual(10000);
-  expect(flow.graph.blocks[0].position.x).toBeGreaterThanOrEqual(-10000);
-  expect(flow.graph.blocks[0].position.x).toBeLessThanOrEqual(10000);
-  expect(flow.graph.blocks[0].position.y).toBeGreaterThanOrEqual(-10000);
-  expect(flow.graph.blocks[0].position.y).toBeLessThanOrEqual(10000);
+  const arranged = await storedFlow(client, flow.id);
+  expect(arranged.graph).toMatchObject(graph);
+  expect(arranged.graph.flowInput.position.x).toBeGreaterThanOrEqual(-10000);
+  expect(arranged.graph.flowInput.position.x).toBeLessThanOrEqual(10000);
+  expect(arranged.graph.flowInput.position.y).toBeGreaterThanOrEqual(-10000);
+  expect(arranged.graph.flowInput.position.y).toBeLessThanOrEqual(10000);
+  expect(arranged.graph.blocks[0].position.x).toBeGreaterThanOrEqual(-10000);
+  expect(arranged.graph.blocks[0].position.x).toBeLessThanOrEqual(10000);
+  expect(arranged.graph.blocks[0].position.y).toBeGreaterThanOrEqual(-10000);
+  expect(arranged.graph.blocks[0].position.y).toBeLessThanOrEqual(10000);
   expect(
     toolReply(
       await client.callTool({ name: "factory_check_flow", arguments: { flowId: flow.id } }),
@@ -132,10 +135,9 @@ it("a partial-position save arranges the whole graph after creating a ready Flow
   expect(result.isError).toBe(false);
   const saved = toolReply(result);
   expect(saved).toMatchObject({ revision: 2, workspace, readiness: { ready: true, issues: [] } });
-  expect(saved.graph).toStrictEqual(flow.graph);
-  expect(
-    toolReply(await client.callTool({ name: "factory_get_flow", arguments: { flowId: flow.id } })),
-  ).toStrictEqual(saved);
+  const stored = await storedFlow(client, flow.id);
+  expect(stored.graph).toStrictEqual(arranged.graph);
+  expect(stored).toMatchObject(saved);
 });
 
 it("an Agent save on a revision Studio has replaced is refused with a conflict and a next step", async (c) => {
@@ -438,15 +440,15 @@ it("an MCP-created Flow with an eight-day Wait saves with Studio's readiness gap
       message: "Cool down must wait from 1 minute to 7 days.",
     },
   ]);
-  expect(flow.graph.blocks[1]).toMatchObject({
+  const stored = await storedFlow(client, flow.id);
+  expect(stored.graph.blocks[1]).toMatchObject({
     kind: "wait",
     duration: { amount: 8, unit: "days" },
     position: { x: expect.any(Number), y: expect.any(Number) },
   });
-  expect(flow).toStrictEqual({
-    ...assertOk(await factory.getFlow(flow.id)),
-    link: expect.objectContaining({ label: "Delayed review · Flow · Global" }),
-  });
+  const { link, ...definition } = stored;
+  expect(assertOk(await factory.getFlow(flow.id))).toMatchObject(definition);
+  expect(link.label).toBe("Delayed review · Flow · Global");
 });
 
 it("an MCP-created Flow whose Condition rules ascend saves with Studio's readiness gap at the rule row and arranged positions", async (c) => {
@@ -500,15 +502,15 @@ it("an MCP-created Flow whose Condition rules ascend saves with Studio's readine
         'Escalate: rule 2 "End branch" is never selected: an earlier rule already matches from arrival 3. Order rules from the highest arrival number down.',
     },
   ]);
-  expect(flow.graph.blocks[1]).toMatchObject({
+  const stored = await storedFlow(client, flow.id);
+  expect(stored.graph.blocks[1]).toMatchObject({
     kind: "condition",
     otherwise: { id: "otherwise" },
     position: { x: expect.any(Number), y: expect.any(Number) },
   });
-  expect(flow).toStrictEqual({
-    ...assertOk(await factory.getFlow(flow.id)),
-    link: expect.objectContaining({ label: "Escalating review · Flow · Global" }),
-  });
+  const { link, ...definition } = stored;
+  expect(assertOk(await factory.getFlow(flow.id))).toMatchObject(definition);
+  expect(link.label).toBe("Escalating review · Flow · Global");
 });
 
 function revisitGraph(agentId: string, revisitInstruction: string) {
@@ -546,13 +548,10 @@ it("factory_create_flow stores an Agent block's trimmed Revisit instruction and 
   // Assert
   expect(result.isError).toBe(false);
   const created = toolReply(result);
-  expect(created.graph.blocks[0].revisitInstruction).toBe("Check every finding again.");
   expect(created.readiness).toStrictEqual({ ready: true, issues: [] });
-  expect(
-    toolReply(
-      await client.callTool({ name: "factory_get_flow", arguments: { flowId: created.id } }),
-    ),
-  ).toStrictEqual(created);
+  const stored = await storedFlow(client, created.id);
+  expect(stored.graph.blocks[0].revisitInstruction).toBe("Check every finding again.");
+  expect(stored).toMatchObject(created);
 });
 
 it("factory_save_flow replaces an Agent block's Revisit instruction and factory_get_flow returns it without a readiness issue", async (c) => {
@@ -581,15 +580,12 @@ it("factory_save_flow replaces an Agent block's Revisit instruction and factory_
   // Assert
   expect(result.isError).toBe(false);
   const saved = toolReply(result);
-  expect(saved.graph.blocks[0].revisitInstruction).toBe(
+  const stored = await storedFlow(client, created.id);
+  expect(stored.graph.blocks[0].revisitInstruction).toBe(
     "Verify the fixes and the newly affected scope.",
   );
   expect(saved.readiness).toStrictEqual({ ready: true, issues: [] });
-  expect(
-    toolReply(
-      await client.callTool({ name: "factory_get_flow", arguments: { flowId: created.id } }),
-    ),
-  ).toStrictEqual(saved);
+  expect(stored).toMatchObject(saved);
   expect(
     toolReply(
       await client.callTool({ name: "factory_check_flow", arguments: { flowId: created.id } }),
@@ -722,7 +718,8 @@ it("factory_check_flow_draft identifies an unknown block kind and a fractional C
       {
         code: "invalid_block_kind",
         path: "graph.blocks.0.kind",
-        message: "Use an Agent, Human, Wait, Continuation, Condition, Subflow or Join block.",
+        message:
+          "Use an Agent, Human, Wait, Continuation, Condition, Subflow, Join or Notification block.",
       },
       {
         code: "invalid_condition_threshold",
@@ -1147,7 +1144,7 @@ it("a previewed Flow Duplicate into the other clone commits a new Flow there wit
       sourceAgentId: releaser.id,
       agentId: expect.any(String),
       link: expect.objectContaining({
-        target: expect.objectContaining({ kind: "agent", projectId: second.id }),
+        url: expect.stringContaining(`projectId=${second.id}`),
       }),
     },
   ]);
@@ -1211,10 +1208,14 @@ it("an Agent duplicated into the other clone is a new Agent there at revision 1 
     name: "Releaser copy",
     projectId: second.id,
     revision: 1,
-    prompt: releaser.prompt,
     settingsStatus: expect.any(Object),
   });
   expect(copy.id).not.toBe(releaser.id);
+  const stored = await client.callTool({
+    name: "factory_get_agent",
+    arguments: { agentId: copy.id },
+  });
+  expect(toolReply(stored).prompt).toBe(releaser.prompt);
 });
 
 function joinGraph(agentId: string, joinName: string) {
@@ -1257,15 +1258,14 @@ it("an MCP-created Flow with a Join saves ready with arranged positions and fact
   expect(created.isError).toBe(false);
   const flow = toolReply(created);
   expect(flow.readiness).toStrictEqual({ ready: true, issues: [] });
-  expect(flow.graph.blocks[2]).toStrictEqual({
+  const stored = await storedFlow(client, flow.id);
+  expect(stored.graph.blocks[2]).toStrictEqual({
     id: "merge",
     kind: "join",
     name: "Merge reviews",
     position: { x: expect.any(Number), y: expect.any(Number) },
   });
-  expect(
-    toolReply(await client.callTool({ name: "factory_get_flow", arguments: { flowId: flow.id } })),
-  ).toStrictEqual(flow);
+  expect(stored).toMatchObject(flow);
 });
 
 it("factory_save_flow renames a Join and keeps its sources and output wires", async (c) => {
@@ -1295,8 +1295,9 @@ it("factory_save_flow renames a Join and keeps its sources and output wires", as
   expect(result.isError).toBe(false);
   const saved = toolReply(result);
   expect(saved).toMatchObject({ revision: 2, readiness: { ready: true, issues: [] } });
-  expect(saved.graph.blocks[2]).toMatchObject({ kind: "join", name: "Combine reviews" });
-  expect(saved.graph.connections).toStrictEqual(created.graph.connections);
+  const stored = await storedFlow(client, created.id);
+  expect(stored.graph.blocks[2]).toMatchObject({ kind: "join", name: "Combine reviews" });
+  expect(stored.graph.connections).toStrictEqual(created.graph.connections);
 });
 
 const renamedJoin = (name: string) => (block: { readonly kind: string }) =>
@@ -1395,19 +1396,26 @@ it("Flow discovery defaults to the same summaries as compact true and supports f
     },
   ]);
   expect(toolReply(compactList)).toStrictEqual(toolReply(defaultList));
-  expect(toolReply(fullList)).toStrictEqual([flow]);
+  const [full] = toolReply(fullList);
+  expect(full).toMatchObject({ ...flow, graph: { blocks: [{ id: "code" }], connections: [] } });
 });
 
-it("the default Agent list still returns full definitions with their settings status", async (c) => {
+it("Agent discovery defaults to the same summaries as compact true and supports full definitions", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);
   await client.callTool({ name: "factory_create_agent", arguments: sampleAgentInput("Coder") });
+  const list = async (args: Record<string, unknown>) =>
+    toolReply(await client.callTool({ name: "factory_list_agents", arguments: args }));
 
   // Act
-  const result = await client.callTool({ name: "factory_list_agents", arguments: {} });
+  const byDefault = await list({});
+  const compact = await list({ compact: true });
+  const full = await list({ compact: false });
 
   // Assert
-  expect(toolReply(result)[0]).toMatchObject({
+  expect(byDefault).toStrictEqual(compact);
+  expect(byDefault[0]).not.toHaveProperty("prompt");
+  expect(full[0]).toMatchObject({
     prompt: expect.any(String),
     exits: expect.any(Array),
     settingsStatus: expect.any(Object),

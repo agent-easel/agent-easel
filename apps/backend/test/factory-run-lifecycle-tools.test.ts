@@ -153,7 +153,8 @@ it("Settle asks for confirmation before sending any Stop, then stop-and-settle e
   });
   expect(toolReply(second).next).toContain("factory_read_run");
   expect(whileStopping.run.settlement).toBe("stopping");
-  expect(settled.run).toMatchObject({ lifecycle: "settled", settlement: null });
+  expect(settled.run).toMatchObject({ lifecycle: "settled" });
+  expect(settled.run).not.toHaveProperty("settlement");
 });
 
 it("Settle on a finished Run settles it, and a repeat says it was already Settled", async (c) => {

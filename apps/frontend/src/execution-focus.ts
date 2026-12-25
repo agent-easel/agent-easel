@@ -46,6 +46,7 @@ const VISIT_ENDS = new Set([
   "continuation-forwarded",
   "continuation-passed",
   "condition-selected",
+  "notification-sent",
   "worker-stopped",
 ]);
 

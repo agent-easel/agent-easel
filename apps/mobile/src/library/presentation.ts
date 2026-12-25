@@ -37,6 +37,7 @@ const BLOCK_KIND_LABEL: Record<FlowBlock["kind"], string> = {
   condition: "Condition",
   subflow: "Subflow",
   join: "Join",
+  notification: "Notification",
 };
 
 function blockCountLabel(count: number) {
