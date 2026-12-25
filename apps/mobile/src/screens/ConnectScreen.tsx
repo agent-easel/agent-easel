@@ -1,11 +1,10 @@
-import { Platform } from "nitro-ui-core";
 import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 import { usePairing } from "../access/pairing-context.ts";
-import keyboard from "../assets/icons/keyboard.svg";
-import search from "../assets/icons/search.svg";
 import { Button } from "../components/Button.tsx";
 import { CenteredScreen, ScreenBody, ScreenTitle } from "../components/CenteredScreen.tsx";
+import { Card } from "../components/Card.tsx";
+import { ControlIcon } from "../components/icons.ts";
 import { LogoMark } from "../components/LogoMark.tsx";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
 import { useFollowPairing, type Routes } from "./routes.ts";
@@ -16,12 +15,13 @@ const CONNECT_STEPS = [
   "Click “Pair a phone” to show the code",
 ] as const;
 
+const STEP_NUMBER = 28;
+
 export function ConnectScreen() {
   const { state } = usePairing();
   useFollowPairing(state);
   const navigation = useNavigation<StackNavigationProp<Routes>>();
   const message = state.step === "idle" ? state.message : undefined;
-  const ios = Platform.OS === "ios";
   return (
     <CenteredScreen
       actions={
@@ -34,14 +34,13 @@ export function ConnectScreen() {
           <Button
             variant="primary"
             label="Scan pairing code"
-            icon={search}
-            iconSize={16}
+            icon={ControlIcon.scan}
             onPress={() => navigation.navigate("Scan")}
           />
           <Button
             variant="secondary"
             label="Enter address"
-            icon={keyboard}
+            icon={ControlIcon.keyboard}
             onPress={() => navigation.navigate("EnterAddress")}
           />
         </>
@@ -50,30 +49,33 @@ export function ConnectScreen() {
       <LogoMark size={79.36} />
       <ScreenTitle>Connect to AgentEasel</ScreenTitle>
       <ScreenBody>The app talks to AgentEasel on your computer. Your Runs stay there.</ScreenBody>
-      <View
-        layout={{ alignSelf: "stretch", gap: 14, padding: Spacing[4], borderWidth: 1 }}
-        style={{
-          background: Color.card,
-          borderColor: Color.border,
-          cornerRadius: ios ? 22 : Spacing[4],
-        }}
-      >
-        {CONNECT_STEPS.map((step, index) => (
-          <View key={step} layout={{ flexDirection: "row", alignItems: "center", gap: Spacing[3] }}>
+      <Card>
+        <View layout={{ gap: Spacing[4], padding: Spacing[4] }}>
+          {CONNECT_STEPS.map((step, index) => (
             <View
-              layout={{ paddingHorizontal: 9, paddingVertical: Spacing[1] }}
-              style={{ background: Color.accent, cornerRadius: Radius.pill }}
+              key={step}
+              layout={{ flexDirection: "row", alignItems: "center", gap: Spacing[3] }}
             >
-              <Text fontSize={13} fontWeight="semibold" color={Color.mutedForeground}>
-                {String(index + 1)}
+              <View
+                layout={{
+                  width: STEP_NUMBER,
+                  height: STEP_NUMBER,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+                style={{ background: Color.border, cornerRadius: Radius.pill }}
+              >
+                <Text fontSize={13} fontWeight="semibold" color={Color.mutedForeground}>
+                  {String(index + 1)}
+                </Text>
+              </View>
+              <Text fontSize={15} lineHeight={20} color={Color.foreground} layout={{ flex: 1 }}>
+                {step}
               </Text>
             </View>
-            <Text fontSize={15} color={Color.mutedForeground} layout={{ flex: 1 }}>
-              {step}
-            </Text>
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
+      </Card>
     </CenteredScreen>
   );
 }

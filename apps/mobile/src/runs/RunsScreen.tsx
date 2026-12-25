@@ -13,6 +13,7 @@ export function RunsScreen({ actions }: { actions: ScreenHeaderAction[] }) {
       onAction={onAction}
       newRun={newRun}
       server={server}
+      empty={rows.length === 0 ? "No Runs yet" : null}
       total={rows.length}
     >
       {(mounted) =>

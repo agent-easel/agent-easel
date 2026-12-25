@@ -10,14 +10,13 @@ interface InputImageRow {
 interface InputRowView {
   readonly label: string;
   readonly value: string;
-  readonly accent: boolean;
+  readonly url: string | null;
 }
 
 interface InputView {
   readonly prompt: string;
   readonly images: readonly InputImageRow[];
   readonly rows: readonly InputRowView[];
-  readonly originUrl: string | null;
 }
 
 export interface InputViewOptions {
@@ -31,18 +30,18 @@ const originLabel = (repository: string, issueNumber: number) =>
   `Trigger · ${repository.slice(repository.indexOf("/") + 1)}#${String(issueNumber)}`;
 
 export function inputView(run: RunDetail, options: InputViewOptions): InputView {
-  const rows: InputRowView[] = [{ label: "Flow", value: run.flowName, accent: false }];
+  const rows: InputRowView[] = [{ label: "Flow", value: run.flowName, url: null }];
   if (options.projectTitle) {
-    rows.push({ label: "Project", value: options.projectTitle, accent: false });
+    rows.push({ label: "Project", value: options.projectTitle, url: null });
   }
   if (run.origin) {
     rows.push({
       label: "Started by",
       value: originLabel(run.origin.repository, run.origin.issueNumber),
-      accent: true,
+      url: run.origin.url,
     });
   }
-  rows.push({ label: "Started", value: options.time(run.startedAt), accent: false });
+  rows.push({ label: "Started", value: options.time(run.startedAt), url: null });
   return {
     prompt: run.input.trim(),
     images: run.images.map((image, index) => ({
@@ -52,6 +51,5 @@ export function inputView(run: RunDetail, options: InputViewOptions): InputView 
       sizeBytes: image.sizeBytes,
     })),
     rows,
-    originUrl: run.origin?.url ?? null,
   };
 }

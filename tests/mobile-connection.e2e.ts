@@ -25,7 +25,7 @@ test(
     await expect(
       await revealPhoneText(screen, /revoke this phone at any time in Settings/),
     ).toBeVisible();
-    await expect(screen.getByText("Disconnect this phone")).toBeVisible();
+    await expect(await revealPhoneText(screen, "Disconnect this phone")).toBeVisible();
     await expect(screen.getByText(/approve|revoke device|other devices/i)).toBeHidden();
   },
 );
@@ -36,7 +36,14 @@ test(
   async ({ app, phoneWorld, pairPhone, platform, screen }) => {
     await pairPhone();
     await openPhoneSettings(platform, screen);
-    await (await revealPhoneText(screen, "Disconnect this phone")).tap();
+    const disconnect = await revealPhoneText(screen, "Disconnect this phone");
+    await disconnect.tap();
+    await screen.getByRole("button", { name: "Cancel" }).tap();
+    await expect(disconnect).toBeVisible();
+    expect(await phoneWorld.phoneStatus()).toBe("approved");
+
+    await disconnect.tap();
+    await screen.getByRole("button", { name: "Disconnect", exact: true }).tap();
 
     await expect(screen.getByText("Connect to AgentEasel")).toBeVisible({ timeout: 40_000 });
     await expect(screen.getByText(REVOKED)).toBeHidden();

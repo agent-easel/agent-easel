@@ -8,6 +8,7 @@ import {
   promptField,
   revealPhoneText,
   openPhoneList,
+  startRunButton,
 } from "./support/mobile.ts";
 import { putPhotoInPhoneGallery } from "./support/phone-gallery.ts";
 import { detailTest as test } from "./support/phone-detail.ts";
@@ -46,7 +47,7 @@ test(
     await expect(await revealPhoneText(screen, AGAIN_NOTE)).toBeVisible();
     await app.screenshot("new-run-again-sheet");
 
-    await screen.getByText("✓").first().tap();
+    await startRunButton(screen).tap();
     await expect(screen.getByText(REPLAYED_TITLE).first()).toBeVisible({ timeout: 60_000 });
     const replayed = await phoneDetail.runTitled(REPLAYED_TITLE);
     expect(replayed?.id).not.toBe(frozen?.id);
@@ -63,7 +64,7 @@ test(
     await putPhotoInPhoneGallery(platform, device.unstable_raw.deviceId, phoneDetail.photoPath);
     await pairPhone();
     await openPhoneList(screen);
-    await openNewRunSheet(platform, screen);
+    await openNewRunSheet(screen);
 
     await expect(screen.getByText("FLOW")).toBeVisible();
     await expect(screen.getByText("Correction review").first()).toBeVisible();
@@ -82,12 +83,11 @@ test(
     await (await revealPhoneText(screen, SWITCH_PROJECT_NAME)).tap();
     await expect(screen.getByText(PROJECT_FLOW).first()).toBeHidden();
     await expect(await revealPhoneText(screen, SWITCH_FLOW_NAME, "up")).toBeVisible();
-    await screen.getByText("✓").first().tap();
-    await expect(screen.getByText("New Run").first()).toBeVisible();
+    await expect(startRunButton(screen)).toBeDisabled();
     expect(await phoneDetail.runTitled(PROMPT)).toBeUndefined();
     expect(await phoneDetail.runTitled(PROMPT, phoneDetail.switchedProjectId)).toBeUndefined();
     await (await revealPhoneText(screen, SWITCH_FLOW_NAME, "up")).tap();
-    await screen.getByText("✓").first().tap();
+    await startRunButton(screen).tap();
 
     await expect(screen.getByText(PROMPT).first()).toBeVisible({ timeout: 60_000 });
     const started = await phoneDetail.runTitled(PROMPT, phoneDetail.switchedProjectId);

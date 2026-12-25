@@ -1,27 +1,17 @@
 import { useMemo } from "react";
 import type { ProgressSubflow } from "@agent-easel/domain-validation";
-import { Platform } from "nitro-ui-core";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
-import { Text } from "nitro-ui-renderer";
+import { EmptyState } from "../components/ListState.tsx";
 import { Dimmed, ServerUnreachableBanner } from "../components/ServerUnreachableBanner.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
 import type { RunStack } from "../screens/run-routes.ts";
-import { Color, Spacing } from "../theme/tokens.ts";
+import { Spacing } from "../theme/tokens.ts";
 import { ProgressPanel } from "./detail-panels.tsx";
-import {
-  DetailHeading,
-  DetailPlaceholder,
-  DetailShell,
-  StaleNotice,
-  backNavigation,
-  unopenedText,
-} from "./detail-shell.tsx";
+import { DetailHeading, DetailShell, StaleNotice, Unopened } from "./detail-shell.tsx";
 import { runScope, type RunDetailBundle } from "./run-detail.ts";
 import { subflowVisitMeta, subflowVisitStatus } from "./subflow-view.ts";
 import { useRunDetail } from "./use-run-detail.ts";
 import { useRunServerStatus } from "./use-run-server-status.ts";
-
-const ios = Platform.OS === "ios";
 
 interface ScopeParams {
   readonly runId?: string;
@@ -54,17 +44,12 @@ function SubflowBody({
   const run = scopeRun(bundle, scope);
   const visit = bundle.invocations.get(scope[scope.length - 1] ?? "");
   if (!run || !visit) {
-    return <DetailPlaceholder text="This visit is no longer in this Run." />;
+    return <EmptyState text="This visit is no longer in this Run." />;
   }
   return (
     <>
       <DetailHeading
-        leading={
-          <Text fontSize={11} lineHeight={14} fontWeight="semibold" color={Color.subtleForeground}>
-            SUBFLOW
-          </Text>
-        }
-        trailing={<StatusBadge kind={subflowVisitStatus(visit.state)} />}
+        status={<StatusBadge kind={subflowVisitStatus(visit.state)} />}
         title={run.definitions.flow.name}
         meta={subflowVisitMeta(visit.number, visit.arrivedAt, visit.completedAt)}
       />
@@ -90,14 +75,10 @@ export function SubflowTimelineScreen() {
   const { bundle, error, fetchedAt } = useRunDetail(runId, scope);
   const { unreachable, retry } = useRunServerStatus(runId);
   return (
-    <DetailShell
-      title={ios ? (bundle?.detail.definitions.flow.name ?? "Subflow") : "Subflow"}
-      navigation={ios ? undefined : backNavigation}
-      onAction={() => navigation.goBack()}
-    >
+    <DetailShell title="Subflow" onBack={() => navigation.goBack()}>
       {unreachable ? <ServerUnreachableBanner fetchedAt={fetchedAt} onRetry={retry} /> : null}
       {bundle ? (
-        <Dimmed dim={unreachable} gap={Spacing[3]}>
+        <Dimmed dim={unreachable} gap={Spacing[4]}>
           <SubflowBody
             bundle={bundle}
             error={error}
@@ -111,7 +92,7 @@ export function SubflowTimelineScreen() {
           />
         </Dimmed>
       ) : (
-        <DetailPlaceholder text={unopenedText("Subflow", error, unreachable)} />
+        <Unopened subject="Subflow" error={error} unreachable={unreachable} />
       )}
     </DetailShell>
   );

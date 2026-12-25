@@ -8,6 +8,7 @@ let generated = "nitrogen/generated"
 let nitroDependencies: [Target.Dependency] = [
   .product(name: "NitroModules", package: "nitro-core"),
   .product(name: "NitroUIRenderer", package: "nitro-ui-renderer"),
+  .product(name: "NitroLayout", package: "nitro-ui-layout"),
 ]
 let cxxSettings: [CXXSetting] = [
   .define("DEBUG", .when(configuration: .debug)),
@@ -46,6 +47,7 @@ let package = Package(
   dependencies: [
     .package(path: "../nitro-core"),
     .package(path: "../nitro-ui-renderer"),
+    .package(path: "../nitro-ui-layout"),
   ],
   targets: [
     .target(

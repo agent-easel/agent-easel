@@ -30,21 +30,23 @@ test(
     await expect(screen.getByText("Entry worker")).toBeVisible();
     await expect(screen.getByText("PARALLEL · 2 BRANCHES")).toBeVisible();
     await expect(screen.getByText("Design review")).toBeVisible();
-    await expect(screen.getByText("Merge approvals")).toBeVisible();
-    await expect(screen.getByText("1 of 2 arrived")).toBeVisible();
+    await expect(await revealPhoneText(screen, "Merge approvals")).toBeVisible();
+    await expect(await revealPhoneText(screen, "1 of 2 arrived")).toBeVisible();
 
     await app.screenshot("run-detail-progress");
+    const progress = detailSegment(platform, screen, "Progress");
+    await screen.scrollUntilVisible(progress, { direction: "up" });
     await openPhoneSubflow(platform, screen, "Security panel");
-    await expect(screen.getByText("SUBFLOW")).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByText(/^Visit 1/)).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByText("Security reviewer")).toBeVisible();
-    await expect(screen.getByText(/^Visit 1/)).toBeVisible();
 
     await app.screenshot("run-detail-subflow-visit");
     await backFromDetail(screen);
-    await expect(screen.getByText("Merge approvals").last()).toBeVisible({ timeout: 30_000 });
+    const join = screen.getByText("Merge approvals").last();
+    await screen.scrollUntilVisible(join, { direction: "down", timeout: 30_000 });
     if (platform === "android") {
       await screen.getByRole("button", { name: "Back" }).tap();
-      await expect(detailSegment(platform, screen, "Progress")).toBeHidden();
+      await expect(progress).toBeHidden();
       await expect(screen.getByText(REVIEW)).toBeVisible();
     }
   },
@@ -65,8 +67,10 @@ test(
     for (const resultLink of [/Open in T3 Code/, "#41 · merged", "fix/copy-button"]) {
       await expect(await revealPhoneText(screen, resultLink)).toBeVisible();
     }
-    await (await revealPhoneText(screen, /^Copy$/, "up")).tap();
-    await expect(screen.getByText("Copied")).toBeVisible();
+    const copy = screen.getByRole("button", { name: "Copy" }).first();
+    await screen.scrollUntilVisible(copy, { direction: "up" });
+    await copy.tap();
+    await expect(screen.getByRole("button", { name: "Copied" })).toBeVisible();
 
     await app.screenshot("run-detail-result");
     const input = detailSegment(platform, screen, "Input");

@@ -1,0 +1,27 @@
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt b/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
+index 2fce484c7c009b127135e2fa33ce62a3fbb423a4..8070ea88e61ffa286d62dc5d9aa53064746165c6 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/HybridTextInput.kt
+@@ -162,7 +162,6 @@ private constructor(
+   companion object : HybridTextInputSpec.Companion {
+     fun create(multiline: Boolean): HybridTextInput {
+       val editor = NativeTextInputView(AndroidHost.context)
+-      editor.setTextColor(Color.BLACK)
+       editor.setHintTextColor(Color.GRAY)
+       editor.textSize = 17f
+       editor.includeFontPadding = false
+diff --git a/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt b/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
+index d465380c57630e4480d2844a2f46eded33b1f394..9580b958bab2ff3ce083dc3466e3d98d89794edd 100644
+--- a/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
++++ b/android/src/main/java/com/margelo/nitro/renderer/TextMeasurement.kt
+@@ -15,7 +15,9 @@ internal fun textMeasure(label: TextView): LayoutNode.Measure =
+     val bottom = label.paddingBottom
+     label.setPadding(0, 0, 0, 0)
+     label.measure(widthSpec, heightSpec)
+-    val measuredWidth = label.measuredWidth / density
++    // Layout rounds the origin and the size separately, which can take one pixel from a wrapped width and break the line.
++    val spare = if (widthMode == 1 || widthMode == 2 && label.measuredWidth >= View.MeasureSpec.getSize(widthSpec)) 0 else 1
++    val measuredWidth = (label.measuredWidth + spare) / density
+     val measuredHeight = label.measuredHeight / density
+     label.setPadding(left, top, right, bottom)
+     val rawWidth = measuredWidth.toRawBits()

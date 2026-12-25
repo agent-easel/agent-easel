@@ -1,15 +1,13 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ScreenHeader, SegmentedControl } from "app-platformchrome";
-import { Platform } from "nitro-ui-core";
 import { createStackNavigator, useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
-import { ScrollView, ScrollViewContent, TapGestureRecognizer, Text, View } from "nitro-ui-renderer";
+import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import bot from "../../assets/icons/bot.svg";
+import workflow from "../../assets/icons/workflow.svg";
+import { CardRows } from "../../components/Card.tsx";
+import { EmptyState, LoadingState } from "../../components/ListState.tsx";
+import { NavigationRow, TextRow, ValueRow } from "../../components/Row.tsx";
+import { SectionHeading } from "../../components/SectionHeading.tsx";
 import { Dimmed, ServerUnreachableBanner } from "../../components/ServerUnreachableBanner.tsx";
 import { useServerStatus } from "../../connection/use-server-status.ts";
 import { libraryStore } from "../../library/native-library.ts";
@@ -17,11 +15,10 @@ import {
   agentDetailSections,
   flowDetailBlocks,
   type AgentListRow,
-  type DetailRow,
   type FlowListRow,
 } from "../../library/presentation.ts";
-import back from "../../assets/icons/arrow-left.svg";
-import { Color, Radius, Spacing } from "../../theme/tokens.ts";
+import { Color, Spacing } from "../../theme/tokens.ts";
+import { barOptions } from "../bar-options.ts";
 
 type LibraryRoutes = {
   LibraryHome: undefined;
@@ -35,9 +32,6 @@ const SEGMENTS = [
   { id: "flows", label: "Flows" },
   { id: "agents", label: "Agents" },
 ] as const;
-
-const ios = Platform.OS === "ios";
-const cardRadius = ios ? 22 : Radius.xl;
 
 const Stack = createStackNavigator<LibraryRoutes>();
 
@@ -56,167 +50,59 @@ function useLibraryData() {
   };
 }
 
-function StaleLibrary({
-  server,
+type LibraryData = ReturnType<typeof useLibraryData>;
+
+function LibraryContent({
+  data: { snapshot, error, server },
+  top,
   children,
 }: {
-  server: { unreachable: boolean; fetchedAt: string | null; retry: () => void };
+  data: LibraryData;
+  top?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <>
-      {server.unreachable ? (
-        <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
-      ) : null}
-      <Dimmed dim={server.unreachable} gap={Spacing[4]}>
-        {children}
-      </Dimmed>
-    </>
-  );
-}
-
-function CardShell({ children }: { children: ReactNode }) {
-  return (
-    <View
-      layout={{ overflow: "hidden" }}
-      style={{ background: Color.card, cornerRadius: cardRadius }}
+    <ScrollView
+      layout={{ flex: 1 }}
+      contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
     >
-      {children}
-    </View>
-  );
-}
-
-function SeparatedRows<Item>({
-  items,
-  keyOf,
-  render,
-}: {
-  items: readonly Item[];
-  keyOf: (item: Item) => string;
-  render: (item: Item) => ReactNode;
-}) {
-  return (
-    <>
-      {items.map((item, index) => (
-        <View key={keyOf(item)}>
-          {index > 0 ? (
-            <View
-              layout={{ height: 1, marginLeft: Spacing[4] }}
-              style={{ background: Color.border }}
-            />
+      <ScrollViewContent
+        layout={{
+          alignSelf: "stretch",
+          gap: Spacing[4],
+          paddingTop: Spacing[2],
+          paddingHorizontal: Spacing[4],
+          paddingBottom: Spacing[8],
+        }}
+      >
+        {top ?? null}
+        {server.unreachable ? (
+          <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
+        ) : null}
+        <Dimmed dim={server.unreachable} gap={Spacing[4]}>
+          {error ? (
+            <Text fontSize={15} lineHeight={20} color={Color.destructive}>
+              {error}
+            </Text>
           ) : null}
-          {render(item)}
-        </View>
-      ))}
-    </>
+          {snapshot === null && !error && !server.unreachable ? <LoadingState /> : null}
+          {snapshot === null ? null : children}
+        </Dimmed>
+      </ScrollViewContent>
+    </ScrollView>
   );
 }
 
-function Row({
-  title,
-  meta,
-  trailing,
-  onPress,
-}: {
-  title: string;
-  meta: string;
-  trailing?: string;
-  onPress: () => void;
-}) {
-  const tap = useMemo(() => {
-    const gesture = new TapGestureRecognizer();
-    gesture.onTap = onPress;
-    return [gesture];
-  }, [onPress]);
+function FlowList({ flows }: { flows: readonly FlowListRow[] }) {
+  const navigation = useNavigation<StackNavigationProp<LibraryRoutes>>();
+  if (flows.length === 0) return <EmptyState text="No Flows yet" />;
   return (
-    <View
-      gestureRecognizers={tap}
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: Spacing[3],
-        paddingVertical: Spacing[3],
-        paddingHorizontal: Spacing[4],
-      }}
-    >
-      <View layout={{ flex: 1, gap: Spacing[0.5] }}>
-        <Text fontSize={16} fontWeight="semibold" color={Color.foreground} numberOfLines={1}>
-          {title}
-        </Text>
-        <Text fontSize={13} color={Color.mutedForeground} numberOfLines={2}>
-          {meta}
-        </Text>
-      </View>
-      {trailing ? (
-        <Text fontSize={13} color={Color.subtleForeground}>
-          {trailing}
-        </Text>
-      ) : null}
-      <Text fontSize={18} color={Color.subtleForeground}>
-        ›
-      </Text>
-    </View>
-  );
-}
-
-function SectionHeading({ label }: { label: string }) {
-  return (
-    <Text fontSize={13} fontWeight="semibold" color={Color.subtleForeground}>
-      {label}
-    </Text>
-  );
-}
-
-function DetailLines({ rows }: { rows: readonly DetailRow[] }) {
-  return (
-    <SeparatedRows
-      items={rows}
+    <CardRows
+      items={flows}
       keyOf={(row) => row.id}
       render={(row) => (
-        <Text
-          fontSize={16}
-          color={Color.foreground}
-          layout={{ paddingHorizontal: Spacing[4], paddingVertical: Spacing[3] }}
-        >
-          {row.title}
-        </Text>
-      )}
-    />
-  );
-}
-
-function ListCard<Item extends { id: string }>({
-  items,
-  loaded,
-  empty,
-  render,
-}: {
-  items: readonly Item[];
-  loaded: boolean;
-  empty: string;
-  render: (item: Item) => ReactNode;
-}) {
-  return (
-    <CardShell>
-      <SeparatedRows items={items} keyOf={(item) => item.id} render={render} />
-      {loaded && items.length === 0 ? (
-        <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
-          {empty}
-        </Text>
-      ) : null}
-    </CardShell>
-  );
-}
-
-function FlowList({ flows, loaded }: { flows: readonly FlowListRow[]; loaded: boolean }) {
-  const navigation = useNavigation<StackNavigationProp<LibraryRoutes>>();
-  return (
-    <ListCard
-      items={flows}
-      loaded={loaded}
-      empty="No Flows yet"
-      render={(row) => (
-        <Row
+        <NavigationRow
+          icon={workflow}
           title={row.name}
           meta={row.meta}
           trailing={row.runs}
@@ -227,15 +113,16 @@ function FlowList({ flows, loaded }: { flows: readonly FlowListRow[]; loaded: bo
   );
 }
 
-function AgentList({ agents, loaded }: { agents: readonly AgentListRow[]; loaded: boolean }) {
+function AgentList({ agents }: { agents: readonly AgentListRow[] }) {
   const navigation = useNavigation<StackNavigationProp<LibraryRoutes>>();
+  if (agents.length === 0) return <EmptyState text="No Agents yet" />;
   return (
-    <ListCard
+    <CardRows
       items={agents}
-      loaded={loaded}
-      empty="No Agents yet"
+      keyOf={(row) => row.id}
       render={(row) => (
-        <Row
+        <NavigationRow
+          icon={bot}
           title={row.name}
           meta={row.meta}
           onPress={() => navigation.navigate("AgentDetail", { agentId: row.id })}
@@ -245,172 +132,112 @@ function AgentList({ agents, loaded }: { agents: readonly AgentListRow[]; loaded
   );
 }
 
-function LibraryStatus({ loaded, error }: { loaded: boolean; error: string | null }) {
-  if (error)
-    return (
-      <Text fontSize={15} color={Color.destructive}>
-        {error}
-      </Text>
-    );
-  if (loaded) return null;
-  return (
-    <Text fontSize={15} color={Color.mutedForeground}>
-      Loading Library…
-    </Text>
-  );
-}
-
 function LibraryHome() {
-  const { snapshot, error, server } = useLibraryData();
+  const data = useLibraryData();
   const [segment, setSegment] = useState<Segment>("flows");
   const onSegment = useCallback((id: string) => {
     setSegment(id as Segment);
   }, []);
-  const loaded = snapshot !== null;
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <ScreenHeader title="Library" largeTitle tintColor={Color.foreground} />
-      <ScrollView
-        layout={{ flex: 1 }}
-        contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
+      <LibraryContent
+        data={data}
+        top={<SegmentedControl segments={SEGMENTS} selectedId={segment} onSelect={onSegment} />}
       >
-        <ScrollViewContent
-          layout={{
-            paddingHorizontal: Spacing[4],
-            paddingTop: ios ? Spacing[2] : Spacing[3],
-            paddingBottom: Spacing[10],
-            gap: Spacing[4],
-          }}
-        >
-          <SegmentedControl segments={SEGMENTS} selectedId={segment} onSelect={onSegment} />
-          <StaleLibrary server={server}>
-            <LibraryStatus loaded={loaded} error={error} />
-            {segment === "flows" ? (
-              <FlowList flows={snapshot?.flows ?? []} loaded={loaded} />
-            ) : (
-              <AgentList agents={snapshot?.agents ?? []} loaded={loaded} />
-            )}
-          </StaleLibrary>
-        </ScrollViewContent>
-      </ScrollView>
+        {segment === "flows" ? (
+          <FlowList flows={data.snapshot?.flows ?? []} />
+        ) : (
+          <AgentList agents={data.snapshot?.agents ?? []} />
+        )}
+      </LibraryContent>
     </View>
   );
 }
 
-function DetailHeader({ title }: { title: string }) {
+function LibraryDetail({
+  title,
+  data,
+  children,
+}: {
+  title: string;
+  data: LibraryData;
+  children: ReactNode;
+}) {
   const navigation = useNavigation<StackNavigationProp<LibraryRoutes>>();
   return (
-    <ScreenHeader
-      title={title}
-      tintColor={Color.foreground}
-      navigation={
-        ios
-          ? { id: "back", label: "Back", sfSymbol: "chevron.left" }
-          : { id: "back", label: "Back", icon: back }
-      }
-      onAction={(id) => {
-        if (id === "back") navigation.goBack();
-      }}
-    />
+    <View layout={{ flex: 1 }} style={{ background: Color.background }}>
+      <ScreenHeader title={title} tintColor={Color.foreground} onBack={() => navigation.goBack()} />
+      <LibraryContent data={data}>{children}</LibraryContent>
+    </View>
+  );
+}
+
+function Section({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View layout={{ alignSelf: "stretch", gap: Spacing[2] }}>
+      <SectionHeading label={label} />
+      {children}
+    </View>
   );
 }
 
 function FlowDetailScreen({ route }: { route: { params: LibraryRoutes["FlowDetail"] } }) {
-  const { snapshot, server } = useLibraryData();
-  const flow = snapshot?.flowDrafts.get(route.params.flowId);
-  const blocks = flow ? flowDetailBlocks(flow.graph) : [];
+  const data = useLibraryData();
+  const flow = data.snapshot?.flowDrafts.get(route.params.flowId);
   return (
-    <View layout={{ flex: 1 }} style={{ background: Color.background }}>
-      <DetailHeader title={flow?.name ?? "Flow"} />
-      <ScrollView
-        layout={{ flex: 1 }}
-        contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
-      >
-        <ScrollViewContent layout={{ padding: Spacing[4], gap: Spacing[3] }}>
-          <StaleLibrary server={server}>
-            <SectionHeading label="BLOCKS" />
-            <CardShell>
-              <DetailLines rows={blocks} />
-              {!flow ? (
-                <Text fontSize={15} color={Color.mutedForeground} layout={{ padding: Spacing[4] }}>
-                  Loading…
-                </Text>
-              ) : null}
-            </CardShell>
-          </StaleLibrary>
-        </ScrollViewContent>
-      </ScrollView>
-    </View>
+    <LibraryDetail title={flow?.name ?? "Flow"} data={data}>
+      {flow ? (
+        <Section label="Blocks">
+          <CardRows
+            items={flowDetailBlocks(flow.graph)}
+            keyOf={(row) => row.id}
+            render={(row) => <TextRow text={row.title} />}
+          />
+        </Section>
+      ) : (
+        <EmptyState text="This Flow is no longer in the Library" />
+      )}
+    </LibraryDetail>
   );
 }
 
 function AgentDetailScreen({ route }: { route: { params: LibraryRoutes["AgentDetail"] } }) {
-  const { snapshot, server } = useLibraryData();
-  const agent = snapshot?.agentDefinitions.get(route.params.agentId);
-  const sections = agent
-    ? agentDetailSections(agent, snapshot?.capabilities ?? null)
-    : { execution: [], exits: [] };
+  const data = useLibraryData();
+  const agent = data.snapshot?.agentDefinitions.get(route.params.agentId);
+  if (!agent) {
+    return (
+      <LibraryDetail title="Agent" data={data}>
+        <EmptyState text="This Agent is no longer in the Library" />
+      </LibraryDetail>
+    );
+  }
+  const { execution, exits } = agentDetailSections(agent, data.snapshot?.capabilities ?? null);
   return (
-    <View layout={{ flex: 1 }} style={{ background: Color.background }}>
-      <DetailHeader title={agent?.name ?? "Agent"} />
-      <ScrollView
-        layout={{ flex: 1 }}
-        contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
-      >
-        <ScrollViewContent layout={{ padding: Spacing[4], gap: Spacing[4] }}>
-          <StaleLibrary server={server}>
-            <View layout={{ gap: Spacing[2] }}>
-              <SectionHeading label="EXECUTION" />
-              <CardShell>
-                <SeparatedRows
-                  items={sections.execution}
-                  keyOf={(row) => row.label}
-                  render={(row) => (
-                    <View
-                      layout={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        gap: Spacing[3],
-                        paddingHorizontal: Spacing[4],
-                        paddingVertical: Spacing[3],
-                      }}
-                    >
-                      <Text fontSize={15} color={Color.mutedForeground}>
-                        {row.label}
-                      </Text>
-                      <Text fontSize={15} color={Color.foreground} numberOfLines={1}>
-                        {row.value}
-                      </Text>
-                    </View>
-                  )}
-                />
-              </CardShell>
-            </View>
-            <View layout={{ gap: Spacing[2] }}>
-              <SectionHeading label="EXITS" />
-              <CardShell>
-                <DetailLines rows={sections.exits} />
-                {agent && sections.exits.length === 0 ? (
-                  <Text
-                    fontSize={15}
-                    color={Color.mutedForeground}
-                    layout={{ padding: Spacing[4] }}
-                  >
-                    No exits
-                  </Text>
-                ) : null}
-              </CardShell>
-            </View>
-          </StaleLibrary>
-        </ScrollViewContent>
-      </ScrollView>
-    </View>
+    <LibraryDetail title={agent.name} data={data}>
+      <Section label="Execution">
+        <CardRows
+          items={execution}
+          keyOf={(row) => row.label}
+          render={(row) => <ValueRow label={row.label} value={row.value} />}
+        />
+      </Section>
+      {exits.length === 0 ? null : (
+        <Section label="Exits">
+          <CardRows
+            items={exits}
+            keyOf={(row) => row.id}
+            render={(row) => <TextRow text={row.title} />}
+          />
+        </Section>
+      )}
+    </LibraryDetail>
   );
 }
 
 export function LibraryStack() {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: ios, headerTintColor: Color.foreground }}>
+    <Stack.Navigator screenOptions={barOptions()}>
       <Stack.Screen name="LibraryHome" component={LibraryHome} options={{ title: "Library" }} />
       <Stack.Screen name="FlowDetail" component={FlowDetailScreen} options={{ title: "Flow" }} />
       <Stack.Screen name="AgentDetail" component={AgentDetailScreen} options={{ title: "Agent" }} />

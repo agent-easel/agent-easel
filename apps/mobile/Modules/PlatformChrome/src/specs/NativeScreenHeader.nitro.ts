@@ -3,13 +3,24 @@ import type { ImageLoader, View } from "nitro-ui-renderer/hybrids";
 
 export * from "#nitro/NativeScreenHeader";
 
+export type HeaderActionRole = "back" | "close" | "confirm";
+
+export interface HeaderMenuItem {
+  id: string;
+  label: string;
+  sfSymbol?: string;
+  enabled?: boolean;
+}
+
 export interface HeaderAction {
   id: string;
   label: string;
+  role?: HeaderActionRole;
   sfSymbol?: string;
   icon?: ImageLoader;
   tintColor?: number;
   enabled?: boolean;
+  menu?: HeaderMenuItem[];
 }
 
 @Android({
@@ -27,5 +38,7 @@ export declare class NativeScreenHeader extends View {
   tintColor: number | undefined;
   actions: HeaderAction[];
   navigation: HeaderAction | undefined;
+  searchPlaceholder: string | undefined;
   onAction?: (id: string) => void;
+  onSearch?: (query: string) => void;
 }

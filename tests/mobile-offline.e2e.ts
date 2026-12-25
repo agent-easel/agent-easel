@@ -3,6 +3,7 @@ import type { Screen } from "e2e";
 import type { Device } from "@e2e-dev/mobile";
 import {
   detailSegment,
+  newRunButton,
   openRunRow,
   phoneBackButton,
   phoneOnly,
@@ -28,11 +29,6 @@ const backToList = async (device: Device, platform: string, screen: Screen) => {
 };
 
 const libraryRow = (screen: Screen) => screen.getByText(/\d+ blocks?/).first();
-
-const startsNewRun = (platform: string, screen: Screen) =>
-  platform === "ios"
-    ? screen.getByRole("button", { name: "New Run" })
-    : screen.getByText("+ New Run");
 
 test(
   "an unreachable computer keeps the phone's data, disables Start, and recovers on Retry",
@@ -71,8 +67,7 @@ test(
 
       await screen.getByText("Inbox").first().tap();
       await expect(await revealPhoneText(screen, WORKING)).toBeVisible();
-      await startsNewRun(platform, screen)
-        .first()
+      await newRunButton(screen)
         .tap()
         .catch(() => undefined);
       await expect(screen.getByText("FLOW")).toBeHidden();
@@ -104,7 +99,7 @@ test(
     await screen.getByText("Inbox").first().tap();
     await expect(screen.getByText("WORKING · 1")).toBeHidden({ timeout: 60_000 });
     await expect(screen.getByText("NEW RESULTS · 1")).toBeVisible();
-    await startsNewRun(platform, screen).first().tap();
+    await newRunButton(screen).tap();
     await expect(screen.getByText("FLOW")).toBeVisible({ timeout: 15_000 });
     await app.screenshot("recovered-new-run-sheet");
   },

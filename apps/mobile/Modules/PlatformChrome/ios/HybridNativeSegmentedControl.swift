@@ -13,14 +13,7 @@ final class HybridNativeSegmentedControl: HybridNativeSegmentedControlSpec {
 
   override init() throws {
     try super.init()
-    view.selectedSegmentTintColor = UIColor(white: 1, alpha: 0.18)
-    view.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
-    view.setTitleTextAttributes(
-      [.foregroundColor: UIColor(white: 1, alpha: 0.55)],
-      for: .normal,
-    )
     view.addTarget(self, action: #selector(changed), for: .valueChanged)
-    view.accessibilityIdentifier = "library-segmented"
   }
 
   var segments: [SegmentOption] = [] {

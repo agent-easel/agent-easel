@@ -3,29 +3,23 @@ import type { ScreenHeaderAction } from "app-platformchrome";
 import { ScreenHeader } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
-import back from "../assets/icons/arrow-left.svg";
-import { Color, Radius, Spacing } from "../theme/tokens.ts";
+import { EmptyState, LoadingState } from "../components/ListState.tsx";
+import { Color, Spacing } from "../theme/tokens.ts";
 
 const ios = Platform.OS === "ios";
 
 const INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR = "always";
 
-type HeaderAction = ScreenHeaderAction;
-
-export const backNavigation = ios
-  ? { id: "back", label: "Back", sfSymbol: "chevron.left" }
-  : { id: "back", label: "Back", icon: back };
-
 export function DetailShell({
   title,
   actions,
-  navigation,
+  onBack,
   onAction,
   children,
 }: {
   title: string;
-  actions?: readonly HeaderAction[];
-  navigation?: typeof backNavigation;
+  actions?: ScreenHeaderAction[];
+  onBack: () => void;
   onAction?: (id: string) => void;
   children: ReactNode;
 }) {
@@ -34,8 +28,8 @@ export function DetailShell({
       <ScreenHeader
         title={title}
         tintColor={Color.foreground}
-        actions={actions as HeaderAction[] | undefined}
-        navigation={navigation}
+        actions={actions}
+        onBack={onBack}
         onAction={onAction}
       />
       <ScrollView
@@ -45,8 +39,8 @@ export function DetailShell({
         <ScrollViewContent
           layout={{
             alignSelf: "stretch",
-            gap: Spacing[3],
-            paddingTop: ios ? Spacing[6] : Spacing[4],
+            gap: Spacing[4],
+            paddingTop: ios ? Spacing[3] : Spacing[1],
             paddingHorizontal: Spacing[4],
             paddingBottom: Spacing[8],
           }}
@@ -59,42 +53,22 @@ export function DetailShell({
 }
 
 export function DetailHeading({
-  leading,
+  status,
   title,
   meta,
-  trailing,
 }: {
-  leading?: ReactNode;
+  status: ReactNode;
   title: string;
   meta: string;
-  trailing?: ReactNode;
 }) {
   return (
     <View layout={{ alignSelf: "stretch", gap: Spacing[2] }}>
-      {leading ? (
-        <View layout={{ flexDirection: "row", alignItems: "center", gap: Spacing[2] }}>
-          {leading}
-          {trailing ?? null}
-        </View>
-      ) : null}
-      <Text fontSize={22} lineHeight={28} fontWeight="semibold" color={Color.foreground}>
+      <View layout={{ flexDirection: "row" }}>{status}</View>
+      <Text fontSize={26} lineHeight={32} fontWeight="bold" color={Color.foreground}>
         {title}
       </Text>
-      <Text fontSize={13} lineHeight={18} color={Color.mutedForeground}>
+      <Text fontSize={14} lineHeight={19} color={Color.mutedForeground}>
         {meta}
-      </Text>
-    </View>
-  );
-}
-
-export function DetailPlaceholder({ text }: { text: string }) {
-  return (
-    <View
-      layout={{ alignSelf: "stretch", padding: Spacing[4], borderWidth: 1 }}
-      style={{ background: Color.card, borderColor: Color.border, cornerRadius: Radius.xl }}
-    >
-      <Text fontSize={14} lineHeight={20} color={Color.mutedForeground}>
-        {text}
       </Text>
     </View>
   );
@@ -102,18 +76,31 @@ export function DetailPlaceholder({ text }: { text: string }) {
 
 export function StaleNotice({ error }: { error: string }) {
   return (
-    <Text fontSize={13} lineHeight={18} color={Color.attention}>
+    <Text fontSize={14} lineHeight={19} color={Color.attention}>
       {`Not updated: ${error}`}
     </Text>
   );
 }
 
-export function unopenedText(
-  subject: "Run" | "Subflow",
-  error: string | null,
-  unreachable: boolean,
-) {
-  if (unreachable)
-    return `This ${subject} is not saved on this phone. Retry once the server is reachable.`;
-  return error ? `Could not open this ${subject}: ${error}` : `Loading ${subject}…`;
+export function Unopened({
+  subject,
+  error,
+  unreachable,
+}: {
+  readonly subject: "Run" | "Subflow";
+  readonly error: string | null;
+  readonly unreachable: boolean;
+}) {
+  if (unreachable) {
+    return (
+      <EmptyState
+        text={`This ${subject} is not saved on this phone. Retry once the server is reachable.`}
+      />
+    );
+  }
+  return error ? (
+    <EmptyState text={`Could not open this ${subject}: ${error}`} />
+  ) : (
+    <LoadingState />
+  );
 }

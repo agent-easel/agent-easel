@@ -6,6 +6,7 @@ import {
   phoneOnly,
   phoneTab,
   revealPhoneText,
+  rowText,
 } from "./support/mobile.ts";
 import { worldTest as test } from "./support/phone-world.ts";
 
@@ -28,10 +29,10 @@ test(
 
     await expect(screen.getByText("NEEDS YOU · 1")).toBeVisible({ timeout: 60_000 });
     await expect(screen.getByText("NEW RESULTS")).toBeHidden();
-    await expect(screen.getByText(SETTLED)).toBeHidden();
+    await expect(rowText(screen, SETTLED)).toBeHidden();
 
     await phoneTab(screen, "Runs").tap();
-    await expect(screen.getByText(SETTLED)).toBeVisible();
+    await expect(rowText(screen, SETTLED)).toBeVisible();
   },
 );
 
@@ -44,12 +45,12 @@ test(
     await expect(screen.getByText("NEEDS YOU · 1")).toBeVisible();
     await expect(screen.getByText("WORKING · 1")).toBeVisible();
     await expect(screen.getByText("NEW RESULTS · 1")).toBeVisible();
-    await expect(screen.getByText(ASKING)).toBeVisible();
-    await expect(screen.getByText(WORKING)).toBeVisible();
-    await expect(screen.getByText(SETTLED)).toBeVisible();
-    await expect(screen.getByText("EASEL-").first()).toBeVisible();
-    await expect(screen.getByText("Needs input").first()).toBeVisible();
-    await expect(screen.getByText(STOPPED)).toBeHidden();
+    await expect(rowText(screen, ASKING)).toBeVisible();
+    await expect(rowText(screen, WORKING)).toBeVisible();
+    await expect(rowText(screen, SETTLED)).toBeVisible();
+    await expect(rowText(screen, "EASEL-").first()).toBeVisible();
+    await expect(rowText(screen, "Needs input").first()).toBeVisible();
+    await expect(rowText(screen, STOPPED)).toBeHidden();
   },
 );
 
@@ -85,15 +86,15 @@ test(
     await pairPhone();
 
     await phoneTab(screen, "Runs").tap();
-    await expect(screen.getByText(ASKING)).toBeVisible();
+    await expect(rowText(screen, ASKING)).toBeVisible();
     await expect(await revealPhoneText(screen, STOPPED)).toBeVisible();
 
     if (platform === "ios") await phoneTab(screen, "Search").tap();
     else await screen.getByRole("button", { name: "Search" }).tap();
 
     await screen.getByPlaceholder("Title, Flow or EASEL-N").fill("filters");
-    await expect(screen.getByText("EASEL-")).toHaveCount(1);
-    await expect(screen.getByText(STOPPED)).toBeVisible();
-    await expect(screen.getByText(ASKING)).toBeHidden();
+    await expect(rowText(screen, "EASEL-")).toHaveCount(1);
+    await expect(rowText(screen, STOPPED)).toBeVisible();
+    await expect(rowText(screen, ASKING)).toBeHidden();
   },
 );

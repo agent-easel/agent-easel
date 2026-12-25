@@ -82,11 +82,9 @@ export interface StartSheet {
   readonly prompt: string;
   readonly images: readonly RunImage[];
   readonly problem: string | null;
-  readonly choosingProject: boolean;
   readonly canStart: boolean;
   readonly unreachable: boolean;
   chooseFlow(flowId: string): void;
-  toggleProject(): void;
   chooseProject(projectId: string): void;
   changePrompt(prompt: string): void;
   attach(): void;
@@ -100,7 +98,6 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
   const [selection, setSelection] = useState({ projectId: held.projectId, flowId: held.flowId });
   const [prompt, setPrompt] = useState(held.prompt);
   const [images, setImages] = useState<readonly RunImage[]>(held.images);
-  const [choosingProject, setChoosingProject] = useState(false);
   const [starting, setStarting] = useState(false);
   const requestId = useRef(newRequestId());
   const current = useRef(pairingScope.bind());
@@ -166,15 +163,10 @@ export function useStartSheet(draft: StartDraft | undefined, again: boolean): St
     prompt,
     images,
     problem,
-    choosingProject,
     canStart,
     unreachable,
     chooseFlow: (id) => setSelection((selected) => ({ ...selected, flowId: id })),
-    toggleProject: () => setChoosingProject(!choosingProject),
-    chooseProject: (id) => {
-      setSelection((selected) => projectChoice(catalog, selected, id));
-      setChoosingProject(false);
-    },
+    chooseProject: (id) => setSelection((selected) => projectChoice(catalog, selected, id)),
     changePrompt: setPrompt,
     attach,
     start,

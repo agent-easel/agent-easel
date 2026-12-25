@@ -1,7 +1,8 @@
 import "nitro-ui-testing-library/vitest-setup";
-import { render, screen, userEvent } from "nitro-ui-testing-library";
+import { act, render, screen } from "nitro-ui-testing-library";
 import { expect, test, vi } from "vite-plus/test";
 import { ServerUnreachableBanner } from "../src/components/ServerUnreachableBanner.tsx";
+import { nativeButton } from "./support/native-button.ts";
 
 test("the offline banner offers Retry when data has never loaded", async () => {
   // Arrange
@@ -9,7 +10,7 @@ test("the offline banner offers Retry when data has never loaded", async () => {
   await render(<ServerUnreachableBanner fetchedAt={null} onRetry={retry} />);
 
   // Act
-  await userEvent.tap(screen.getByText("Retry"));
+  await act(() => nativeButton("Retry").onPress());
 
   // Assert
   expect(screen.getByText("Server unreachable")).toBeMounted();
