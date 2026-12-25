@@ -17,6 +17,20 @@ structures are refused; unrelated content is preserved. Installation refuses det
 Installation proves configuration, not effective native trust or visibility under higher-priority project policy. A missing Cursor directory is created on install.
 An open harness session keeps the tool list it read at start; new tools reach the next session.
 
+## Idle Workers
+
+A Worker’s turn can end while its Block is still open. AgentEasel reads T3 Code to see whether something will wake the thread: a running or queued turn, a native request, delegated work, a background task or a pull request watch that T3 Code still waits for. If so, AgentEasel leaves the thread alone.
+
+Otherwise the Worker owes a decision, and one of these settles it:
+
+- **Finished**: the Worker reports `finished`, and the Run moves on.
+- **Needs the user**: the Worker reports `working` with `needsInput: true` in that turn, then asks in its last chat message. AgentEasel does not read chat, so the question itself stays in T3 Code. The flag counts for that turn only.
+- **Neither**: after 10 idle minutes AgentEasel sends a Request report to the same thread. The Worker reports a result, continues, or says that it needs the user.
+
+If two of these requests in a row end without a decision, the Block gets a missing-report Problem, and AgentEasel stops asking. A turn started by anything else begins a new count. A Worker that never reported in its visit gets the Problem as soon as it is idle, and is still asked after 10 minutes. Any accepted report clears the Problem.
+
+The idle time and the count survive a restart. A new turn cancels a request that was not sent yet. Settled and Archived Runs ask nothing.
+
 ## Worker failures
 
 When a Worker turn fails, AgentEasel checks the provider error for that turn in the Worker’s own T3 Code thread. If the provider’s content filter stopped it, the Run timeline shows when AgentEasel schedules a continuation. The first delay is 10 seconds. If the next turn hits the same filter, the second delay is 60 seconds. Both attempts use the same thread and model. The limit applies to one Block activation and survives a restart.

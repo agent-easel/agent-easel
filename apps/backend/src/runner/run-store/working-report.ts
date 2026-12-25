@@ -22,7 +22,7 @@ export function acceptWorking(
       time = yield* now;
     const reply = acceptedTransition(
       { code: "ACCEPTED", reportId: id, acceptedAt: time },
-      "working",
+      report.needsInput ? "needs-input" : "working",
       "working",
     );
     yield* settleForReport(sql, target, time, report.status);
@@ -34,11 +34,12 @@ export function acceptWorking(
       execution_id: block.execution_id,
       fingerprint,
       message: report.message!,
+      needs_input: report.needsInput ? 1 : 0,
       acknowledgement_json: JSON.stringify(reply),
       accepted_at: time,
       replaced_at: null,
     };
-    yield* sql`INSERT INTO working_reports(id,run_id,block_id,activation_id,execution_id,fingerprint,message,acknowledgement_json,accepted_at) VALUES(${record.id},${record.run_id},${record.block_id},${record.activation_id},${record.execution_id},${record.fingerprint},${record.message},${record.acknowledgement_json},${record.accepted_at})`;
+    yield* sql`INSERT INTO working_reports(id,run_id,block_id,activation_id,execution_id,fingerprint,message,needs_input,acknowledgement_json,accepted_at) VALUES(${record.id},${record.run_id},${record.block_id},${record.activation_id},${record.execution_id},${record.fingerprint},${record.message},${record.needs_input},${record.acknowledgement_json},${record.accepted_at})`;
     yield* appendTimelineEvent(sql, {
       kind: "working-reported",
       runId: runRow.id,

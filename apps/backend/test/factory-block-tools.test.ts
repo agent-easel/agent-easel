@@ -146,6 +146,8 @@ it.for([
   { to: "finished", exit: 1 },
   { to: "working", message: false },
   { to: "working", unexpected: true },
+  { to: "working", needsInput: "yes" },
+  { to: "finished", needsInput: true },
 ])(
   "a report with invalid arguments tells the Worker to check the tool schema (%j)",
   async (args, c) => {
@@ -815,7 +817,7 @@ it("a retired waiting report is refused with guidance and leaves the Block's wor
   // Assert
   expect(result).toMatchObject({
     code: "WAITING_RETIRED",
-    reason: expect.stringContaining("questions to the user need no report"),
+    reason: expect.stringContaining("no longer accepts waiting reports"),
     next: expect.stringContaining("final chat message"),
   });
   const run = await fixture.f.getRun(fixture.runId);

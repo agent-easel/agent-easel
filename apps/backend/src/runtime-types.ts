@@ -38,6 +38,7 @@ export interface RuntimeReport {
   readonly status: "working" | "finished";
   readonly exit?: string;
   readonly message?: string;
+  readonly needsInput?: true;
 }
 export type RuntimeReply = {
   readonly code: string;
@@ -106,8 +107,10 @@ export type RuntimeReply = {
   readonly nextCursor?: string | null;
 };
 
-const NEXT: Record<RuntimeReport["status"], string> = {
-  working: "Report finished when the task is complete.",
+const NEXT: Record<RuntimeReport["status"] | "needs-input", string> = {
+  working:
+    "Report finished when the task is complete, or needsInput: true before asking the user to unblock you.",
+  "needs-input": "Ask the user in this turn's final message, then end the turn.",
   finished: "AgentEasel hands off this result after the thread and its delegated work settle.",
 };
 
@@ -158,7 +161,7 @@ export const OPEN_TRANSITIONS = ["working", "finished"] as const;
 /** The acknowledgement the model can act on: current Block state, remaining transitions, and Factory's next step. */
 export function acceptedTransition<T extends RuntimeReply>(
   reply: T,
-  status: RuntimeReport["status"],
+  status: keyof typeof NEXT,
   state: string,
 ): T & Pick<RuntimeReply, "state" | "allowedTransitions" | "next"> {
   return {

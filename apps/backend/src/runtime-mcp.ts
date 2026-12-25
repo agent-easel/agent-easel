@@ -69,6 +69,11 @@ const tools: Tool[] = [
         to: { type: "string", enum: ["working", "finished"] },
         exit: { type: "string", description: "Name, or id if listed." },
         message: { type: "string" },
+        needsInput: {
+          type: "boolean",
+          description:
+            "working only: this turn stops until the user acts. Ask in its final message.",
+        },
       },
       required: ["blockId", "to"],
       additionalProperties: false,

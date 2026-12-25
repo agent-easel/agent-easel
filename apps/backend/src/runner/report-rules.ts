@@ -64,6 +64,7 @@ export function reportFingerprint(report: RuntimeReport) {
       status: report.status,
       exit: report.exit ?? null,
       message: report.message ?? null,
+      ...(report.needsInput ? { needsInput: true } : {}),
     }),
   );
 }
