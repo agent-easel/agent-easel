@@ -8,7 +8,7 @@ import {
 } from "./connection.ts";
 import { readDelegatedSettlement } from "./delegated-settlement.ts";
 import { readExecutionFailureReason } from "./failure-reason.ts";
-import { discoverLaunches, threadIdentityRead } from "./launch-discovery.ts";
+import { discoverLaunches } from "./launch-discovery.ts";
 import { findStartCall } from "./start-call.ts";
 import { workerTitleRenameDisposition } from "./rename-disposition.ts";
 import type {
@@ -22,7 +22,6 @@ import type {
   SendReference,
   T3Threads,
   ThreadGroup,
-  ThreadIdentityRead,
   WorkerTitleRenameDisposition,
   WorkerTitleRenameRequest,
 } from "./threads.ts";
@@ -257,14 +256,6 @@ export class LiveT3Threads implements T3Threads {
     } catch {
       return { available: false };
     }
-  }
-  async readThreadIdentity(target: T3Target, threadId: string): Promise<ThreadIdentityRead> {
-    return this.connection.authorized(target, async (session) =>
-      threadIdentityRead(
-        structured(await session.call("t3_thread_read", { threadId, runLimit: 50 }, 30_000)),
-        threadId,
-      ),
-    );
   }
   async settleThread(target: T3Endpoint, payload: { threadId: string }) {
     await this.connection.authorized(target, async (session) => {

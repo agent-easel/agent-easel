@@ -31,10 +31,6 @@ export function parallelLabel(branches: number): string {
   return `Parallel · ${branches} ${branches === 1 ? "branch" : "branches"}`;
 }
 
-export function subflowRowTitle(row: ProgressSubflow): string {
-  return row.name;
-}
-
 const joinProgress = (row: ProgressJoin) => {
   if (row.arrived === null) return "round cancelled";
   const arrived = `${row.arrived} of ${row.sources} arrived`;

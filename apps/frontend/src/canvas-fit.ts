@@ -48,10 +48,9 @@ type IndexRange = { start: number; end: number };
 type Candidate = { dx: number; dy: number; distance: number; order: number };
 type AxisShift = { delta: number; index: number };
 
-/** Where `box` lies after the shift: fully in the surface, fully outside it, or cut by its edge. */
-function placement(box: BoundsRect, dx: number, dy: number, surface: Size) {
-  const left = box.x + dx;
-  const top = box.y + dy;
+function placement(box: BoundsRect, surface: Size) {
+  const left = box.x;
+  const top = box.y;
   const right = left + box.width;
   const bottom = top + box.height;
   if (
@@ -88,9 +87,9 @@ function canEnterAxis(start: number, size: number, extent: number) {
 
 /** A clear view only has a competitor if a tolerance-sized shift can bring a box inside. */
 function canKeepView(screen: readonly BoundsRect[], focus: BoundsRect, surface: Size) {
-  if (placement(focus, 0, 0, surface) !== "inside") return false;
+  if (placement(focus, surface) !== "inside") return false;
   return screen.every((box) => {
-    const where = placement(box, 0, 0, surface);
+    const where = placement(box, surface);
     if (where === "cut") return false;
     return (
       where === "inside" ||

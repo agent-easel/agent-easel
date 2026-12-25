@@ -45,7 +45,6 @@ function reportOutcome(report: ReachabilityReport | undefined, cause: unknown) {
 
 async function callOnEveryOrigin<D extends OperationDefinition, T>(
   access: ServerAccess,
-  definition: D,
   options: CallOptions<D>,
   answer: (endpoint: ServerEndpoint) => Promise<T>,
 ): Promise<T> {
@@ -96,7 +95,7 @@ export async function callPaired<D extends OperationDefinition>(
   options: CallOptions<D> = {},
 ): Promise<OperationOutput<D>> {
   const call = attached(options);
-  return callOnEveryOrigin(access, definition, call, (endpoint) =>
+  return callOnEveryOrigin(access, call, (endpoint) =>
     callOperation(access, endpoint, definition, call),
   );
 }
@@ -107,7 +106,7 @@ export function callPairedBytes<D extends OperationDefinition>(
   options: CallOptions<D> = {},
 ): Promise<Uint8Array> {
   const call = attached(options);
-  return callOnEveryOrigin(access, definition, call, (endpoint) =>
+  return callOnEveryOrigin(access, call, (endpoint) =>
     callOperationBytes(access, endpoint, definition, call),
   );
 }

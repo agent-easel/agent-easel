@@ -5,14 +5,10 @@ import {
   type RunViewLiveMessage,
   type T3Connection,
 } from "@agent-easel/contracts";
+import type { LiveWatch, SubscriptionEvents } from "@agent-easel/contracts/live-session";
 import { navigationScope } from "../../src/live/navigation.ts";
 import { runScope } from "../../src/live/run.ts";
-import {
-  LiveOwner,
-  type LiveDelivery,
-  type LiveWatch,
-  type SubscriptionEvents,
-} from "../../src/live/owner.ts";
+import { LiveOwner, type LiveDelivery } from "../../src/live/owner.ts";
 import { runDetail } from "./run.ts";
 
 type FakeSession = {

@@ -21,7 +21,7 @@ The workflow calls `bundle exec fastlane ios signing` in read-only mode. No Appl
 
 ## TestFlight access
 
-The manual Verify TestFlight access workflow uses a separate main-only environment, `ios-testflight`, with manual approval and no administrator bypass. The single-maintainer setup allows the dispatcher to approve the job. Keep the individual key separate from the desktop credentials and the team-key Apple Store Access Preflight.
+The manual Verify TestFlight access workflow uses a separate main-only environment, `ios-testflight`, with manual approval and no administrator bypass. The single-maintainer setup allows the dispatcher to approve the job. Keep the individual key separate from the desktop credentials.
 
 Store the individual key ID as `ASC_KEY_ID` and the Base64-encoded contents of the downloaded private key as `ASC_KEY_BASE64`. Do not supply an issuer ID. The Developer user must have access to AgentEasel alone. The `testflight_access` lane lists visible apps and fails if the bundle identifier or app count differs.
 

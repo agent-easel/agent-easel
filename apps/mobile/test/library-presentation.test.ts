@@ -185,10 +185,10 @@ test("Owning Project labels are Mine, Global or built-in", () => {
 
   // Act
   const labels = [
-    owningProjectLabel(null, projects, "proj-mine"),
-    owningProjectLabel("proj-mine", projects, "proj-mine"),
-    owningProjectLabel("proj-other", projects, "proj-mine"),
-    owningProjectLabel("missing", projects, "proj-mine"),
+    owningProjectLabel(null, projects),
+    owningProjectLabel("proj-mine", projects),
+    owningProjectLabel("proj-other", projects),
+    owningProjectLabel("missing", projects),
   ];
 
   // Assert
@@ -232,12 +232,7 @@ test("an Agent list row shows provider, model and Owning Project", () => {
   } satisfies AgentCapabilities;
 
   // Act
-  const row = agentListRow(
-    agent,
-    capabilities,
-    [{ id: "proj-mine", title: "agent-easel" }],
-    "proj-mine",
-  );
+  const row = agentListRow(agent, capabilities, [{ id: "proj-mine", title: "agent-easel" }]);
 
   // Assert
   assert.deepEqual(row, {
@@ -263,7 +258,7 @@ test("an Agent without execution settings needs a model", () => {
   } satisfies AgentDefinition;
 
   // Act
-  const row = agentListRow(agent, null, [], null);
+  const row = agentListRow(agent, null, []);
 
   // Assert
   assert.deepEqual(row, {

@@ -41,12 +41,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
 }
 
 /** Adds the Factory protocol and mutation headers; refuses a mutation the view cannot send now. */
-function factoryRequest(
-  path: string,
-  init?: RequestInit,
-  admitted = false,
-  dispatch = send,
-): Promise<Response> {
+function factoryRequest(path: string, init?: RequestInit, admitted = false): Promise<Response> {
   const headers = new Headers(init?.headers);
   const mutation = !["GET", "HEAD"].includes(init?.method ?? "GET");
   if (mutation) headers.set("X-Factory-Request", "1");
@@ -56,7 +51,7 @@ function factoryRequest(
   // cancelled halfway by a later catch-up, but none of its requests is sent while offline.
   const accepted = admitted ? transport.acceptsAdmittedRequests() : transport.acceptsMutations();
   if (mutation && !accepted) throw new OfflineError("not-sent");
-  return dispatch(path, { ...init, headers });
+  return send(path, { ...init, headers });
 }
 
 async function request<A>(path: string, init?: RequestInit, admitted = false): Promise<A> {

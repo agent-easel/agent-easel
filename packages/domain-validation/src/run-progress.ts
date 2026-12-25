@@ -31,7 +31,6 @@ interface ProgressBlockRow {
 
 export interface ProgressVisit extends ProgressBlockRow {
   readonly kind: "visit";
-  readonly blockKind: Exclude<FlowBlock["kind"], "subflow" | "join">;
   readonly exit: ProgressExit | null;
 }
 
@@ -197,7 +196,6 @@ class Reader {
             kind: "visit",
             key: `agent:${activation.id}`,
             blockId: block.id,
-            blockKind: "agent",
             name: block.name,
             state,
             at: activation.createdAt,
@@ -220,7 +218,6 @@ class Reader {
             kind: "visit",
             key: `human:${occurrence.id}`,
             blockId: block.id,
-            blockKind: "human",
             name: block.name,
             state: humanStates[occurrence.state],
             at: occurrence.appearedAt,
@@ -243,7 +240,6 @@ class Reader {
             kind: "visit",
             key: `wait:${arrival.id}`,
             blockId: block.id,
-            blockKind: "wait",
             name: block.name,
             state: waitStates[arrival.state],
             at: arrival.startedAt,
@@ -266,7 +262,6 @@ class Reader {
             kind: "visit",
             key: `continuation:${visit.id}`,
             blockId: block.id,
-            blockKind: block.kind === "notification" ? "notification" : "continuation",
             name: block.name,
             state: continuationStates[visit.state],
             at: visit.arrivedAt,
@@ -289,7 +284,6 @@ class Reader {
             kind: "visit",
             key: `condition:${event.causeId ?? event.sequence}`,
             blockId: block.id,
-            blockKind: "condition",
             name: block.name,
             state: "finished",
             at: event.observedAt,

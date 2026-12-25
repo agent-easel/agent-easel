@@ -273,12 +273,11 @@ const PROJECT_ID_LIMIT = 200;
 function parseDiscordIds(
   value: unknown,
   path: string,
-  limit: number,
   code: string,
   label: string,
 ): Result<string[]> {
-  if (!Array.isArray(value) || value.length > limit)
-    return invalid(code, path, `List at most ${limit} ${label}s.`);
+  if (!Array.isArray(value) || value.length > DISCORD_ACCESS_USER_LIMIT)
+    return invalid(code, path, `List at most ${DISCORD_ACCESS_USER_LIMIT} ${label}s.`);
   const ids: string[] = [];
   for (const [index, item] of value.entries()) {
     const id =
@@ -367,21 +366,9 @@ export function validateUpdateDiscordAccess(input: unknown): Result<UpdateDiscor
     typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   const revision = parseRevision(fields.revision, "discord_access_revision");
   if (!revision.ok) return revision;
-  const users = parseDiscordIds(
-    fields.users,
-    "users",
-    DISCORD_ACCESS_USER_LIMIT,
-    "discord_access_user",
-    "user ID",
-  );
+  const users = parseDiscordIds(fields.users, "users", "discord_access_user", "user ID");
   if (!users.ok) return users;
-  const bots = parseDiscordIds(
-    fields.bots,
-    "bots",
-    DISCORD_ACCESS_USER_LIMIT,
-    "discord_access_bot",
-    "bot ID",
-  );
+  const bots = parseDiscordIds(fields.bots, "bots", "discord_access_bot", "bot ID");
   if (!bots.ok) return bots;
   const shared = bots.value.findIndex((id) => users.value.includes(id));
   if (shared >= 0)
