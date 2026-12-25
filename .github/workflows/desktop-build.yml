@@ -103,10 +103,10 @@ jobs:
       - name: Resolve cache versions
         id: versions
         run: |
-          {
-            echo "playwright=$(node -p "require('./node_modules/@e2e-dev/web/package.json').dependencies['playwright-core']")"
-            echo "electron=$(node -p "const p = require('./apps/desktop/package.json'); p.devDependencies.electron + '-' + p.devDependencies['electron-builder']")"
-          } >> "$GITHUB_OUTPUT"
+          playwright=$(jq -er '.dependencies["playwright-core"]' node_modules/@e2e-dev/web/package.json)
+          electron=$(jq -er '.devDependencies | .electron + "-" + .["electron-builder"]' apps/desktop/package.json)
+          echo "playwright=$playwright" >> "$GITHUB_OUTPUT"
+          echo "electron=$electron" >> "$GITHUB_OUTPUT"
       - name: Restore Chromium cache
         id: pw_cache
         if: inputs.run-checks || inputs.channel == 'beta'
