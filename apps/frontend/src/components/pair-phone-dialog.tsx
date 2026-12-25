@@ -27,8 +27,10 @@ function PairingCode({ payload, expired }: { payload: string; expired: boolean }
   );
 }
 
-const remaining = (expiresAt: string, now: number) =>
-  Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
+type ReceivedPairing = PhonePairing & { readonly receivedAt: number };
+
+const remaining = ({ receivedAt, expiresInMs }: ReceivedPairing, now: number) =>
+  Math.max(0, Math.ceil((receivedAt + expiresInMs - now) / 1000));
 
 function useNow() {
   const [now, setNow] = useState(() => Date.now());
@@ -39,8 +41,8 @@ function useNow() {
   return now;
 }
 
-function PhonePairingBody({ pairing }: { pairing: PhonePairing }) {
-  const seconds = remaining(pairing.expiresAt, useNow());
+function PhonePairingBody({ pairing }: { pairing: ReceivedPairing }) {
+  const seconds = remaining(pairing, useNow());
   const expired = seconds === 0;
   return (
     <div className="flex flex-col items-center gap-4">
@@ -59,7 +61,7 @@ function PhonePairingBody({ pairing }: { pairing: PhonePairing }) {
 
 export function PairPhoneButton() {
   const [open, setOpen] = useState(false);
-  const [pairing, setPairing] = useState<PhonePairing | null>(null);
+  const [pairing, setPairing] = useState<ReceivedPairing | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const issue = () => {
@@ -67,10 +69,13 @@ export function PairPhoneButton() {
     setError("");
     void api
       .createPhonePairing()
-      .then(setPairing, (cause: unknown) => {
-        setPairing(null);
-        setError(cause instanceof Error ? cause.message : String(cause));
-      })
+      .then(
+        (issued) => setPairing({ ...issued, receivedAt: Date.now() }),
+        (cause: unknown) => {
+          setPairing(null);
+          setError(cause instanceof Error ? cause.message : String(cause));
+        },
+      )
       .finally(() => setBusy(false));
   };
   const close = () => {

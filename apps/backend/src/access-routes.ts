@@ -65,13 +65,13 @@ async function createPhonePairing(
   const { enabled, problem, addresses, certificateFingerprint } = await remote.status();
   if (!enabled || problem || !certificateFingerprint || addresses.length === 0)
     return failure("conflict", "Turn on remote access before pairing a phone.");
-  const { token, expiresAt } = codes.issue();
+  const { token, expiresInMs } = codes.issue();
   return {
     ok: true,
     value: {
       payload: phonePairingLink({ addresses, fingerprint: certificateFingerprint, token }),
       address: addresses[0]!,
-      expiresAt: new Date(expiresAt).toISOString(),
+      expiresInMs,
     },
   };
 }

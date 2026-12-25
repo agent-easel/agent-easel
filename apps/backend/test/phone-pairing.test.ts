@@ -39,7 +39,6 @@ it("the pairing link names the listener's addresses, its pinned authority and a 
     "/api/host/remote-access",
   );
   assert(remote.body.ok);
-  const before = Date.now();
 
   // Act
   const issued = await server.host<PhonePairing>("POST", "/api/host/phone-pairing");
@@ -47,16 +46,14 @@ it("the pairing link names the listener's addresses, its pinned authority and a 
   // Assert
   expect(issued.headers["cache-control"]).toBe("no-store");
   assert(issued.body.ok);
-  const { payload, expiresAt } = issued.body.value;
+  const { payload, expiresInMs } = issued.body.value;
   expect(payload).toMatch(/^agenteasel:\/\/pair\?/);
   expect(parsePhonePairingLink(payload)).toStrictEqual({
     addresses: remote.body.value.addresses,
     fingerprint: remote.body.value.certificateFingerprint,
     token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
   });
-  const lifetime = Date.parse(expiresAt) - before;
-  expect(lifetime).toBeGreaterThan(4.5 * 60_000);
-  expect(lifetime).toBeLessThanOrEqual(5 * 60_000 + 1000);
+  expect(expiresInMs).toBe(5 * 60_000);
 });
 
 const refusedCode = {

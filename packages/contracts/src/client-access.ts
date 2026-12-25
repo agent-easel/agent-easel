@@ -82,7 +82,7 @@ export interface PhonePairingPayload {
 export interface PhonePairing {
   readonly payload: string;
   readonly address: string;
-  readonly expiresAt: string;
+  readonly expiresInMs: number;
 }
 export interface RedeemPhonePairingInput {
   readonly token: string;

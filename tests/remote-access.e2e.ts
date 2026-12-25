@@ -205,6 +205,28 @@ test("an approved browser finds its own row in Devices & access and approves a w
   await expect(devices.getByRole("group", `${tablet}, Approved`, { exact: true })).toBeVisible();
 });
 
+test("an approved browser whose clock runs ahead of the host still shows a pairing code for five minutes", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await openApproved(app, "/settings/devices");
+  const pair = screen.getByRole("button", "Pair a phone", { exact: true });
+  await expect(pair).toBeEnabled();
+  await browser.evaluate(
+    "Date.now = (() => { const now = Date.now; return () => now() + 3_600_000; })()",
+  );
+
+  // Act
+  await pair.tap();
+
+  // Assert
+  const pairing = screen.getByRole("dialog", "Pair a phone");
+  await expect(pairing).toContainText(/Code expires in [45]:\d{2} · single use/);
+  await expect(pairing.getByRole("img", "Pairing code", { exact: true })).toBeVisible();
+});
+
 test("an approved browser turns remote access off only after confirming, and then loses the server", async ({
   app,
   screen,
