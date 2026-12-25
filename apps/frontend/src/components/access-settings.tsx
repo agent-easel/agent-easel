@@ -117,6 +117,23 @@ export function AccessSettings() {
   );
 }
 
+const failedAction = (remote: RemoteAccessStatus) => (remote.enabled ? "start" : "stop");
+
+function RemoteAccessProblem({ id, remote }: { id: string; remote: RemoteAccessStatus }) {
+  if (!remote.problem) return null;
+  return (
+    <ProblemCard
+      id={id}
+      tone="error"
+      title={`Remote access couldn’t ${failedAction(remote)}`}
+      details={remote.problem}
+    >
+      {remote.enabled &&
+        "Check the network and certificate settings, then turn remote access off and on."}
+    </ProblemCard>
+  );
+}
+
 function RemoteAccessGroup({
   remote,
   busy,
@@ -138,7 +155,9 @@ function RemoteAccessGroup({
           title={
             <span className="flex flex-wrap items-center gap-2">
               Allow approved devices on my LAN or tailnet
-              {remote?.problem && <StatusBadge kind="error">Couldn’t start</StatusBadge>}
+              {remote?.problem && (
+                <StatusBadge kind="error">{`Couldn’t ${failedAction(remote)}`}</StatusBadge>
+              )}
             </span>
           }
           control={(text) => (
@@ -215,16 +234,7 @@ function RemoteAccessGroup({
           <SettingsRow title="Phone app" control={<PairPhoneButton />} />
         )}
       </SettingsGroup>
-      {remote?.problem && (
-        <ProblemCard
-          id={problemId}
-          tone="error"
-          title="Remote access couldn’t start"
-          details={remote.problem}
-        >
-          Check the network and certificate settings, then turn remote access off and on.
-        </ProblemCard>
-      )}
+      {remote && <RemoteAccessProblem id={problemId} remote={remote} />}
       {turningOff && (
         <ConfirmDialog
           title="Turn off remote access?"

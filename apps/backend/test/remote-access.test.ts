@@ -1,8 +1,12 @@
-import { assert, expect, it } from "@effect/vitest";
-import { stat } from "node:fs/promises";
-import { networkInterfaces } from "node:os";
+import { assert, expect, it, type TestContext } from "@effect/vitest";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RemoteAccessStatus } from "@agent-easel/contracts";
+import * as Effect from "effect/Effect";
+import { HttpServerResponse } from "effect/http";
+import { configurationWriter, loadConfiguration } from "../src/config.ts";
+import { remoteAccessController } from "../src/remote-listener.ts";
 import { remoteServer } from "./support/remote-clients.ts";
 
 /** This machine's own LAN or tailnet address: a non-loopback socket peer without a second device. */
@@ -56,6 +60,51 @@ it("an approved client that turns remote access off gets the answer before the l
   expect(reply.body.value).toMatchObject({ enabled: false, addresses: [] });
   await expect.poll(() => server.server.remoteAddress()).toBeNull();
   await expect(laptop.send("GET", "/api/flows")).rejects.toThrow();
+});
+
+async function listenerThatCannotClose(c: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "agenteasel-remote-"));
+  const config = await loadConfiguration({
+    FACTORY_HOME: home,
+    FACTORY_REMOTE_ACCESS: "1",
+    FACTORY_REMOTE_HOST: "127.0.0.1",
+    FACTORY_REMOTE_PORT: "0",
+  });
+  const remote = remoteAccessController(
+    config,
+    (nodeServer) => {
+      c.onTestFinished(async () => {
+        nodeServer.close();
+        await rm(home, { recursive: true, force: true });
+      });
+      nodeServer.closeAllConnections = () => {
+        throw new Error("The sockets stay open.");
+      };
+      return () => Effect.succeed(HttpServerResponse.empty());
+    },
+    configurationWriter(config.home),
+  );
+  await remote.start();
+  return remote;
+}
+
+it("a listener that fails to stop after a client's reply reports a problem on the host", async (c) => {
+  // Arrange
+  const remote = await listenerThatCannotClose(c);
+  let stop = () => {};
+  const reply = await remote.setEnabled(false, (work) => {
+    stop = work;
+  });
+  assert(reply.ok);
+  expect(reply.value.problem).toBeNull();
+
+  // Act
+  stop();
+
+  // Assert
+  await expect
+    .poll(() => remote.status())
+    .toMatchObject({ enabled: false, problem: expect.stringMatching(/did not close/) });
 });
 
 it("the host turns remote access back on after a client turned it off", async (c) => {

@@ -72,6 +72,14 @@ export function remoteAccessController(
     listener = null;
     await current?.close();
   };
+  const stopAfterReply = async () => {
+    if (enabled) return;
+    try {
+      await stopListener();
+    } catch {
+      problem = "Remote access is off but its listener did not close. Restart AgentEasel.";
+    }
+  };
   const status = async (): Promise<RemoteAccessStatus> => {
     const port = listener?.address.port ?? settings.port;
     return {
@@ -107,8 +115,7 @@ export function remoteAccessController(
           },
         );
         if (!next) {
-          if (afterReply)
-            afterReply(() => void serialized(() => (enabled ? Promise.resolve() : stopListener())));
+          if (afterReply) afterReply(() => void serialized(stopAfterReply));
           else await stopListener();
           problem = null;
           return { ok: true, value: await status() };
