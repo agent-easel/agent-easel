@@ -10,7 +10,6 @@ import {
   type SubflowInvocationState,
 } from "@agent-easel/contracts";
 import { effectiveExits } from "./block-exits.ts";
-import { withSourceIds } from "./condition.ts";
 import { joinSlots } from "./join.ts";
 
 export type ProgressState = "working" | "waiting" | "finished" | "problem" | "stopped";
@@ -663,7 +662,7 @@ export function subflowRun(run: RunDetail, invocation: SubflowInvocation): RunDe
         ...flow,
         graph: {
           ...graph,
-          blocks: graph.blocks.map((block) => ({ ...withSourceIds(block, id), id: id(block.id) })),
+          blocks: graph.blocks.map((block) => ({ ...block, id: id(block.id) })),
           connections: graph.connections.map((wire) => ({
             ...wire,
             sourceBlockId: id(wire.sourceBlockId),

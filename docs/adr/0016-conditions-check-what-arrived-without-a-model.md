@@ -35,7 +35,10 @@ the exit is the reliable form.
 Readiness reports a rule that arrival numbers alone make unreachable. It cannot say whether two text
 checks overlap.
 
-An older client cannot read the checks, so the peer protocol minimum rises. Exported files move to
-format version 9, and files from earlier versions import with their rules converted. An import retried
-after the update is still recognised, because an older file is compared by the content its receipt
-recorded.
+An older client cannot read the checks, so the peer protocol minimum rises. The phone shows a Condition
+by its name and reads no checks. An updated phone therefore still opens Runs of an older host, and the
+Runs it kept from before the update.
+
+Exported files move to format version 9, and files from earlier versions import with their rules
+converted. An import retried after the update is still recognised, because an older file is compared by
+the content its receipt recorded.

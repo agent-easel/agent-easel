@@ -7,6 +7,7 @@ import type {
   SubflowInvocation,
 } from "@agent-easel/contracts";
 import { progressTimeline, subflowRun } from "@agent-easel/domain-validation";
+import { subflowRunWithSources } from "../src/run-subflows.ts";
 import { arrivalRule, checkedRule } from "./support/conditions.ts";
 import { attention, block as runBlock, runDetail } from "./support/run.ts";
 
@@ -1245,7 +1246,7 @@ it("a Subflow's own Run view points a Condition's source check at that visit's b
   );
 
   // Act
-  const inner = subflowRun(detail, visit);
+  const inner = subflowRunWithSources(detail, visit);
 
   // Assert
   expect(inner.definitions.flow.graph.blocks[1]).toStrictEqual(gate("inv-1/gate", "inv-1/tag"));
