@@ -3,4 +3,394 @@
 
 @theme {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-cyan-400: #22d3ee;
+  --color-amber-500: #f59e0b;
+  --color-green-500: #22c55e;
+  --color-panel: #0c0c0e;
+  --color-edge: #333338;
+}
+
+@utility icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@utility dot-grid {
+  background-image: radial-gradient(#2b2b31 1px, transparent 1.2px);
+  background-size: 24px 24px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+}
+
+/* The live Run in the hero. On a phone its blocks form a strip; from 80rem they are the canvas of
+   Figma's 1440 frame, where 1em is 16 of its pixels, so the whole canvas scales with the window. */
+.run-node {
+  --tone: var(--color-zinc-800);
+  position: relative;
+  width: min(300px, 100%);
+  border: 1px solid var(--tone);
+  border-radius: 0.7em;
+  background: var(--color-zinc-900);
+  padding: 0.75em 0.875em 0.875em;
+  transition:
+    border-color 0.3s,
+    box-shadow 0.3s,
+    opacity 0.3s;
+}
+
+.run-node[data-state="idle"] {
+  opacity: 0.62;
+
+  .run-line {
+    color: var(--color-zinc-500);
+  }
+}
+
+.run-node[data-state="working"] {
+  --tone: var(--color-cyan-400);
+}
+
+.run-node[data-state="finished"] {
+  --tone: color-mix(in srgb, var(--color-green-500) 55%, transparent);
+}
+
+.run-node[data-state="needs"] {
+  --tone: var(--color-amber-500);
+  box-shadow:
+    0 0 0 5px rgb(245 158 11 / 0.09),
+    0 0 70px rgb(245 158 11 / 0.2);
+}
+
+.run-node[data-block="decision"] {
+  width: min(330px, 100%);
+}
+
+.run-node + .run-node::before {
+  content: "";
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  width: 1.5px;
+  height: 22px;
+  background: var(--tone);
+}
+
+.run-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  height: 1.85em;
+  margin-left: auto;
+  padding: 0 0.65em;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  font-size: 0.75em;
+  letter-spacing: 0;
+}
+
+[data-state="idle"] .run-badge {
+  visibility: hidden;
+}
+
+[data-state="working"] .run-badge {
+  color: var(--color-cyan-400);
+}
+
+[data-state="finished"] .run-badge {
+  color: var(--color-green-500);
+}
+
+[data-state="needs"] :is(.run-badge, .run-line) {
+  color: var(--color-amber-500);
+}
+
+.run-port {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--color-zinc-500);
+  border-radius: 50%;
+  background: var(--color-zinc-950);
+}
+
+.step-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-zinc-700);
+  transition: background-color 0.3s;
+}
+
+.step-dot[data-state="finished"] {
+  background: var(--color-green-500);
+}
+
+.step-dot[data-state="working"] {
+  background: var(--color-cyan-400);
+  box-shadow: 0 0 0 3px rgb(34 211 238 / 0.22);
+}
+
+.step-dot[data-state="needs"] {
+  background: var(--color-amber-500);
+  box-shadow: 0 0 0 3px rgb(245 158 11 / 0.25);
+}
+
+.run-toast {
+  transition:
+    opacity 0.35s,
+    transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1),
+    visibility 0.35s;
+}
+
+.live-run:not([data-phase="finished"]) .run-toast {
+  visibility: hidden;
+  opacity: 0;
+  transform: translate(24px, 0);
+}
+
+.wire {
+  stroke: var(--color-zinc-700);
+  stroke-width: 1.75;
+}
+
+.wire-lit {
+  stroke: var(--color-green-500);
+  stroke-opacity: 0.7;
+  stroke-width: 1.75;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.wire-lit[data-lit] {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.45s ease-out;
+}
+
+.wire-loop {
+  stroke: var(--color-zinc-700);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+  transition: stroke 0.3s;
+}
+
+.wire-loop[data-lit],
+[data-phase="waiting"] .wire-lit[data-to="decision"] {
+  stroke: var(--color-amber-500);
+  stroke-opacity: 1;
+}
+
+.run-glow {
+  background: radial-gradient(closest-side, rgb(245 158 11 / 0.16), transparent);
+  transition: opacity 0.5s;
+}
+
+.live-run:not([data-phase="waiting"]) :is(.run-glow, .wire-token) {
+  opacity: 0;
+}
+
+@media (width >= 80rem) {
+  .run-canvas {
+    width: 87.5em;
+    height: 28.25em;
+    font-size: min(16px, (100vw - 2.5rem) / 87.5);
+  }
+
+  .run-node.run-node {
+    position: absolute;
+    top: calc(var(--y) * 1em / 16);
+    left: calc(var(--x) * 1em / 16);
+    width: 14.125em;
+    padding: 0.75em 0.875em 0;
+  }
+
+  .run-node + .run-node::before {
+    content: none;
+  }
+
+  .run-ask {
+    position: absolute;
+    top: calc(100% + 1.25em);
+    left: 0;
+    gap: 0.5em;
+    width: 100%;
+
+    button {
+      height: 2.6em;
+      padding-inline: 1.05em;
+      font-size: 0.8125em;
+    }
+  }
+
+  .live-run[data-phase="finished"] .run-ask {
+    left: 17.625em;
+    justify-content: flex-end;
+  }
+}
+
+/* The tour. Without the script, on a narrow or on a low window, its steps are plain rows. */
+@media (width >= 80rem) and (height >= 36rem) {
+  .tour[data-scroll] {
+    height: calc(481px + 4 * 42vh);
+
+    ol {
+      position: sticky;
+      top: calc(50vh - 240px);
+      display: grid;
+      align-content: center;
+      gap: 6px;
+      height: 481px;
+    }
+
+    li {
+      display: block;
+      margin-block: 0;
+      width: 404px;
+      cursor: pointer;
+    }
+  }
+
+  .tour[data-scroll] .tour-text {
+    position: relative;
+    padding: 14px 16px 14px 44px;
+    border-radius: 12px;
+    transition: background-color 0.3s;
+
+    h3 {
+      color: var(--color-zinc-400);
+      font-size: 19px;
+      transition: color 0.3s;
+    }
+
+    p:first-child {
+      margin: 0;
+    }
+
+    p:last-child {
+      max-height: 0;
+      margin-top: 0;
+      overflow: hidden;
+      font-size: 15.5px;
+      opacity: 0;
+      transition:
+        max-height 0.35s,
+        margin-top 0.35s,
+        opacity 0.35s;
+    }
+  }
+
+  .tour[data-scroll] .tour-node {
+    position: absolute;
+    top: 20px;
+    left: 14px;
+    z-index: 1;
+    border-color: var(--color-zinc-700);
+    background: var(--color-zinc-950);
+
+    + span {
+      display: none;
+    }
+  }
+
+  .tour[data-scroll] li:not(:last-child) .tour-text::before {
+    content: "";
+    position: absolute;
+    top: 27px;
+    left: 19.5px;
+    width: 2px;
+    height: calc(100% + 6px);
+    background: var(--color-zinc-800);
+  }
+
+  .tour[data-scroll] .tour-shot {
+    position: absolute;
+    top: 0;
+    left: 452px;
+    width: 748px;
+    opacity: 0;
+    transition: opacity 0.35s;
+
+    img {
+      aspect-ratio: 1400 / 903;
+    }
+  }
+
+  .tour[data-scroll] [data-step="past"] {
+    .tour-node {
+      border-color: var(--color-green-500);
+      background: var(--color-green-500);
+    }
+
+    .tour-text::before {
+      background: var(--color-green-500);
+    }
+  }
+
+  .tour[data-scroll] [data-step="current"] {
+    .tour-text {
+      background: #121214;
+      box-shadow: inset 0 0 0 1px var(--color-zinc-800);
+    }
+
+    .tour-node {
+      border-color: var(--tone);
+      box-shadow: 0 0 18px 3px color-mix(in srgb, var(--tone) 55%, transparent);
+    }
+
+    h3 {
+      color: var(--color-zinc-50);
+    }
+
+    p:last-child {
+      max-height: 8rem;
+      margin-top: 10px;
+      opacity: 1;
+    }
+
+    .tour-shot {
+      opacity: 1;
+    }
+  }
+}
+
+.tile {
+  background:
+    radial-gradient(
+      320px circle at var(--light-x, 50%) var(--light-y, -400px),
+      rgb(129 140 248 / 0.1),
+      transparent
+    ),
+    linear-gradient(#141417, #0e0e10);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0s !important;
+  }
 }

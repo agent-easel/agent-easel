@@ -28,7 +28,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="AgentEasel: Compose AI development workflows. Keep humans in the loop. Beside it, an AgentEasel Run canvas where Implement change branches into parallel Code review and Accessibility review Agents, which feed the Review results Join block before Your decision, a Human step."
+      content="AgentEasel: Compose AI development workflows. Keep humans in the loop. Beside it, an AgentEasel Run that waits at Your decision, a Human step with Approve and Request changes buttons, between the finished Review results Join block and a Ready to merge Notification block."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="AgentEasel: compose AI development workflows" />
@@ -55,695 +55,1270 @@
       }
     </script>
     <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts"></script>
+    <noscript
+      ><style>
+        .run-ask {
+          display: none !important;
+        }
+      </style></noscript
+    >
   </head>
-  <body class="bg-zinc-950 font-sans text-zinc-50 antialiased">
-    <header class="border-b border-zinc-800">
-      <nav class="mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-5 md:px-16">
-        <a href="#top" class="flex items-center gap-2.5 text-lg font-semibold">
-          <img src="/agenteasel-mark.svg" alt="" width="32" height="32" class="size-8" />
-          AgentEasel
-        </a>
-        <div class="hidden items-center gap-8 text-sm font-medium text-zinc-400 md:flex">
-          <a href="#features" class="hover:text-zinc-50">Features</a>
-          <a
+  <body class="bg-zinc-950 font-sans leading-normal text-zinc-50 antialiased">
+    <svg class="hidden" aria-hidden="true">
+      <symbol id="icon-agent" viewBox="0 0 24 24">
+        <path d="M12 8V4H8" />
+        <rect width="16" height="12" x="4" y="8" rx="2" />
+        <path d="M2 14h2" />
+        <path d="M20 14h2" />
+        <path d="M15 13v2" />
+        <path d="M9 13v2" />
+      </symbol>
+      <symbol id="icon-human" viewBox="0 0 24 24">
+        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </symbol>
+      <symbol id="icon-join" viewBox="0 0 24 24">
+        <path d="m8 6 4-4 4 4" />
+        <path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22" />
+        <path d="m20 22-5-5" />
+      </symbol>
+      <symbol id="icon-notification" viewBox="0 0 24 24">
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+      </symbol>
+      <symbol id="icon-finished" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="icon-needs-input" viewBox="0 0 24 24">
+        <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="icon-working" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+      </symbol>
+      <symbol id="icon-trigger" viewBox="0 0 24 24">
+        <path
+          d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
+        />
+      </symbol>
+      <symbol id="icon-chat" viewBox="0 0 24 24">
+        <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+      </symbol>
+      <symbol id="icon-flow" viewBox="0 0 24 24">
+        <rect width="8" height="8" x="3" y="3" rx="2" />
+        <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+        <rect width="8" height="8" x="13" y="13" rx="2" />
+      </symbol>
+      <symbol id="icon-command" viewBox="0 0 24 24">
+        <path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />
+      </symbol>
+      <symbol id="icon-theme" viewBox="0 0 24 24">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+      </symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24">
+        <path d="M12 15V3" />
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <path d="m7 10 5 5 5-5" />
+      </symbol>
+      <symbol id="icon-arrow" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="m12 5 7 7-7 7" />
+      </symbol>
+      <symbol id="icon-laptop" viewBox="0 0 24 24">
+        <path
+          d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"
+        />
+        <path d="M20.054 15.987H3.946" />
+      </symbol>
+      <symbol id="icon-host" viewBox="0 0 24 24">
+        <path d="M22 12H2" />
+        <path
+          d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
+        />
+        <path d="M6 16h.01" />
+        <path d="M10 16h.01" />
+      </symbol>
+      <symbol id="icon-lock" viewBox="0 0 24 24">
+        <rect width="18" height="11" x="3" y="11" rx="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </symbol>
+      <symbol id="icon-code" viewBox="0 0 24 24">
+        <path d="m16 18 6-6-6-6" />
+        <path d="m8 6-6 6 6 6" />
+      </symbol>
+    </svg>
+    <header class="border-b border-[#1c1c1f]">
+      <nav
+        class="grid h-16 grid-cols-[1fr_auto] items-center px-5 md:h-18 md:grid-cols-[1fr_auto_1fr] md:px-12"
+      >
+        <a
+          href="#top"
+          class="flex items-center gap-2.5 text-[17px] font-semibold tracking-[-0.01em]"
+          ><img
+            src="/agenteasel-mark.svg"
+            alt=""
+            width="30"
+            height="30"
+            class="size-7.5"
+          />AgentEasel</a
+        >
+        <div class="hidden gap-8 text-sm text-zinc-400 md:flex">
+          <a href="#features" class="hover:text-zinc-50">Features</a
+          ><a
             href="https://github.com/agent-easel/agent-easel/tree/main/docs"
             class="hover:text-zinc-50"
             >Docs</a
-          >
-          <a href="https://github.com/agent-easel/agent-easel" class="hover:text-zinc-50">GitHub</a>
-          <a href="https://github.com/agent-easel/agent-easel/releases" class="hover:text-zinc-50"
+          ><a href="https://github.com/agent-easel/agent-easel/releases" class="hover:text-zinc-50"
             >Changelog</a
+          ><a href="https://github.com/agent-easel/agent-easel" class="hover:text-zinc-50"
+            >GitHub</a
           >
         </div>
         <a
           href="#download"
-          class="rounded-md bg-indigo-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-400"
+          class="inline-flex h-[34px] rounded-lg px-3.5 text-[13px] items-center justify-self-end bg-indigo-500 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] transition-colors hover:bg-indigo-400"
           >Download</a
         >
       </nav>
     </header>
-
     <main id="top">
-      <section class="px-6 pt-24 text-center md:px-16">
-        <p
-          class="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-[13px] font-medium text-zinc-400"
-        >
-          <span class="size-1.5 rounded-full bg-cyan-400"></span>
-          v%FACTORY_VERSION% · Early development · macOS Apple Silicon
-        </p>
-        <h1
-          class="mx-auto mt-6 max-w-[1200px] text-4xl font-bold leading-[1.08] tracking-tight md:text-[64px] md:tracking-[-0.025em]"
-        >
-          Compose AI development workflows.<br />Keep humans in the loop.
-        </h1>
-        <p class="mx-auto mt-6 max-w-[720px] text-lg leading-normal text-zinc-400 md:text-[19px]">
-          AgentEasel plans, starts and tracks multi-agent Runs. The agent work runs in T3 Code, so
-          AgentEasel requires T3 Code. Start a Run from one prompt, let reusable Agents carry it
-          through your Flow, and step in only when a decision needs you.
-        </p>
-        <div class="mt-6 flex flex-wrap justify-center gap-3">
+      <section class="relative overflow-hidden px-5 pt-14 pb-28 text-center md:pt-22 xl:pb-5">
+        <div
+          class="dot-grid absolute inset-0 opacity-80 mask-[linear-gradient(transparent_20%,#000_62%,#000_90%,transparent)]"
+        ></div>
+        <div class="relative">
           <a
-            href="https://github.com/agent-easel/agent-easel/releases/download/v%FACTORY_VERSION%/AgentEasel-%FACTORY_VERSION%-arm64.dmg"
-            class="rounded-lg bg-indigo-500 px-5 py-3 text-[15px] font-semibold text-white hover:bg-indigo-400"
-            >Download for macOS</a
+            href="#new"
+            class="inline-flex min-h-8.5 items-center gap-2.5 rounded-full py-1 border border-zinc-800 bg-[#111113] pr-3 pl-1.5 text-[13px] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-50"
+            ><span
+              class="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-xs font-semibold text-indigo-300"
+              >New</span
+            >Step strips, notifications and more<svg class="icon size-3.5" aria-hidden="true">
+              <use href="#icon-arrow" /></svg
+          ></a>
+          <h1
+            class="mx-auto mt-7 text-[42px] leading-[1.05] font-semibold tracking-[-0.04em] md:text-[clamp(42px,5.6vw,72px)]"
           >
-          <a
-            href="https://github.com/agent-easel/agent-easel"
-            class="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-3 text-[15px] font-semibold hover:bg-zinc-800"
-            >View on GitHub</a
+            Compose AI development workflows. <br class="max-md:hidden" />Keep humans in the loop.
+          </h1>
+          <p
+            class="mx-auto mt-6.5 max-w-[660px] text-[17px] leading-normal text-pretty text-zinc-400 md:text-[19px]"
           >
-        </div>
-        <p class="mt-6 text-[13px] text-zinc-500">
-          v%FACTORY_VERSION% · Apple Silicon · signed &amp; notarized .dmg · MIT licensed
-        </p>
-        <div class="mt-20 -mx-2 md:-mx-12">
+            Start a Run from one prompt. Your Agents carry it through your Flow in T3 Code, and you
+            step in only when a decision needs you.
+          </p>
+          <div class="mt-8.5 flex flex-col justify-center gap-3 sm:flex-row">
+            <a
+              href="https://github.com/agent-easel/agent-easel/releases/download/v%FACTORY_VERSION%/AgentEasel-%FACTORY_VERSION%-arm64.dmg"
+              class="inline-flex items-center justify-center gap-2.5 bg-indigo-500 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_8px_32px_rgb(99_102_241/0.32)] transition-colors hover:bg-indigo-400 h-12 rounded-[10px] px-5.5 text-[15px]"
+              ><svg class="icon size-4" aria-hidden="true"><use href="#icon-download" /></svg
+              >Download for macOS</a
+            ><a
+              href="https://github.com/agent-easel/agent-easel"
+              class="inline-flex items-center justify-center whitespace-nowrap border border-edge bg-zinc-900 font-semibold transition-colors hover:bg-zinc-800 h-12 rounded-[10px] px-5.5 text-[15px]"
+              >View on GitHub</a
+            >
+          </div>
+          <p class="mt-5 text-[13px] text-zinc-400">
+            v%FACTORY_VERSION% · Apple Silicon · Requires
+            <a
+              href="https://t3.codes/"
+              class="underline decoration-zinc-700 underline-offset-2 hover:text-zinc-50"
+              >T3 Code</a
+            >
+          </p>
           <div
-            class="mx-auto max-w-[1200px] overflow-hidden rounded-xl border border-zinc-800 bg-[#0c0c0e] shadow-[0_24px_96px_rgb(99_102_242/0.18)]"
+            class="live-run relative mx-auto mt-12 text-left md:mt-15 xl:w-fit"
+            data-phase="waiting"
           >
-            <img
-              src="/screens/run-detail.png"
-              width="2880"
-              height="1140"
-              loading="lazy"
-              alt="An AgentEasel Run in dark mode, with its header above the Run canvas: Implement change branches into parallel Code review and Accessibility review Agents, which feed the Review results Join block, followed by Your decision, a Human step."
-              class="hidden h-auto w-full md:block"
-            />
-            <img
-              src="/screens/run-detail-mobile.png"
-              width="960"
-              height="800"
-              loading="lazy"
-              alt="An AgentEasel Run in dark mode, with its header above the end of the Run canvas: the Review results Join block, waiting for 1 of 2 review sources, leads to Your decision, a Human step."
-              class="block h-auto w-full md:hidden"
-            />
+            <div class="flex h-10 items-center justify-center gap-3.5 text-sm max-xl:hidden">
+              <p class="font-semibold">Add a Cmd+K command bar</p>
+              <span
+                class="rounded-[5px] border border-zinc-800 bg-[#111113] px-1.5 py-px text-[11.5px] whitespace-nowrap text-zinc-400"
+                >EASEL-<strong class="font-semibold text-zinc-50">8</strong></span
+              ><span class="inline-flex items-center gap-[7px]" aria-hidden="true"
+                ><i class="step-dot" data-state="finished"></i
+                ><i class="step-dot" data-state="finished"></i
+                ><i class="step-dot" data-state="finished"></i
+                ><i class="step-dot" data-state="finished"></i
+                ><i class="step-dot" data-state="needs"></i
+                ><i class="step-dot" data-state="idle"></i
+              ></span>
+              <p class="min-w-32 text-[12.5px] text-zinc-500" data-current-step>Your decision</p>
+            </div>
+            <div class="run-canvas relative xl:mt-2">
+              <div
+                class="run-glow absolute top-[4em] left-[45em] h-[29em] w-[39em] max-xl:hidden"
+              ></div>
+              <svg
+                class="absolute inset-0 size-full max-xl:hidden"
+                viewBox="0 0 1400 452"
+                fill="none"
+                aria-hidden="true"
+              >
+                <defs>
+                  <path
+                    id="wire-implement-code"
+                    pathLength="1"
+                    d="M249.5 300.5H272.5Q280.5 300.5 280.5 292.5V72.5Q280.5 64.5 288.5 64.5H306.5"
+                  />
+                  <path
+                    id="wire-implement-accessibility"
+                    pathLength="1"
+                    d="M249.5 300.5H272.5Q280.5 300.5 280.5 292.5Q280.5 284.5 288.5 284.5H306.5"
+                  />
+                  <path
+                    id="wire-code-join"
+                    pathLength="1"
+                    d="M531.5 176.5H556.5Q562.5 176.5 562.5 182.5Q562.5 188.5 568.5 188.5H588.5"
+                  />
+                  <path
+                    id="wire-accessibility-join"
+                    pathLength="1"
+                    d="M531.5 396.5H554.5Q562.5 396.5 562.5 388.5V196.5Q562.5 188.5 570.5 188.5H588.5"
+                  />
+                  <path
+                    id="wire-join-decision"
+                    pathLength="1"
+                    d="M813.5 300.5H836.5Q844.5 300.5 844.5 292.5V196.5Q844.5 188.5 852.5 188.5H870.5"
+                  />
+                  <path
+                    id="wire-decision-notification"
+                    pathLength="1"
+                    d="M1095.5 300.5H1118.5Q1126.5 300.5 1126.5 292.5V196.5Q1126.5 188.5 1134.5 188.5H1152.5"
+                  />
+                </defs>
+                <path
+                  class="wire-loop"
+                  d="M1095.5 328.5H1107.5Q1115.5 328.5 1115.5 336.5V432Q1115.5 440 1107.5 440H10Q2 440 2 432V196.5Q2 188.5 10 188.5H24.5"
+                />
+                <use class="wire" href="#wire-implement-code" />
+                <use class="wire" href="#wire-implement-accessibility" />
+                <use class="wire" href="#wire-code-join" />
+                <use class="wire" href="#wire-accessibility-join" />
+                <use class="wire" href="#wire-join-decision" />
+                <use class="wire" href="#wire-decision-notification" />
+                <use
+                  class="wire-lit"
+                  href="#wire-implement-code"
+                  data-from="implement"
+                  data-to="code"
+                  data-lit
+                />
+                <use
+                  class="wire-lit"
+                  href="#wire-implement-accessibility"
+                  data-from="implement"
+                  data-to="accessibility"
+                  data-lit
+                />
+                <use
+                  class="wire-lit"
+                  href="#wire-code-join"
+                  data-from="code"
+                  data-to="join"
+                  data-lit
+                />
+                <use
+                  class="wire-lit"
+                  href="#wire-accessibility-join"
+                  data-from="accessibility"
+                  data-to="join"
+                  data-lit
+                />
+                <use
+                  class="wire-lit"
+                  href="#wire-join-decision"
+                  data-from="join"
+                  data-to="decision"
+                  data-lit
+                />
+                <use
+                  class="wire-lit"
+                  href="#wire-decision-notification"
+                  data-from="decision"
+                  data-to="notification"
+                />
+                <g class="wire-token fill-amber-500">
+                  <circle cx="844.5" cy="244.5" r="10" opacity=".22" />
+                  <circle cx="844.5" cy="244.5" r="4.5" />
+                </g>
+              </svg>
+              <ol
+                class="flex flex-col items-center gap-[22px]"
+                aria-label="A Run of the Build, review, decide Flow"
+              >
+                <li
+                  class="run-node"
+                  style="--x: 24; --y: 164"
+                  data-block="implement"
+                  data-state="finished"
+                  data-working="Writing the change"
+                  data-finished="→ Ready for review"
+                >
+                  <p class="flex h-[1.4em] items-center gap-[0.45em] font-medium text-zinc-400">
+                    <svg class="icon size-[0.875em] text-indigo-400" aria-hidden="true">
+                      <use href="#icon-agent" /></svg
+                    ><span class="text-[0.69em] tracking-[0.06em]">AGENT</span
+                    ><span class="run-badge"
+                      ><svg class="icon size-[1em]" aria-hidden="true">
+                        <use href="#icon-finished" /></svg
+                      ><span>Finished</span></span
+                    >
+                  </p>
+                  <p
+                    class="mt-[0.55em] text-[0.9375em] leading-normal font-semibold tracking-[-0.01em]"
+                  >
+                    Implement change
+                  </p>
+                  <div class="max-xl:hidden">
+                    <p class="mt-[0.25em] text-[0.78em] leading-normal text-zinc-500">
+                      Product engineer
+                    </p>
+                    <p class="run-line mt-[0.15em] text-[0.78em] leading-normal">
+                      → Ready for review
+                    </p>
+                    <p
+                      class="-mx-[1.08em] mt-[0.85em] border-t border-zinc-800 px-[1.08em] py-[0.15em] text-[0.8125em]"
+                    >
+                      <span class="relative flex h-[2.15em] items-center justify-end"
+                        >Ready for review<i class="run-port right-[-1.54em]"></i
+                      ></span>
+                    </p>
+                    <i class="run-port top-[1.125em] left-[-0.375em]"></i>
+                  </div>
+                </li>
+                <li
+                  class="run-node"
+                  style="--x: 306; --y: 40"
+                  data-block="code"
+                  data-state="finished"
+                  data-working="Reading the diff"
+                  data-finished="→ Approved"
+                >
+                  <p class="flex h-[1.4em] items-center gap-[0.45em] font-medium text-zinc-400">
+                    <svg class="icon size-[0.875em] text-indigo-400" aria-hidden="true">
+                      <use href="#icon-agent" /></svg
+                    ><span class="text-[0.69em] tracking-[0.06em]">AGENT</span
+                    ><span class="run-badge"
+                      ><svg class="icon size-[1em]" aria-hidden="true">
+                        <use href="#icon-finished" /></svg
+                      ><span>Finished</span></span
+                    >
+                  </p>
+                  <p
+                    class="mt-[0.55em] text-[0.9375em] leading-normal font-semibold tracking-[-0.01em]"
+                  >
+                    Code review
+                  </p>
+                  <div class="max-xl:hidden">
+                    <p class="mt-[0.25em] text-[0.78em] leading-normal text-zinc-500">
+                      Code reviewer
+                    </p>
+                    <p class="run-line mt-[0.15em] text-[0.78em] leading-normal">→ Approved</p>
+                    <p
+                      class="-mx-[1.08em] mt-[0.85em] border-t border-zinc-800 px-[1.08em] py-[0.15em] text-[0.8125em]"
+                    >
+                      <span class="relative flex h-[2.15em] items-center justify-end"
+                        >Approved<i class="run-port right-[-1.54em]"></i
+                      ></span>
+                    </p>
+                    <i class="run-port top-[1.125em] left-[-0.375em]"></i>
+                  </div>
+                </li>
+                <li
+                  class="run-node"
+                  style="--x: 306; --y: 260"
+                  data-block="accessibility"
+                  data-state="finished"
+                  data-working="Checking focus order"
+                  data-finished="→ Approved"
+                >
+                  <p class="flex h-[1.4em] items-center gap-[0.45em] font-medium text-zinc-400">
+                    <svg class="icon size-[0.875em] text-indigo-400" aria-hidden="true">
+                      <use href="#icon-agent" /></svg
+                    ><span class="text-[0.69em] tracking-[0.06em]">AGENT</span
+                    ><span class="run-badge"
+                      ><svg class="icon size-[1em]" aria-hidden="true">
+                        <use href="#icon-finished" /></svg
+                      ><span>Finished</span></span
+                    >
+                  </p>
+                  <p
+                    class="mt-[0.55em] text-[0.9375em] leading-normal font-semibold tracking-[-0.01em]"
+                  >
+                    Accessibility review
+                  </p>
+                  <div class="max-xl:hidden">
+                    <p class="mt-[0.25em] text-[0.78em] leading-normal text-zinc-500">
+                      Accessibility reviewer
+                    </p>
+                    <p class="run-line mt-[0.15em] text-[0.78em] leading-normal">→ Approved</p>
+                    <p
+                      class="-mx-[1.08em] mt-[0.85em] border-t border-zinc-800 px-[1.08em] py-[0.15em] text-[0.8125em]"
+                    >
+                      <span class="relative flex h-[2.15em] items-center justify-end"
+                        >Approved<i class="run-port right-[-1.54em]"></i
+                      ></span>
+                    </p>
+                    <i class="run-port top-[1.125em] left-[-0.375em]"></i>
+                  </div>
+                </li>
+                <li
+                  class="run-node max-xl:hidden"
+                  style="--x: 588; --y: 164"
+                  data-block="join"
+                  data-state="finished"
+                  data-finished="2/2 sources"
+                >
+                  <p class="flex h-[1.4em] items-center gap-[0.45em] font-medium text-zinc-400">
+                    <svg class="icon size-[0.875em] text-indigo-400" aria-hidden="true">
+                      <use href="#icon-join" /></svg
+                    ><span class="text-[0.69em] tracking-[0.06em]">JOIN</span
+                    ><span class="run-badge"
+                      ><svg class="icon size-[1em]" aria-hidden="true">
+                        <use href="#icon-finished" /></svg
+                      ><span>Finished</span></span
+                    >
+                  </p>
+                  <p
+                    class="mt-[0.55em] text-[0.9375em] leading-normal font-semibold tracking-[-0.01em]"
+                  >
+                    Review results
+                  </p>
+                  <div class="max-xl:hidden">
+                    <p class="mt-[0.25em] text-[0.78em] leading-normal text-zinc-500">
+                      Waits for every source
+                    </p>
+                    <p class="run-line mt-[0.15em] text-[0.78em] leading-normal">2/2 sources</p>
+                    <p
+                      class="-mx-[1.08em] mt-[0.85em] border-t border-zinc-800 px-[1.08em] py-[0.15em] text-[0.8125em]"
+                    >
+                      <span class="relative flex h-[2.15em] items-center justify-end"
+                        >output<i class="run-port right-[-1.54em]"></i
+                      ></span>
+                    </p>
+                    <i class="run-port top-[1.125em] left-[-0.375em]"></i>
+                  </div>
+                </li>
+                <li
+                  class="run-node"
+                  style="--x: 870; --y: 164"
+                  data-block="decision"
+                  data-state="needs"
+                  data-needs="The Run waits for you"
+                  data-finished="→ Approve"
+                >
+                  <p class="flex h-[1.4em] items-center gap-[0.45em] font-medium text-zinc-400">
+                    <svg class="icon size-[0.875em] text-indigo-400" aria-hidden="true">
+                      <use href="#icon-human" /></svg
+                    ><span class="text-[0.69em] tracking-[0.06em]">HUMAN</span
+                    ><span class="run-badge"
+                      ><svg class="icon size-[1em]" aria-hidden="true">
+                        <use href="#icon-needs-input" /></svg
+                      ><span>Needs input</span></span
+                    >
+                  </p>
+                  <p
+                    class="mt-[0.55em] text-[0.9375em] leading-normal font-semibold tracking-[-0.01em]"
+                  >
+                    Your decision
+                  </p>
+                  <div class="max-xl:hidden">
+                    <p class="mt-[0.25em] text-[0.78em] leading-normal text-zinc-500">
+                      Both reviews approve.
+                    </p>
+                    <p class="run-line mt-[0.15em] text-[0.78em] leading-normal">
+                      The Run waits for you
+                    </p>
+                    <p
+                      class="-mx-[1.08em] mt-[0.85em] border-t border-zinc-800 px-[1.08em] py-[0.15em] text-[0.8125em]"
+                    >
+                      <span class="relative flex h-[2.15em] items-center justify-end"
+                        >Approve<i class="run-port right-[-1.54em]"></i></span
+                      ><span class="relative flex h-[2.15em] items-center justify-end text-zinc-500"
+                        >Request changes<i class="run-port right-[-1.54em]"></i
+                      ></span>
+                    </p>
+                    <i class="run-port top-[1.125em] left-[-0.375em]"></i>
+                  </div>
+                  <div class="run-ask mt-3.5 flex gap-2 xl:mt-0">
+                    <button
+                      type="button"
+                      data-in="waiting"
+                      data-answer="approve"
+                      class="inline-flex h-[34px] rounded-lg px-3.5 text-[13px] cursor-pointer items-center bg-indigo-500 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] transition-colors hover:bg-indigo-400"
+                    >
+                      Approve</button
+                    ><button
+                      type="button"
+                      data-in="waiting"
+                      data-answer="changes"
+                      class="inline-flex items-center justify-center whitespace-nowrap border border-edge bg-zinc-900 font-semibold transition-colors hover:bg-zinc-800 h-[34px] rounded-lg px-3.5 text-[13px] cursor-pointer"
+                    >
+                      Request changes</button
+                    ><button
+                      type="button"
+                      data-in="finished"
+                      data-answer="again"
+                      class="inline-flex items-center justify-center whitespace-nowrap border border-edge bg-zinc-900 font-semibold transition-colors hover:bg-zinc-800 h-[34px] rounded-lg px-3.5 text-[13px] cursor-pointer"
+                      hidden
+                    >
+                      Run it again
+                    </button>
+                  </div>
+                </li>
+                <li
+                  class="run-node max-xl:hidden"
+                  style="--x: 1152; --y: 164"
+                  data-block="notification"
+                  data-state="idle"
+                  data-finished="→ Sent"
+                >
+                  <p class="flex h-[1.4em] items-center gap-[0.45em] font-medium text-zinc-400">
+                    <svg class="icon size-[0.875em] text-indigo-400" aria-hidden="true">
+                      <use href="#icon-notification" /></svg
+                    ><span class="text-[0.69em] tracking-[0.06em]">NOTIFICATION</span
+                    ><span class="run-badge"
+                      ><svg class="icon size-[1em]" aria-hidden="true">
+                        <use href="#icon-finished" /></svg
+                      ><span>Finished</span></span
+                    >
+                  </p>
+                  <p
+                    class="mt-[0.55em] text-[0.9375em] leading-normal font-semibold tracking-[-0.01em]"
+                  >
+                    Ready to merge
+                  </p>
+                  <div class="max-xl:hidden">
+                    <p class="mt-[0.25em] text-[0.78em] leading-normal text-zinc-500">
+                      Tells you on macOS
+                    </p>
+                    <p class="run-line mt-[0.15em] text-[0.78em] leading-normal">Up next</p>
+                    <p
+                      class="-mx-[1.08em] mt-[0.85em] border-t border-zinc-800 px-[1.08em] py-[0.15em] text-[0.8125em]"
+                    >
+                      <span class="relative flex h-[2.15em] items-center justify-end text-zinc-500"
+                        >output<i class="run-port right-[-1.54em]"></i
+                      ></span>
+                    </p>
+                    <i class="run-port top-[1.125em] left-[-0.375em]"></i>
+                  </div>
+                </li>
+              </ol>
+            </div>
+            <div
+              class="run-toast absolute max-xl:top-[calc(100%+14px)] max-xl:right-0 max-xl:left-0 max-xl:mx-auto max-w-full w-[348px] xl:top-1 xl:right-6 flex items-center gap-3 rounded-[18px] border border-zinc-700 bg-[#232327] px-3.5 py-3 text-left shadow-[0_24px_60px_rgb(0_0_0/0.6)]"
+              aria-hidden="true"
+            >
+              <img
+                src="/apple-touch-icon.png"
+                alt=""
+                width="36"
+                height="36"
+                class="size-9 rounded-[9px]"
+              />
+              <div class="min-w-0 flex-1">
+                <p class="text-[13px] font-semibold">Ready to merge</p>
+                <p class="truncate text-[12.5px] text-zinc-300">
+                  Both reviews approved this change.
+                </p>
+                <p class="truncate text-xs text-zinc-400">Northwind · Add a Cmd+K command bar</p>
+              </div>
+              <span class="self-start text-[11px] text-zinc-500">now</span>
+            </div>
+            <p role="status" class="sr-only"></p>
           </div>
         </div>
       </section>
-
-      <section id="features" class="px-6 pt-40 pb-30 md:px-16">
-        <div class="mx-auto max-w-[1200px]">
-          <div class="text-center">
-            <p class="text-[13px] font-semibold tracking-[0.08em] text-indigo-500">FEATURES</p>
-            <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-[44px] md:tracking-[-0.02em]">
-              Your process, as a Flow you can run.
-            </h2>
-            <p class="mt-4 text-lg text-zinc-400">
-              AgentEasel does not impose a development process. You decide the blocks and exits.
-            </p>
-          </div>
-
-          <div class="mt-30 space-y-30">
-            <article class="grid items-center gap-12 md:grid-cols-[400fr_736fr] lg:gap-16">
-              <div>
-                <p class="text-xs font-semibold tracking-[0.08em] text-indigo-500">START</p>
-                <h3 class="mt-4 text-3xl font-bold tracking-[-0.015em] md:text-[32px]">
-                  Start from one prompt
-                </h3>
-                <p class="mt-4 leading-[1.55] text-zinc-400">
-                  Describe the work in one focused box, pick the project and Flow, and paste or drop
-                  screenshots right into the prompt. Every worker receives the same original images.
-                </p>
-                <ul class="mt-10 space-y-2.5 text-[15px] leading-[1.2] font-medium">
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-indigo-500"></span>Screenshots
-                    referenced inline
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-indigo-500"></span>Run titles
-                    written for you
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-indigo-500"></span>Drafts kept
-                    until you Start
-                  </li>
-                </ul>
-              </div>
-              <img
-                src="/screens/new-run.png"
-                width="1472"
-                height="920"
-                loading="lazy"
-                alt="The New Run composer asking what to work on in Northwind. The prompt asks for Google sign-in with an inline login-mock.png screenshot reference and thumbnail, with the Northwind project, Northwind release Flow and Start button below."
-                class="w-full rounded-xl border border-zinc-800"
-              />
-            </article>
-
-            <article class="grid items-center gap-12 md:grid-cols-[736fr_400fr] lg:gap-16">
-              <img
-                src="/screens/flow-editor.png"
-                width="1472"
-                height="920"
-                loading="lazy"
-                alt="The Studio Flow editor showing the Author and Automate sidebar, the Block library with Human step, Wait, Continuation, Condition, Join, Finish and Agents, and a ready Flow wiring parallel Code review and Accessibility review into a Join block and Human step."
-                class="w-full rounded-xl border border-zinc-800 max-md:order-last"
-              />
-              <div>
-                <p class="text-xs font-semibold tracking-[0.08em] text-cyan-400">DESIGN</p>
-                <h3 class="mt-4 text-3xl font-bold tracking-[-0.015em] md:text-[32px]">
-                  Flows that branch, join and compose
-                </h3>
-                <p class="mt-4 leading-[1.55] text-zinc-400">
-                  Connect Agents, Human steps, Continuations and Waits with named exits and
-                  correction loops. Route by arrival with Conditions, synchronize parallel branches
-                  with Joins, nest saved Subflows and declare named Finish endings.
-                </p>
-                <ul class="mt-10 space-y-2.5 text-[15px] leading-[1.2] font-medium">
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-cyan-400"></span>Subflows,
-                    Conditions, Joins &amp; Finish endings
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-cyan-400"></span>Continuations,
-                    Waits &amp; correction loops
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-cyan-400"></span>Readiness checks
-                    before Start
-                  </li>
-                </ul>
-              </div>
-            </article>
-
-            <article class="grid items-center gap-12 md:grid-cols-[400fr_736fr] lg:gap-16">
-              <div>
-                <p class="text-xs font-semibold tracking-[0.08em] text-amber-500">RUNS</p>
-                <h3 class="mt-4 text-3xl font-bold tracking-[-0.015em] md:text-[32px]">
-                  Follow every Run at a glance
-                </h3>
-                <p class="mt-4 leading-[1.55] text-zinc-400">
-                  The canvas follows active blocks and highlights outgoing connections while one
-                  docked inspector shows progress, visits, pull requests and results. The timeline
-                  keeps key events up front.
-                </p>
-                <ul class="mt-10 space-y-2.5 text-[15px] leading-[1.2] font-medium">
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-amber-500"></span>Canvas follows
-                    active blocks &amp; highlights connections
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-amber-500"></span>One docked
-                    inspector
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-amber-500"></span>Key events,
-                    full history on demand
-                  </li>
-                </ul>
-              </div>
-              <img
-                src="/screens/run-inspector.png"
-                width="1472"
-                height="920"
-                loading="lazy"
-                alt="A Run with Review implementation selected on the Execution canvas: its outgoing connection to Your review is highlighted, and the docked inspector shows Visits, Received handoffs and Activations above the collapsed Timeline."
-                class="w-full rounded-xl border border-zinc-800"
-              />
-            </article>
-
-            <article class="grid items-center gap-12 md:grid-cols-[736fr_400fr] lg:gap-16">
-              <img
-                src="/screens/result-reader.png"
-                width="1472"
-                height="920"
-                loading="lazy"
-                alt="The context reader dialog displaying a formatted Markdown review summary with Empty state, Reset action, code block and Decide sections, a copy action and an Esc shortcut."
-                class="w-full rounded-xl border border-zinc-800 max-md:order-last"
-              />
-              <div>
-                <p class="text-xs font-semibold tracking-[0.08em] text-green-500">DECISIONS</p>
-                <h3 class="mt-4 text-3xl font-bold tracking-[-0.015em] md:text-[32px]">
-                  Read the result, then decide
-                </h3>
-                <p class="mt-4 leading-[1.55] text-zinc-400">
-                  Open any handoff as a formatted Markdown report with headings, code blocks and
-                  open questions. Answer Human steps in AgentEasel, or jump to the exact T3 Code
-                  thread when an agent asks.
-                </p>
-                <ul class="mt-10 space-y-2.5 text-[15px] leading-[1.2] font-medium">
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-green-500"></span>Formatted
-                    Markdown result reports
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-green-500"></span>Needs input and
-                    Problem states
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-green-500"></span>Named Finish
-                    endings, Settle or Archive
-                  </li>
-                </ul>
-              </div>
-            </article>
-
-            <article class="grid items-center gap-12 md:grid-cols-[400fr_736fr] lg:gap-16">
-              <div>
-                <p class="text-xs font-semibold tracking-[0.08em] text-indigo-500">AGENTS</p>
-                <h3 class="mt-4 text-3xl font-bold tracking-[-0.015em] md:text-[32px]">
-                  Reuse and share Agents
-                </h3>
-                <p class="mt-4 leading-[1.55] text-zinc-400">
-                  Save a prompt, exits and worker settings once and reuse the Agent across Flows.
-                  Keep definitions global with per-project Worker overrides or owned by one Project,
-                  and share them as JSON.
-                </p>
-                <ul class="mt-10 space-y-2.5 text-[15px] leading-[1.2] font-medium">
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-indigo-500"></span>Global &amp;
-                    Project-owned definitions
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-indigo-500"></span>Per-project
-                    Worker overrides
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="size-1.5 shrink-0 rounded-full bg-indigo-500"></span>JSON
-                    import/export &amp; immutable revisions
-                  </li>
-                </ul>
-              </div>
-              <img
-                src="/screens/agents.png"
-                width="1472"
-                height="920"
-                loading="lazy"
-                alt="The Studio Agents editor with Global and Northwind Project-owned Agents on the left, and the selected Coder Agent showing its compact Worker model picker, prompt and exits on the right."
-                class="w-full rounded-xl border border-zinc-800"
-              />
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="px-6 pb-30 md:px-16">
+      <section id="features" class="px-5 pt-10 md:px-10 xl:pt-42">
         <div class="mx-auto max-w-[1200px]">
           <h2
-            class="text-center text-3xl font-bold tracking-tight md:text-4xl md:tracking-[-0.015em]"
+            class="text-center text-[32px] text-balance leading-[1.12] font-semibold tracking-[-0.032em] md:text-[44px]"
+          >
+            Your process, as a Flow you can run.
+          </h2>
+          <div class="tour mt-14 md:mt-20">
+            <ol class="space-y-18">
+              <li
+                class="grid items-center gap-7 md:grid-cols-[2fr_3fr] md:gap-12"
+                style="--tone: var(--color-indigo-400)"
+              >
+                <div class="tour-text">
+                  <p class="mb-3.5 flex items-center gap-3 text-[13px] font-semibold text-(--tone)">
+                    <i class="tour-node size-[13px] rounded-full border-2 border-(--tone)"></i
+                    ><span>Start</span>
+                  </p>
+                  <h3 class="text-[26px] leading-[1.15] font-semibold tracking-[-0.025em]">
+                    Start from one prompt
+                  </h3>
+                  <p class="mt-4 text-zinc-400">
+                    Pick a project and a Flow, paste your screenshots, press Start. Every worker
+                    gets the same original images.
+                  </p>
+                </div>
+                <div
+                  class="tour-shot overflow-hidden rounded-[14px] border border-[#2e2e33] bg-panel shadow-[0_30px_80px_rgb(0_0_0/0.55),0_-24px_90px_-30px_color-mix(in_srgb,var(--tone)_38%,transparent)]"
+                >
+                  <img
+                    src="/screens/new-run.png"
+                    width="1400"
+                    height="903"
+                    loading="lazy"
+                    alt="New Run in the Northwind project. The prompt asks for Google sign-in, and the Build, review, decide Flow is picked next to the Start button."
+                    class="aspect-[1400/903] w-full object-cover"
+                  />
+                </div>
+              </li>
+              <li
+                class="grid items-center gap-7 md:grid-cols-[2fr_3fr] md:gap-12"
+                style="--tone: var(--color-cyan-400)"
+              >
+                <div class="tour-text">
+                  <p class="mb-3.5 flex items-center gap-3 text-[13px] font-semibold text-(--tone)">
+                    <i class="tour-node size-[13px] rounded-full border-2 border-(--tone)"></i
+                    ><span>Design</span>
+                  </p>
+                  <h3 class="text-[26px] leading-[1.15] font-semibold tracking-[-0.025em]">
+                    Flows that branch, join and compose
+                  </h3>
+                  <p class="mt-4 text-zinc-400">
+                    Wire Agents, Human steps and Waits by their exits. Add Conditions, Joins,
+                    Subflows and correction loops.
+                  </p>
+                </div>
+                <div
+                  class="tour-shot overflow-hidden rounded-[14px] border border-[#2e2e33] bg-panel shadow-[0_30px_80px_rgb(0_0_0/0.55),0_-24px_90px_-30px_color-mix(in_srgb,var(--tone)_38%,transparent)]"
+                >
+                  <img
+                    src="/screens/flow-editor.png"
+                    width="1400"
+                    height="903"
+                    loading="lazy"
+                    alt="The Flow editor. Its library lists Human step, Wait, Continuation, Condition, Join, Notification, Finish and saved Agents beside the Build, review, decide Flow, where Implement change leads to two parallel reviews."
+                    class="aspect-[6/5] md:aspect-[1400/903] w-full object-cover max-md:object-left-top"
+                  />
+                </div>
+              </li>
+              <li
+                class="grid items-center gap-7 md:grid-cols-[2fr_3fr] md:gap-12"
+                style="--tone: var(--color-amber-500)"
+              >
+                <div class="tour-text">
+                  <p class="mb-3.5 flex items-center gap-3 text-[13px] font-semibold text-(--tone)">
+                    <i class="tour-node size-[13px] rounded-full border-2 border-(--tone)"></i
+                    ><span>Runs</span>
+                  </p>
+                  <h3 class="text-[26px] leading-[1.15] font-semibold tracking-[-0.025em]">
+                    Follow every Run at a glance
+                  </h3>
+                  <p class="mt-4 text-zinc-400">
+                    The canvas follows the active block. One inspector holds its progress, pull
+                    requests and results.
+                  </p>
+                </div>
+                <div
+                  class="tour-shot overflow-hidden rounded-[14px] border border-[#2e2e33] bg-panel shadow-[0_30px_80px_rgb(0_0_0/0.55),0_-24px_90px_-30px_color-mix(in_srgb,var(--tone)_38%,transparent)]"
+                >
+                  <img
+                    src="/screens/run.png"
+                    width="1400"
+                    height="903"
+                    loading="lazy"
+                    alt="A Run on the canvas: Code review is finished, Accessibility review is working and Review results waits for both. The sidebar lists other Runs, each with a strip of step dots."
+                    class="aspect-[6/5] md:aspect-[1400/903] w-full object-cover max-md:object-left-top"
+                  />
+                </div>
+              </li>
+              <li
+                class="grid items-center gap-7 md:grid-cols-[2fr_3fr] md:gap-12"
+                style="--tone: var(--color-green-500)"
+              >
+                <div class="tour-text">
+                  <p class="mb-3.5 flex items-center gap-3 text-[13px] font-semibold text-(--tone)">
+                    <i class="tour-node size-[13px] rounded-full border-2 border-(--tone)"></i
+                    ><span>Decisions</span>
+                  </p>
+                  <h3 class="text-[26px] leading-[1.15] font-semibold tracking-[-0.025em]">
+                    Read the result, then decide
+                  </h3>
+                  <p class="mt-4 text-zinc-400">
+                    Open any handoff as a formatted report and answer it here, or jump to the exact
+                    T3 Code thread.
+                  </p>
+                </div>
+                <div
+                  class="tour-shot overflow-hidden rounded-[14px] border border-[#2e2e33] bg-panel shadow-[0_30px_80px_rgb(0_0_0/0.55),0_-24px_90px_-30px_color-mix(in_srgb,var(--tone)_38%,transparent)]"
+                >
+                  <img
+                    src="/screens/decision.png"
+                    width="1400"
+                    height="903"
+                    loading="lazy"
+                    alt="A Run waiting at Your review. The Attention panel shows the formatted review summary, with a decision list, a response field and a Submit answer button."
+                    class="aspect-[6/5] md:aspect-[1400/903] w-full object-cover max-md:object-right-bottom"
+                  />
+                </div>
+              </li>
+              <li
+                class="grid items-center gap-7 md:grid-cols-[2fr_3fr] md:gap-12"
+                style="--tone: var(--color-indigo-400)"
+              >
+                <div class="tour-text">
+                  <p class="mb-3.5 flex items-center gap-3 text-[13px] font-semibold text-(--tone)">
+                    <i class="tour-node size-[13px] rounded-full border-2 border-(--tone)"></i
+                    ><span>Agents</span>
+                  </p>
+                  <h3 class="text-[26px] leading-[1.15] font-semibold tracking-[-0.025em]">
+                    Reuse and share Agents
+                  </h3>
+                  <p class="mt-4 text-zinc-400">
+                    Save a prompt, its exits and its worker once. Use it in every Flow, override it
+                    per project, share it as JSON.
+                  </p>
+                </div>
+                <div
+                  class="tour-shot overflow-hidden rounded-[14px] border border-[#2e2e33] bg-panel shadow-[0_30px_80px_rgb(0_0_0/0.55),0_-24px_90px_-30px_color-mix(in_srgb,var(--tone)_38%,transparent)]"
+                >
+                  <img
+                    src="/screens/agents.png"
+                    width="1400"
+                    height="903"
+                    loading="lazy"
+                    alt="The Agents list in Studio with Code reviewer selected. Its editor shows the worker, the prompt and the Approved exit."
+                    class="aspect-[6/5] md:aspect-[1400/903] w-full object-cover max-md:object-left-top"
+                  />
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+      <section id="new" class="px-5 pt-26 md:px-10 md:pt-44">
+        <div class="mx-auto max-w-[1200px]">
+          <h2
+            class="text-center text-[32px] text-balance leading-[1.12] font-semibold tracking-[-0.032em] md:text-[44px]"
+          >
+            New in AgentEasel
+          </h2>
+          <div class="mt-10 grid gap-4 md:mt-14 md:grid-cols-2 lg:grid-cols-12">
+            <article
+              class="tile reveal flex flex-col overflow-hidden rounded-[18px] border border-zinc-800 md:col-span-2 lg:col-span-7"
+            >
+              <div
+                class="dot-grid relative overflow-hidden border-b border-[#1f1f23] h-62 md:h-66"
+                aria-hidden="true"
+              >
+                <div class="space-y-2 px-3 pt-5.5 md:px-15">
+                  <div
+                    class="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 border-transparent"
+                  >
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium">Improve empty search results</p>
+                      <p class="mt-1 flex items-center gap-2.5 text-[12.5px] text-zinc-500">
+                        <span class="inline-flex items-center gap-[7px]" aria-hidden="true"
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="needs"></i></span
+                        ><span class="truncate">Your review</span>
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                      <span
+                        class="rounded-[5px] border border-zinc-800 bg-[#111113] px-1.5 py-px text-[11.5px] whitespace-nowrap text-zinc-400"
+                        >EASEL-<strong class="font-semibold text-zinc-50">7</strong></span
+                      ><span
+                        class="inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-2 text-xs font-medium whitespace-nowrap bg-amber-500/15 text-amber-500 max-md:hidden"
+                        ><svg class="icon size-3" aria-hidden="true">
+                          <use href="#icon-needs-input" /></svg
+                        >Needs input</span
+                      >
+                    </div>
+                  </div>
+                  <div
+                    class="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 border-zinc-700 bg-[#1c1c1f]"
+                  >
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium">Add a Cmd+K command bar</p>
+                      <p class="mt-1 flex items-center gap-2.5 text-[12.5px] text-zinc-500">
+                        <span class="inline-flex items-center gap-[7px]" aria-hidden="true"
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="working"></i
+                          ><i class="step-dot" data-state="idle"></i
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="idle"></i></span
+                        ><span class="truncate">Accessibility review</span>
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                      <span
+                        class="rounded-[5px] border border-zinc-800 bg-[#111113] px-1.5 py-px text-[11.5px] whitespace-nowrap text-zinc-400"
+                        >EASEL-<strong class="font-semibold text-zinc-50">8</strong></span
+                      ><span
+                        class="inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-2 text-xs font-medium whitespace-nowrap bg-cyan-400/15 text-cyan-400 max-md:hidden"
+                        ><svg class="icon size-3" aria-hidden="true">
+                          <use href="#icon-working" /></svg
+                        >Working</span
+                      >
+                    </div>
+                  </div>
+                  <div
+                    class="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 border-transparent"
+                  >
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium">Plan saved searches</p>
+                      <p class="mt-1 flex items-center gap-2.5 text-[12.5px] text-zinc-500">
+                        <span class="inline-flex items-center gap-[7px]" aria-hidden="true"
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="finished"></i
+                          ><i class="step-dot" data-state="working"></i></span
+                        ><span class="truncate">Tickets</span>
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                      <span
+                        class="rounded-[5px] border border-zinc-800 bg-[#111113] px-1.5 py-px text-[11.5px] whitespace-nowrap text-zinc-400"
+                        >EASEL-<strong class="font-semibold text-zinc-50">4</strong></span
+                      ><span
+                        class="inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-2 text-xs font-medium whitespace-nowrap bg-cyan-400/15 text-cyan-400 max-md:hidden"
+                        ><svg class="icon size-3" aria-hidden="true">
+                          <use href="#icon-working" /></svg
+                        >Working</span
+                      >
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="px-5 pt-5 pb-6 md:px-6.5">
+                <h3 class="text-[19px] leading-[1.3] font-semibold tracking-[-0.02em]">
+                  See how far every Run has come
+                  <span
+                    data-beta
+                    class="inline-flex h-5 items-center rounded-full bg-cyan-400/12 px-2 align-[3px] text-[11px] font-semibold tracking-normal text-cyan-400"
+                    >Beta</span
+                  >
+                </h3>
+                <p class="mt-1.5 text-[15px] text-zinc-400">
+                  Each Run shows its steps as a strip in the sidebar.
+                </p>
+              </div>
+            </article>
+            <article
+              class="tile reveal flex flex-col overflow-hidden rounded-[18px] border border-zinc-800 md:col-span-2 lg:col-span-5"
+            >
+              <div
+                class="dot-grid relative overflow-hidden border-b border-[#1f1f23] h-62 md:h-66"
+                aria-hidden="true"
+              >
+                <div
+                  class="absolute top-7 left-1/2 w-[calc(100%-1.5rem)] max-w-[348px] -translate-x-1/2 flex items-center gap-3 rounded-[18px] border border-zinc-700 bg-[#232327] px-3.5 py-3 text-left shadow-[0_24px_60px_rgb(0_0_0/0.6)]"
+                  aria-hidden="true"
+                >
+                  <img
+                    src="/apple-touch-icon.png"
+                    alt=""
+                    width="36"
+                    height="36"
+                    class="size-9 rounded-[9px]"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <p class="text-[13px] font-semibold">Ready to merge</p>
+                    <p class="truncate text-[12.5px] text-zinc-300">
+                      Both reviews approved this change.
+                    </p>
+                    <p class="truncate text-xs text-zinc-400">
+                      Northwind · Add a Cmd+K command bar
+                    </p>
+                  </div>
+                  <span class="self-start text-[11px] text-zinc-500">now</span>
+                </div>
+                <div
+                  class="absolute top-36.5 left-1/2 h-21 w-60 -translate-x-1/2 rounded-[10px] border border-green-500/55 bg-zinc-900 px-4 py-3.5"
+                >
+                  <p
+                    class="flex items-center gap-2 text-[11px] font-medium tracking-[0.06em] text-zinc-400"
+                  >
+                    <svg class="icon size-3.5 text-indigo-400" aria-hidden="true">
+                      <use href="#icon-notification" /></svg
+                    >NOTIFICATION
+                  </p>
+                  <p class="mt-1.5 text-sm font-semibold">Ready to merge</p>
+                  <i class="run-port top-9 -left-1.5"></i><i class="run-port top-9 -right-1.5"></i>
+                </div>
+              </div>
+              <div class="px-5 pt-5 pb-6 md:px-6.5">
+                <h3 class="text-[19px] leading-[1.3] font-semibold tracking-[-0.02em]">
+                  Flows that notify you
+                  <span
+                    data-beta
+                    class="inline-flex h-5 items-center rounded-full bg-cyan-400/12 px-2 align-[3px] text-[11px] font-semibold tracking-normal text-cyan-400"
+                    >Beta</span
+                  >
+                </h3>
+                <p class="mt-1.5 text-[15px] text-zinc-400">
+                  A Notification block sends a macOS alert and the Run carries on.
+                </p>
+              </div>
+            </article>
+            <article
+              class="tile reveal flex flex-col overflow-hidden rounded-[18px] border border-zinc-800 lg:col-span-4"
+            >
+              <div
+                class="dot-grid relative overflow-hidden border-b border-[#1f1f23] h-52 md:h-53"
+                aria-hidden="true"
+              >
+                <div class="flex flex-col items-start gap-2.5 p-6 text-[13.5px] leading-[1.4]">
+                  <p class="max-w-[270px] self-end rounded-xl bg-[#26262b] px-3 py-2">
+                    Start “Build, review, decide” for the sign-in issue.
+                  </p>
+                  <p
+                    class="flex items-center gap-2 rounded-xl border border-zinc-800 bg-[#111113] px-3 py-2"
+                  >
+                    Started
+                    <span
+                      class="rounded-[5px] border border-zinc-800 bg-[#111113] px-1.5 py-px text-[11.5px] whitespace-nowrap text-zinc-400"
+                      >EASEL-<strong class="font-semibold text-zinc-50">12</strong></span
+                    >
+                  </p>
+                  <p
+                    class="flex items-center gap-2 rounded-xl border border-zinc-800 bg-[#111113] px-3 py-2"
+                  >
+                    <span
+                      class="inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-2 text-xs font-medium whitespace-nowrap bg-amber-500/15 text-amber-500"
+                      ><svg class="icon size-3" aria-hidden="true">
+                        <use href="#icon-needs-input" /></svg
+                      >Needs input</span
+                    >Two reviews are in.
+                  </p>
+                </div>
+              </div>
+              <div class="px-5 pt-5 pb-6 md:px-6.5">
+                <h3 class="text-[19px] leading-[1.3] font-semibold tracking-[-0.02em]">
+                  Run it from T3 Code
+                </h3>
+                <p class="mt-1.5 text-[15px] text-zinc-400">
+                  Start, follow and answer Runs in a conversation. Updates come back to it.
+                </p>
+              </div>
+            </article>
+            <article
+              class="tile reveal flex flex-col overflow-hidden rounded-[18px] border border-zinc-800 lg:col-span-4"
+            >
+              <div
+                class="dot-grid relative overflow-hidden border-b border-[#1f1f23] h-52 md:h-53"
+                aria-hidden="true"
+              >
+                <div class="relative px-7 pt-6.5 text-sm">
+                  <i class="absolute top-11.5 left-[31px] h-30 w-0.5 bg-[#2e2e33]"></i>
+                  <p class="relative flex h-10 items-center gap-3.5">
+                    <i class="step-dot relative z-1" data-state="working"></i>Working<span
+                      class="ml-auto text-xs text-zinc-500 tabular-nums"
+                      >09:12</span
+                    >
+                  </p>
+                  <p class="relative flex h-10 items-center gap-3.5">
+                    <i class="step-dot relative z-1" data-state="idle"></i>Quiet for 10 minutes<span
+                      class="ml-auto text-xs text-zinc-500 tabular-nums"
+                      >09:22</span
+                    >
+                  </p>
+                  <p class="relative flex h-10 items-center gap-3.5">
+                    <i class="step-dot relative z-1" data-state="needs"></i>Asked for a
+                    decision<span class="ml-auto text-xs text-zinc-500 tabular-nums">09:22</span>
+                  </p>
+                  <p class="relative flex h-10 items-center gap-3.5">
+                    <i class="step-dot relative z-1" data-state="finished"></i>Finished<span
+                      class="ml-auto text-xs text-zinc-500 tabular-nums"
+                      >09:24</span
+                    >
+                  </p>
+                </div>
+              </div>
+              <div class="px-5 pt-5 pb-6 md:px-6.5">
+                <h3 class="text-[19px] leading-[1.3] font-semibold tracking-[-0.02em]">
+                  No more silent workers
+                  <span
+                    data-beta
+                    class="inline-flex h-5 items-center rounded-full bg-cyan-400/12 px-2 align-[3px] text-[11px] font-semibold tracking-normal text-cyan-400"
+                    >Beta</span
+                  >
+                </h3>
+                <p class="mt-1.5 text-[15px] text-zinc-400">
+                  AgentEasel asks an idle worker to report, continue or call you.
+                </p>
+              </div>
+            </article>
+            <article
+              class="tile reveal flex flex-col overflow-hidden rounded-[18px] border border-zinc-800 md:col-span-2 lg:col-span-4"
+            >
+              <div
+                class="dot-grid relative overflow-hidden border-b border-[#1f1f23] h-52 md:h-53"
+                aria-hidden="true"
+              >
+                <div class="flex h-full items-center justify-center px-5">
+                  <div
+                    class="flex h-26 w-31.5 flex-col items-center justify-center rounded-xl border bg-zinc-900 text-[13px] border-zinc-800"
+                  >
+                    <svg class="icon mb-1.5 size-5.5 text-zinc-400" aria-hidden="true">
+                      <use href="#icon-laptop" />
+                    </svg>
+                    <p class="font-semibold">MacBook</p>
+                    <p class="text-xs text-zinc-500">approved</p>
+                  </div>
+                  <i class="h-0.5 w-13 bg-linear-to-r from-zinc-700 to-indigo-500"></i>
+                  <div
+                    class="flex h-26 w-31.5 flex-col items-center justify-center rounded-xl border bg-zinc-900 text-[13px] border-indigo-500/60"
+                  >
+                    <svg class="icon mb-1.5 size-5.5 text-indigo-400" aria-hidden="true">
+                      <use href="#icon-host" />
+                    </svg>
+                    <p class="font-semibold">Mac Studio</p>
+                    <p class="text-xs text-zinc-500">host</p>
+                  </div>
+                </div>
+              </div>
+              <div class="px-5 pt-5 pb-6 md:px-6.5">
+                <h3 class="text-[19px] leading-[1.3] font-semibold tracking-[-0.02em]">
+                  Settings from any device
+                  <span
+                    data-beta
+                    class="inline-flex h-5 items-center rounded-full bg-cyan-400/12 px-2 align-[3px] text-[11px] font-semibold tracking-normal text-cyan-400"
+                    >Beta</span
+                  >
+                </h3>
+                <p class="mt-1.5 text-[15px] text-zinc-400">
+                  An approved device can change the host’s settings.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section class="px-5 pt-26 md:px-10 md:pt-40">
+        <div class="mx-auto max-w-[1200px]">
+          <h2
+            class="text-center text-[32px] text-balance leading-[1.12] font-semibold tracking-[-0.032em] md:text-[44px]"
           >
             Works where you already work.
           </h2>
-          <p
-            class="mx-auto mt-4 max-w-[640px] text-center text-[17px] leading-normal text-zinc-400"
+          <div
+            class="reveal mt-10 grid gap-px overflow-hidden rounded-[18px] border border-zinc-800 bg-zinc-800 md:mt-14 md:grid-cols-2 lg:grid-cols-3"
           >
-            Start Runs from GitHub issues, your agent chat or Discord, let agents author Flows and
-            Triggers, and tailor AgentEasel to your setup.
-          </p>
-          <div class="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path
-                  d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"
-                />
+            <div class="flex gap-4 bg-panel px-5 py-5.5 md:p-7">
+              <svg class="icon mt-0.5 size-5 text-indigo-400" aria-hidden="true">
+                <use href="#icon-trigger" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">GitHub Issues Triggers</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Start Runs automatically from open GitHub issues matching your query, up to a cap on
-                active Runs, on a schedule or on demand.
-              </p>
+              <div>
+                <h3 class="font-semibold tracking-[-0.015em]">GitHub issues</h3>
+                <p class="mt-1 text-[15px] text-zinc-400">
+                  Matching issues start Runs, up to the limit you set.
+                </p>
+              </div>
             </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 22v-5" />
-                <path d="M9 8V2" />
-                <path d="M15 8V2" />
-                <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+            <div class="flex gap-4 bg-panel px-5 py-5.5 md:p-7">
+              <svg class="icon mt-0.5 size-5 text-indigo-400" aria-hidden="true">
+                <use href="#icon-chat" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Start from T3 Code</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Ask the agent in a T3 Code conversation to start an AgentEasel Run through MCP, with
-                the same readiness checks as New Run.
-              </p>
+              <div>
+                <h3 class="font-semibold tracking-[-0.015em]">Discord</h3>
+                <p class="mt-1 text-[15px] text-zinc-400">Start and follow Runs from a channel.</p>
+              </div>
             </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect width="8" height="8" x="3" y="3" rx="2" />
-                <path d="M7 11v4a2 2 0 0 0 2 2h4" />
-                <rect width="8" height="8" x="13" y="13" rx="2" />
+            <div class="flex gap-4 bg-panel px-5 py-5.5 md:p-7">
+              <svg class="icon mt-0.5 size-5 text-indigo-400" aria-hidden="true">
+                <use href="#icon-flow" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">
-                Agents author Flows &amp; Triggers
-              </h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                AgentEasel MCP lets an agent create, edit, check and remove Agents, Flows and
-                Triggers. Open Studio views refresh live.
-              </p>
+              <div>
+                <h3 class="font-semibold tracking-[-0.015em]">MCP</h3>
+                <p class="mt-1 text-[15px] text-zinc-400">
+                  Let an agent build your Flows, Agents and Triggers.
+                </p>
+              </div>
             </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                <path d="M12 17h.01" />
+            <div class="flex gap-4 bg-panel px-5 py-5.5 md:p-7">
+              <svg class="icon mt-0.5 size-5 text-indigo-400" aria-hidden="true">
+                <use href="#icon-notification" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Chat control on Discord</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Start and follow Runs from Discord with live status cards, notices, listed bots and
-                typed reply confirmation. Off until you turn it on.
-              </p>
+              <div>
+                <h3 class="font-semibold tracking-[-0.015em]">macOS</h3>
+                <p class="mt-1 text-[15px] text-zinc-400">
+                  Alerts and a Dock badge when a Run ends or needs you.
+                </p>
+              </div>
             </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M15 3h6v6" />
-                <path d="M10 14 21 3" />
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            <div class="flex gap-4 bg-panel px-5 py-5.5 md:p-7">
+              <svg class="icon mt-0.5 size-5 text-indigo-400" aria-hidden="true">
+                <use href="#icon-command" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Import and export</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Share Agents and Flows as JSON files with optional model hints. Imports open for
-                review before saving.
-              </p>
+              <div>
+                <h3 class="font-semibold tracking-[-0.015em]">Keyboard</h3>
+                <p class="mt-1 text-[15px] text-zinc-400">
+                  Command palette and shortcuts you can change.
+                </p>
+              </div>
             </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            <div class="flex gap-4 bg-panel px-5 py-5.5 md:p-7">
+              <svg class="icon mt-0.5 size-5 text-indigo-400" aria-hidden="true">
+                <use href="#icon-theme" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Custom color themes</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Light and Dark modes with per-device JSON color themes compatible with T3 Code theme
-                files, validated for readability.
-              </p>
-            </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <polyline points="9 10 4 15 9 20" />
-                <path d="M20 4v7a4 4 0 0 1-4 4H4" />
-              </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Keyboard-first</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Command palette, customizable shortcuts, a cheat sheet and a native macOS menu that
-                stay in sync.
-              </p>
-            </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <polyline points="4 17 10 11 4 5" />
-                <line x1="12" x2="20" y1="19" y2="19" />
-              </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">
-                Guided setup &amp; reporting
-              </h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                A one-time First-run setup connects T3 Code and installs AgentEasel MCP reporting
-                for Claude, Codex, Cursor, Grok, Antigravity and Mistral Vibe.
-              </p>
-            </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-              </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Desktop notifications</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Native notifications and a Dock badge count Runs that need your input or hit a
-                Problem, without watching the window.
-              </p>
+              <div>
+                <h3 class="font-semibold tracking-[-0.015em]">Themes</h3>
+                <p class="mt-1 text-[15px] text-zinc-400">Light, dark and T3 Code theme files.</p>
+              </div>
             </div>
           </div>
         </div>
       </section>
-
-      <section class="px-6 pb-40 md:px-16">
+      <section class="px-5 pt-26 md:px-10 md:pt-40">
         <div class="mx-auto max-w-[1200px]">
           <h2
-            class="text-center text-3xl font-bold tracking-tight md:text-4xl md:tracking-[-0.015em]"
+            class="text-center text-[32px] text-balance leading-[1.12] font-semibold tracking-[-0.032em] md:text-[44px]"
           >
             Built to run where your code lives.
           </h2>
-          <div class="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M18 19a5 5 0 0 1-5-5v8" />
-                <path
-                  d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"
-                />
-                <circle cx="13" cy="12" r="2" />
-                <circle cx="20" cy="19" r="2" />
+          <div class="reveal mt-10 grid gap-7 md:mt-14 md:grid-cols-3 md:gap-12">
+            <div class="border-t border-zinc-800 pt-6">
+              <svg class="icon size-5 text-zinc-400" aria-hidden="true">
+                <use href="#icon-host" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Local-first</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                AgentEasel stores Flows, Agents and Run history on your machine. No cloud account.
+              <h3 class="mt-4 font-semibold tracking-[-0.015em]">Local-first</h3>
+              <p class="mt-1 text-[15px] text-zinc-400">
+                Flows, Agents and Run history stay on your Mac. No account.
               </p>
             </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 8V4H8" />
-                <rect width="16" height="12" x="4" y="8" rx="2" />
-                <path d="M2 14h2" />
-                <path d="M20 14h2" />
-                <path d="M15 13v2" />
-                <path d="M9 13v2" />
+            <div class="border-t border-zinc-800 pt-6">
+              <svg class="icon size-5 text-zinc-400" aria-hidden="true">
+                <use href="#icon-lock" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Requires T3 Code</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Agent work is carried out in
-                <a href="https://t3.codes/" class="text-zinc-300 underline-offset-2 hover:underline"
-                  >T3 Code</a
-                >
-                threads; AgentEasel routes the work.
+              <h3 class="mt-4 font-semibold tracking-[-0.015em]">Approved devices</h3>
+              <p class="mt-1 text-[15px] text-zinc-400">
+                Open it from another Mac or a browser once you approve it.
               </p>
             </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            <div class="border-t border-zinc-800 pt-6">
+              <svg class="icon size-5 text-zinc-400" aria-hidden="true">
+                <use href="#icon-code" />
               </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Approved devices</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                Use the browser on the host, or approve a desktop or browser client over HTTPS.
-              </p>
-            </div>
-            <div class="rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <svg
-                class="size-9 rounded-lg border border-zinc-800 bg-[#0c0c0e] p-2 text-indigo-500"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path
-                  d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
-                />
-                <path d="M20 2v4" />
-                <path d="M22 4h-4" />
-                <circle cx="4" cy="20" r="2" />
-              </svg>
-              <h3 class="mt-3 text-[17px] leading-[1.2] font-semibold">Open source</h3>
-              <p class="mt-3 text-sm leading-normal text-zinc-400">
-                MIT licensed. Try the simulated demo without T3 Code, credentials or paid model
-                work.
+              <h3 class="mt-4 font-semibold tracking-[-0.015em]">Open source</h3>
+              <p class="mt-1 text-[15px] text-zinc-400">
+                MIT licensed. The demo needs no T3 Code or paid models.
               </p>
             </div>
           </div>
         </div>
       </section>
-
+      <section class="px-5 pt-26 md:px-10 md:pt-40">
+        <div
+          class="reveal relative mx-auto h-150 max-w-[1200px] overflow-hidden rounded-3xl border border-zinc-800 bg-[#0e0e10] bg-[radial-gradient(ellipse_60%_120%_at_78%_100%,rgb(99_102_241/0.28),transparent)] md:flex md:h-105 md:items-center"
+        >
+          <div class="px-6 pt-8 md:w-[46%] md:p-0 md:pl-10 lg:w-1/2 lg:pl-18">
+            <p
+              class="inline-flex h-6 items-center rounded-full bg-amber-500/13 px-2.5 text-xs font-semibold text-amber-500"
+            >
+              In development
+            </p>
+            <h2
+              class="mt-5 text-[32px] leading-[1.12] font-semibold tracking-[-0.032em] md:text-[44px]"
+            >
+              AgentEasel on your phone
+            </h2>
+            <p class="mt-4 max-w-[420px] text-zinc-400 md:text-lg">
+              Follow Runs and answer decisions from iPhone and Android. Not available yet.
+            </p>
+          </div>
+          <div
+            class="absolute top-66 left-1/2 w-[250px] -translate-x-1/2 overflow-hidden rounded-[40px] border-7 border-[#2a2a2f] bg-black shadow-[0_0_0_1px_#45454c,0_40px_90px_rgb(0_0_0/0.6)] md:top-13 md:right-10 md:left-auto md:w-[300px] md:translate-x-0 md:rounded-[46px] lg:right-[150px]"
+          >
+            <img
+              src="/screens/phone.png"
+              width="720"
+              height="1564"
+              loading="lazy"
+              alt="The Inbox of the AgentEasel phone app, with Runs grouped into Needs you, Working and New results."
+              class="h-auto w-full"
+            />
+          </div>
+        </div>
+      </section>
       <section
         id="download"
-        class="border-y border-zinc-800 bg-[#0c0c0e] px-6 py-28 text-center md:px-16"
+        class="bg-[radial-gradient(400px_210px_at_50%_54%,rgb(99_102_241/0.2),transparent)] px-5 pt-28 pb-22 text-center md:px-10 md:pt-44 md:pb-34"
       >
-        <img src="/apple-touch-icon.png" alt="" width="96" height="96" class="mx-auto size-24" />
-        <h2 class="mt-6 text-4xl font-bold tracking-tight md:text-5xl">Get AgentEasel</h2>
-        <p class="mt-4 text-lg text-zinc-400">
-          Free and open source. Signed and notarized for macOS on Apple Silicon.
-        </p>
+        <img
+          src="/apple-touch-icon.png"
+          alt=""
+          width="88"
+          height="88"
+          class="mx-auto size-22 rounded-[20px]"
+        />
+        <h2
+          class="mt-6.5 text-[38px] leading-[1.12] font-semibold tracking-[-0.032em] md:text-[52px]"
+        >
+          Get AgentEasel
+        </h2>
         <a
           href="https://github.com/agent-easel/agent-easel/releases/download/v%FACTORY_VERSION%/AgentEasel-%FACTORY_VERSION%-arm64.dmg"
-          class="mt-8 inline-flex items-center gap-3 rounded-[10px] bg-indigo-500 px-7 py-4 text-left text-white hover:bg-indigo-400"
+          class="inline-flex items-center justify-center gap-2.5 bg-indigo-500 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_8px_32px_rgb(99_102_241/0.32)] transition-colors hover:bg-indigo-400 mt-8 h-14 rounded-xl px-7"
+          ><svg class="icon size-4" aria-hidden="true"><use href="#icon-download" /></svg>Download
+          for macOS</a
         >
-          <svg
-            class="size-5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 15V3" />
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="m7 10 5 5 5-5" />
-          </svg>
-          <span>
-            <span class="block font-semibold">Download for macOS</span>
-            <span class="block text-xs text-white/75"
-              >v%FACTORY_VERSION% · Apple Silicon · .dmg</span
-            >
-          </span>
-        </a>
-        <p class="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-medium">
+        <p class="mt-5 text-[13px] text-zinc-400">
+          v%FACTORY_VERSION% · Apple Silicon · Requires
           <a
-            href="https://github.com/agent-easel/agent-easel/releases"
-            class="text-indigo-400 hover:underline"
+            href="https://t3.codes/"
+            class="underline decoration-zinc-700 underline-offset-2 hover:text-zinc-50"
+            >T3 Code</a
+          >
+        </p>
+        <p class="mt-6.5 flex flex-wrap justify-center gap-x-7 gap-y-3 text-sm text-zinc-400">
+          <a href="https://github.com/agent-easel/agent-easel/releases" class="hover:text-zinc-50"
             >All releases</a
-          >
-          <a
+          ><a
             href="https://github.com/agent-easel/agent-easel/blob/main/docs/release.md#beta-builds"
-            class="text-indigo-400 hover:underline"
+            class="hover:text-zinc-50"
             >Beta channel</a
-          >
-          <a
+          ><a
             href="https://github.com/agent-easel/agent-easel/blob/main/docs/release.md#toolchain-and-commands"
-            class="text-indigo-400 hover:underline"
+            class="hover:text-zinc-50"
             >Build from source</a
-          >
-          <a
+          ><a
             href="https://github.com/agent-easel/agent-easel/releases/download/v%FACTORY_VERSION%/SHA256SUMS.txt"
-            class="text-indigo-400 hover:underline"
-            >SHA256 checksums</a
+            class="hover:text-zinc-50"
+            >Checksums</a
           >
-        </p>
-        <p class="mt-6 text-[13px] text-zinc-500">
-          Requires macOS on Apple Silicon. Real agent work needs T3 Code; the demo uses a simulator.
-        </p>
-        <p class="mx-auto mt-4 max-w-[640px] text-[13px] leading-normal text-zinc-500">
-          AgentEasel requires T3 Code. Every agent task in a Run is carried out in a T3 Code thread,
-          and AgentEasel does not work without a T3 Code installation. AgentEasel is an independent,
-          unofficial project. It is not affiliated with, endorsed by, or sponsored by T3 Tools, Inc.
-          T3 Code is a trademark of T3 Tools, Inc.
         </p>
       </section>
     </main>
-
     <footer
-      class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-6 px-6 py-10 text-[13px] md:px-16"
+      class="grid gap-7 border-t border-[#1c1c1f] px-5 py-8 text-[13px] text-zinc-400 md:px-12 md:py-10 lg:grid-cols-[600px_1fr] lg:gap-20"
     >
-      <p class="max-w-[560px] text-zinc-400">
+      <p>
         AgentEasel requires T3 Code. Every agent task in a Run is carried out in a T3 Code thread,
-        and AgentEasel does not work without a
-        <a href="https://t3.codes/" class="font-medium text-zinc-50">T3 Code</a> installation.
-        AgentEasel is an independent, unofficial project. It is not affiliated with, endorsed by, or
-        sponsored by T3 Tools, Inc. T3 Code is a trademark of T3 Tools, Inc.
+        and AgentEasel does not work without a T3 Code installation. AgentEasel is an independent,
+        unofficial project. It is not affiliated with, endorsed by, or sponsored by T3 Tools, Inc.
+        T3 Code is a trademark of T3 Tools, Inc.
       </p>
-      <div class="flex flex-wrap gap-7 font-medium text-zinc-400">
+      <div class="flex flex-wrap gap-x-7 gap-y-3.5 lg:justify-end">
         <a
           href="https://github.com/agent-easel/agent-easel/tree/main/docs"
           class="hover:text-zinc-50"
           >Documentation</a
-        >
-        <a href="https://github.com/agent-easel/agent-easel" class="hover:text-zinc-50">GitHub</a>
-        <a
+        ><a href="https://github.com/agent-easel/agent-easel" class="hover:text-zinc-50">GitHub</a
+        ><a
           href="https://github.com/agent-easel/agent-easel/blob/main/CONTRIBUTING.md"
           class="hover:text-zinc-50"
           >Contributing</a
-        >
-        <a
+        ><a
           href="https://github.com/agent-easel/agent-easel/blob/main/LICENSE"
           class="hover:text-zinc-50"
           >MIT License</a
-        >
+        ><span>© 2026 AgentEasel contributors</span>
       </div>
-      <p class="text-zinc-500">© 2026 AgentEasel contributors</p>
     </footer>
   </body>
 </html>

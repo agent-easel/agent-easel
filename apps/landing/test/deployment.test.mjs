@@ -82,19 +82,13 @@ await test("a Vercel build without a published Release version fails instead of 
   assert.throws(build);
 });
 
-function heroAttributeAndPngSizes(html, output, name) {
-  const tag = html.match(
-    new RegExp(`<img\\s+src="\\./screens/${name}\\.png"\\s+width="(\\d+)"\\s+height="(\\d+)"`),
-  );
-  const png = readFileSync(join(output, `screens/${name}.png`));
-  const isPng = png.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
-  return {
-    attributes: tag && [Number(tag[1]), Number(tag[2])],
-    png: isPng && [png.readUInt32BE(16), png.readUInt32BE(20)],
-  };
+function pngSize(file) {
+  const png = readFileSync(file);
+  assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  return [png.readUInt32BE(16), png.readUInt32BE(20)];
 }
 
-await test("a build without a site URL uses the production domain, and its hero images, desktop and phone, exist and match their PNG dimensions", (context) => {
+await test("a build without a site URL uses the production domain, and its screenshots exist and match their PNG dimensions", (context) => {
   // Arrange
   const env = { FACTORY_SITE_URL: "" };
 
@@ -104,12 +98,33 @@ await test("a build without a site URL uses the production domain, and its hero 
   // Assert
   const html = readFileSync(join(output, "index.html"), "utf8");
   assert.ok(html.includes('<link rel="canonical" href="https://agenteasel.app/"'));
-  const desktop = heroAttributeAndPngSizes(html, output, "run-detail");
-  const phone = heroAttributeAndPngSizes(html, output, "run-detail-mobile");
-  assert.ok(desktop.attributes && desktop.png);
-  assert.deepEqual(desktop.attributes, desktop.png);
-  assert.ok(phone.attributes && phone.png);
-  assert.deepEqual(phone.attributes, phone.png);
+  const screens = [
+    ...html.matchAll(/<img\s+src="\.\/(screens\/[\w-]+\.png)"\s+width="(\d+)"\s+height="(\d+)"/g),
+  ];
+  assert.deepEqual(
+    screens.map(([, file]) => file),
+    ["new-run", "flow-editor", "run", "decision", "agents", "phone"].map(
+      (name) => `screens/${name}.png`,
+    ),
+  );
+  assert.deepEqual(
+    screens.map(([, , width, height]) => [Number(width), Number(height)]),
+    screens.map(([, file]) => pngSize(join(output, file))),
+  );
+});
+
+await test("features of the beta channel carry a Beta tag until Release 1.2.0 brings them", (context) => {
+  // Arrange
+  const tagsIn = (version) => {
+    const output = buildLanding(context, { FACTORY_RELEASE_VERSION: version });
+    return readFileSync(join(output, "index.html"), "utf8").match(/>\s*Beta\s*</g)?.length ?? 0;
+  };
+
+  // Act
+  const tags = { stable: tagsIn("1.1.0"), next: tagsIn("1.2.0"), later: tagsIn("1.10.0") };
+
+  // Assert
+  assert.deepEqual(tags, { stable: 4, next: 0, later: 0 });
 });
 
 await test("the published site carries the exact desktop association and a private, non-redirecting handoff page", (context) => {

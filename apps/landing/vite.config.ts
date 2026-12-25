@@ -27,9 +27,15 @@ const placeholders: Record<string, string> = {
 const fill = (source: string) =>
   source.replace(/%(FACTORY_VERSION|SITE_URL)%/g, (token) => placeholders[token] ?? token);
 
+const firstReleaseWithBetaFeatures = "1.2.0";
+const betaReachedRelease =
+  version.localeCompare(firstReleaseWithBetaFeatures, "en", { numeric: true }) >= 0;
+const dropBetaTags = (html: string) =>
+  betaReachedRelease ? html.replace(/<span[^>]*\sdata-beta\b[^>]*>[^<]*<\/span\s*>/g, "") : html;
+
 const sitePlaceholders = (): Plugin => ({
   name: "factory-landing-site",
-  transformIndexHtml: fill,
+  transformIndexHtml: (html) => dropBetaTags(fill(html)),
   generateBundle() {
     this.emitFile({
       type: "asset",

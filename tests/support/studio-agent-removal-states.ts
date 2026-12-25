@@ -156,8 +156,7 @@ export async function expectDeletedOwnAgent(
   state: Awaited<ReturnType<typeof beforeDeletedOwnAgent>>,
 ) {
   const { screen, browser, agent } = state;
-  await expect(browser).toHaveURL(/\/studio\/agents\/[^/]+$/);
-  await expect(browser).not.toHaveURL(`/studio/agents/${agent.id}`);
+  await expect(browser).toHaveURL(/\/studio\/agents$/);
   await expect(screen.getByRole("dialog", /Discard/)).toHaveCount(0);
   await expect(screen.getByRole("link", agent.name, { exact: false })).toHaveCount(0);
   return { ...state };
