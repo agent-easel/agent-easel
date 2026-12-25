@@ -17,10 +17,7 @@ export default defineConfig({
       build: {
         command: "tsc -p tsconfig.build.json && node ../../scripts/copy-migrations.mjs",
         dependsOn: [{ task: "build", from: "dependencies" }],
-        cache: {
-          input: [{ auto: true }, "!dist/**"],
-          output: ["dist/**"],
-        },
+        cache: false,
       },
     },
   },

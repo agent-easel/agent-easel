@@ -33,7 +33,6 @@ const backendImportRestrictions = [
 
 export default defineConfig({
   run: {
-    cache: { scripts: true },
     tasks: {
       "gate:static": {
         command: "true",
