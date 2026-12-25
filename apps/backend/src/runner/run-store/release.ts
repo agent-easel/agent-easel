@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { RunRow } from "../runner-types.ts";
 import { now } from "../../time.ts";
-import { guardsHold } from "./guards.ts";
+import { openRunHolds } from "./guards.ts";
 import type { RunnerDatabase } from "./database.ts";
 import type { Delivery, Handoff } from "./records.ts";
 import { writeBlockState } from "./blocks.ts";
@@ -99,14 +99,6 @@ function forwardContinuationResponse(
  */
 export function openRunRelease(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
-  const releaseGuards = (sql: SqlClient.SqlClient, run: RunRow) =>
-    guardsHold(sql, ownerToken, run.id, {
-      owner: true,
-      notArchived: true,
-      liveEnvironment: true,
-      gateOpen: true,
-      generation: run.generation,
-    });
 
   const releaseWait = (reportId: string) =>
     database.transaction((sql) =>
@@ -125,7 +117,7 @@ export function openRunRelease(database: RunnerDatabase) {
   ) {
     return database.mutate(run.id, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* releaseGuards(sql, run))) return false;
+        if (!(yield* openRunHolds(sql, ownerToken, run))) return false;
         const source = yield* releaseSource(sql, reportId);
         if (!source?.current) return false;
         if (latest && latest.status !== "completed") {
@@ -170,7 +162,7 @@ export function openRunRelease(database: RunnerDatabase) {
         run.id,
         (sql) =>
           Effect.gen(function* () {
-            if (!(yield* releaseGuards(sql, run))) return false;
+            if (!(yield* openRunHolds(sql, ownerToken, run))) return false;
             const changed = yield* sql`UPDATE operation_intents SET problem=${problem}
               WHERE id=${intent.id} AND run_id=${run.id} AND kind=${intent.kind}
               AND state='pending' AND problem IS ${intent.problem} RETURNING id`;

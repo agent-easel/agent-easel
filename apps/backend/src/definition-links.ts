@@ -8,7 +8,7 @@ import {
   type Result,
 } from "@agent-easel/contracts";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
-import { textResult, toolArguments } from "./authoring-tools.ts";
+import { textResult, toolArguments } from "./tool-replies.ts";
 import { inspectFlowBlocks } from "./flow-block-inspection.ts";
 import type { CurrentFlow } from "./flow-revisions.ts";
 import { MCP_FLOW_BLOCK_ID_LIMIT } from "./mcp-argument-limits.ts";

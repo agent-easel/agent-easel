@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import { CornerDownLeft } from "lucide-react";
 import type {
   AgentCapabilities,
@@ -12,7 +12,6 @@ import type {
 } from "@agent-easel/contracts";
 import { NOTIFICATION_MESSAGE_LIMIT } from "@agent-easel/domain-validation";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Surface } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
 import { TextLink } from "@/components/ui/text-link";
@@ -25,12 +24,12 @@ import { BlockExitConfiguration, PanelHeading } from "./block-exit-configuration
 import { ConditionOutputs, type ConditionEditing } from "./condition-rules.tsx";
 import { SubflowBlockSettings, type BlockFlows } from "./subflow-inspector.tsx";
 import { fieldAria } from "./field-state.ts";
-import { ProblemCard } from "./problem-card.tsx";
-import { fieldProblem, issueTag, type BlockIssue } from "./flow-readiness.tsx";
+import { fieldProblem, type BlockIssue } from "./flow-readiness.tsx";
 import { SegmentedChoice } from "./segmented-choice.tsx";
-import { StatusBadge } from "./status-badge.tsx";
 
 import type { FlowWire } from "../flow-graph.ts";
+import { InspectorField } from "./inspector-field.tsx";
+import { counted } from "@/lib/utils";
 type AgentBlock = Extract<FlowBlock, { kind: "agent" }>;
 type WaitBlock = Extract<FlowBlock, { kind: "wait" }>;
 type ContinuationBlock = Extract<FlowBlock, { kind: "continuation" }>;
@@ -75,14 +74,14 @@ export function BlockConfiguration({
   const nameProblem = problem("name");
   return (
     <div ref={setScroller} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-      <Field id={nameId} label="Name" problem={nameProblem}>
+      <InspectorField id={nameId} label="Name" problem={nameProblem}>
         <Input
           id={nameId}
           {...fieldAria(nameProblem && `${nameId}-problem`)}
           value={block.name}
           onChange={(e) => onEdit({ ...block, name: e.target.value })}
         />
-      </Field>
+      </InspectorField>
       {block.kind === "agent" && (
         <AgentBlockSettings
           block={block}
@@ -173,47 +172,6 @@ function BlockOutputs({
   );
 }
 
-/** A labelled field; a readiness issue shows its tag beside the label. */
-function Field({
-  id,
-  label,
-  problem,
-  children,
-}: {
-  id: string;
-  label: string;
-  problem?: ValidationIssue | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <div className="flex min-h-5 items-center gap-2">
-        <Label htmlFor={id} className="text-label font-normal tracking-label text-muted-foreground">
-          {label}
-        </Label>
-        {problem && (
-          <StatusBadge kind="error" className="ml-auto">
-            {issueTag(problem)}
-          </StatusBadge>
-        )}
-      </div>
-      {children}
-      {problem && (
-        <ProblemCard
-          id={`${id}-problem`}
-          tone="error"
-          density="compact"
-          title={
-            problem.code === "block_name_required"
-              ? "Enter a name for this Block."
-              : problem.message
-          }
-        />
-      )}
-    </div>
-  );
-}
-
 /**
  * The Agent picker: the Agents this Flow may place, each with its model summary; Agents without a
  * model are listed last and can't be picked. A placed Agent the Flow can no longer place stays
@@ -294,7 +252,7 @@ function AgentBlockSettings({
       : undefined);
   return (
     <>
-      <Field id={agentId} label="Agent" problem={workerProblem}>
+      <InspectorField id={agentId} label="Agent" problem={workerProblem}>
         <AgentPicker
           id={agentId}
           block={block}
@@ -312,7 +270,7 @@ function AgentBlockSettings({
             </TextLink>
           </div>
         )}
-      </Field>
+      </InspectorField>
       <div className="grid gap-1.5">
         <span
           id={revisitContextId}
@@ -328,7 +286,7 @@ function AgentBlockSettings({
           onChange={(revisitContext) => onEdit({ ...block, revisitContext })}
         />
       </div>
-      <Field id={revisitId} label="Revisit instruction (optional)">
+      <InspectorField id={revisitId} label="Revisit instruction (optional)">
         <Textarea
           id={revisitId}
           rows={3}
@@ -336,7 +294,7 @@ function AgentBlockSettings({
           onChange={(e) => onEdit({ ...block, revisitInstruction: e.target.value })}
           className="min-h-18 text-sm"
         />
-      </Field>
+      </InspectorField>
     </>
   );
 }
@@ -360,7 +318,7 @@ function WaitBlockSettings({
   const unitId = useId();
   const unit = block.duration?.unit ?? "minutes";
   return (
-    <Field id={amountId} label="Wait for" problem={problem}>
+    <InspectorField id={amountId} label="Wait for" problem={problem}>
       <div className="grid grid-cols-[1fr_8rem] gap-2">
         <Input
           id={amountId}
@@ -396,7 +354,7 @@ function WaitBlockSettings({
           }
         />
       </div>
-    </Field>
+    </InspectorField>
   );
 }
 
@@ -415,7 +373,7 @@ function ContinuationBlockSettings({
   const reference = continuationReference(block, graph).inspector;
   return (
     <>
-      <Field id={promptId} label="Prompt" problem={problem}>
+      <InspectorField id={promptId} label="Prompt" problem={problem}>
         <Textarea
           id={promptId}
           rows={6}
@@ -426,7 +384,7 @@ function ContinuationBlockSettings({
           onChange={(e) => onEdit({ ...block, prompt: e.target.value })}
           className="min-h-32 text-sm"
         />
-      </Field>
+      </InspectorField>
       <section aria-label="Continues" className="grid gap-1.5">
         <h3 className="text-label tracking-label text-muted-foreground">Continues</h3>
         <p className="flex items-center gap-1.5 text-sm">
@@ -453,7 +411,7 @@ function NotificationBlockSettings({
 }) {
   const messageId = useId();
   return (
-    <Field id={messageId} label="Message" problem={problem}>
+    <InspectorField id={messageId} label="Message" problem={problem}>
       <Textarea
         id={messageId}
         rows={3}
@@ -464,7 +422,7 @@ function NotificationBlockSettings({
         onChange={(e) => onEdit({ ...block, message: e.target.value })}
         className="min-h-18 text-sm"
       />
-    </Field>
+    </InspectorField>
   );
 }
 
@@ -486,7 +444,7 @@ function JoinSourcesField({
   });
   return (
     <section aria-label="Sources" className="grid gap-2">
-      <PanelHeading>{`Sources · ${sources.length === 1 ? "1 block" : `${sources.length} blocks`}`}</PanelHeading>
+      <PanelHeading>{`Sources · ${counted(sources.length, "block")}`}</PanelHeading>
       {sources.length > 0 ? (
         <Surface tone="group" asChild>
           <ul>

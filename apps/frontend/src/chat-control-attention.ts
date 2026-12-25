@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { ChatModelSettings, DiscordSettings } from "@agent-easel/contracts";
 import { api } from "./api.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /** The navigation indicator's tone: amber while Discord reconnects, red for every other failure. */
 type ChatControlAttention = "attention" | "error" | null;
@@ -14,16 +15,12 @@ function attentionStore<Settings extends { readonly needsAttention: boolean }>(
   tone: (settings: Settings) => Exclude<ChatControlAttention, null>,
 ) {
   let needsAttention: ChatControlAttention = null;
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
   const report = (settings: Settings) => {
     const next = settings.needsAttention ? tone(settings) : null;
     if (next === needsAttention) return;
     needsAttention = next;
-    for (const listener of listeners) listener();
-  };
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+    notify();
   };
   // Keep the reader in the store's closure when the compiler outlines Hook callbacks.
   const getSnapshot = () => needsAttention;

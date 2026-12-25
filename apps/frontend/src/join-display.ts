@@ -1,5 +1,6 @@
 import type { JoinDetail, JoinSummary, RunDetail } from "@agent-easel/contracts";
 import { clockTime } from "./time-format.ts";
+import { counted } from "./lib/utils.ts";
 
 export const joinSummaryOf = (run: RunDetail, blockId: string) =>
   run.joins.find((join) => join.blockId === blockId);
@@ -12,11 +13,9 @@ function joinPhase(summary: JoinSummary | undefined): JoinPhase {
   return summary.latest?.outcome ?? "not-started";
 }
 
-const sourceCount = (sources: number) => (sources === 1 ? "1 source" : `${sources} sources`);
-
 export function joinReferenceText(summary: JoinSummary | undefined, sources: number) {
   const phase = joinPhase(summary);
-  if (!summary || phase === "not-started") return `Join · ${sourceCount(sources)}`;
+  if (!summary || phase === "not-started") return `Join · ${counted(sources, "source")}`;
   if (phase === "waiting" || !summary.latest) return `Join · round ${summary.round}`;
   const { round, outcome, at } = summary.latest;
   return outcome === "forwarded"

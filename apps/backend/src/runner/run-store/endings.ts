@@ -7,7 +7,13 @@ import type { RunRow, StoredTarget } from "../runner-types.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { cancelInvocationWork } from "./invocation-cutoff.ts";
 import { cancelTitleGeneration } from "./title-generations.ts";
-import { arrivingHandoff, clearSpentArrivalMessages, workerProvenance } from "./handoffs.ts";
+import {
+  acknowledgeHandoff,
+  arrivingHandoff,
+  clearSpentArrivalMessages,
+  messageChain,
+  workerProvenance,
+} from "./handoffs.ts";
 import type { Handoff } from "./records.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 
@@ -52,14 +58,7 @@ function messageWriter(sql: SqlClient.SqlClient, handoff: Handoff) {
   return Effect.gen(function* () {
     const [writer] = yield* sql<{
       source_block_id: string | null;
-    }>`WITH RECURSIVE chain(source_block_id,wait_arrival_id,condition_arrival_id,cause) AS (
-        SELECT ${handoff.source_block_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id},${handoff.cause}
-        UNION ALL
-        SELECT i.source_block_id,i.wait_arrival_id,i.condition_arrival_id,i.cause FROM chain c JOIN operation_intents i ON i.id=COALESCE(
-          (SELECT a.incoming_intent_id FROM wait_arrivals a WHERE a.id=c.wait_arrival_id),
-          (SELECT a.incoming_intent_id FROM condition_arrivals a WHERE a.id=c.condition_arrival_id),
-          (SELECT v.incoming_intent_id FROM continuation_visits v WHERE v.run_id=${handoff.run_id} AND c.cause LIKE 'pass:' || v.id || '/%'))
-      ) SELECT COALESCE((SELECT author_block_id FROM subflow_results WHERE chain.cause LIKE 'subflow:' || invocation_id || '/%'), source_block_id) AS source_block_id FROM chain WHERE wait_arrival_id IS NULL AND condition_arrival_id IS NULL AND cause NOT LIKE 'pass:%'`;
+    }>`${messageChain(sql, handoff)} SELECT COALESCE((SELECT author_block_id FROM subflow_results WHERE chain.cause LIKE 'subflow:' || invocation_id || '/%'), source_block_id) AS source_block_id FROM chain WHERE wait_arrival_id IS NULL AND condition_arrival_id IS NULL AND cause NOT LIKE 'pass:%'`;
     if (!writer?.source_block_id)
       return yield* Effect.fail(Error("A forwarded message lost its arrival"));
     return writer.source_block_id;
@@ -93,7 +92,7 @@ export function openRunEndings(database: RunnerDatabase) {
           if (!closed) return undefined;
           yield* sql`INSERT INTO subflow_results(invocation_id,ending_id,ending_name,output,output_missing,source_block_id,exit_id,author_block_id,binding_id,origin_activation_id,intent_id,accepted_at)
             VALUES(${scope.id},${ending.id},${ending.name},${output},${missing ? 1 : 0},${handoff.source_block_id},${handoff.exit_id},${author},${handoff.binding_id},${handoff.origin_activation_id},${handoff.id},${time})`;
-          yield* sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${handoff.id}`;
+          yield* acknowledgeHandoff(sql, handoff.id, time);
           yield* cancelInvocationWork(sql, current.id, scope.id, time);
           yield* appendTimelineEvent(sql, {
             kind: "subflow-ending-accepted",
@@ -108,7 +107,7 @@ export function openRunEndings(database: RunnerDatabase) {
         yield* sql`INSERT INTO run_results(run_id,ending_id,ending_name,output,output_missing,source_block_id,exit_id,author_block_id,binding_id,origin_activation_id,intent_id,accepted_at)
           VALUES(${current.id},${ending.id},${ending.name},${output},${missing ? 1 : 0},${handoff.source_block_id},${handoff.exit_id},${author},${handoff.binding_id},${handoff.origin_activation_id},${handoff.id},${time})`;
         yield* sql`UPDATE runs SET gate_open=0 WHERE id=${current.id}`;
-        yield* sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${handoff.id}`;
+        yield* acknowledgeHandoff(sql, handoff.id, time);
         yield* appendTimelineEvent(sql, {
           kind: "ending-reached",
           runId: current.id,

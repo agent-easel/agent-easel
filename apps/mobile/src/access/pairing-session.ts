@@ -23,7 +23,7 @@ import {
   type PairedServer,
   type PairingRecord,
 } from "./pairing-record.ts";
-import { AccessFailure, type ServerAccess } from "./server-access.ts";
+import { AccessFailure, isUnreachable, type ServerAccess } from "./server-access.ts";
 
 interface Pending {
   readonly origins: readonly string[];
@@ -251,7 +251,7 @@ export class PairingSession {
         await this.compatible(endpoint);
         return endpoint;
       } catch (cause) {
-        if (!(cause instanceof AccessFailure && cause.kind === "unreachable")) throw cause;
+        if (!isUnreachable(cause)) throw cause;
         first ??= unreachable(origin);
       }
     }
@@ -264,9 +264,7 @@ export class PairingSession {
     try {
       fingerprint = await this.access.presentedFingerprint(origin);
     } catch (cause) {
-      throw cause instanceof AccessFailure && cause.kind === "unreachable"
-        ? unreachable(origin)
-        : cause;
+      throw isUnreachable(cause) ? unreachable(origin) : cause;
     }
     if (!this.current(attempt)) return;
     this.confirming = { origin, fingerprint };
@@ -339,7 +337,7 @@ export class PairingSession {
         if (scope.scope !== "remote" || scope.access.status === "none") return { status: "none" };
         return { status: scope.access.status, client: scope.access.client };
       } catch (cause) {
-        if (!(cause instanceof AccessFailure && cause.kind === "unreachable")) throw cause;
+        if (!isUnreachable(cause)) throw cause;
       }
     }
     return undefined;

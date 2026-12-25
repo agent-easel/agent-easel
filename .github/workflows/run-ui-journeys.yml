@@ -34,7 +34,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Compute UI build signature
         id: ui_sig
-        run: echo "sig=$(node --input-type=module -e 'import { uiBuildSignature } from "./scripts/ui-build.ts"; console.log(uiBuildSignature(process.cwd()))')" >> "$GITHUB_OUTPUT"
+        run: |
+          sig=$(node --input-type=module -e 'import { uiBuildSignature } from "./scripts/ui-build.ts"; console.log(uiBuildSignature(process.cwd()))')
+          echo "sig=$sig" >> "$GITHUB_OUTPUT"
       - name: Restore UI build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -45,7 +47,9 @@ jobs:
       - run: pnpm e2e:prepare
       - name: Resolve Playwright version
         id: pw
-        run: echo "version=$(node -p "require('./node_modules/@e2e-dev/web/package.json').dependencies['playwright-core']")" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(jq -er '.dependencies["playwright-core"]' node_modules/@e2e-dev/web/package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Restore Chromium cache
         id: pw_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

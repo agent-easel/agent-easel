@@ -9,7 +9,7 @@ import {
   type ServerEndpoint,
 } from "./pinned-client.ts";
 import type { ReachabilityReport } from "./reachability.ts";
-import { AccessFailure, type ServerAccess } from "./server-access.ts";
+import { AccessFailure, isUnreachable, type ServerAccess } from "./server-access.ts";
 
 type PairedRejection = (pairing: string) => Promise<void>;
 
@@ -74,7 +74,7 @@ async function tryEveryOrigin<D extends OperationDefinition, T>(
     try {
       return await answer(endpoint, answers);
     } catch (cause) {
-      if (cause instanceof AccessFailure && cause.kind === "unreachable") {
+      if (isUnreachable(cause)) {
         unreachable ??= cause;
         continue;
       }

@@ -17,7 +17,7 @@ import { buildOptions, optionAvailability, optionValue } from "@agent-easel/doma
 import { ChoiceMenu } from "@/components/choice-menu";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { api, ApiError } from "../api.ts";
+import { api, errorDetail } from "../api.ts";
 import { MutationGate } from "../client-gate.tsx";
 import { useSettingsNavigation } from "../settings-navigation.ts";
 import { ModelOptionSelect } from "./execution-settings-fields.tsx";
@@ -27,13 +27,6 @@ import { SettingsGroup, SettingsPage, SettingsRow } from "./settings-page.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 
 const rowChoiceClass = "h-8 w-55";
-
-const errorMessage = (cause: unknown, fallback: string) =>
-  cause instanceof ApiError
-    ? [cause.message, ...cause.detail.issues.map((issue) => issue.message)].join(" ")
-    : cause instanceof Error
-      ? cause.message
-      : fallback;
 
 function useTitleSetting() {
   const [setting, setSetting] = useState<RunTitleSetting | null>(null);
@@ -47,7 +40,7 @@ function useTitleSetting() {
     api.getRunTitleSetting().then(
       (value) => active && setSetting(value),
       (cause: unknown) =>
-        active && setLoadError(errorMessage(cause, "AgentEasel could not read Run titles.")),
+        active && setLoadError(errorDetail(cause, "AgentEasel could not read Run titles.")),
     );
     api.getAgentCapabilities().then(
       (value) => active && setCatalog(value),
@@ -67,7 +60,7 @@ function useTitleSetting() {
         return true;
       })
       .catch((cause: unknown) => {
-        setSaveError(errorMessage(cause, "AgentEasel could not save Run titles."));
+        setSaveError(errorDetail(cause, "AgentEasel could not save Run titles."));
         return false;
       })
       .finally(() => setSaving(false));

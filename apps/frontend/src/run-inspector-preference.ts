@@ -1,7 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { createListeners } from "./lib/listeners.ts";
 
 const storageKey = "factory.runInspectorOpen";
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 let open: boolean | undefined;
 let temporaryOpen = false;
 let hosts = 0;
@@ -22,13 +23,6 @@ function getOpen() {
   return temporaryOpen || open;
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 function setOpen(next: boolean) {
   temporaryOpen = false;
   open = next;
@@ -37,14 +31,14 @@ function setOpen(next: boolean) {
   } catch {
     // Storage unavailable: the choice applies for this session.
   }
-  for (const listener of listeners) listener();
+  notify();
 }
 
 /** Shows or hides the inspector of the Run open in detail; elsewhere there is nothing to toggle. */
 export function openRunInspector(temporary = false) {
   if (temporary) {
     temporaryOpen = true;
-    for (const listener of listeners) listener();
+    notify();
     return;
   }
   if (!getOpen()) setOpen(true);

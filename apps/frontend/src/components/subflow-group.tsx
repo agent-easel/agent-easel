@@ -4,7 +4,6 @@ import { ChevronDown, ChevronUp, ExternalLink, Workflow } from "lucide-react";
 import type { AgentDefinition, FlowBlock, FlowDraft } from "@agent-easel/contracts";
 import type { CanvasBlock, CanvasDimensions } from "@agent-easel/flow-layout";
 import { cn } from "@/lib/utils";
-import { TextLink } from "@/components/ui/text-link";
 import { JoinSourceList, joinExitCount, joinSources } from "./join-block.tsx";
 import { blockReference, type ReferenceTone } from "../block-kind.ts";
 import { incomingApproachLane, wirePath, type createCanvasGeometry } from "../flow-geometry.ts";
@@ -14,7 +13,7 @@ import {
   type SubflowPreview,
   type CanvasFlow,
 } from "../subflow-preview.ts";
-import { StudioLink } from "./app-link.tsx";
+import { StudioTextLink } from "./app-link.tsx";
 import { FinishEndingList, finishIdentity, finishShowsRows } from "./finish-block.tsx";
 import {
   blockIdentity,
@@ -529,9 +528,13 @@ export function SubflowCollapsedFooter({
         )
       )}
       {childFlow && (
-        <TextLink asChild trailingIcon={ExternalLink} className="ml-auto shrink-0 text-xs">
-          <StudioLink selection={{ tab: "flows", flowId: childFlow.id }}>Open Flow</StudioLink>
-        </TextLink>
+        <StudioTextLink
+          trailingIcon={ExternalLink}
+          className="ml-auto shrink-0 text-xs"
+          selection={{ tab: "flows", flowId: childFlow.id }}
+        >
+          Open Flow
+        </StudioTextLink>
       )}
     </div>
   );

@@ -7,6 +7,7 @@ import type {
 import type { RunActivity } from "./run-status.ts";
 import { currentStep, stepText, type StepLabelRun } from "./step-label.ts";
 import { endMarker, shownSteps, stepMarker, type StepMarker } from "./step-marker.ts";
+import { counted } from "./lib/utils.ts";
 
 const PREVIEW_CAP = 8;
 
@@ -97,7 +98,7 @@ function notReachedText({ steps }: StepLabelRun) {
   const count =
     items.filter((item) => item.state === "notReached").length +
     Number(steps.end?.state === "open");
-  return count ? `${count} ${count === 1 ? "step" : "steps"} not reached` : null;
+  return count ? `${counted(count, "step")} not reached` : null;
 }
 
 export function stepPreview(
@@ -141,10 +142,10 @@ function leadText(run: StepLabelRun) {
 }
 
 function countsText({ steps }: StepLabelRun) {
-  const counted = shownSteps(steps).items.filter(
+  const shown = shownSteps(steps).items.filter(
     (item): item is RunStep => item.state !== "joinWaiting",
   );
-  const count = (state: RunStepState) => counted.filter((step) => step.state === state).length;
+  const count = (state: RunStepState) => shown.filter((step) => step.state === state).length;
   const finished = count("finished");
   const needsInput = count("needsInput");
   const problems = count("problem");
@@ -152,7 +153,7 @@ function countsText({ steps }: StepLabelRun) {
   return [
     finished && `${finished} finished`,
     needsInput && `${needsInput} needs input`,
-    problems && `${problems} ${problems === 1 ? "problem" : "problems"}`,
+    problems && counted(problems, "problem"),
     stopped && `${stopped} stopped`,
   ]
     .filter(Boolean)

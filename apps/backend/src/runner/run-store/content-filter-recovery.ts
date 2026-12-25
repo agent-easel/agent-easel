@@ -5,6 +5,7 @@ import { now } from "../../time.ts";
 import type { RunRow } from "../runner-types.ts";
 import { runTarget } from "../runner-types.ts";
 import { workerRevisitPayload } from "../worker-payloads.ts";
+import { invocationActive } from "./guards.ts";
 import { createDelivery } from "./deliveries.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
@@ -90,7 +91,7 @@ export function evaluateContentFilterFailure(
     const [block] = yield* sql<{ public_id: string | null }>`SELECT b.public_id
       FROM run_blocks b JOIN runs u ON u.id=b.run_id
       WHERE u.gate_open=1 AND u.archived_at IS NULL AND u.settled_at IS NULL AND b.run_id=${run.id} AND b.block_id=${blockId}
-        AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=b.invocation_id AND i.state<>'active')`;
+        AND ${invocationActive(sql, "b")}`;
     if (!block?.public_id) return { action: "raise-problem" };
 
     const [activation] = yield* sql<{ id: string }>`SELECT id FROM run_activations
@@ -170,7 +171,7 @@ function contentFilterDbEligible(sql: SqlClient.SqlClient, runId: string, intent
       WHERE r.intent_id=${intentId} AND r.run_id=${runId} AND r.kind='content-filter'
         AND r.cancelled_at IS NULL AND i.state='pending'
         AND u.gate_open=1 AND u.archived_at IS NULL AND u.settled_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM subflow_invocations si WHERE si.id=b.invocation_id AND si.state<>'active')
+        AND ${invocationActive(sql, "b")}
         AND r.activation_id=(SELECT id FROM run_activations a WHERE a.run_id=r.run_id AND a.block_id=r.block_id ORDER BY a.rowid DESC LIMIT 1)
         AND NOT EXISTS(SELECT 1 FROM runtime_reports rep WHERE rep.activation_id=r.activation_id AND rep.status='finished')`,
     (rows) => rows.length > 0,

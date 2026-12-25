@@ -2,7 +2,14 @@
   "extends": "nitro-ui-cli/tsconfig.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
-    "customConditions": ["factory-source"]
+    "customConditions": ["factory-source"],
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUncheckedIndexedAccess": true,
+    "noUncheckedSideEffectImports": true
   },
   "include": ["src", "test/*.test.tsx"]
 }

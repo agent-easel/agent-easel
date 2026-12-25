@@ -29,6 +29,8 @@ export class ConfigRefusal extends Error {
   }
 }
 
+export class ChangedDuringInstall extends Error {}
+
 const recorded = new WeakSet<object>();
 
 export function markRecorded(error: unknown): void {
@@ -48,9 +50,8 @@ export function writeFailureReason(error: unknown): InstallWriteReason {
   if (code === "EACCES" || code === "EPERM" || code === "EROFS") return "permission_denied";
   if (code === "ENOENT" || code === "ENOTDIR") return "missing_directory";
   if (code === "ENOSPC") return "no_space";
-  if (error instanceof Error && error.message.startsWith("Configuration changed during"))
-    return "changed_during_install";
-  if (error instanceof Error && error.message.startsWith("Symlink, special"))
+  if (error instanceof ChangedDuringInstall) return "changed_during_install";
+  if (error instanceof ConfigRefusal && error.reason === "config_unmanageable")
     return "unmanageable_file";
   return "write_failed";
 }
@@ -64,8 +65,6 @@ export function homeFailureReason(error: unknown): HomeReason {
 export function configFailureReason(error: unknown): ConflictReason {
   if (error instanceof ConfigRefusal) return error.reason;
   if (error instanceof RepairableInstallationError) return "entry_other_address";
-  if (error instanceof Error && error.message.startsWith("Symlink, special"))
-    return "config_unmanageable";
   if (errnoCode(error) !== undefined) return "config_unreadable";
   return "config_invalid";
 }

@@ -71,6 +71,10 @@
     "weakened-tests": "error",
     "added-suppression": "error",
     "test-only-branch": "error",
+    "constant-parameters": "error",
+    "unused-namespace-members": "error",
+    "duplicate-export-aliases": "error",
+    "unlisted-binaries": "error",
 
     // CRAP weighs complexity by test coverage. Without coverage data fallow estimates it
     // statically, so every frontend function with cyclomatic >= 5 fails (the UI is covered by

@@ -2,9 +2,10 @@ import { connectionLabel, exitDisplayName } from "../connection-label.ts";
 import { placementKey } from "../subflow-preview.ts";
 import { selectComposedExecutionTargets, type RunSubflows } from "../run-subflows.ts";
 import type { SubflowInvocation } from "@agent-easel/contracts";
+import { runResultState } from "@agent-easel/domain-validation";
 import { SubflowInvocationHeader, invocationOutcome } from "./run-subflow.tsx";
 import { TextLink } from "@/components/ui/text-link";
-import { runResultState, stoppedVisitAt } from "../run-status.ts";
+import { stoppedVisitAt } from "../run-status.ts";
 import { useMemo, type ReactNode } from "react";
 import {
   isContentFilterProblemMessage,

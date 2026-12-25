@@ -96,3 +96,65 @@ await test("no-crypto-random-uuid covers browser globals, computed keys and dest
   // Assert
   assert.deepEqual(lines, [1, 2, 3, 4, 5, 6, 7]);
 });
+
+await test("no-focused-or-skipped covers options and tests extended by journey support", (t) => {
+  // Arrange
+  const source = [
+    'import test from "node:test";',
+    'import { it } from "vite-plus/test";',
+    'import { worldTest as phone, seedWorld } from "./support/phone-world.ts";',
+    "test.only('a', () => {});",
+    "it.skip('b', () => {});",
+    "phone.only('c', () => {});",
+    "phone('d', { skip: true }, () => {});",
+    "test('e', { only: true }, () => {});",
+    "test('f', { skip: 'later' }, () => {});",
+    "test('g', { only: false, timeout: 1 }, () => {});",
+    "test('h', { skip: process.platform !== 'darwin' }, () => {});",
+    "seedWorld('i', { skip: true });",
+  ].join("\n");
+
+  // Act
+  const lines = linesReportedByOnlyRule(t, "test-bodies", "no-focused-or-skipped", source);
+
+  // Assert
+  assert.deepEqual(lines, [4, 5, 6, 7, 8, 9]);
+});
+
+await test("no-raw-color-utility covers every utility, arbitrary properties and multi-part values", (t) => {
+  // Arrange
+  const source = [
+    'export const raw1 = "p-2 bg-[#fff]";',
+    'export const raw2 = "hover:border-t-[#ffffff]";',
+    'export const raw3 = "shadow-[0_0_4px_#000]";',
+    'export const raw4 = "caret-[rgb(0,0,0)]";',
+    'export const raw5 = "text-[color:#f00]";',
+    'export const raw6 = "[color:oklch(0.5_0_0)]";',
+    "export const raw7 = `bg-[linear-gradient(90deg,#fff,transparent)] ${raw1}`;",
+    'export const token1 = "bg-[var(--surface)] text-foreground";',
+    'export const token2 = "bg-[url(#fade)] w-[calc(100%-8px)]";',
+    'export const text = "See issue [#123] and rgb(1,2,3)";',
+  ].join("\n");
+
+  // Act
+  const lines = linesReportedByOnlyRule(t, "frontend-rules", "no-raw-color-utility", source);
+
+  // Assert
+  assert.deepEqual(lines, [1, 2, 3, 4, 5, 6, 7]);
+});
+
+await test("no-arbitrary-font-size covers typed lengths and the font-size property", (t) => {
+  // Arrange
+  const source = [
+    'export const size1 = "text-[13px]";',
+    'export const size2 = "md:text-[length:.8rem]";',
+    'export const size3 = "[font-size:13px]";',
+    'export const token = "text-sm [font-size:inherit] text-[var(--x)]";',
+  ].join("\n");
+
+  // Act
+  const lines = linesReportedByOnlyRule(t, "frontend-rules", "no-arbitrary-font-size", source);
+
+  // Assert
+  assert.deepEqual(lines, [1, 2, 3]);
+});

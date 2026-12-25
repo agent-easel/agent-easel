@@ -3,6 +3,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { owesDecision } from "../observation-rules.ts";
 import type { RunRow } from "../runner-types.ts";
 import type { WorkerThread } from "../worker-thread.ts";
+import { invocationActive } from "./guards.ts";
 import type { CurrentReport } from "./current-report.ts";
 import { createReportRequest } from "./request-report.ts";
 
@@ -79,7 +80,7 @@ function requestDecisionOnce(
       FROM run_blocks b JOIN runs u ON u.id=b.run_id
       WHERE u.id=${run.id} AND u.gate_open=1 AND u.archived_at IS NULL AND u.settled_at IS NULL
         AND b.block_id=${blockId} AND b.execution_id=${executionId}
-        AND NOT EXISTS(SELECT 1 FROM subflow_invocations s WHERE s.id=b.invocation_id AND s.state<>'active')
+        AND ${invocationActive(sql, "b")}
         AND NOT EXISTS(SELECT 1 FROM report_recoveries r WHERE r.run_id=b.run_id AND r.block_id=b.block_id AND r.source_execution_id=b.execution_id)
         AND NOT EXISTS(SELECT 1 FROM operation_intents i WHERE i.run_id=b.run_id AND i.block_id=b.block_id AND i.kind IN ('send','launch') AND i.state IN ('pending','reserved','uncertain'))`;
     if (!block?.public_id) return;

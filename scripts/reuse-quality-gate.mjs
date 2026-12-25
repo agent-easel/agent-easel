@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
 
 function codeGateState(run, jobs, marker) {
   const job = jobs.find((entry) => entry.name === "Quality gate");
@@ -105,6 +104,6 @@ async function reuseQualityGate() {
   );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   await reuseQualityGate();
 }

@@ -4,6 +4,8 @@ import {
   type RunNavigationEntry,
   type RunSettlementOutcome,
 } from "@agent-easel/contracts";
+import { errorMessage } from "./api.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /** The Run actions, with the ids of their shortcut and desktop menu commands. */
 type RunActionId = "snoozeRestore" | "settle" | "archive" | "rename";
@@ -132,13 +134,13 @@ export function createRunActions(ports: RunActionPorts) {
     dialog: undefined,
     openRun: noRun,
   };
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
   /** The `run` call whose request makes `busyRunId` busy; a confirmation answered after another
    * request started cannot clear that request's busy state. */
   let busyRequest: object | undefined;
   function update(next: Partial<RunActionsState>) {
     state = { ...state, ...next };
-    for (const notify of listeners) notify();
+    notify();
   }
   const availability = (subject: RunActionSubject) =>
     runActionAvailability(subject, {
@@ -193,17 +195,14 @@ export function createRunActions(ports: RunActionPorts) {
         ports.requestFocus({ id, runId: entry.id, action: focusAction, ...owner });
       })
       .catch((error: unknown) => {
-        update({ error: error instanceof Error ? error.message : "Could not update the Run." });
+        update({ error: errorMessage(error, "Could not update the Run.") });
       })
       .finally(() => requesting(false));
   }
 
   return {
     getSnapshot: () => state,
-    subscribe(notify: () => void) {
-      listeners.add(notify);
-      return () => listeners.delete(notify);
-    },
+    subscribe,
     availability,
     run,
     /** Opens the one Archive or Rename dialog for an available Run. */

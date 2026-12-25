@@ -17,6 +17,7 @@ import { ClientIdContext, ScopeContext, ServerIdContext } from "./client-scope.t
 import { useRefreshSchedule } from "./refresh-schedule.ts";
 import { desktopBridge } from "./desktop-bridge.ts";
 import { transport, useLiveDelivery, useTransport } from "./transport.ts";
+import { useRequest } from "./use-request.ts";
 
 type Gate =
   | { readonly kind: "checking" }
@@ -217,24 +218,19 @@ function RequestAccessScreen({
 }) {
   const current = useTransport();
   const [label, setLabel] = useState(defaultLabel);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, send } = useRequest();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    return await api
-      .requestClientAccess({
-        label,
-        kind: desktopBridge() ? "desktop" : "browser",
-      })
-      .then(() => onRequested())
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : "The request could not be sent.");
-      })
-      .finally(() => {
-        setBusy(false);
-      });
+    await send(
+      () =>
+        api
+          .requestClientAccess({
+            label,
+            kind: desktopBridge() ? "desktop" : "browser",
+          })
+          .then(() => onRequested()),
+      "The request could not be sent.",
+    );
   };
   const copy = previousCopy[previous];
   return (

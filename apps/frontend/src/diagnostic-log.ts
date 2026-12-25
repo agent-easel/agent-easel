@@ -6,8 +6,10 @@ import {
   type DiagnosticLogStatus,
 } from "@agent-easel/contracts";
 import { DIAGNOSTIC_ATTEMPT_PAGE_LIMIT } from "@agent-easel/domain-validation";
-import { api, ApiError } from "./api.ts";
+import { api, errorDetail } from "./api.ts";
 import { useRefreshSchedule } from "./refresh-schedule.ts";
+import { useRequest } from "./use-request.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 export const diagnosticExportPath = operationPath(diagnosticOperations.exportDiagnosticLog);
 
@@ -22,12 +24,7 @@ export interface DiagnosticLogView {
   readonly more: boolean;
 }
 
-const diagnosticErrorMessage = (cause: unknown) =>
-  cause instanceof ApiError
-    ? [cause.message, ...cause.detail.issues.map((issue) => issue.message)].join(" ")
-    : cause instanceof Error
-      ? cause.message
-      : "AgentEasel could not change the Diagnostic log.";
+const changeFailed = "AgentEasel could not change the Diagnostic log.";
 
 async function readWholeLog(windowSize: number) {
   const attempts: DiagnosticAttempt[] = [];
@@ -67,8 +64,7 @@ async function readDiagnosticLog(filter: string | null, pages: number): Promise<
 export function useDiagnosticLog(ids: readonly string[] | null) {
   const [pages, setPages] = useState(1);
   const [answer, setAnswer] = useState<{ filter: string | null; view: DiagnosticLogView }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, send } = useRequest(errorDetail);
   const filter = ids?.join(",") ?? null;
   const view = answer?.filter === filter ? answer.view : null;
   const { failure, pending, refresh, supersede } = useRefreshSchedule({
@@ -80,17 +76,15 @@ export function useDiagnosticLog(ids: readonly string[] | null) {
   useEffect(() => {
     void refresh();
   }, [refresh, filter, pages]);
-  const change = (mutation: () => Promise<DiagnosticLogStatus>) => {
-    setBusy(true);
-    setError("");
-    return mutation()
-      .then(async () => {
-        supersede();
-        await refresh();
-      })
-      .catch((cause: unknown) => setError(diagnosticErrorMessage(cause)))
-      .finally(() => setBusy(false));
-  };
+  const change = (mutation: () => Promise<DiagnosticLogStatus>) =>
+    send(
+      () =>
+        mutation().then(async () => {
+          supersede();
+          await refresh();
+        }),
+      changeFailed,
+    );
   return {
     view,
     failure,
@@ -122,17 +116,14 @@ export function createDiagnosticRetry(
 ) {
   let attempts: readonly string[] | null = null;
   let active: AbortController | undefined;
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
   const keep = (next: readonly string[]) => {
     attempts = next;
-    listeners.forEach((notify) => notify());
+    notify();
   };
   return {
     getSnapshot: () => attempts,
-    subscribe(notify: () => void) {
-      listeners.add(notify);
-      return () => listeners.delete(notify);
-    },
+    subscribe,
     cancel: () => active?.abort(),
     pending: () => active !== undefined,
     async retry(recover: (signal: AbortSignal) => Promise<readonly string[]>) {
@@ -172,7 +163,7 @@ export function useDiagnosticRetry() {
       setError("");
       retry
         .retry(recover)
-        .catch((cause: unknown) => setError(diagnosticErrorMessage(cause)))
+        .catch((cause: unknown) => setError(errorDetail(cause, changeFailed)))
         .finally(() => setBusy(retry.pending()));
     },
   };

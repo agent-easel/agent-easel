@@ -8,7 +8,7 @@ import { now } from "../../time.ts";
 import { workerRevisitPayload } from "../worker-payloads.ts";
 import { settleAttention } from "./attention.ts";
 import { blockHasUnresolvedWork, createDelivery } from "./deliveries.ts";
-import { guardsHold } from "./guards.ts";
+import { invocationActive, openRunHolds } from "./guards.ts";
 import { settleReportRejections } from "./report-diagnostics.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
@@ -102,7 +102,7 @@ export function openRunRequestReport(database: RunnerDatabase) {
         const eligible =
           yield* sql`SELECT r.id FROM runs r JOIN run_blocks b ON b.run_id=r.id JOIN run_executions e ON e.run_id=r.id AND e.block_id=b.block_id AND e.execution_id=b.execution_id
         WHERE r.id=${current.id} AND b.block_id=${blockId} AND b.execution_id=${executionId} AND e.engine_status='completed' AND e.thread_id=${threadId}
-        AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=b.invocation_id AND i.state<>'active')
+        AND ${invocationActive(sql, "b")}
         AND ${request.activationId}=(SELECT id FROM run_activations WHERE run_id=r.id AND block_id=b.block_id ORDER BY rowid DESC LIMIT 1)
         AND NOT EXISTS(SELECT 1 FROM runtime_reports WHERE activation_id=${request.activationId})`;
         if (!eligible.length || (yield* blockHasUnresolvedWork(sql, current.id, blockId)))
@@ -132,14 +132,7 @@ export function openRunRequestReport(database: RunnerDatabase) {
   ) =>
     database.mutate(current.id, (sql) =>
       Effect.gen(function* () {
-        const held = yield* guardsHold(sql, ownerToken, current.id, {
-          owner: true,
-          notArchived: true,
-          liveEnvironment: true,
-          gateOpen: true,
-          generation,
-        });
-        if (!held) return;
+        if (!(yield* openRunHolds(sql, ownerToken, { id: current.id, generation }))) return;
         const time = yield* now;
         for (const recovery of settlements) {
           yield* settleReportRejections(sql, current.id, recovery.blockId, time);

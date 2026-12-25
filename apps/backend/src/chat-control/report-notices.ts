@@ -1,9 +1,8 @@
 import { isContentFilterProblemMessage } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { newId } from "../ids.ts";
-import { now } from "../time.ts";
 import { UNKNOWN_CREATE_PROBLEM } from "./delivery-problems.ts";
+import { oweDelivery, reviseDelivery, type DeliveryState } from "./delivery-records.ts";
 import type { ReportConsumer, ReportOrigin, RunReport } from "./run-reports.ts";
 import { runReference } from "./run-tools.ts";
 import { clip, MESSAGE_LIMIT, name, runHeading } from "./status-cards.ts";
@@ -14,15 +13,6 @@ type Matter = Pick<RunReport["needsInput"][number], "id" | "kind" | "block" | "a
   readonly message?: string | null;
 };
 type MatterNoticePurpose = "attention" | "catch-up";
-type DeliveryState =
-  | "owed"
-  | "sending"
-  | "delivered"
-  | "failed"
-  | "unknown"
-  | "cancelled"
-  | "lost"
-  | "retired";
 
 /** Matters one attention notice lists, so each keeps its own line within one Discord message. */
 const MATTERS_PER_NOTICE = 8;
@@ -194,11 +184,12 @@ const refreshNotice = (sql: SqlClient.SqlClient, id: string) =>
     const matters = announced ? all : all.filter((matter) => matter.resolved === 0);
     const obsolete = matters.length === 0;
     const text = obsolete ? notice!.text : noticeText(notice!, matters);
-    const state = nextState(notice!, text, obsolete);
-    if (state !== notice!.state)
-      yield* sql`UPDATE chat_deliveries SET text=${text},state=${state},next_attempt_at=NULL,problem=NULL,problem_at=NULL WHERE id=${id}`;
-    else if (text !== notice!.text)
-      yield* sql`UPDATE chat_deliveries SET text=${text} WHERE id=${id}`;
+    yield* reviseDelivery(
+      sql,
+      { id, state: notice!.state, text: notice!.text },
+      text,
+      nextState(notice!, text, obsolete),
+    );
   });
 
 /** A notice message never created and not being sent: new content may still join it. */
@@ -210,15 +201,16 @@ export const reportNotices = (sql: SqlClient.SqlClient): ReportConsumer => {
     origin: ReportOrigin,
     report: RunReport,
     purpose: MatterNoticePurpose | "completion" | "archive",
-    textOf: (eventId: string) => string = () => "",
+    text: (eventId: string) => string = () => "",
   ) =>
     Effect.gen(function* () {
-      const id = yield* newId;
-      const createdAt = yield* now;
-      const { destination } = origin;
-      yield* sql`INSERT INTO chat_deliveries (id,purpose,run_id,guild_id,parent_channel_id,thread_id,project_ids_json,text,state,created_at)
-        VALUES (${id},${purpose},${origin.runId},${destination.guildId},${destination.parentChannelId},${destination.threadId},
-          ${JSON.stringify([report.run.project.id])},${textOf(id)},'owed',${createdAt})`;
+      const id = yield* oweDelivery(sql, {
+        purpose,
+        runId: origin.runId,
+        destination: origin.destination,
+        projectIds: [report.run.project.id],
+        text,
+      });
       yield* sql`INSERT INTO chat_report_notices (delivery_id,run_id) VALUES (${id},${origin.runId})`;
       return id;
     });

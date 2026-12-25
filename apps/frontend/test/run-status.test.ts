@@ -1,3 +1,4 @@
+import { runResultState } from "@agent-easel/domain-validation";
 import { expect, it } from "vite-plus/test";
 import {
   isQuietRun,
@@ -5,7 +6,6 @@ import {
   runActivity,
   runFreshness,
   rowIcon,
-  runResultState,
   spinsWorking,
   waitsForWorkerConfirmation,
 } from "../src/run-status.ts";

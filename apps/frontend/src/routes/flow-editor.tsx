@@ -1,5 +1,4 @@
-import { StudioRemovedDraft } from "../components/studio-removed-draft.tsx";
-import { MutationGate, useMutationsAllowed } from "@/client-gate";
+import { useMutationsAllowed } from "@/client-gate";
 import { useDraftGuard, type ReportDraft } from "../draft-guard.ts";
 import { CanvasLayout } from "../components/screen-layout.tsx";
 import type { OwnerMove } from "../revisioned-draft.ts";
@@ -17,21 +16,18 @@ import {
 import type {
   AgentCapabilities,
   AgentDefinition,
-  FactoryProject,
   FlowBlock,
   FlowDraft,
   FlowEnding,
   FlowGraph,
 } from "@agent-easel/contracts";
 import {
-  CircleAlert,
   Copy,
   Flag,
   FolderGit2,
   MoreHorizontal,
   RefreshCw,
   TextCursorInput,
-  TriangleAlert,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,26 +40,23 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { agentRuntimeMeta } from "@/lib/agent-display";
 import { api } from "../api.ts";
-import { comparedFlowLines } from "../flow-revision-content.ts";
-import { RevisionComparison } from "../components/revision-comparison.tsx";
 import { BLOCK_KINDS } from "../block-kind.ts";
 import { fixedShortcuts, matchesShortcut } from "../keyboard-shortcuts.ts";
 import { useStudioNavigation, type FlowBlockFocus } from "../settings-navigation.ts";
 import { FlowBlockWarning } from "../components/flow-block-warning.tsx";
 import { useFlowBlockFocus, type NestedFlowBlock } from "../use-flow-block-focus.ts";
-import { StudioLink } from "../components/app-link.tsx";
+import { StudioTextLink } from "../components/app-link.tsx";
 import { BlockConfiguration, type BlockAgents } from "../components/block-inspector.tsx";
 import type { BlockFlows } from "../components/subflow-inspector.tsx";
 import { PanelHeading, TargetSelect } from "../components/block-exit-configuration.tsx";
 import { BlockLibrary, NewAgentLink } from "../components/block-library.tsx";
+import { FlowDraftProblems } from "../components/flow-draft-problems.tsx";
 import { FlowCanvas, type DropAt } from "../components/flow-canvas.tsx";
 import { FinishSettings } from "../components/finish-settings.tsx";
 import {
-  IssueLink,
   ReadinessPanel,
   readinessMarks,
   useShownReadiness,
@@ -78,8 +71,6 @@ import {
   definitionExportNotice,
 } from "../components/definition-export-control.tsx";
 import { useMenuActions } from "../components/menu-actions.ts";
-import { TextLink } from "@/components/ui/text-link";
-import { ProblemCard } from "../components/problem-card.tsx";
 import { StatusBadge } from "../components/status-badge.tsx";
 import { useDefinitionExport } from "../definition-export.ts";
 import { Page } from "../components/page.tsx";
@@ -89,7 +80,6 @@ import {
   addWire,
   FINISH_SELECTION,
   FLOW_INPUT,
-  type FlowCanvasSelection as CanvasBlockSelection,
   hasWire,
   newBlock,
   removeBlock,
@@ -102,15 +92,14 @@ import {
   type BlockPosition,
   type FlowWire,
   type GraphRemoval,
+  type FlowCanvasSelection as CanvasBlockSelection,
 } from "../flow-graph.ts";
 import {
   createFlowDraft,
   useFlowDraftSnapshot,
-  type FlowContent,
   type FlowDraftModel,
   type FlowDraftSnapshot,
 } from "../flow-draft.ts";
-import type { RevisionConflict } from "../revisioned-draft.ts";
 import {
   placeableAgents,
   placeableFlows,
@@ -120,19 +109,13 @@ import {
   type StudioDefinitions,
   type StudioOwner,
 } from "../studio-definitions.ts";
-import { OwnerBadge, OwnerChangeNotice } from "../components/studio-owner.tsx";
+import { OwnerBadge } from "../components/studio-owner.tsx";
 import {
   StudioEditorHeader,
   StudioSaveButton,
   StudioSaveStatus,
 } from "../components/studio-editor-header.tsx";
-import {
-  CantRemoveDialog,
-  RemoveMenuItem,
-  namedBlockers,
-  racedBlockers,
-  triggerBlockers,
-} from "../components/studio-removal.tsx";
+import { RemoveFlowDialog, RemoveMenuItem } from "../components/studio-removal.tsx";
 import { ChangeOwnerDialog, DuplicateFlowDialog } from "../components/studio-owner-dialogs.tsx";
 
 /** This editor's Flow draft, following the Flow through Studio's saved definitions. */
@@ -664,7 +647,7 @@ export function FlowDetail({
       />
       <ExportNotice notice={definitionExportNotice(exporter.state)} />
       <FlowBlockWarning name={linkedBlock.missingName} dismiss={linkedBlock.dismiss} />
-      <DraftProblems
+      <FlowDraftProblems
         draft={draft}
         state={state}
         owner={owner}
@@ -892,9 +875,9 @@ function NestedBlockSettings({
     >
       <div className="shrink-0 border-b p-4 text-xs text-muted-foreground">
         <p>{[...names, flow.name].join(" / ")}</p>
-        <TextLink asChild className="mt-2">
-          <StudioLink selection={{ tab: "flows", flowId: flow.id }}>Open Flow to edit</StudioLink>
-        </TextLink>
+        <StudioTextLink className="mt-2" selection={{ tab: "flows", flowId: flow.id }}>
+          Open Flow to edit
+        </StudioTextLink>
       </div>
       <fieldset disabled className="flex min-h-0 flex-1 flex-col">
         <BlockConfiguration
@@ -1213,7 +1196,7 @@ function FlowMoreActions({
         </DropdownMenuContent>
       </DropdownMenu>
       <DefinitionExportDialog {...exporter} />
-      <RemoveFlowDialog
+      <FlowRemoveFromEditor
         open={confirmingRemove}
         draft={draft}
         state={state}
@@ -1377,7 +1360,7 @@ function UpdatedNotice({ revision }: { revision: number | null }) {
 }
 
 /** Remove… confirms, or lists the Triggers that still start this Flow. */
-function RemoveFlowDialog({
+function FlowRemoveFromEditor({
   open,
   draft,
   state,
@@ -1396,266 +1379,29 @@ function RemoveFlowDialog({
   const triggers = useStudioRead(definitions, "triggers").value ?? [];
   const { projects } = useStudioOwners(definitions);
   const { removing, removalError, removalIssues, dirty, content } = state;
-  const live = triggers.filter((trigger) => trigger.flowId === flowId);
-  const raced = namedBlockers(removalIssues, "flow_in_use").filter(
-    (blocker) => !live.some((trigger) => trigger.id === blocker.id),
-  );
   async function confirmRemove() {
     if (!(await draft.remove())) return;
     onClose();
     void navigate({ tab: "flows" });
   }
-  if (live.length > 0 || raced.length > 0)
-    return (
-      <CantRemoveDialog open={open} name={content.name} label="Triggers" onClose={onClose}>
-        {triggerBlockers(live, projects, (id) => void navigate({ tab: "triggers", triggerId: id }))}
-        {racedBlockers(raced, "Trigger", (id) => void navigate({ tab: "triggers", triggerId: id }))}
-      </CantRemoveDialog>
-    );
   const inUse = removalIssues.some((issue) => issue.code === "flow_in_use");
   return (
-    <Dialog
+    <RemoveFlowDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next && !removing) onClose();
+      flowId={flowId}
+      name={content.name}
+      triggers={triggers}
+      projects={projects}
+      dirty={dirty}
+      removing={removing}
+      removedElsewhere={state.removed}
+      error={inUse ? "" : removalError}
+      issues={removalIssues}
+      onClose={onClose}
+      onConfirm={() => void confirmRemove()}
+      onKeyDownCapture={(event) => {
+        if (event.key === "Escape" && !removing) event.stopPropagation();
       }}
-    >
-      <DialogContent
-        title={<>Remove “{content.name}”?</>}
-        description={
-          dirty
-            ? "Removing this Flow discards your unsaved edits and keeps the saved revisions for existing Runs."
-            : "Removing this Flow keeps its saved revisions for existing Runs."
-        }
-        actions={
-          <>
-            <Button type="button" variant="outline" disabled={removing} onClick={onClose}>
-              Cancel
-            </Button>
-            <MutationGate>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={removing || state.removed}
-                onClick={() => void confirmRemove()}
-              >
-                {removing ? "Removing…" : "Remove Flow"}
-              </Button>
-            </MutationGate>
-          </>
-        }
-        closeDisabled={removing}
-        onKeyDownCapture={(event) => {
-          if (event.key === "Escape" && !removing) event.stopPropagation();
-        }}
-      >
-        {removalError && !inUse && (
-          <p role="alert" className="text-sm text-destructive">
-            {removalError}
-          </p>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Couldn't save (Error), or the save outcome is unknown (Warning); refused issues select their Block. */
-function SaveProblem({ state, onSelect }: { state: FlowDraftSnapshot; onSelect: IssueSelect }) {
-  const unknown = state.saveOutcome === "unknown";
-  return (
-    <ProblemCard
-      tone={unknown ? "attention" : "error"}
-      density="compact"
-      icon={unknown ? TriangleAlert : CircleAlert}
-      title={unknown ? "Save outcome unknown" : state.error}
-    >
-      {unknown && state.error}
-      {state.issues.map((issue, i) => (
-        <IssueLink key={i} issue={issue} graph={state.content.graph} onSelect={onSelect}>
-          {issue.message}
-        </IssueLink>
-      ))}
-    </ProblemCard>
-  );
-}
-
-/** The owning Project left T3: the Flow is read-only until it is moved or removed. */
-function OwnerGoneNotice({
-  owner,
-  onChangeOwner,
-}: {
-  owner: StudioOwner;
-  onChangeOwner: () => void;
-}) {
-  return (
-    <ProblemCard
-      tone="attention"
-      density="compact"
-      icon={TriangleAlert}
-      title={`${owner.title} is no longer in T3 Code`}
-      action={
-        <MutationGate>
-          <TextLink onClick={onChangeOwner}>Change owner…</TextLink>
-        </MutationGate>
-      }
-    >
-      This Flow can’t be edited or started. Move it to another owner or remove it.
-    </ProblemCard>
-  );
-}
-
-/**
- * Page-level problems, one card each under the toolbar: the Project left T3, removed elsewhere,
- * owner changed elsewhere, couldn't save or save outcome unknown, and a revision saved elsewhere.
- */
-function DraftProblems({
-  draft,
-  state,
-  owner,
-  projects,
-  agents,
-  flows,
-  onSelect,
-  onChangeOwner,
-}: {
-  draft: FlowDraftModel;
-  state: FlowDraftSnapshot;
-  owner: StudioOwner;
-  projects: readonly FactoryProject[];
-  agents: readonly AgentDefinition[];
-  flows: readonly FlowDraft[];
-  onSelect: IssueSelect;
-  onChangeOwner: () => void;
-}) {
-  const live = !state.removed;
-  const cards = [
-    owner.gone && <OwnerGoneNotice key="gone" owner={owner} onChangeOwner={onChangeOwner} />,
-    state.removed && (
-      <StudioRemovedDraft key="removed" kind="Flow" json={JSON.stringify(state.content, null, 2)} />
-    ),
-    live && state.ownerChange.status !== "none" && (
-      <OwnerChangeNotice
-        key="owner"
-        kind="Flow"
-        change={state.ownerChange}
-        projects={projects}
-        onAcknowledge={draft.acknowledgeOwner}
-      />
-    ),
-    live && state.error && <SaveProblem key="error" state={state} onSelect={onSelect} />,
-    live && state.conflict.status !== "none" && (
-      <ConflictNotice
-        key="conflict"
-        local={state.content}
-        agents={agents}
-        flows={flows}
-        conflict={state.conflict}
-        onCompare={draft.compareLatest}
-        onTakeLatest={draft.takeLatest}
-        onKeepLocal={draft.keepLocal}
-      />
-    ),
-  ].filter(Boolean);
-  if (!cards.length) return null;
-  return <div className="grid shrink-0 gap-2 border-b p-4">{cards}</div>;
-}
-
-type FlowRevisionConflict = Exclude<RevisionConflict<FlowDraft>, { status: "none" }>;
-
-/** The newest revision Factory holds beyond the draft's baseline, when Studio has it. */
-function newerRevision(conflict: FlowRevisionConflict) {
-  if (conflict.status === "compared") return conflict.latest.revision;
-  return conflict.status === "detected" ? conflict.revision : null;
-}
-
-/**
- * A newer saved revision than the unsaved draft's baseline: one Warning card whose Compare latest
- * revision opens the draft beside that revision. Keep my edits keeps the draft against it; Load
- * revision N replaces the draft at once. The draft ignores either once another revision or a
- * removal replaced the compared one.
- */
-function ConflictNotice({
-  local,
-  agents,
-  flows,
-  conflict,
-  onCompare,
-  onTakeLatest,
-  onKeepLocal,
-}: {
-  local: FlowContent;
-  agents: readonly AgentDefinition[];
-  flows: readonly FlowDraft[];
-  conflict: FlowRevisionConflict;
-  onCompare: () => void;
-  onTakeLatest: (revision: number) => void;
-  onKeepLocal: (revision: number) => void;
-}) {
-  const [comparisonOpen, setComparisonOpen] = useState(false);
-  const latest = conflict.status === "compared" ? conflict.latest : null;
-  const revision = newerRevision(conflict);
-  const lines = (content: FlowContent) =>
-    comparedFlowLines(content, agents, new Map(flows.map((flow) => [flow.id, flow])));
-  return (
-    <>
-      <ProblemCard
-        tone="attention"
-        density="compact"
-        icon={TriangleAlert}
-        title={
-          revision === null
-            ? "A newer revision was saved elsewhere"
-            : `Revision ${revision} was saved elsewhere`
-        }
-        action={
-          <TextLink
-            onClick={() => {
-              setComparisonOpen(true);
-              onCompare();
-            }}
-          >
-            Compare latest revision
-          </TextLink>
-        }
-      >
-        Your changes are kept. Compare them with the latest revision before you save.
-      </ProblemCard>
-      {comparisonOpen && latest && (
-        <Dialog open onOpenChange={(open) => !open && setComparisonOpen(false)}>
-          <DialogContent
-            title={`Compare with revision ${latest.revision}`}
-            size="wide"
-            actions={
-              <>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    onKeepLocal(latest.revision);
-                    setComparisonOpen(false);
-                  }}
-                >
-                  Keep my edits
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    onTakeLatest(latest.revision);
-                    setComparisonOpen(false);
-                  }}
-                >
-                  Load revision {latest.revision}
-                </Button>
-              </>
-            }
-          >
-            <RevisionComparison
-              mine={lines(local)}
-              theirs={lines(latest)}
-              revision={latest.revision}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+    />
   );
 }

@@ -4,7 +4,7 @@ import { encode } from "uqr";
 import { MutationGate } from "@/client-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { api } from "../api.ts";
+import { api, errorMessage } from "../api.ts";
 import { ProblemCard } from "./problem-card.tsx";
 
 function PairingCode({ payload, expired }: { payload: string; expired: boolean }) {
@@ -73,7 +73,7 @@ export function PairPhoneButton() {
         (issued) => setPairing({ ...issued, receivedAt: Date.now() }),
         (cause: unknown) => {
           setPairing(null);
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(errorMessage(cause, String(cause)));
         },
       )
       .finally(() => setBusy(false));

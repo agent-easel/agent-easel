@@ -4,11 +4,7 @@ import {
   type ConditionSummary,
   type RunDefinitions,
 } from "@agent-easel/contracts";
-import {
-  conditionStartReady,
-  handoffRecipients,
-  selectedConditionRule,
-} from "@agent-easel/domain-validation";
+import { conditionStartReady, selectedConditionRule } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { intactPayload } from "../../fingerprint.ts";
@@ -20,7 +16,12 @@ import { latchIntegrityProblem } from "./attention.ts";
 import { writeBlockState } from "./blocks.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { guardsHold } from "./guards.ts";
-import { clearSpentArrivalMessages, createHandoffs, storedProvenance } from "./handoffs.ts";
+import {
+  acknowledgeHandoff,
+  clearSpentArrivalMessages,
+  createHandoffs,
+  storedProvenance,
+} from "./handoffs.ts";
 import type { DeliveryRecord, Handoff } from "./records.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 
@@ -143,18 +144,12 @@ function numberPendingArrivals(
       const outputId = rule?.id ?? CONDITION_OTHERWISE_ID;
       yield* sql`UPDATE condition_arrivals SET state='selected',arrival_number=${number},rule_id=${rule?.id ?? null},message=${message},accepted_at=${time} WHERE id=${head.id}`;
       yield* sql`UPDATE condition_counters SET arrivals=${number} WHERE run_id=${runRow.id} AND block_id=${blockId}`;
-      yield* sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${delivery.id}`;
-      const recipients = handoffRecipients(
-        runRow.definitions.flow.graph.connections,
-        blockId,
-        outputId,
-      );
+      yield* acknowledgeHandoff(sql, delivery.id, time);
       yield* createHandoffs(sql, runRow, {
         kind: "condition",
         id: head.id,
         blockId,
         exitId: outputId,
-        recipients,
         message,
         at: time,
         origin: storedProvenance(head),

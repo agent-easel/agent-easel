@@ -7,7 +7,7 @@ import type {
   SubflowPlacementSummary,
 } from "@agent-easel/contracts";
 import { subflowRun, withSourceIds } from "@agent-easel/domain-validation";
-import { api } from "./api.ts";
+import { api, errorMessage } from "./api.ts";
 import { selectExecutionTargets } from "./execution-focus.ts";
 import { placementKey } from "./subflow-preview.ts";
 
@@ -150,10 +150,7 @@ export function useRunSubflows(run: RunDetail) {
           if (current) setLoaded((previous) => new Map(previous).set(invocationId, evidence));
         },
         (cause: unknown) => {
-          if (current)
-            setError(
-              cause instanceof Error ? cause.message : "Could not read the selected invocation.",
-            );
+          if (current) setError(errorMessage(cause, "Could not read the selected invocation."));
         },
       );
     }

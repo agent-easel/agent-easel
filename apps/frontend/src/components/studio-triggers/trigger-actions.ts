@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { TriggerCheckReply, TriggerDefinition } from "@agent-easel/contracts";
-import { ApiError } from "../../api.ts";
+import { ApiError, errorMessage } from "../../api.ts";
 import type { StudioDefinitions } from "../../studio-definitions.ts";
 import { currentSettings } from "../../trigger-review.ts";
 
@@ -57,10 +57,7 @@ export function useTriggerActions(
           (cause: unknown) => {
             setFailure({
               name: trigger.name,
-              message:
-                cause instanceof Error
-                  ? cause.message
-                  : `AgentEasel could not ${action} this Trigger.`,
+              message: errorMessage(cause, `AgentEasel could not ${action} this Trigger.`),
             });
             return undefined;
           },

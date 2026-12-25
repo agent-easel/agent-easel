@@ -1,14 +1,9 @@
-import { T3Failure } from "./connection.ts";
-
-type ThreadRead = (args: Record<string, unknown>) => Promise<unknown>;
+import { activityPage, activityPages, ITEM_CHARS, type ThreadRead } from "./thread-activity.ts";
 
 const START_TOOL_NAMES = new Set([
   "mcp__factory-runtime__factory_start_run",
   "factory-runtime.factory_start_run",
 ]);
-const PAGES = 3;
-const PAGE_ITEMS = 100;
-const ITEM_CHARS = 20_000;
 const MAX_ITEM_TEXT = 400_000;
 const CONTINUATION_READS = MAX_ITEM_TEXT / ITEM_CHARS;
 
@@ -35,25 +30,6 @@ const isActivityItem = (value: unknown): value is ActivityItem => {
     typeof item.textTruncated === "boolean"
   );
 };
-
-function activityPage(body: unknown, threadId: string) {
-  const page = body as {
-    thread?: { threadId?: unknown };
-    items?: unknown;
-    earlierPosition?: unknown;
-  } | null;
-  if (
-    !page ||
-    page.thread?.threadId !== threadId ||
-    !Array.isArray(page.items) ||
-    !page.items.every(isActivityItem)
-  )
-    throw new T3Failure("invalid-response", "T3 Code returned an invalid thread activity page.");
-  return {
-    items: page.items,
-    earlier: typeof page.earlierPosition === "number" ? page.earlierPosition : null,
-  };
-}
 
 const advances = (offset: unknown, previous: number): offset is number =>
   typeof offset === "number" &&
@@ -84,6 +60,7 @@ async function wholeText(
         maxCharsPerItem: ITEM_CHARS,
       }),
       threadId,
+      isActivityItem,
     );
     const next = items.find((candidate) => candidate.itemId === item.itemId);
     if (!next?.text) return null;
@@ -114,33 +91,14 @@ const ownStartCall = (item: ActivityItem, threadId: string) =>
   item.sourceThreadId === threadId &&
   START_TOOL_NAMES.has(namedTool(item.text) ?? "");
 
-const earlierPage = (earlier: number | null, before: number | null) =>
-  earlier !== null && Number.isSafeInteger(earlier) && (before === null || earlier < before)
-    ? earlier
-    : null;
-
 export async function findStartCall(read: ThreadRead, threadId: string, requestId: string) {
-  let before: number | null = null;
   const budget = { reads: CONTINUATION_READS };
-  for (let page = 0; page < PAGES; page++) {
-    const { items, earlier } = activityPage(
-      await read({
-        threadId,
-        view: "activity",
-        limit: PAGE_ITEMS,
-        maxCharsPerItem: ITEM_CHARS,
-        runLimit: 1,
-        ...(before === null ? {} : { beforePosition: before }),
-      }),
-      threadId,
-    );
+  for await (const items of activityPages(read, threadId, isActivityItem)) {
     const candidates = items.filter((candidate) => ownStartCall(candidate, threadId)).reverse();
     for (const item of candidates) {
       const text = await wholeText(read, threadId, item, budget);
       if (text !== null && startCallKey(text) === requestId) return true;
     }
-    before = earlierPage(earlier, before);
-    if (before === null) return false;
   }
   return false;
 }

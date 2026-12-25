@@ -17,14 +17,15 @@ import {
   type Proposed,
 } from "./actions.ts";
 import {
+  argumentsOf,
   invalid,
+  refused,
   type ChatToolOutcome,
   type ChatToolScope,
   type MutationTool,
 } from "./chat-tools.ts";
 import {
   exactTextProblem,
-  refused,
   reviewMessages,
   sourceLine,
   TEXT_SOURCES,
@@ -88,13 +89,9 @@ const inputSchema: JSONSchema7 = {
 
 /** Untrusted call arguments as parameters, or what is wrong with them. */
 function startArguments(input: unknown) {
-  if (typeof input !== "object" || input === null || Array.isArray(input))
-    return "Arguments must be an object.";
-  const { projectId, flowId, prompt, promptSource, supersedes, ...rest } = input as Record<
-    string,
-    unknown
-  >;
-  if (Object.keys(rest).length > 0) return `Unknown arguments: ${Object.keys(rest).join(", ")}.`;
+  const args = argumentsOf(input, inputSchema);
+  if (typeof args === "string") return args;
+  const { projectId, flowId, prompt, promptSource, supersedes } = args;
   if (typeof projectId !== "string" || typeof flowId !== "string")
     return "projectId and flowId must be IDs from list_projects and list_flows.";
   if (typeof prompt !== "string" || prompt.trim() === "")

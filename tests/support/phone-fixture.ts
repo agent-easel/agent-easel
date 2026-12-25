@@ -118,11 +118,7 @@ export async function startPhoneControl(
 ): Promise<PhoneControl> {
   const server = createServer((request, response) => {
     void (async () => {
-      const key =
-        (request.url ?? "")
-          .split("/")
-          .filter((part) => part !== "")
-          .pop() ?? "";
+      const key = (request.url ?? "").split("/").findLast((part) => part !== "") ?? "";
       const command = commands[key];
       if (command) {
         await command();

@@ -774,9 +774,9 @@ export function turnBegins(world: ScenarioWorld, worker: WorkerHandle, runId: st
 /** T3 runs Factory's latest send to the worker's thread as its next turn; the returned handle is
  * on that run. */
 export function sentTurnBegins(world: ScenarioWorld, worker: WorkerHandle) {
-  const send = [...world.t3.threads.sends.values()]
-    .filter((item) => item.payload.threadId === worker.threadId)
-    .at(-1);
+  const send = [...world.t3.threads.sends.values()].findLast(
+    (item) => item.payload.threadId === worker.threadId,
+  );
   if (!send) stepFailed("sent turn begins", `T3 Code received no send on ${worker.threadId}.`);
   return turnBegins(world, worker, send.reference.runId);
 }

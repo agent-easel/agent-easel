@@ -7,7 +7,7 @@ import type {
   FlowReadiness,
 } from "@agent-easel/contracts";
 import { flowAgentRevisions } from "@agent-easel/domain-validation";
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, errorMessage } from "./api.ts";
 import type { StudioDefinitions } from "./studio-definitions.ts";
 import { canonical, createRevisionedDraft, type RevisionedDraftState } from "./revisioned-draft.ts";
 
@@ -297,7 +297,7 @@ export function createFlowDraft(
         if (asked !== readinessRequest) return;
         checkReported = true;
         draft.report(
-          cause instanceof Error ? cause.message : "Could not check Flow.",
+          errorMessage(cause, "Could not check Flow."),
           cause instanceof ApiError ? cause.detail.issues : [],
         );
       } finally {

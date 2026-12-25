@@ -750,4 +750,4 @@ async function main([command, recordPath]) {
   }
 }
 
-await runAsEntry(import.meta.url, main);
+await runAsEntry(import.meta.main, main);

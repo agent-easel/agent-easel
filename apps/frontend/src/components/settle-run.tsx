@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { RunSettlementOutcome, RunSettlementWorker } from "@agent-easel/contracts";
-import { api } from "../api.ts";
+import { api, errorMessage } from "../api.ts";
 import { MutationGate } from "../client-gate.tsx";
 import { Button } from "./ui/button";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from "./ui/alert-dialog";
@@ -71,7 +71,7 @@ export function useSettleRun() {
         close(outcome);
       })
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : "Could not settle the Run.");
+        setError(errorMessage(cause, "Could not settle the Run."));
       })
       .finally(() => {
         setBusy(false);

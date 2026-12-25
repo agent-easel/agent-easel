@@ -9,12 +9,8 @@ import {
   CONDITION_ARRIVAL_PAGE_MAX,
   SUBFLOW_INVOCATION_PAGE_MAX,
 } from "@agent-easel/contracts";
-import {
-  authoringTools,
-  callAuthoringTool,
-  textResult,
-  type AuthoringOperations,
-} from "./authoring-tools.ts";
+import { authoringTools, callAuthoringTool, type AuthoringOperations } from "./authoring-tools.ts";
+import { textResult } from "./tool-replies.ts";
 import {
   callDefinitionTransferTool,
   definitionTransferTools,

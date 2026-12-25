@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  checkActionPins,
   checkMarkdownLinks,
   checkPackageInvariants,
+  checkToolchain,
   isWorkspaceManifest,
 } from "./check-repo-invariants.mjs";
 
@@ -120,5 +122,69 @@ await test("rejects floating external ranges and tags but accepts exact versions
     'package.json: devDependencies.e must use an exact version, found "~1.2.3"',
     'apps/backend/package.json: dependencies.outside must use an exact version, found "workspace:*"',
     'apps/frontend/package.json: dependencies.@agent-easel/contracts must use "workspace:*", found "workspace:^"',
+  ]);
+});
+
+await test("reports Node and pnpm versions that drift from the engines", () => {
+  // Arrange
+  const rootPkg = { engines: { node: "26.1.0", pnpm: "11.2.0" }, packageManager: "pnpm@11.1.0" };
+  const nodeVersionFiles = new Map([
+    [".node-version", "26.1.0\n"],
+    [".nvmrc", "26.0.0\n"],
+  ]);
+
+  // Act
+  const issues = checkToolchain(rootPkg, nodeVersionFiles);
+
+  // Assert
+  assert.deepEqual(issues, [
+    ".nvmrc: 26.0.0 !== engines.node (26.1.0) in package.json",
+    "package.json: packageManager (pnpm@11.1.0) !== engines.pnpm (11.2.0)",
+  ]);
+});
+
+await test("requires every action to be pinned to one full commit SHA with its version", () => {
+  // Arrange
+  const [first, second] = ["a", "b"].map((digit) => digit.repeat(40));
+  const workflows = new Map([
+    [
+      ".github/workflows/a.yml",
+      [
+        "jobs:",
+        "  check:",
+        "    steps:",
+        `      - uses: actions/checkout@${first} # v7.0.1`,
+        "      - uses: actions/setup-node@v7 # v7.0.0",
+        `      - name: Cache`,
+        `        uses: actions/cache@${first}`,
+        "      - { uses: actions/labeler@v5 }",
+        "      - run: |",
+        "          uses: not/an-action@v1",
+        "  reusable:",
+        "    uses: ./.github/workflows/b.yml",
+      ].join("\n"),
+    ],
+    [
+      ".github/workflows/b.yml",
+      [
+        "jobs:",
+        "  check:",
+        "    steps:",
+        `      - uses: actions/checkout@${second} # v7.0.2`,
+        `      - uses: actions/cache/restore@${first} # v6.1.0`,
+        `      - uses: actions/cache/save@${first} # v6.1.0`,
+      ].join("\n"),
+    ],
+  ]);
+
+  // Act
+  const issues = checkActionPins(workflows);
+
+  // Assert
+  assert.deepEqual(issues, [
+    '.github/workflows/a.yml: pin actions/setup-node@v7 to a full commit SHA followed by "# vX.Y.Z"',
+    `.github/workflows/a.yml: pin actions/cache@${first} to a full commit SHA followed by "# vX.Y.Z"`,
+    '.github/workflows/a.yml: pin actions/labeler@v5 to a full commit SHA followed by "# vX.Y.Z"',
+    `.github/workflows/b.yml: actions/checkout is pinned to ${second} # v7.0.2 here and ${first} # v7.0.1 elsewhere`,
   ]);
 });

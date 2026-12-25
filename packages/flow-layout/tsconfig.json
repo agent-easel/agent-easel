@@ -1,5 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "customConditions": ["factory-source"] },
+  "compilerOptions": {
+    "noEmit": true,
+    "customConditions": ["factory-source"],
+    "erasableSyntaxOnly": true
+  },
   "include": ["src/**/*.ts"]
 }

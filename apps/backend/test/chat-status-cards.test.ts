@@ -538,7 +538,7 @@ it("an application replacement of a card stored at the old limit posts one valid
   const fromNewBot = (message: { applicationId: string; content: string }) =>
     message.applicationId === otherBot.applicationId && isStatusCard(message);
   await world.discord.createdWhere(fromNewBot, 1);
-  const [replacement] = world.discord.created.filter(fromNewBot);
+  const replacement = world.discord.created.find(fromNewBot);
   expect(statusCardsIn(world.discord)).toHaveLength(before + 1);
   expect(mentionedCardWithinLimit(replacement!)).toBe(true);
   expect(replacement!.content).toContain(NOTICE);

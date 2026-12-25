@@ -1,7 +1,8 @@
 import { useState, useSyncExternalStore } from "react";
 import type { DefinitionExport } from "@agent-easel/contracts";
 import { portableDocumentText } from "@agent-easel/domain-validation";
-import { ApiError } from "./api.ts";
+import { errorDetail } from "./api.ts";
+import { createListeners } from "./lib/listeners.ts";
 
 /** Saves a file through the browser's download; the desktop app shows its own save dialog. */
 function downloadFile(name: string, text: string) {
@@ -37,13 +38,6 @@ export interface DefinitionExportSnapshot {
   readonly error: string;
 }
 
-/** A refusal names its reasons, such as the definition over the import limits. */
-function exportError(cause: unknown): string {
-  if (cause instanceof ApiError)
-    return [cause.message, ...cause.detail.issues.map((issue) => issue.message)].join(" ");
-  return cause instanceof Error ? cause.message : "AgentEasel could not export this definition.";
-}
-
 const idle: DefinitionExportSnapshot = {
   confirming: false,
   exporting: false,
@@ -60,10 +54,10 @@ export function createDefinitionExport(
   save: (name: string, text: string) => void = downloadFile,
 ) {
   let snapshot = idle;
-  const listeners = new Set<() => void>();
+  const { notify, subscribe } = createListeners();
   function set(next: DefinitionExportSnapshot) {
     snapshot = next;
-    listeners.forEach((notify) => notify());
+    notify();
   }
   async function run() {
     set({ ...idle, exporting: true });
@@ -72,17 +66,12 @@ export function createDefinitionExport(
       save(exportFileName(exported), portableDocumentText(exported.document));
       set({ ...idle, driverKindOmitted: exported.driverKindOmitted.map((agent) => agent.name) });
     } catch (cause) {
-      set({ ...idle, error: exportError(cause) });
+      set({ ...idle, error: errorDetail(cause, "AgentEasel could not export this definition.") });
     }
   }
   return {
     getSnapshot: () => snapshot,
-    subscribe(notify: () => void) {
-      listeners.add(notify);
-      return () => {
-        listeners.delete(notify);
-      };
-    },
+    subscribe,
     /** Export pressed: a clean editor exports at once, a dirty one asks first. */
     async request(dirty: boolean) {
       if (snapshot.exporting) return;

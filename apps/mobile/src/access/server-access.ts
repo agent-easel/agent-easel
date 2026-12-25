@@ -53,5 +53,5 @@ export interface ServerAccess {
   forget(): Promise<void>;
 }
 
-export const isUnreachable = (cause: unknown) =>
+export const isUnreachable = (cause: unknown): cause is AccessFailure =>
   cause instanceof AccessFailure && cause.kind === "unreachable";

@@ -16,7 +16,7 @@ import {
   type AgentDraftSnapshot,
   type AgentDraftSource,
 } from "../agent-draft.ts";
-import { api } from "../api.ts";
+import { api, ApiError, errorMessage } from "../api.ts";
 import {
   defaultOwner,
   ownerPicker,
@@ -42,17 +42,8 @@ import {
   studioListClass,
 } from "../components/studio-list.tsx";
 import { OwnerFilter } from "../components/studio-owner.tsx";
-import {
-  CantRemoveDialog,
-  flowBlockers,
-  namedBlockers,
-  racedBlockers,
-} from "../components/studio-removal.tsx";
-import { Dialog, DialogContent } from "../components/ui/dialog.tsx";
+import { RemoveAgentDialog } from "../components/studio-removal.tsx";
 import { EmptyState } from "../components/ui/empty-state.tsx";
-import { MutationGate } from "@/client-gate";
-import { ProblemCard } from "../components/problem-card.tsx";
-import { ApiError } from "../api.ts";
 import { Bot } from "lucide-react";
 import { useReportingState } from "../reporting-state.tsx";
 import { useDefinitionExport } from "../definition-export.ts";
@@ -180,7 +171,6 @@ export function StudioAgentsPage({
   const firstId = firstOpenAgent(library.agents, query, owners);
   const openStudio = useAgentsNavigation(agentId, firstId);
   const empty = agentsListEmpty(library.agents, creating, owners.filter, query);
-  const showEditor = agentId !== undefined;
   return (
     <div className={`min-h-0 flex-1 overflow-auto ${studioListClass}`}>
       <StudioListHeader
@@ -217,7 +207,6 @@ export function StudioAgentsPage({
         onAcknowledged={setAcknowledged}
         reportDraft={reportAgentDraft}
         newOwner={newOwner}
-        showEditor={showEditor}
         onChangeOwner={(agent) => setRowAction({ kind: "owner", agent })}
         onRemove={(agent) => setRowAction({ kind: "remove", agent })}
       />
@@ -249,7 +238,6 @@ function AgentsBoard({
   onAcknowledged,
   reportDraft,
   newOwner,
-  showEditor,
   onChangeOwner,
   onRemove,
 }: {
@@ -264,7 +252,6 @@ function AgentsBoard({
   onAcknowledged: (agent: AgentDefinition) => void;
   reportDraft: ReportDraft;
   newOwner: ReturnType<typeof useNewAgentOwner>;
-  showEditor: boolean;
   onChangeOwner: (agent: AgentDefinition) => void;
   onRemove: (agent: AgentDefinition) => void;
 }) {
@@ -287,7 +274,6 @@ function AgentsBoard({
         onRemove={onRemove}
       />
       <OpenedAgentSection
-        showEditor={showEditor}
         agentId={agentId}
         serverId={serverId}
         library={library}
@@ -302,7 +288,6 @@ function AgentsBoard({
 }
 
 function OpenedAgentSection({
-  showEditor,
   agentId,
   serverId,
   library,
@@ -312,7 +297,6 @@ function OpenedAgentSection({
   projects,
   newOwner,
 }: {
-  showEditor: boolean;
   agentId: string | undefined;
   serverId: string | null;
   library: ReturnType<typeof useAgentsLibrary>;
@@ -322,7 +306,7 @@ function OpenedAgentSection({
   projects: readonly FactoryProject[];
   newOwner: ReturnType<typeof useNewAgentOwner>;
 }) {
-  if (!showEditor || agentId === undefined) return null;
+  if (agentId === undefined) return null;
   const known = acknowledged?.id === agentId ? acknowledged : null;
   return (
     <section
@@ -441,9 +425,7 @@ function AgentDuplicateFromList({
             void openStudio({ tab: "agents", agentId: copy.id });
           })
           .catch((cause: unknown) => {
-            setError(
-              cause instanceof Error ? cause.message : "AgentEasel could not duplicate this Agent.",
-            );
+            setError(errorMessage(cause, "AgentEasel could not duplicate this Agent."));
             setDuplicating(false);
           });
       }}
@@ -466,72 +448,33 @@ function AgentRemoveFromList({
   onClose: () => void;
   onRemoved: (agent: AgentDefinition) => void;
 }) {
-  const openStudio = useStudioNavigation();
   const [removing, setRemoving] = useState(false);
   const [issues, setIssues] = useState<readonly ValidationIssue[]>([]);
   const [error, setError] = useState("");
-  const placing = placingFlows(flows, agent.id);
-  const raced = namedBlockers(issues, "agent_in_use").filter(
-    (blocker) => !placing.some((flow) => flow.id === blocker.id),
-  );
-  const openFlow = (id: string) => void openStudio({ tab: "flows", flowId: id });
-  if (placing.length > 0 || raced.length > 0)
-    return (
-      <CantRemoveDialog open name={agent.name} label="Flows" onClose={onClose}>
-        {flowBlockers(placing, projects, openFlow)}
-        {racedBlockers(raced, "Flow", openFlow)}
-      </CantRemoveDialog>
-    );
+  function confirm() {
+    setRemoving(true);
+    void definitions
+      .removeAgent(agent.id)
+      .then(() => onRemoved(agent))
+      .catch((cause: unknown) => {
+        setIssues(cause instanceof ApiError ? cause.detail.issues : []);
+        setError(errorMessage(cause, "AgentEasel could not remove this Agent."));
+        setRemoving(false);
+      });
+  }
   return (
-    <Dialog
+    <RemoveAgentDialog
       open
-      onOpenChange={(next) => {
-        if (!next && !removing) onClose();
-      }}
-    >
-      <DialogContent
-        title={<>Remove “{agent.name}”?</>}
-        description="Runs that used it keep the revision they started with."
-        closeDisabled={removing}
-        actions={
-          <>
-            <Button type="button" variant="outline" disabled={removing} onClick={onClose}>
-              Cancel
-            </Button>
-            <MutationGate>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={removing}
-                onClick={() => {
-                  setRemoving(true);
-                  void definitions
-                    .removeAgent(agent.id)
-                    .then(() => onRemoved(agent))
-                    .catch((cause: unknown) => {
-                      setIssues(cause instanceof ApiError ? cause.detail.issues : []);
-                      setError(
-                        cause instanceof Error
-                          ? cause.message
-                          : "AgentEasel could not remove this Agent.",
-                      );
-                      setRemoving(false);
-                    });
-                }}
-              >
-                {removing ? "Removing…" : "Remove Agent"}
-              </Button>
-            </MutationGate>
-          </>
-        }
-      >
-        {error && (
-          <ProblemCard tone="error" title="Couldn’t remove the Agent">
-            {error}
-          </ProblemCard>
-        )}
-      </DialogContent>
-    </Dialog>
+      agentId={agent.id}
+      name={agent.name}
+      flows={flows}
+      projects={projects}
+      removing={removing}
+      error={error}
+      issues={issues}
+      onClose={onClose}
+      onConfirm={confirm}
+    />
   );
 }
 
@@ -618,7 +561,6 @@ function SelectedAgentEditor({
       newOwner={newOwner}
       reportDraft={reportDraft}
       onSaved={saved}
-      onDuplicated={saved}
       onDeleted={deleted}
     />
   );
@@ -723,9 +665,7 @@ function useAgentOwnerDialogs(
           onDuplicated(copy);
         })
         .catch((cause: unknown) => {
-          setError(
-            cause instanceof Error ? cause.message : "AgentEasel could not duplicate this Agent.",
-          );
+          setError(errorMessage(cause, "AgentEasel could not duplicate this Agent."));
         })
         .finally(() => setDuplicating(false));
     },
@@ -781,7 +721,6 @@ function OpenedAgentEditor({
   agentId,
   reportDraft,
   onSaved,
-  onDuplicated,
   projects,
   newOwner,
   ...props
@@ -794,7 +733,6 @@ function OpenedAgentEditor({
   projects: readonly FactoryProject[];
   newOwner: ReturnType<typeof useNewAgentOwner>;
   onSaved: (agent: AgentDefinition) => void;
-  onDuplicated: (agent: AgentDefinition) => void;
   flowUsage: number;
   flows: readonly FlowDraft[];
   onDeleted: () => void;
@@ -808,7 +746,7 @@ function OpenedAgentEditor({
     reportDraft,
     ownership.kind === "new" && ownership.chosen !== ownership.initial,
   );
-  const dialogs = useAgentOwnerDialogs(draft, onDuplicated);
+  const dialogs = useAgentOwnerDialogs(draft, onSaved);
   async function save() {
     if (ownership.kind === "new" && ownership.blocked) return;
     const result = await draft.save(ownership.kind === "new" ? ownership.chosen : null);

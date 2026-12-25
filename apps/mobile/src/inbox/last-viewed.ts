@@ -22,7 +22,7 @@ function parseScopes(text: string | undefined): ViewedScopes {
     const parsed = JSON.parse(text) as unknown;
     if (typeof parsed !== "object" || parsed === null) return {};
     const scopes: Record<string, Record<string, string>> = {};
-    for (const [scope, viewed] of Object.entries(parsed)) {
+    for (const [scope, viewed] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof viewed !== "object" || viewed === null) continue;
       scopes[scope] = Object.fromEntries(
         Object.entries(viewed).filter(

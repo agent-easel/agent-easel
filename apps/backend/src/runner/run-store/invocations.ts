@@ -1,6 +1,5 @@
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
-import { handoffRecipients } from "@agent-easel/domain-validation";
 import { fingerprint } from "../../fingerprint.ts";
 import { failure } from "../../result.ts";
 import { now } from "../../time.ts";
@@ -9,6 +8,7 @@ import { runTarget, type RunRow } from "../runner-types.ts";
 import type { RunnerDatabase } from "./database.ts";
 import { guardsHold } from "./guards.ts";
 import {
+  acknowledgeHandoff,
   arrivingHandoff,
   clearSpentArrivalMessages,
   createHandoffs,
@@ -114,7 +114,7 @@ export function openRunInvocations(database: RunnerDatabase) {
             handoff.id,
           );
           yield* activateInvocation(sql, work, invocation);
-          yield* sql`UPDATE operation_intents SET state='acknowledged',payload_json=NULL,problem=NULL,reconciled_at=${time} WHERE id=${handoff.id}`;
+          yield* acknowledgeHandoff(sql, handoff.id, time);
           yield* clearSpentArrivalMessages(sql, run.id);
           yield* advanceGeneration(sql, run.id);
           return true;
@@ -191,12 +191,6 @@ export function openRunInvocations(database: RunnerDatabase) {
               Error("An invocation is stopping without accepted ending evidence."),
             );
           const definitions = yield* definitionsAtBlock(sql, run, invocation.placement_block_id);
-          const exit = result.ending_id;
-          const recipients = handoffRecipients(
-            definitions.flow.graph.connections,
-            invocation.placement_block_id,
-            exit,
-          );
           yield* createHandoffs(
             sql,
             { ...run, definitions },
@@ -204,8 +198,7 @@ export function openRunInvocations(database: RunnerDatabase) {
               kind: "subflow",
               id: invocation.id,
               blockId: invocation.placement_block_id,
-              exitId: exit,
-              recipients,
+              exitId: result.ending_id,
               message: result.output ?? "",
               at: time,
               origin: storedProvenance(result),

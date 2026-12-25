@@ -246,7 +246,6 @@ const forwardRound = Effect.fnUntraced(function* (
     id,
     blockId,
     exitId: JOIN_OUTPUT,
-    recipients: handoffRecipients(run.definitions.flow.graph.connections, blockId, JOIN_OUTPUT),
     message: round.message,
     at: time,
     origin: null,

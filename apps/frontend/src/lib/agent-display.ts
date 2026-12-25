@@ -10,6 +10,7 @@ import type {
   AgentModelOptionValue,
   FlowDraft,
 } from "@agent-easel/contracts";
+import { counted } from "./utils.ts";
 
 /** Saved Flows whose graph places `agentId`, in the list's order. */
 export function placingFlows(flows: readonly FlowDraft[], agentId: string): FlowDraft[] {
@@ -17,15 +18,13 @@ export function placingFlows(flows: readonly FlowDraft[], agentId: string): Flow
 }
 
 export function flowUsageLabel(count: number): string {
-  if (count === 0) return "Unused";
-  if (count === 1) return "1 Flow";
-  return `${count} Flows`;
+  return count === 0 ? "Unused" : counted(count, "Flow");
 }
 
 /** How many Projects a global Agent's list row says override its Worker; empty for none. */
 export function projectOverridesLabel(count: number): string {
   if (count === 0) return "";
-  return count === 1 ? "+1 Project override" : `+${count} Project overrides`;
+  return `+${counted(count, "Project override")}`;
 }
 
 /** A select option's choices by display label; published values are keyed as JSON. */

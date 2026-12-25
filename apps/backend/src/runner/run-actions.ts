@@ -301,7 +301,7 @@ export function openRunActions({
           )
         )
           return detail;
-        const visit = detail.value.activations.filter((a) => a.blockId === blockId).at(-1);
+        const visit = detail.value.activations.findLast((a) => a.blockId === blockId);
         const current = yield* store.readRun(runId);
         // A Continuation's work runs on the thread its prompt was sent to.
         const promptBinding = detail.value.continuationVisits.find(

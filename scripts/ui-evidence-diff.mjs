@@ -1,6 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 
@@ -145,7 +144,7 @@ export function buildEvidenceDiff(beforeDir, afterDir, outDir) {
   return summary;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (import.meta.main) {
   const [beforeDir, afterDir, outArg] = process.argv.slice(2);
   if (!beforeDir || !afterDir) {
     console.error("Usage: pnpm e2e:evidence-diff <before-dir> <after-dir> [out-dir]");

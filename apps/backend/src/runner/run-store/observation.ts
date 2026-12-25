@@ -20,7 +20,7 @@ import {
 import { currentReports, type CurrentReport } from "./current-report.ts";
 import { followIdleWorker } from "./idle-worker.ts";
 import { refreshWorkerLink } from "./deliveries.ts";
-import { guardsHold } from "./guards.ts";
+import { guardsHold, invocationActive } from "./guards.ts";
 import { rowsChangedBy, type RunnerDatabase } from "./database.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 import { writeBlockState } from "./blocks.ts";
@@ -621,7 +621,7 @@ function recordWorkerThread(
     yield* refreshWorkerLink(sql, binding.id, thread.link);
     const [ownedHere] =
       yield* sql`SELECT 1 FROM run_blocks b WHERE b.run_id=${run.id} AND b.block_id=${block.block_id}
-      AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=b.invocation_id AND i.state<>'active')`;
+      AND ${invocationActive(sql, "b")}`;
 
     const recorded =
       yield* sql<RecordedExecution>`SELECT execution_id,block_id,activation_id,engine_status,ordinal,observed_at,problem FROM run_executions WHERE run_id=${run.id} AND thread_id=${thread.threadId}`;
@@ -760,7 +760,7 @@ export function openRunObservation(database: RunnerDatabase) {
           sql,
           sql`UPDATE run_blocks SET freshness='stale',problem=${OBSERVATION_UNAVAILABLE} WHERE run_id=${run.id} AND block_id=${blockId}
             AND (freshness<>'stale' OR problem IS NOT ${OBSERVATION_UNAVAILABLE})
-            AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=run_blocks.invocation_id AND i.state<>'active')`,
+            AND ${invocationActive(sql, "run_blocks")}`,
         );
         yield* advanceGeneration(sql, run.id);
         return { value: undefined, moved: changed ? ("facts" as const) : ("nothing" as const) };

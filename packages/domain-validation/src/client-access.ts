@@ -9,6 +9,7 @@ import {
   type RequestClientAccessInput,
   type Result,
 } from "@agent-easel/contracts";
+import { invalid } from "./refusal.ts";
 
 /**
  * Factory client/server wire protocol. Raise `FACTORY_PROTOCOL` for any change a
@@ -41,11 +42,6 @@ export function protocolCompatibility(
 
 const clientKinds: readonly ClientKind[] = ["desktop", "browser", "phone"];
 const clientPlatforms: readonly ClientPlatform[] = ["ios", "android"];
-
-const invalid = (code: string, path: string, message: string): Result<never> => ({
-  ok: false,
-  error: { code: "validation", message, issues: [{ code, path, message }] },
-});
 
 const field = (record: object, name: string): unknown =>
   name in record ? (record as Record<string, unknown>)[name] : undefined;

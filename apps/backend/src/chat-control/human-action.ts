@@ -10,10 +10,15 @@ import {
   type Proposed,
 } from "./actions.ts";
 import { referenceOf } from "../runner/run-reference.ts";
-import { invalid, type ChatToolOutcome, type MutationTool } from "./chat-tools.ts";
+import {
+  argumentsOf,
+  invalid,
+  refused,
+  type ChatToolOutcome,
+  type MutationTool,
+} from "./chat-tools.ts";
 import {
   exactTextProblem,
-  refused,
   reviewMessages,
   runLine,
   sourceLine,
@@ -23,7 +28,7 @@ import {
 } from "./review-text.ts";
 import { at, clip, inert } from "./status-cards.ts";
 import { runSearch, type RunIdentity } from "./run-search.ts";
-import { NOT_PERMITTED, runReference } from "./run-tools.ts";
+import { permittedRuns, runReference } from "./run-tools.ts";
 
 /** The Factory operations a chat Human answer uses: the shared Human answer and the Run read. */
 export interface HumanAnswerOperations {
@@ -102,11 +107,9 @@ const isName = (value: unknown): value is string =>
 
 /** Untrusted call arguments as a request, or what is wrong with them. */
 function answerArguments(input: unknown) {
-  if (typeof input !== "object" || input === null || Array.isArray(input))
-    return "Arguments must be an object.";
-  const { run, occurrenceId, answer, message, messageSource, supersedes, ...rest } =
-    input as Record<string, unknown>;
-  if (Object.keys(rest).length > 0) return `Unknown arguments: ${Object.keys(rest).join(", ")}.`;
+  const args = argumentsOf(input, inputSchema);
+  if (typeof args === "string") return args;
+  const { run, occurrenceId, answer, message, messageSource, supersedes } = args;
   if (!isName(run)) return "Use the Run id or its number as EASEL-12 from find_runs or read_run.";
   if (!isName(occurrenceId))
     return "occurrenceId must name the one pending Human occurrence read_run lists. When several are pending, ask the requester which one; never answer more than one.";
@@ -184,7 +187,7 @@ type RejectedFacts = Omit<AnswerFacts, "answer"> & { message: string };
 
 /** The chat Human answer: proposal validation and review, and its binding to the shared answer. */
 export function humanAnswerAction(sql: SqlClient.SqlClient, operations: HumanAnswerOperations) {
-  const search = runSearch(sql);
+  const permittedRun = permittedRuns(runSearch(sql), operations);
 
   const factsOf = (detail: RunDetail, parameters: AnswerParameters) => ({
     runId: detail.id,
@@ -310,17 +313,14 @@ export function humanAnswerAction(sql: SqlClient.SqlClient, operations: HumanAns
           const inexact = exactTextProblem("message", parsed.message, parsed.source, scope);
           if (inexact) return inexact;
         }
-        const identity = yield* search.reference(scope.projectIds, referenceOf(parsed.run));
-        if (!identity) return refused("not_found", NOT_PERMITTED);
-        if (identity.state === "archived")
-          return refused(
-            "run_archived",
-            "This Run is Archived and read-only; it takes no answers.",
-          );
-        const detail = yield* operations.getRun(identity.id);
-        if (!detail.ok)
-          return refused("unavailable", "AgentEasel could not read this Run right now.");
-        const occurrence = detail.value.humanOccurrences.find(
+        const read = yield* permittedRun(
+          scope,
+          referenceOf(parsed.run),
+          refused("run_archived", "This Run is Archived and read-only; it takes no answers."),
+        );
+        if ("output" in read) return read;
+        const { identity, detail } = read;
+        const occurrence = detail.humanOccurrences.find(
           (entry) => entry.id === parsed.occurrenceId,
         );
         if (!occurrence)
@@ -328,7 +328,7 @@ export function humanAnswerAction(sql: SqlClient.SqlClient, operations: HumanAns
             "occurrence_not_found",
             "This Run has no Human occurrence with that ID. Read the Run and use an occurrenceId it lists; never pick another occurrence.",
           );
-        if (occurrence.state !== "pending" || !detail.value.gateOpen)
+        if (occurrence.state !== "pending" || !detail.gateOpen)
           return refused(
             "occurrence_not_pending",
             "This Human occurrence no longer waits for an answer (answered, withdrawn or cancelled, or the Run accepts no answers). Say so; never answer another occurrence instead.",
@@ -345,11 +345,11 @@ export function humanAnswerAction(sql: SqlClient.SqlClient, operations: HumanAns
           message: parsed.message,
           source: parsed.source,
         };
-        const review = answerReview(parameters, identity, detail.value, {
+        const review = answerReview(parameters, identity, detail, {
           ...occurrence,
           context: occurrence.context,
         });
-        const block = blockName(detail.value, occurrence.blockId);
+        const block = blockName(detail, occurrence.blockId);
         if (exceedsReviewLimit(review))
           return refused(
             "review_too_long",

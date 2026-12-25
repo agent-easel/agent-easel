@@ -1,3 +1,4 @@
+import { runNumberText } from "@agent-easel/contracts";
 import * as Effect from "effect/Effect";
 import type { ContractSnapshots } from "../connection.ts";
 import { makeOperationLanes } from "../operation-lanes.ts";
@@ -8,7 +9,7 @@ import { isT3Refusal, sameT3Environment, type T3EnvironmentTarget } from "../t3/
 import type { T3ContractSnapshot } from "../t3/contract.ts";
 
 function workerGroupName(number: number, title: string) {
-  const prefix = `EASEL-${number}`;
+  const prefix = runNumberText(number);
   const label = title.replace(/[\s\p{Cc}]+/gu, " ").trim();
   if (!label) return prefix;
   return `${prefix} · ${label}`

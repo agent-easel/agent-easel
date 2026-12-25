@@ -11,7 +11,7 @@ import { grantedProjects } from "./access.ts";
 import { ACTION_REQUESTERS, admits, type RequesterKind } from "./requesters.ts";
 import type { ChatActions, ChatOperationName, ProposalStatus, Proposed } from "./actions.ts";
 import { at } from "./status-cards.ts";
-import { isMutation, toolDefinitions, type ChatTool } from "./chat-tools.ts";
+import { isMutation, refused, toolDefinitions, type ChatTool } from "./chat-tools.ts";
 import type {
   ConversationGenerations,
   ConversationKey,
@@ -333,18 +333,13 @@ interface Progress {
   evicted: number;
 }
 
-const unknownTool = (name: string) => ({
-  output: { error: "unknown_tool", message: `There is no tool ${name}.` },
-  fact: { error: "unknown_tool" },
-});
+const unknownTool = (name: string) => refused("unknown_tool", `There is no tool ${name}.`);
 
-const notForBots = (operation: ChatOperationName) => ({
-  output: {
-    error: "requester_not_permitted",
-    message: `This requester is a bot, which cannot propose this ${OPERATION_NAMES[operation]}: only an allowed person can answer Human steps or archive Runs. Say so.`,
-  },
-  fact: { error: "requester_not_permitted" },
-});
+const notForBots = (operation: ChatOperationName) =>
+  refused(
+    "requester_not_permitted",
+    `This requester is a bot, which cannot propose this ${OPERATION_NAMES[operation]}: only an allowed person can answer Human steps or archive Runs. Say so.`,
+  );
 
 interface Lane {
   active: Slot | undefined;
@@ -693,38 +688,43 @@ export const makeInterpreter = (session: InterpreterSession) =>
         return undefined;
       });
 
+    const noticeOf = (state: Progress) => (state.evicted > 0 ? "evicted" : state.history.notice);
+
+    const retain = ({ slot, history, facts, evicted }: Progress, text: string) => {
+      const { invocation } = slot;
+      return generations.record(
+        invocation.conversation,
+        invocation.generation,
+        {
+          messageId: invocation.messageId,
+          authorId: invocation.requesterId,
+          input: invocation.text,
+          selectedReply:
+            invocation.replyTarget.kind === "selected" ? invocation.replyTarget.reply : null,
+          facts: retainedFacts(facts),
+          reply: text,
+        },
+        evicted > 0 ? history.turns[evicted - 1]!.turn : undefined,
+      );
+    };
+
     /** Publishes the model's reply with any owed notice and retains the complete turn. */
     const reply = (state: Progress, text: string) =>
       Effect.gen(function* (): Effect.fn.Return<Ending, unknown> {
-        const { slot, history } = state;
-        const { invocation } = slot;
-        const notice = state.evicted > 0 ? "evicted" : history.notice;
+        const notice = noticeOf(state);
         const stop = yield* publish(
-          slot,
+          state.slot,
           notice === null ? text : `${CONTEXT_NOTICES[notice]}\n\n${text}`,
           deadline(state),
           state.configuration.revision,
-          generations.record(
-            invocation.conversation,
-            invocation.generation,
-            {
-              messageId: invocation.messageId,
-              authorId: invocation.requesterId,
-              input: invocation.text,
-              selectedReply:
-                invocation.replyTarget.kind === "selected" ? invocation.replyTarget.reply : null,
-              facts: retainedFacts(state.facts),
-              reply: text,
-            },
-            state.evicted > 0 ? history.turns[state.evicted - 1]!.turn : undefined,
-          ),
+          retain(state, text),
         );
         return stop ? stopped(stop) : settled;
       });
 
     const propose = (state: Progress, call: ProposedCall, proposed: Proposed) =>
       Effect.gen(function* (): Effect.fn.Return<Ending, unknown> {
-        const { slot, configuration, history } = state;
+        const { slot, configuration } = state;
         const { invocation } = slot;
         const stop = yield* checkpoint(slot, deadline(state), configuration.revision);
         if (stop) return stopped(stop);
@@ -759,7 +759,7 @@ export const makeInterpreter = (session: InterpreterSession) =>
             state,
             `This exact ${OPERATION_NAMES[proposed.operation]} already has a review waiting for your confirmation in this thread. Reply to its last message with its confirmation phrase; it expires ${at(opened.expiresAt)}. AgentEasel did not post it again.`,
           );
-        const notice = state.evicted > 0 ? "evicted" : history.notice;
+        const notice = noticeOf(state);
         slot.committed = true;
         yield* Effect.uninterruptible(
           Effect.gen(function* () {
@@ -781,21 +781,9 @@ export const makeInterpreter = (session: InterpreterSession) =>
               invocation.permitted,
             );
             if (presented === "presented")
-              yield* generations.record(
-                invocation.conversation,
-                invocation.generation,
-                {
-                  messageId: invocation.messageId,
-                  authorId: invocation.requesterId,
-                  input: invocation.text,
-                  selectedReply:
-                    invocation.replyTarget.kind === "selected"
-                      ? invocation.replyTarget.reply
-                      : null,
-                  facts: retainedFacts(state.facts),
-                  reply: `AgentEasel posted its review of this proposal (${opened.id}) with a confirmation phrase for the requester.`,
-                },
-                state.evicted > 0 ? history.turns[state.evicted - 1]!.turn : undefined,
+              yield* retain(
+                state,
+                `AgentEasel posted its review of this proposal (${opened.id}) with a confirmation phrase for the requester.`,
               );
             yield* markers.settle(invocation.messageId);
           }),

@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
 function stripCode(body) {
   let fence;
@@ -47,17 +46,25 @@ function labelEnd(text, start) {
 }
 
 const imageTarget =
-  /^\((?:<https:\/\/[^\s<>]+>|https:\/\/[^\s)]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/;
+  /^\((?:<(https:\/\/[^\s<>]+)>|(https:\/\/[^\s)]+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/;
 
-function hasHttpsImage(block) {
+function httpsImages(block) {
+  const images = [];
   // An odd run of backslashes escapes the `!`, which then renders as text.
   for (const match of block.matchAll(/(?<!\\)(?:\\\\)*!\[/g)) {
     const end = labelEnd(block, match.index + match[0].length);
-    if (end !== -1 && imageTarget.test(block.slice(end + 1))) {
-      return true;
-    }
+    const target = end === -1 ? null : imageTarget.exec(block.slice(end + 1));
+    if (target) images.push(target[1] ?? target[2]);
   }
-  return false;
+  return images;
+}
+
+function missingLabels(cells) {
+  const [before, after] = labels.map((_, column) => httpsImages(cells[column] ?? ""));
+  return [
+    ...(before.length === 0 ? ["Before"] : []),
+    ...(after.some((image) => !before.includes(image)) ? [] : ["After"]),
+  ];
 }
 
 function subsection(section, label) {
@@ -93,14 +100,13 @@ function isEvidenceTable(header, delimiter) {
 export function checkUiEvidence(body) {
   const section =
     stripCode(body).match(/^## UI screenshots\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1] ?? "";
-  if (subsection(section, "No UI evidence").trim()) return [];
+  if (/\p{L}/u.test(subsection(section, "No UI evidence"))) return [];
   const lines = section.split("\n");
   let missing = labels;
   for (let index = 0; index + 1 < lines.length; index++) {
     if (!isEvidenceTable(tableCells(lines[index]), lines[index + 1])) continue;
     for (let row = index + 2; row < lines.length && lines[row].includes("|"); row++) {
-      const cells = tableCells(lines[row]);
-      const rowMissing = labels.filter((_, column) => !hasHttpsImage(cells[column] ?? ""));
+      const rowMissing = missingLabels(tableCells(lines[row]));
       if (rowMissing.length < missing.length) missing = rowMissing;
     }
   }
@@ -122,11 +128,11 @@ function readBody(args) {
   throw new Error("Usage: check-ui-evidence.mjs --body-file <path|-> | --pr <number>");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   try {
     for (const label of checkUiEvidence(readBody(process.argv.slice(2)))) {
       console.error(
-        `::error::UI changes require a row of the "| Before | After |" table in "## UI screenshots" with an embedded HTTPS image in its ${label} column; a change without visible UI impact states why under "### No UI evidence" instead. Capture screenshots with \`pnpm e2e:evidence --base <ref> <spec> --output <dir>\`; .github/pull_request_template.md shows the table.`,
+        `::error::UI changes require a row of the "| Before | After |" table in "## UI screenshots" with an embedded HTTPS image in its ${label} column, and different images in both; a change without visible UI impact states why under "### No UI evidence" instead. Capture screenshots with \`pnpm e2e:evidence --base <ref> <spec> --output <dir>\`; .github/pull_request_template.md shows the table.`,
       );
       process.exitCode = 1;
     }

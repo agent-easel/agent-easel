@@ -83,21 +83,33 @@ const pageSchema: JSONSchema7 = {
   additionalProperties: false,
 };
 
-export const invalid = (message: string): ChatToolOutcome => ({
-  output: { error: "invalid_arguments", message },
-  fact: { error: "invalid_arguments" },
+export const refused = (error: string, message: string): ChatToolOutcome => ({
+  output: { error, message },
+  fact: { error },
 });
+
+export const invalid = (message: string) => refused("invalid_arguments", message);
+
+export function argumentsOf(input: unknown, schema: JSONSchema7): Record<string, unknown> | string {
+  if (typeof input !== "object" || input === null || Array.isArray(input))
+    return "Arguments must be an object.";
+  const allowed = Object.keys(schema.properties ?? {});
+  const unknown = Object.keys(input).filter((key) => !allowed.includes(key));
+  if (unknown.length > 0) return `Unknown arguments: ${unknown.join(", ")}.`;
+  return input as Record<string, unknown>;
+}
+
+export function pageOf(value: unknown): number | string {
+  if (value === undefined) return 1;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
+    return "page must be a whole number of at least 1.";
+  return value;
+}
 
 /** The requested page number from untrusted arguments, or why they are invalid. */
 function requestedPage(input: unknown): number | string {
-  if (input === undefined || input === null) return 1;
-  if (typeof input !== "object" || Array.isArray(input)) return "Arguments must be an object.";
-  const { page, ...rest } = input as Record<string, unknown>;
-  if (Object.keys(rest).length > 0) return `Unknown arguments: ${Object.keys(rest).join(", ")}.`;
-  if (page === undefined) return 1;
-  if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1)
-    return "page must be a whole number of at least 1.";
-  return page;
+  const args = argumentsOf(input ?? {}, pageSchema);
+  return typeof args === "string" ? args : pageOf(args.page);
 }
 
 /** One page of `entries` with enough position data to reach every other page. */
@@ -111,10 +123,8 @@ function paged<T>(entries: readonly T[], page: number) {
   };
 }
 
-const unavailable = (what: string): ChatToolOutcome => ({
-  output: { error: "unavailable", message: `AgentEasel could not read its ${what} right now.` },
-  fact: { error: "unavailable" },
-});
+const unavailable = (what: string) =>
+  refused("unavailable", `AgentEasel could not read its ${what} right now.`);
 
 const listProjects = (operations: DiscoveryOperations): ReadTool => ({
   name: "list_projects",

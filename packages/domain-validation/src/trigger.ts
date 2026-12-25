@@ -6,7 +6,7 @@ import type {
   TriggerSchedule,
   UpdateTriggerInput,
 } from "@agent-easel/contracts";
-import { invalid } from "./agent.ts";
+import { invalid } from "./refusal.ts";
 
 const TRIGGER_KINDS: readonly TriggerKind[] = ["github_issues"];
 const TRIGGER_NAME_LIMIT = 200;

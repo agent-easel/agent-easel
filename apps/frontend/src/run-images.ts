@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { runImageUrl } from "@agent-easel/contracts";
+import { createListeners } from "./lib/listeners.ts";
 
 /** Binary units, like the 10 MiB image limit. */
 export function imageSize(bytes: number) {
@@ -25,11 +26,11 @@ let keys: ImageKeys = { base: 0, digests: new Map() };
 let revision = 0;
 let views = 0;
 let server: string | undefined;
-const listeners = new Set<() => void>();
+const { notify, subscribe } = createListeners();
 
 function replaceKeys(next: ImageKeys) {
   keys = next;
-  for (const listener of listeners) listener();
+  notify();
 }
 
 /** After a deletion attempt: every view of each digest asks the server again. */
@@ -50,13 +51,6 @@ export function selectRunImageServer(next: string) {
   revision += 1;
   replaceKeys({ base: revision, digests: new Map() });
 }
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
 
 /** The current URL of a stored image's bytes, by digest, for this view. */
 export function useRunImageSource() {
