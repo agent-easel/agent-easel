@@ -94,7 +94,7 @@ const flowFields = {
   graph: {
     type: "object",
     description:
-      'The whole graph. blocks: [{id, name, kind, ...}] with kind agent, human, wait, continuation, condition, subflow or join. connections: [{sourceBlockId, exitId, targetBlockId}], into an ending with targetBlockId "finish" and targetEndingId. flowInput: {targetBlockIds}. optional finish: {endings: [{id, name, description, output: none|optional|required, outputDescription}]}. Omit positions to auto-arrange. Block fields, rules and examples: factory-configure skill.',
+      'The whole graph. blocks: [{id, name, kind, ...}] with kind agent, human, wait, continuation, condition, subflow, join or notification. connections: [{sourceBlockId, exitId, targetBlockId}], into an ending with targetBlockId "finish" and targetEndingId. flowInput: {targetBlockIds}. optional finish: {endings: [{id, name, description, output: none|optional|required, outputDescription}]}. Omit positions to auto-arrange. Block fields, rules and examples: factory-configure skill.',
     required: ["blocks", "connections", "flowInput"],
   },
   workspace: {

@@ -22,6 +22,7 @@ import {
   checkExits,
   HUMAN_EXITS,
   JOIN_OUTPUT,
+  NOTIFICATION_OUTPUT,
   WAIT_OUTPUT,
   isId,
   isRecord,
@@ -89,6 +90,7 @@ const KIND_FIELDS: ReadonlyMap<unknown, readonly string[]> = new Map([
   ["condition", ["rules", "otherwise"]],
   ["subflow", ["flowId"]],
   ["join", []],
+  ["notification", ["message"]],
 ]);
 
 function checkKindFields(block: Record<string, unknown>, path: string, issue: IssueReporter) {
@@ -112,6 +114,15 @@ function checkKindFields(block: Record<string, unknown>, path: string, issue: Is
       "invalid_prompt",
       `${path}.prompt`,
       "Enter a Continuation prompt up to 120,000 characters.",
+    );
+  if (
+    block.kind === "notification" &&
+    (typeof block.message !== "string" || block.message.trim().length > NOTIFICATION_MESSAGE_LIMIT)
+  )
+    issue(
+      "invalid_notification_message",
+      `${path}.message`,
+      `Enter a notification message up to ${NOTIFICATION_MESSAGE_LIMIT} characters.`,
     );
   if (block.kind === "wait") checkWaitDuration(block.duration, `${path}.duration`, issue);
   if (block.kind === "condition") checkCondition(block, path, issue);
@@ -172,7 +183,7 @@ function checkBlockFields(
     issue(
       "invalid_block_kind",
       `${path}.kind`,
-      "Use an Agent, Human, Wait, Continuation, Condition, Subflow or Join block.",
+      "Use an Agent, Human, Wait, Continuation, Condition, Subflow, Join or Notification block.",
     );
   if (typeof block.name !== "string" || block.name.length > 200)
     issue("invalid_block_name", `${path}.name`, "Use a block name up to 200 characters.");
@@ -268,8 +279,10 @@ const FIXED_EXIT_IDS: ReadonlyMap<unknown, ReadonlySet<string>> = new Map([
   ["wait", new Set([WAIT_OUTPUT.id])],
   ["join", new Set([JOIN_OUTPUT.id])],
   ["continuation", new Set([CONTINUATION_EXIT.id])],
+  ["notification", new Set([NOTIFICATION_OUTPUT.id])],
 ]);
 const CONTINUATION_PROMPT_LIMIT = 120_000;
+export const NOTIFICATION_MESSAGE_LIMIT = 500;
 const REVISIT_INSTRUCTION_LIMIT = CONTINUATION_PROMPT_LIMIT;
 
 function checkBlock(
@@ -283,7 +296,7 @@ function checkBlock(
     issue(
       "invalid_block",
       path,
-      "Supply an Agent, Human, Wait, Continuation, Condition, Subflow or Join block.",
+      "Supply an Agent, Human, Wait, Continuation, Condition, Subflow, Join or Notification block.",
     );
     return;
   }
@@ -800,6 +813,7 @@ function trimGraphText(graph: FlowGraphInput): FlowGraphInput {
             : { revisitInstruction: block.revisitInstruction.trim() }),
         };
       if (block.kind === "continuation") return { ...block, prompt: block.prompt.trim() };
+      if (block.kind === "notification") return { ...block, message: block.message.trim() };
       if (block.kind === "condition")
         return {
           ...block,

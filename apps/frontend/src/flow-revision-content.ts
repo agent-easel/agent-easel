@@ -23,6 +23,8 @@ function blockSettings(block: FlowBlock, agent: AgentDefinition | undefined): Re
       ];
     case "continuation":
       return textLines("Prompt", block.prompt);
+    case "notification":
+      return textLines("Message", block.message);
     case "condition":
       return [
         ...block.rules.map((rule) =>
@@ -104,10 +106,7 @@ export function comparedFlowLines(
       const source = blocks.get(wire.sourceBlockId);
       const exit = exits.get(wire.sourceBlockId)?.get(wire.exitId);
       const output =
-        exit ||
-        (source?.kind === "wait" || source?.kind === "continuation"
-          ? "Output"
-          : "Unavailable exit");
+        exit || (source && BLOCK_KINDS[source.kind].singleOutput ? "Output" : "Unavailable exit");
       const target =
         wire.targetEndingId !== undefined
           ? `Finish · ${endings.get(wire.targetEndingId) || "Unnamed ending"}`

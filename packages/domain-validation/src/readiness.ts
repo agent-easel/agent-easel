@@ -166,6 +166,8 @@ function blockReadiness(
       `${path}.prompt`,
       `Write the prompt ${label} sends to the conversation it continues.`,
     );
+  if (block.kind === "notification" && !block.message.trim())
+    add("notification_message_required", `${path}.message`, `Write the message ${label} shows.`);
   if (block.kind === "subflow") subflowReadiness(block, path, flows, flowProject, add);
   if (block.kind !== "agent") return;
   const agent = agents.find((candidate) => candidate.id === block.agentId);
@@ -431,16 +433,23 @@ function workerlessCycleReadiness(
 
 const CONDITION_CYCLE_RULE = {
   code: "condition_cycle",
-  kinds: new Set<FlowBlockInput["kind"]>(["condition", "continuation"]),
+  kinds: new Set<FlowBlockInput["kind"]>(["condition", "continuation", "notification"]),
   start: "condition",
-  through: "Conditions and Continuations",
+  through: "Conditions, Continuations and Notifications",
 } as const;
 
 const JOIN_CYCLE_RULE = {
   code: "join_cycle",
-  kinds: new Set<FlowBlockInput["kind"]>(["join", "condition", "continuation"]),
+  kinds: new Set<FlowBlockInput["kind"]>(["join", "condition", "continuation", "notification"]),
   start: "join",
-  through: "Joins, Conditions and Continuations",
+  through: "Joins, Conditions, Continuations and Notifications",
+} as const;
+
+const NOTIFICATION_CYCLE_RULE = {
+  code: "notification_cycle",
+  kinds: new Set<FlowBlockInput["kind"]>(["continuation", "notification"]),
+  start: "notification",
+  through: "Continuations and Notifications",
 } as const;
 
 function joinReadiness(graph: FlowGraphInput, add: IssueReporter) {
@@ -548,6 +557,7 @@ export function flowReadiness(
   conditionOutputReadiness(graph, add);
   workerlessCycleReadiness(graph, add, CONDITION_CYCLE_RULE);
   workerlessCycleReadiness(graph, add, JOIN_CYCLE_RULE);
+  workerlessCycleReadiness(graph, add, NOTIFICATION_CYCLE_RULE);
   joinReadiness(graph, add);
   continuationWorkerReadiness(graph, flows, add);
   finishReadiness(graph, add);

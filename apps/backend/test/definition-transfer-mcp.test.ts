@@ -46,7 +46,7 @@ it("an exported Flow with a Subflow imports through review and commit with a mod
   const retried = toolReply(await callTool(client, "factory_import_definitions", commit));
 
   // Assert
-  expect(document).toMatchObject({ formatVersion: 7, kind: "flow" });
+  expect(document).toMatchObject({ formatVersion: 8, kind: "flow" });
   expect(document.flows).toHaveLength(2);
   expect(review.target).toMatchObject({ owner: "project", projectId: first.id });
   expect(imported.flows).toHaveLength(2);

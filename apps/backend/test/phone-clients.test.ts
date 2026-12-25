@@ -10,7 +10,6 @@ import {
   type StartRunInput,
   type SubflowInvocationPage,
 } from "@agent-easel/contracts";
-import { FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 import { remotePrepared, remoteServer } from "./support/remote-clients.ts";
 import { sha256Hex, solidPng } from "./support/scenarios.ts";
 import { nestedJoinCardFlow } from "./support/status-cards.ts";
@@ -307,17 +306,16 @@ it("a phone that was never approved stages nothing and starts nothing", async (c
   expect((await server.factory.getRunImageInfo(PICKED_DIGEST)).ok).toBe(false);
 });
 
-it("a phone at protocol 29 disconnects itself while a protocol 28 desktop is still served", async (c) => {
+it("a phone disconnects itself while a desktop client is still served", async (c) => {
   // Arrange
   const server = await remoteServer(c);
   const phone = await server.approvedPhone("iPhone 17", "ios");
-  const desktop = await server.approved("Laptop", "desktop", { protocol: 28, minimum: 28 });
+  const desktop = await server.approved("Laptop");
 
   // Act
   const disconnected = await phone.send<FactoryClient>("POST", "/api/client-access/disconnect");
 
   // Assert
-  expect(FACTORY_PROTOCOL).toBe(29);
   expect(disconnected).toMatchObject({ status: 200, body: { ok: true } });
   expect(await desktop.send("GET", "/api/flows")).toMatchObject({
     status: 200,

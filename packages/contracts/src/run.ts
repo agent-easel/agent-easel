@@ -473,6 +473,14 @@ export interface RunNavigationEntry {
   readonly attention: RunAttentionSummary;
   readonly presentation: RunPresentation;
   readonly steps: RunStepSummary;
+  readonly notifications?: readonly RunNotification[];
+}
+
+export interface RunNotification {
+  readonly blockId: string;
+  readonly blockName: string;
+  readonly message: string;
+  readonly sentAt: string;
 }
 
 export type RunStepState =

@@ -1,4 +1,8 @@
-import { CONTINUATION_EXIT, handoffRecipients } from "@agent-easel/domain-validation";
+import {
+  CONTINUATION_EXIT,
+  handoffRecipients,
+  NOTIFICATION_OUTPUT,
+} from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { newId } from "../../ids.ts";
@@ -49,13 +53,14 @@ const messageAuthor = (sql: SqlClient.SqlClient, handoff: Handoff) =>
     const [author] = yield* sql<{
       source_block_id: string | null;
       exit_id: string | null;
-    }>`WITH RECURSIVE chain(source_block_id,exit_id,wait_arrival_id,condition_arrival_id) AS (
-        SELECT ${handoff.source_block_id},${handoff.exit_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id}
+    }>`WITH RECURSIVE chain(source_block_id,exit_id,wait_arrival_id,condition_arrival_id,cause) AS (
+        SELECT ${handoff.source_block_id},${handoff.exit_id},${handoff.wait_arrival_id},${handoff.condition_arrival_id},${handoff.cause}
         UNION ALL
-        SELECT i.source_block_id,i.exit_id,i.wait_arrival_id,i.condition_arrival_id FROM chain c JOIN operation_intents i ON i.id=COALESCE(
+        SELECT i.source_block_id,i.exit_id,i.wait_arrival_id,i.condition_arrival_id,i.cause FROM chain c JOIN operation_intents i ON i.id=COALESCE(
           (SELECT a.incoming_intent_id FROM wait_arrivals a WHERE a.id=c.wait_arrival_id),
-          (SELECT a.incoming_intent_id FROM condition_arrivals a WHERE a.id=c.condition_arrival_id))
-      ) SELECT source_block_id,exit_id FROM chain WHERE wait_arrival_id IS NULL AND condition_arrival_id IS NULL`;
+          (SELECT a.incoming_intent_id FROM condition_arrivals a WHERE a.id=c.condition_arrival_id),
+          (SELECT v.incoming_intent_id FROM continuation_visits v WHERE v.run_id=${handoff.run_id} AND c.cause LIKE 'pass:' || v.id || '/%'))
+      ) SELECT source_block_id,exit_id FROM chain WHERE wait_arrival_id IS NULL AND condition_arrival_id IS NULL AND cause NOT LIKE 'pass:%'`;
     if (!author) return yield* Effect.fail(Error("A forwarded message lost its arrival"));
     return { sourceBlockId: author.source_block_id, exitId: author.exit_id };
   });
@@ -164,7 +169,12 @@ export function openRunContinuations(database: RunnerDatabase) {
     );
   }
 
-  function passThroughArrival(current: RunRow, handoff: Handoff) {
+  function forwardArrival(
+    current: RunRow,
+    handoff: Handoff,
+    exitId: string,
+    event: "continuation-passed" | "notification-sent",
+  ) {
     return database.mutate(current.id, (sql) =>
       Effect.gen(function* () {
         if (!(yield* pendingHandoffHolds(sql, ownerToken, current, handoff.id))) return;
@@ -178,20 +188,27 @@ export function openRunContinuations(database: RunnerDatabase) {
         const recipients = handoffRecipients(
           current.definitions.flow.graph.connections,
           handoff.block_id,
-          CONTINUATION_EXIT.id,
+          exitId,
         );
         yield* createHandoffs(sql, current, {
           kind: "pass",
           id: visit!.id,
           blockId: handoff.block_id,
-          exitId: CONTINUATION_EXIT.id,
+          exitId,
           recipients,
           message,
           at: time,
           origin: storedProvenance(handoff),
         });
+        if (event === "notification-sent")
+          yield* writeBlockState(
+            sql,
+            { runId: current.id, blockId: handoff.block_id },
+            "finished",
+            { freshness: "fresh", observed_at: time },
+          );
         yield* appendTimelineEvent(sql, {
-          kind: "continuation-passed",
+          kind: event,
           runId: current.id,
           blockId: handoff.block_id,
           intentId: handoff.id,
@@ -202,6 +219,12 @@ export function openRunContinuations(database: RunnerDatabase) {
       }),
     );
   }
+
+  const passThroughArrival = (current: RunRow, handoff: Handoff) =>
+    forwardArrival(current, handoff, CONTINUATION_EXIT.id, "continuation-passed");
+
+  const sendNotification = (current: RunRow, handoff: Handoff) =>
+    forwardArrival(current, handoff, NOTIFICATION_OUTPUT.id, "notification-sent");
 
   /** Whether another Block's Factory task on `threadId` was delivered and still owes its Final
    * result: Factory work sharing a thread is serialized, so a send to it waits. */
@@ -237,6 +260,7 @@ export function openRunContinuations(database: RunnerDatabase) {
     sendContinuationPrompt,
     queueContinuationArrival,
     passThroughArrival,
+    sendNotification,
     threadOwesOtherTask,
     heldContinuationResults,
   };

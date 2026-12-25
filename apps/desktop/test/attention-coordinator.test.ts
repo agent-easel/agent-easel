@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunAttentionMatter, RunNavigationEntry } from "@agent-easel/contracts";
@@ -194,7 +194,7 @@ it("the Dock badge counts Runs with pending matters, not matters, and leaves out
 
 it("more than 99 waiting Runs show 99+ on the Dock badge", async (c) => {
   // Arrange
-  const { port, feed } = await installation(c);
+  const { port, feed } = await installation(c, recordingPort(), { notifications: false });
   const rows = Array.from({ length: 100 }, (_, index) => run(`r${index}`, [problem(`p${index}`)]));
 
   // Act
@@ -2228,4 +2228,178 @@ it("a permission grant that could not be recorded after an unrecorded startup de
 
   // Assert
   expect(profile.port.shown).toStrictEqual([]);
+});
+
+const sent = (blockId: string, sentAt: string, message = "The spec is next.") => ({
+  blockId,
+  blockName: "Scope approved",
+  message,
+  sentAt,
+});
+
+const notifying = (id: string, ...notifications: ReturnType<typeof sent>[]) =>
+  run(id, [], { notifications });
+
+const EARLIER = "2026-11-15T08:01:00.000Z";
+const LATER = "2026-11-15T08:02:00.000Z";
+const LATEST = "2026-11-15T08:03:00.000Z";
+
+it("a Notification Block shows its name and message once, also while a window is focused", async (c) => {
+  // Arrange
+  const { port, feed, coordinator } = await installation(c);
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+  coordinator.focus(true);
+
+  // Act
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+
+  // Assert
+  expect(port.shown.map(({ title, body }) => ({ title, body }))).toStrictEqual([
+    { title: "Scope approved", body: "The spec is next." },
+  ]);
+});
+
+it("each later message of a Notification Block shows again, in the order they were sent across Runs", async (c) => {
+  // Arrange
+  const { port, feed } = await installation(c);
+  await feed.deliver({ fresh: true, rows: [notifying("a"), notifying("b")] });
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER, "First."))] });
+
+  // Act
+  await feed.deliver({
+    fresh: false,
+    rows: [
+      notifying("a", sent("notify", LATEST, "Third.")),
+      notifying("b", sent("notify", LATER, "Second.")),
+    ],
+  });
+
+  // Assert
+  expect(port.shown.map(({ body }) => body)).toStrictEqual(["First.", "Second.", "Third."]);
+});
+
+it("messages sent before a server was first followed never show, and one sent while AgentEasel was quit does", async (c) => {
+  // Arrange
+  const install = await installation(c);
+  await install.feed.deliver({
+    fresh: true,
+    rows: [notifying("a", sent("notify", EARLIER, "Before."))],
+  });
+  await install.restart();
+
+  // Act
+  await install.feed.deliver({
+    fresh: true,
+    rows: [notifying("a", sent("notify", LATER, "While quit."))],
+  });
+
+  // Assert
+  expect(install.port.shown.map(({ body }) => body)).toStrictEqual(["While quit."]);
+});
+
+it("with Run details shown a Notification Block's message names its project and Run below it", async (c) => {
+  // Arrange
+  const { port, feed } = await installation(c, recordingPort(), { showRunDetails: true });
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+
+  // Act
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+
+  // Assert
+  expect(port.shown.map(({ body }) => body)).toStrictEqual(["The spec is next.\nProject · Run a"]);
+});
+
+it("a Notification Block asks for permission even while a window is focused, and its message follows the grant", async (c) => {
+  // Arrange
+  const port = recordingPort("undetermined");
+  const { feed, coordinator } = await installation(c, port);
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+  coordinator.focus(true);
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+  const before = { requests: port.requests, shown: port.shown.length };
+
+  // Act
+  port.grant("granted");
+  await vi.waitFor(() => expect(port.shown).toHaveLength(1));
+
+  // Assert
+  expect(before).toStrictEqual({ requests: 1, shown: 0 });
+  expect(port.shown[0]).toMatchObject({ title: "Scope approved", body: "The spec is next." });
+});
+
+it("messages sent while Notifications were off or their Run was Snoozed are not replayed", async (c) => {
+  // Arrange
+  const { port, feed, coordinator } = await installation(c, recordingPort(), {
+    notifications: false,
+  });
+  await feed.deliver({ fresh: true, rows: [notifying("a"), notifying("b")] });
+  await feed.deliver({
+    fresh: false,
+    rows: [notifying("a", sent("notify", EARLIER)), run("b", [])],
+  });
+  await coordinator.configure({ ...defaultSettings, notifications: true });
+  const snoozed = run("b", [], {
+    notifications: [sent("notify", LATER)],
+    presentation: { snoozed: true, woke: false },
+  });
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER)), snoozed] });
+
+  // Act
+  await feed.deliver({
+    fresh: false,
+    rows: [notifying("a", sent("notify", EARLIER)), notifying("b", sent("notify", LATER))],
+  });
+
+  // Assert
+  expect(port.shown).toStrictEqual([]);
+});
+
+it("a Notification Block's message stays after its Run settles and opens that Block, also after a relaunch", async (c) => {
+  // Arrange
+  const install = await installation(c);
+  await install.feed.deliver({ fresh: true, rows: [notifying("a")] });
+  await install.feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+  const settledRun = run("a", [], {
+    lifecycle: "settled",
+    settledCycle: 1,
+    settledReason: "automatic",
+    notifications: [sent("notify", EARLIER)],
+  });
+  await install.feed.deliver({ fresh: false, rows: [settledRun] });
+  await install.restart();
+  await install.feed.deliver({ fresh: true, rows: [settledRun] });
+
+  // Act
+  const route = await install.coordinator.activate(install.port.shown[0]!.id);
+
+  // Assert
+  expect(install.port.withdrawn).toStrictEqual([]);
+  expect(install.port.shown).toHaveLength(1);
+  expect(route).toStrictEqual({ kind: "run", runId: "a", blockId: "notify" });
+});
+
+const ledgerWriteUnderWay = () => new Promise((resolve) => setImmediate(resolve));
+
+it("a message whose posting a delivery gap interrupted while it was being recorded shows once navigation is current again", async (c) => {
+  // Arrange
+  const { port, feed, directory } = await installation(c);
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+  const rows = [notifying("a", sent("notify", EARLIER))];
+  const interrupted = feed.deliver({ fresh: false, rows });
+  await ledgerWriteUnderWay();
+  const lost = feed.notReady();
+  await Promise.all([interrupted, lost]);
+  const before = {
+    shown: port.shown.length,
+    ledger: await readFile(join(directory, "desktop-attention.json"), "utf8"),
+  };
+
+  // Act
+  await feed.deliver({ fresh: false, rows });
+
+  // Assert
+  expect(before.shown).toBe(0);
+  expect(before.ledger).not.toContain(EARLIER);
+  expect(port.shown.map(({ body }) => body)).toStrictEqual(["The spec is next."]);
 });

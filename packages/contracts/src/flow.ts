@@ -81,6 +81,10 @@ export type FlowBlock = BlockBase &
         readonly flowId: string | null;
       }
     | { readonly kind: "join" }
+    | {
+        readonly kind: "notification";
+        readonly message: string;
+      }
   );
 export interface FlowConnection {
   readonly sourceBlockId: string;
