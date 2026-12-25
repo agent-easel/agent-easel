@@ -1,4 +1,5 @@
 import type { OperationDefinition, OperationOutput } from "@agent-easel/contracts";
+import { answersKnownUnder, type KnownAnswers } from "./known-answers.ts";
 import { storedOrigins } from "./pairing-record.ts";
 import {
   callOperation,
@@ -46,7 +47,7 @@ function reportOutcome(report: ReachabilityReport | undefined, cause: unknown) {
 async function callOnEveryOrigin<D extends OperationDefinition, T>(
   access: ServerAccess,
   options: CallOptions<D>,
-  answer: (endpoint: ServerEndpoint) => Promise<T>,
+  answer: (endpoint: ServerEndpoint, answers: KnownAnswers) => Promise<T>,
 ): Promise<T> {
   const report = reachability?.();
   try {
@@ -62,15 +63,16 @@ async function callOnEveryOrigin<D extends OperationDefinition, T>(
 async function tryEveryOrigin<D extends OperationDefinition, T>(
   access: ServerAccess,
   options: CallOptions<D>,
-  answer: (endpoint: ServerEndpoint) => Promise<T>,
+  answer: (endpoint: ServerEndpoint, answers: KnownAnswers) => Promise<T>,
 ): Promise<T> {
   const stored = await access.stored();
   if (!stored) throw new AccessFailure("no-credential");
+  const answers = answersKnownUnder(access, stored);
   let unreachable: AccessFailure | undefined;
   for (const origin of storedOrigins(stored)) {
     const endpoint: ServerEndpoint = { origin, fingerprint: stored.fingerprint };
     try {
-      return await answer(endpoint);
+      return await answer(endpoint, answers);
     } catch (cause) {
       if (cause instanceof AccessFailure && cause.kind === "unreachable") {
         unreachable ??= cause;
@@ -95,8 +97,8 @@ export async function callPaired<D extends OperationDefinition>(
   options: CallOptions<D> = {},
 ): Promise<OperationOutput<D>> {
   const call = attached(options);
-  return callOnEveryOrigin(access, call, (endpoint) =>
-    callOperation(access, endpoint, definition, call),
+  return callOnEveryOrigin(access, call, (endpoint, answers) =>
+    callOperation(access, endpoint, definition, { ...call, answers }),
   );
 }
 

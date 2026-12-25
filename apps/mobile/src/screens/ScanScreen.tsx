@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { QrScannerView, type ScannerStatus } from "app-deviceaccess";
-import { ScreenHeader } from "app-platformchrome";
+import { QrScannerView, ScreenHeader, type ScannerStatus } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
 import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";

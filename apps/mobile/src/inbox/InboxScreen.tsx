@@ -11,12 +11,13 @@ import { Color, Spacing } from "../theme/tokens.ts";
 import { useLastViewed } from "./use-last-viewed.ts";
 
 export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
-  const { rows, error, now, fetchedAt, openRun, onAction, newRun, server } = useRunRows();
+  const { rows, error, now, openRun, onAction, newRun, server } = useRunRows();
   const viewed = useLastViewed();
-  const groups = useMemo(
+  const { needsYou, working, newResults } = useMemo(
     () => groupInboxRuns(rows, { now, lastViewedAt: (runId) => viewed.at.get(runId) }),
-    [rows, viewed, fetchedAt],
+    [rows, viewed, now],
   );
+  const beforeResults = needsYou.length + working.length;
   return (
     <RunListScreen
       title="Inbox"
@@ -26,10 +27,33 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
       newRun={newRun}
       server={server}
       gap={Spacing[5]}
+      total={beforeResults + newResults.length}
     >
-      <InboxGroup title="Needs you" runs={groups.needsYou} now={now} openRun={openRun} />
-      <InboxGroup title="Working" runs={groups.working} now={now} openRun={openRun} />
-      <InboxGroup title="New results" runs={groups.newResults} now={now} openRun={openRun} />
+      {(mounted) => (
+        <>
+          <InboxGroup
+            title="Needs you"
+            runs={needsYou}
+            mounted={mounted}
+            now={now}
+            openRun={openRun}
+          />
+          <InboxGroup
+            title="Working"
+            runs={working}
+            mounted={mounted - needsYou.length}
+            now={now}
+            openRun={openRun}
+          />
+          <InboxGroup
+            title="New results"
+            runs={newResults}
+            mounted={mounted - beforeResults}
+            now={now}
+            openRun={openRun}
+          />
+        </>
+      )}
     </RunListScreen>
   );
 }
@@ -37,21 +61,23 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
 function InboxGroup({
   title,
   runs,
+  mounted,
   now,
   openRun,
 }: {
   title: string;
   runs: readonly RunNavigationEntry[];
+  mounted: number;
   now: string;
-  openRun: (run: RunNavigationEntry) => void;
+  openRun: (runId: string) => void;
 }) {
-  if (runs.length === 0) return null;
+  if (runs.length === 0 || mounted <= 0) return null;
   return (
     <View layout={{ alignSelf: "stretch", gap: Spacing[2] }}>
       <Text fontSize={12} fontWeight="semibold" color={Color.subtleForeground}>
         {`${title.toUpperCase()} · ${String(runs.length)}`}
       </Text>
-      <RunListCard runs={runs} now={now} openRun={openRun} />
+      <RunListCard runs={runs.slice(0, mounted)} now={now} openRun={openRun} />
     </View>
   );
 }

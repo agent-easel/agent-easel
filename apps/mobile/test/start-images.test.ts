@@ -22,14 +22,12 @@ const PNG = Uint8Array.from([
 ]);
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
-const bytesOf = (text: string) => Uint8Array.from(Buffer.from(text, "base64"));
 const named = (path: string) => path.split("/").pop() ?? "";
 const encoder = new TextEncoder();
 const plain = (status: number, result: unknown) =>
   Promise.resolve({ status, body: JSON.stringify(result) });
 const wrapped = (status: number, result: unknown) =>
-  Promise.resolve({ status, body: base64(encoder.encode(JSON.stringify(result))) });
+  Promise.resolve({ status, body: encoder.encode(JSON.stringify(result)).buffer });
 const granted = <T>(value: T) => ({ ok: true, value });
 const rejected = (code: string, message: string) => ({
   ok: false,
@@ -72,14 +70,14 @@ class StartBridge implements BridgeHost {
     return plain(422, rejected("image_size", "Images must be 1 byte to 10 MiB."));
   }
 
-  sendBinary(request: BridgeRequest, body: string) {
+  sendBinary(request: BridgeRequest, body = new ArrayBuffer(0)) {
     this.binary.push(request);
     return request.method === "PUT" ? this.store(request, body) : this.read(request);
   }
 
-  private store(request: BridgeRequest, body: string) {
+  private store(request: BridgeRequest, body: ArrayBuffer) {
     const sha256 = named(request.path);
-    const bytes = bytesOf(body);
+    const bytes = new Uint8Array(body);
     if (digest(bytes) !== sha256)
       return wrapped(422, rejected("image_digest", "The image bytes do not match the digest."));
     this.received.set(sha256, bytes);
@@ -90,7 +88,7 @@ class StartBridge implements BridgeHost {
     const bytes = this.received.get(named(request.path));
     return bytes === undefined
       ? wrapped(404, rejected("image_missing", "No image is stored under that digest."))
-      : Promise.resolve({ status: 200, body: base64(bytes) });
+      : Promise.resolve({ status: 200, body: Uint8Array.from(bytes).buffer });
   }
 }
 

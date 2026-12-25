@@ -18,13 +18,14 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
     .async { try await exchange(request) }
   }
 
-  // The same exchange carrying an image: its bytes go and come as Base64 text.
-  static func sendBinary(request: PinnedRequest, body: String) throws -> any Promise<PinnedResponse> {
-    .async {
+  // The same exchange carrying an image as its bytes, copied while JavaScript still holds them.
+  static func sendBinary(request: PinnedRequest, body: ArrayBuffer?) throws -> any Promise<PinnedBytesResponse> {
+    let sent = body?.toData(copyIfNeeded: true)
+    return .async {
       // Only a JSON answer carries a credential, so the bytes path never captures one.
       guard request.credential != .capture else { throw AccessError.invalidRequest }
-      let reply = try await deliver(request, body: Data(base64Encoded: body))
-      return PinnedResponse(status: Double(reply.status), body: reply.body.base64EncodedString())
+      let reply = try await deliver(request, body: sent)
+      return PinnedBytesResponse(status: Double(reply.status), body: try ArrayBuffer.copy(data: reply.body))
     }
   }
 
@@ -57,6 +58,14 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
     localValues.set(value, forKey: key)
   }
 
+  static func readOffline(key: String) throws -> any Promise<String?> {
+    .async { OfflineFiles.read(key) }
+  }
+
+  static func writeOffline(key: String, value: String) throws -> any Promise<Void> {
+    .async { try OfflineFiles.write(key, value) }
+  }
+
   // Copying is the phone's own pasteboard, so the Run's text never leaves the device.
   static func copyText(text: String) throws {
     UIPasteboard.general.string = text
@@ -77,15 +86,19 @@ final class HybridDeviceAccess: HybridDeviceAccessSpec {
   private static func exchange(_ request: PinnedRequest) async throws -> PinnedResponse {
     let reply = try await deliver(request, body: request.body?.data(using: .utf8))
     guard request.credential == .capture, reply.status == 201 else {
-      return PinnedResponse(status: Double(reply.status), body: String(decoding: reply.body, as: UTF8.self))
+      return PinnedResponse(
+        status: Double(reply.status),
+        body: String(decoding: reply.body, as: UTF8.self),
+        etag: reply.etag
+      )
     }
-    return PinnedResponse(status: Double(reply.status), body: try capture(reply.body, from: request))
+    return PinnedResponse(status: Double(reply.status), body: try capture(reply.body, from: request), etag: nil)
   }
 
   private static func deliver(
     _ request: PinnedRequest,
     body: Data?
-  ) async throws -> (status: Int, body: Data) {
+  ) async throws -> PinnedReply {
     var headers = request.headers.filter { $0.key.lowercased() != "authorization" }
     if request.credential == .attach {
       guard let secret = ConnectionStore.read(), secret.fingerprint == request.fingerprint,

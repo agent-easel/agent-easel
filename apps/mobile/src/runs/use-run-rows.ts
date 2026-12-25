@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import type { RunNavigationEntry } from "@agent-easel/contracts";
 import { useNavigation } from "nitro-ui-navigation";
 import type { ServerStatus } from "../components/RunListScreen.tsx";
 import type { RunStack } from "../screens/run-routes.ts";
@@ -9,16 +8,16 @@ import { useRuns } from "./use-runs.ts";
 
 export function useRunRows(): RunNavigationSnapshot & {
   readonly now: string;
-  readonly openRun: (run: RunNavigationEntry) => void;
+  readonly openRun: (runId: string) => void;
   readonly onAction: (id: string) => void;
   readonly newRun: () => void;
   readonly goBack: () => void;
   readonly server: ServerStatus;
 } {
   const navigation = useNavigation<RunStack>();
-  const { rows, error, fetchedAt, refreshing } = useRuns();
+  const { rows, error, fetchedAt } = useRuns();
   const openRun = useCallback(
-    (run: RunNavigationEntry) => navigation.navigate("RunDetail", { runId: run.id }),
+    (runId: string) => navigation.navigate("RunDetail", { runId }),
     [navigation],
   );
   const { unreachable, retry } = useServerStatus();
@@ -38,7 +37,6 @@ export function useRunRows(): RunNavigationSnapshot & {
     rows,
     error,
     fetchedAt,
-    refreshing,
     now: fetchedAt ?? new Date().toISOString(),
     openRun,
     onAction,

@@ -49,7 +49,7 @@ final class ImagePicker: NSObject, PHPickerViewControllerDelegate {
     }
   }
 
-  /// Names the chosen image and reports its bytes, hashed and Base64-encoded.
+  /// Names the chosen image and reports its bytes, with their digest.
   private static func read(_ item: NSItemProvider) async throws -> PickedImage {
     guard let identifier = item.registeredTypeIdentifiers.first else { throw AccessError.invalidRequest }
     let chosen = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, any Error>) in
@@ -73,7 +73,7 @@ final class ImagePicker: NSObject, PHPickerViewControllerDelegate {
       mimeType: mimeType,
       sha256: digest(bytes),
       sizeBytes: Double(bytes.count),
-      data: bytes.base64EncodedString()
+      data: try ArrayBuffer.copy(data: bytes)
     )
   }
 

@@ -10,6 +10,7 @@ import {
   useSafeAreaInsets,
 } from "nitro-ui-renderer";
 import back from "../assets/icons/arrow-left.svg";
+import { useGrowingRows } from "../components/use-growing-rows.ts";
 import { RunListCard } from "../components/RunRow.tsx";
 import { Dimmed, ServerUnreachableBanner } from "../components/ServerUnreachableBanner.tsx";
 import { Color, Radius, Spacing } from "../theme/tokens.ts";
@@ -23,6 +24,7 @@ export function RunSearchScreen() {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const found = useMemo(() => searchRuns(rows, query), [rows, query]);
+  const { mounted, scroll, content, onScroll } = useGrowingRows(found.length);
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <ScreenHeader
@@ -53,8 +55,8 @@ export function RunSearchScreen() {
           <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
         ) : null}
       </View>
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent layout={{ alignSelf: "stretch" }}>
+      <ScrollView ref={scroll} onScroll={onScroll} layout={{ flex: 1 }}>
+        <ScrollViewContent ref={content} layout={{ alignSelf: "stretch" }}>
           <View
             layout={{
               gap: Spacing[3],
@@ -64,7 +66,7 @@ export function RunSearchScreen() {
             }}
           >
             <Dimmed dim={server.unreachable} gap={Spacing[3]}>
-              {found.map((run) => (
+              {found.slice(0, mounted).map((run) => (
                 <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />
               ))}
             </Dimmed>

@@ -5,7 +5,6 @@ import {
   type RunImage,
   type StartRunInput,
 } from "@agent-easel/contracts";
-import { decodeBase64 } from "../access/base64.ts";
 import { nativeServerAccess } from "../access/native-server-access.ts";
 import { callPaired } from "../access/paired-client.ts";
 import { pairingScope } from "../access/pairing-scope.ts";
@@ -35,6 +34,6 @@ export async function pickChosenImage(): Promise<ChosenImage | undefined> {
   return {
     name: picked.name,
     sha256: picked.sha256,
-    data: decodeBase64(picked.data),
+    data: new Uint8Array(picked.data),
   };
 }

@@ -27,10 +27,14 @@ export function parsePairingRecord(text: string): PairingRecord | undefined {
   }
 }
 
+export const pairingIdentity = (stored: StoredConnection) =>
+  `${stored.fingerprint}|${stored.record}`;
+
 export function preferOrigin(origins: readonly string[], origin: string): readonly string[] {
   if (origins[0] === origin || !origins.includes(origin)) return origins;
   return [origin, ...origins.filter((candidate) => candidate !== origin)];
 }
+
 export function storedOrigins(
   stored: StoredConnection,
   record = parsePairingRecord(stored.record),

@@ -1,5 +1,4 @@
 import type { ClientPlatform } from "@agent-easel/contracts";
-import { decodeBase64, encodeBase64 } from "./base64.ts";
 import type {
   CredentialUse,
   PinnedBytesResponse,
@@ -21,9 +20,14 @@ export interface BridgeRequest {
   readonly storeRecord?: string;
 }
 
+export interface BridgeBytesResponse {
+  readonly status: number;
+  readonly body: ArrayBuffer;
+}
+
 export interface DeviceBridge {
   send(request: BridgeRequest): Promise<PinnedResponse>;
-  sendBinary(request: BridgeRequest, body: string): Promise<PinnedResponse>;
+  sendBinary(request: BridgeRequest, body?: ArrayBuffer): Promise<BridgeBytesResponse>;
 }
 
 export interface BridgeHost extends DeviceBridge {
@@ -35,9 +39,11 @@ export interface BridgeHost extends DeviceBridge {
   forget(): Promise<void>;
 }
 
-const carried = (bytes: Uint8Array | undefined) => encodeBase64(bytes ?? new Uint8Array());
-
-const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const carried = (bytes: Uint8Array) => {
+  const { buffer, byteOffset, byteLength } = bytes;
+  const whole = byteOffset === 0 && byteLength === buffer.byteLength;
+  return (whole ? buffer : buffer.slice(byteOffset, byteOffset + byteLength)) as ArrayBuffer;
+};
 
 export function bridgeRequest(request: PinnedRequest): BridgeRequest {
   return {
@@ -59,7 +65,7 @@ export function bridgeSend(bridge: DeviceBridge, request: PinnedRequest): Promis
   if (bytes === undefined) return bridge.send(bridgeRequest(request));
   return bridge.sendBinary(bridgeRequest(request), carried(bytes)).then((reply) => ({
     status: reply.status,
-    body: textOf(decodeBase64(reply.body)),
+    body: new TextDecoder().decode(new Uint8Array(reply.body)),
   }));
 }
 
@@ -67,9 +73,10 @@ export function bridgeSendBytes(
   bridge: DeviceBridge,
   request: PinnedRequest,
 ): Promise<PinnedBytesResponse> {
+  const bytes = request.bodyBytes;
   return bridge
-    .sendBinary(bridgeRequest(request), carried(request.bodyBytes))
-    .then((reply) => ({ status: reply.status, body: decodeBase64(reply.body) }));
+    .sendBinary(bridgeRequest(request), bytes && carried(bytes))
+    .then((reply) => ({ status: reply.status, body: new Uint8Array(reply.body) }));
 }
 
 export function bridgeServerAccess(host: BridgeHost): ServerAccess {
