@@ -118,6 +118,7 @@ export function chosenExitIds(
           : [],
       );
     case "continuation":
+    case "notification":
       return new Set(
         run.continuationVisits.some(
           (visit) => visit.blockId === block.id && visit.state === "forwarded",

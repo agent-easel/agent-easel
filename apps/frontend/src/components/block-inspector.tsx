@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { CornerDownLeft } from "lucide-react";
 import type {
   AgentCapabilities,
@@ -10,7 +10,11 @@ import type {
   ValidationIssue,
   WaitUnit,
 } from "@agent-easel/contracts";
-import { effectiveExits, joinSlots } from "@agent-easel/domain-validation";
+import {
+  effectiveExits,
+  joinSlots,
+  NOTIFICATION_MESSAGE_LIMIT,
+} from "@agent-easel/domain-validation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Surface } from "@/components/ui/surface";
@@ -35,6 +39,7 @@ type AgentBlock = Extract<FlowBlock, { kind: "agent" }>;
 type WaitBlock = Extract<FlowBlock, { kind: "wait" }>;
 type ContinuationBlock = Extract<FlowBlock, { kind: "continuation" }>;
 type JoinBlock = Extract<FlowBlock, { kind: "join" }>;
+type NotificationBlock = Extract<FlowBlock, { kind: "notification" }>;
 
 /** The Agents a block may name: every saved Agent, and those this Flow may place. */
 export type BlockAgents = {
@@ -102,38 +107,71 @@ export function BlockConfiguration({
           onEdit={onEdit}
         />
       )}
+      {block.kind === "notification" && (
+        <NotificationBlockSettings block={block} problem={problem("message")} onEdit={onEdit} />
+      )}
       {block.kind === "join" && (
         <JoinSourcesField block={block} graph={graph} agents={agents.all} flows={flows.all} />
       )}
-      {block.kind === "condition" ? (
-        <ConditionOutputs
-          block={block}
-          graph={graph}
-          scroller={scroller}
-          editing={condition}
-          issues={issues}
-          onEdit={onEdit}
-          onWireChange={onWireChange}
-        />
-      ) : block.kind === "subflow" ? (
-        <SubflowBlockSettings
-          block={block}
-          graph={graph}
-          flows={flows}
-          issues={issues}
-          onEdit={onEdit}
-          onWireChange={onWireChange}
-        />
-      ) : (
-        <BlockExitConfiguration
-          block={block}
-          graph={graph}
-          agents={agents.all}
-          onEdit={onEdit}
-          onWireChange={onWireChange}
-        />
-      )}
+      <BlockOutputs
+        block={block}
+        graph={graph}
+        agents={agents}
+        flows={flows}
+        issues={issues}
+        scroller={scroller}
+        condition={condition}
+        onEdit={onEdit}
+        onWireChange={onWireChange}
+      />
     </div>
+  );
+}
+
+function BlockOutputs({
+  block,
+  graph,
+  agents,
+  flows,
+  issues,
+  scroller,
+  condition,
+  onEdit,
+  onWireChange,
+}: Omit<ComponentProps<typeof BlockConfiguration>, "flowId"> & {
+  scroller: HTMLDivElement | null;
+}) {
+  if (block.kind === "condition")
+    return (
+      <ConditionOutputs
+        block={block}
+        graph={graph}
+        scroller={scroller}
+        editing={condition}
+        issues={issues}
+        onEdit={onEdit}
+        onWireChange={onWireChange}
+      />
+    );
+  if (block.kind === "subflow")
+    return (
+      <SubflowBlockSettings
+        block={block}
+        graph={graph}
+        flows={flows}
+        issues={issues}
+        onEdit={onEdit}
+        onWireChange={onWireChange}
+      />
+    );
+  return (
+    <BlockExitConfiguration
+      block={block}
+      graph={graph}
+      agents={agents.all}
+      onEdit={onEdit}
+      onWireChange={onWireChange}
+    />
   );
 }
 
@@ -403,6 +441,32 @@ function ContinuationBlockSettings({
         </p>
       </section>
     </>
+  );
+}
+
+function NotificationBlockSettings({
+  block,
+  problem,
+  onEdit,
+}: {
+  block: NotificationBlock;
+  problem: ValidationIssue | undefined;
+  onEdit: (block: FlowBlock) => void;
+}) {
+  const messageId = useId();
+  return (
+    <Field id={messageId} label="Message" problem={problem}>
+      <Textarea
+        id={messageId}
+        rows={3}
+        required
+        {...fieldAria(problem && `${messageId}-problem`)}
+        value={block.message}
+        maxLength={NOTIFICATION_MESSAGE_LIMIT}
+        onChange={(e) => onEdit({ ...block, message: e.target.value })}
+        className="min-h-18 text-sm"
+      />
+    </Field>
   );
 }
 

@@ -54,7 +54,20 @@ export interface CompletionNotificationRecord {
   unreferencedAtLaunch?: boolean;
 }
 
-export type NotificationRecord = AttentionNotificationRecord | CompletionNotificationRecord;
+interface BlockNotificationRecord {
+  readonly kind: "block";
+  readonly runId: string;
+  readonly blockId: string;
+  readonly notifiedThroughBefore: string;
+  readonly postedAt: string;
+  withdrawn: boolean;
+  unreferencedAtLaunch?: boolean;
+}
+
+export type NotificationRecord =
+  | AttentionNotificationRecord
+  | CompletionNotificationRecord
+  | BlockNotificationRecord;
 
 type CompletionState =
   | { readonly state: "seen" }
@@ -73,6 +86,7 @@ export interface ServerLedger {
   matters: Record<string, MatterRecord>;
   notifications: Record<string, NotificationRecord>;
   completions?: CompletionLedger;
+  blocksNotifiedThrough?: string;
 }
 
 interface LedgerFile {
@@ -110,7 +124,7 @@ function withoutResolved(ledger: ServerLedger, delivered: ReadonlySet<string>): 
     Object.entries(ledger.notifications).flatMap(
       ([id, notification]): [string, NotificationRecord][] => {
         if (referenced.has(id)) return [[id, notification]];
-        if (notification.kind !== "completion") return [];
+        if (notification.kind === undefined) return [];
         if (delivered.has(id)) return [[id, { ...notification, unreferencedAtLaunch: false }]];
         if (notification.unreferencedAtLaunch) return [];
         return [[id, { ...notification, unreferencedAtLaunch: true }]];

@@ -24,6 +24,7 @@ import { runWordMatches } from "./run-word-matches.ts";
 import { parseRunReference } from "../run-reference.ts";
 import { readStatusBlocks, reviewsInT3 } from "./runner-attention.ts";
 import { stepSummaries } from "./step-summary.ts";
+import { latestNotifications } from "./notifications.ts";
 
 export interface ArchivedRunRow {
   readonly id: string;
@@ -211,6 +212,7 @@ export function openRunNavigation(database: RunnerDatabase) {
             });
             mattersByRun.set(matter.run_id, matters);
           }
+          const notifications = yield* latestNotifications(sql);
           const runs = rows.map((row) => {
             const matters = mattersByRun.get(row.id) ?? [];
             const lifecycle = runLifecycle(row);
@@ -287,6 +289,7 @@ export function openRunNavigation(database: RunnerDatabase) {
                 pendingWork: !!row.pending_work,
                 attention: { ...attention, matters },
                 steps: steps.get(row.id)!,
+                notifications: notifications.get(row.id) ?? [],
               };
             }),
           };

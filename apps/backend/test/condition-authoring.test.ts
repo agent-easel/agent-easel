@@ -350,7 +350,7 @@ it("a loop through only Conditions and a Continuation saves but cannot run, nami
       code: "condition_cycle",
       path: "graph.blocks.1",
       message:
-        "Escalate loops back to itself through only Conditions and Continuations (Escalate → Nudge → Escalate). Route the loop through an Agent, Human step or Wait.",
+        "Escalate loops back to itself through only Conditions, Continuations and Notifications (Escalate → Nudge → Escalate). Route the loop through an Agent, Human step or Wait.",
     },
   ]);
 });

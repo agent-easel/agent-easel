@@ -14,6 +14,7 @@ import {
   exitsWithEndings,
   inheritedExits,
   JOIN_OUTPUT,
+  NOTIFICATION_OUTPUT,
   WAIT_OUTPUT,
   type ExitWithEndings,
 } from "@agent-easel/domain-validation";
@@ -48,6 +49,7 @@ const SINGLE_OUTPUTS = {
   wait: WAIT_OUTPUT,
   continuation: CONTINUATION_EXIT,
   join: JOIN_OUTPUT,
+  notification: NOTIFICATION_OUTPUT,
 } as const;
 
 const cardClass = "grid divide-y overflow-hidden rounded-lg border";
@@ -188,7 +190,12 @@ export function BlockExitConfiguration({
       <EndingExpectations exit={exits.get(exitId)} />
     </>
   );
-  if (block.kind === "wait" || block.kind === "continuation" || block.kind === "join")
+  if (
+    block.kind === "wait" ||
+    block.kind === "continuation" ||
+    block.kind === "join" ||
+    block.kind === "notification"
+  )
     return (
       <section aria-label="Output" className="grid gap-2">
         <PanelHeading>Output</PanelHeading>

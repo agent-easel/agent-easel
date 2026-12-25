@@ -115,7 +115,7 @@ it("a Join wired back into itself is a loop with no worker in it", async (c) => 
       code: "join_cycle",
       path: "graph.blocks.2",
       message:
-        "Merge reviews loops back to itself through only Joins, Conditions and Continuations (Merge reviews → Merge reviews). Route the loop through an Agent, Human step or Wait.",
+        "Merge reviews loops back to itself through only Joins, Conditions, Continuations and Notifications (Merge reviews → Merge reviews). Route the loop through an Agent, Human step or Wait.",
     },
   ]);
 });
