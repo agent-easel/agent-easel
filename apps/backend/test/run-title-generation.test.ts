@@ -563,23 +563,27 @@ it("enabling Generate Run titles with a provider instance T3 Code does not offer
   });
 });
 
-it("an approved client cannot change Generate Run titles on the host", async (c) => {
+it("an approved client changes Generate Run titles on the host", async (c) => {
   // Arrange
   const { server, laptop } = await remotePrepared(c);
 
   // Act
-  const reply = await laptop.send("PUT", "/api/settings/run-titles", {
+  const reply = await laptop.send<RunTitleSetting>("PUT", "/api/settings/run-titles", {
     enabled: true,
     model: controlledTitleModel,
   });
 
   // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
+  assert(reply.body.ok, JSON.stringify(reply.body));
   expect(await server.factory.getRunTitleSetting()).toStrictEqual({
     ok: true,
-    value: { mode: "t3", languageModel: null, enabled: false, model: null, diagnostic: null },
+    value: {
+      mode: "t3",
+      languageModel: null,
+      enabled: true,
+      model: controlledTitleModel,
+      diagnostic: null,
+    },
   });
 });
 

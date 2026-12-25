@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { DesktopState, FactoryDesktop } from "@agent-easel/contracts/desktop-bridge";
+import type { ApplicationUpdate, UpdateChannel } from "@agent-easel/contracts";
 import { Button } from "@/components/ui/button";
 import { useUpgrade } from "../use-upgrade.ts";
 import { dayAndTime } from "../time-format.ts";
@@ -15,8 +15,8 @@ const channelOptions = [
   ["beta", "Beta"],
 ] as const;
 
-export function useSettingsUpdate(local: boolean) {
-  const upgrade = useUpgrade({ includeServer: !local });
+export function useSettingsUpdate(installations: Parameters<typeof useUpgrade>[0]) {
+  const upgrade = useUpgrade(installations);
   const { phase, targets } = upgrade;
   const [reviewing, setReviewing] = useState(false);
   const available = targets.length > 0;
@@ -34,6 +34,8 @@ export function useSettingsUpdate(local: boolean) {
   const action = available ? settingsUpdateAction(upgrade, () => setReviewing(true)) : null;
 
   return {
+    server: upgrade.server,
+    setServerChannel: upgrade.setServerChannel,
     badge: (
       <StatusBadge role="status" kind={kind}>
         {label}
@@ -109,41 +111,43 @@ function UpdateProblem({ upgrade }: { upgrade: ReturnType<typeof useUpgrade> }) 
 }
 
 export function UpdateSettings({
-  state,
-  desktop,
-  downloading,
-  onChange,
+  version,
+  channel,
+  update,
+  disabled,
+  onChannelChange,
 }: {
-  state: DesktopState;
-  desktop: FactoryDesktop;
-  downloading: boolean;
-  onChange: (operation: () => ReturnType<FactoryDesktop["setUpdateChannel"]>) => void;
+  version: string;
+  channel: UpdateChannel | null;
+  update: ApplicationUpdate;
+  disabled: boolean;
+  onChannelChange: (channel: UpdateChannel) => void;
 }) {
-  const supported = state.update.state !== "unsupported";
+  const followed = update.state === "unsupported" ? null : channel;
   return (
     <>
-      {supported && state.updateChannel === "stable" && state.version.includes("-beta.") && (
+      {followed === "stable" && version.includes("-beta.") && (
         <ProblemCard tone="info" title="This beta stays until a newer stable release" />
       )}
       <SettingsGroup label="Updates">
-        <SettingsDetailRow label="Version" value={state.version} />
-        {supported && (
+        <SettingsDetailRow label="Version" value={version} />
+        {followed && (
           <>
             <SettingsRow
               title="Release channel"
               control={(text) => (
                 <SegmentedChoice
                   labelledBy={text.title}
-                  value={state.updateChannel}
+                  value={followed}
                   options={channelOptions}
-                  disabled={downloading}
-                  onChange={(channel) => onChange(() => desktop.setUpdateChannel(channel))}
+                  disabled={disabled}
+                  onChange={onChannelChange}
                 />
               )}
             />
             <SettingsDetailRow
               label="Last checked"
-              value={state.update.checkedAt ? dayAndTime(state.update.checkedAt) : "—"}
+              value={update.checkedAt ? dayAndTime(update.checkedAt) : "—"}
             />
           </>
         )}

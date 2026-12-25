@@ -36,6 +36,12 @@ async function openRunTitlesOff(app: App, screen: Screen) {
   return { generation, toggle: generation.getByRole("switch", "Generate Run titles") };
 }
 
+async function chooseCodex(generation: ReturnType<Screen["getByRole"]>, screen: Screen) {
+  await generation.getByRole("combobox", /^Provider: /).tap();
+  await screen.getByRole("option", "Codex", { exact: true }).tap();
+  await expect(screen.getByText("Not saved yet")).toHaveCount(0);
+}
+
 beforeEach(async ({ browser }) => {
   await browser.setViewport({ width: 1440, height: 900 });
 });
@@ -87,13 +93,11 @@ test("choosing a provider after turning Run title generation on saves it", async
   const { generation, toggle } = await openRunTitlesOff(app, screen);
   await toggle.tap();
   await expect(screen.getByText("Not saved yet")).toBeVisible();
-  await generation.getByRole("combobox", /^Provider: /).tap();
 
   // Act
-  await screen.getByRole("option", "Codex", { exact: true }).tap();
+  await chooseCodex(generation, screen);
 
   // Assert
-  await expect(screen.getByText("Not saved yet")).toHaveCount(0);
   expect(await runTitleSetting(app.baseUrl)).toMatchObject({
     enabled: true,
     model: { providerInstanceId: "codex-main", modelId: "gpt-6.1-sol" },
@@ -288,19 +292,33 @@ test("the shared Language model works without a T3 selection and stays selected 
   await app.screenshot("run-titles-needs-setup");
 });
 
-test("approved devices see the shared model name read-only", async ({ app, screen }) => {
+test("an approved device moves Run titles from the Language model to T3 Code", async ({
+  app,
+  screen,
+}) => {
+  // Arrange
   await saveLanguageModel(app, "claude-sonnet-4-5");
   await runTitleSetting(app.baseUrl, { enabled: true, mode: "direct", model: null });
   await openRemoteBrowser(app);
   await openApproved(app, "/settings/run-titles");
   const generation = screen.getByRole("region", "Generation");
-  await expect(generation.getByText("Language model")).toBeVisible();
   await expect(generation.getByText("claude-sonnet-4-5")).toBeVisible();
-  await expect(generation.getByRole("button")).toHaveCount(0);
+  await expect(generation.getByRole("button", "Open Language model")).toBeEnabled();
   await app.screenshot("run-titles-direct-remote");
+
+  // Act
+  await generation.getByRole("radio", "T3 Code").tap();
+  await chooseCodex(generation, screen);
+
+  // Assert
+  expect(await runTitleSetting(app.baseUrl)).toMatchObject({
+    enabled: true,
+    mode: "t3",
+    model: { providerInstanceId: "codex-main" },
+  });
 });
 
-test("an approved client sees Generate Run titles and its latest diagnostic read-only, managed on the AgentEasel host", async ({
+test("an approved client reads the latest title diagnostic and turns Generate Run titles off", async ({
   fixture,
   app,
   screen,
@@ -309,16 +327,11 @@ test("an approved client sees Generate Run titles and its latest diagnostic read
   await fixture.runImagesAndTitles.titleDiagnostic();
   await runTitleSetting(app.baseUrl, { enabled: true, model: titleModel });
   await openRemoteBrowser(app);
-
-  // Act
   await openApproved(app, "/settings/run-titles");
-
-  // Assert
-  await expect(screen.getByText("Managed on the AgentEasel host")).toBeVisible();
-  const generation = screen.getByRole("region", "Generation");
-  await expect(generation.getByText("On", { exact: true })).toBeVisible();
-  await expect(generation.getByText("Codex · GPT 6.1 Sol · Low", { exact: true })).toBeVisible();
-  await expect(generation.getByRole("switch")).toHaveCount(0);
+  const toggle = screen
+    .getByRole("region", "Generation")
+    .getByRole("switch", "Generate Run titles");
+  await expect(toggle).toBeChecked();
   const latest = screen
     .getByRole("status")
     .filter({ hasText: /Run EASEL-\d+ kept its first-line title/ });
@@ -326,4 +339,11 @@ test("an approved client sees Generate Run titles and its latest diagnostic read
   await latest.getByRole("button", "Technical details").tap();
   await expect(latest.getByText(/T3 Code does not offer gpt-6\.1-luna for Codex\./)).toBeVisible();
   await app.screenshot("run-titles-approved-client");
+
+  // Act
+  await toggle.tap();
+
+  // Assert
+  await expect(toggle).not.toBeChecked();
+  await expect.poll(async () => (await runTitleSetting(app.baseUrl)).enabled).toBe(false);
 });

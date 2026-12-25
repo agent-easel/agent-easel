@@ -29,13 +29,9 @@ type ListenerEntry<D extends OperationDefinition> = Omit<RouteTrust, "surface"> 
   };
 type RouteEntry<D extends OperationDefinition> = ListenerEntry<D> & Pick<RouteTrust, "surface">;
 
-export type HostOnlyRouteEntries<Definitions extends Record<string, OperationDefinition>> = {
-  readonly [K in keyof Definitions]: RouteEntry<Definitions[K]> & { readonly hostOnly: true };
-};
-
 /** One entry per definition, or one per listener when each listener answers differently. */
 export type RouteEntries<Definitions extends Record<string, OperationDefinition>> = {
-  readonly [K in keyof Definitions]: K extends "getClientScope"
+  readonly [K in keyof Definitions]: K extends "getClientScope" | "setRemoteAccess"
     ? {
         readonly host: ListenerEntry<Definitions[K]>;
         readonly remote: ListenerEntry<Definitions[K]>;

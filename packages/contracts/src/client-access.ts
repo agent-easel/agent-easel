@@ -62,7 +62,6 @@ export interface HostLifecycle {
   readonly openRunCount: number;
 }
 
-/** Remote access settings and certificate identity shown only on the host-local panel. */
 export interface RemoteAccessStatus {
   readonly enabled: boolean;
   readonly port: number;
@@ -83,7 +82,7 @@ export interface PhonePairingPayload {
 export interface PhonePairing {
   readonly payload: string;
   readonly address: string;
-  readonly expiresAt: string;
+  readonly expiresInMs: number;
 }
 export interface RedeemPhonePairingInput {
   readonly token: string;

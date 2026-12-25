@@ -379,29 +379,42 @@ it("an unapproved browser cannot export the host's Diagnostic log", async (c) =>
   expect(reply.status).toBe(401);
 });
 
-it.for([
-  ["turn recording on", "PUT", { enabled: true }],
-  ["delete the log", "DELETE", undefined],
-] as const)(
-  "an approved remote client cannot %s: the host alone changes the Diagnostic log",
-  async ([, method, body], c) => {
-    // Arrange
-    const server = await remoteServer(c);
-    const laptop = await server.approved("Laptop");
+it("an approved remote client turns the host's Diagnostic log on", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
 
-    // Act
-    const reply = await laptop.send(method, "/api/settings/diagnostics", body);
+  // Act
+  const reply = await laptop.send("PUT", "/api/settings/diagnostics", { enabled: true });
 
-    // Assert
-    expect(reply.status).toBe(403);
-    expect(reply.body).toMatchObject({ ok: false, error: { code: "host_only" } });
-    expect(reply.headers["cache-control"]).toBe("no-store");
-    expect(await server.factory.getDiagnosticLog()).toMatchObject({
-      ok: true,
-      value: { enabled: false },
-    });
-  },
-);
+  // Assert
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  expect(await server.factory.getDiagnosticLog()).toMatchObject({
+    ok: true,
+    value: { enabled: true },
+  });
+});
+
+it("an approved remote client deletes the host's Diagnostic log", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
+  assert((await server.factory.setDiagnosticRecording({ enabled: true })).ok);
+  await server.factory.getFirstRunSetup("");
+  const recorded = await server.factory.getDiagnosticLog();
+  assert(recorded.ok && recorded.value.hasEntries);
+
+  // Act
+  const reply = await laptop.send("DELETE", "/api/settings/diagnostics");
+
+  // Assert
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  expect(reply.headers["cache-control"]).toBe("no-store");
+  expect(await server.factory.getDiagnosticLog()).toMatchObject({
+    ok: true,
+    value: { hasEntries: false },
+  });
+});
 
 it("a configured home's own folder names are recorded as redacted, keeping only known path labels", () => {
   // Arrange

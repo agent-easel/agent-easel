@@ -27,7 +27,6 @@ function attentionStore<Settings extends { readonly needsAttention: boolean }>(
   };
   // Keep the reader in the store's closure when the compiler outlines Hook callbacks.
   const getSnapshot = () => needsAttention;
-  /** `read` reads the host's settings once, for the host only. */
   const useAttention = (shouldRead: boolean) => {
     useEffect(() => {
       if (shouldRead) void read().then(report, () => undefined);

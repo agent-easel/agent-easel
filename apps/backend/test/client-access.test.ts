@@ -88,7 +88,7 @@ it("revoking one client ends its existing session while another approved client 
   expect((await browser.send("GET", "/api/flows")).status).toBe(200);
 });
 
-it("an approved client cannot change host T3 Code setup or submit runtime reports", async (c) => {
+it("an approved client cannot submit runtime reports", async (c) => {
   // Arrange
   const server = await remoteServer(c);
   const laptop = await server.approved("Laptop");
@@ -146,6 +146,75 @@ it("browser approval keeps the secret in an HttpOnly cookie instead of the respo
   expect(String(reply.headers["set-cookie"])).toMatch(
     /^factory_client=[^;]+; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=\d+$/,
   );
+});
+
+it.for([
+  ["approve", "approved", 200],
+  ["deny", "denied", 401],
+] as const)("an approved client can %s a waiting device", async ([decision, status, read], c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
+  const waiting = server.client();
+  const requested = await waiting.requestAccess("Second laptop");
+
+  // Act
+  const reply = await laptop.send<FactoryClient>(
+    "POST",
+    `/api/host/clients/${requested.id}/${decision}`,
+  );
+
+  // Assert
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  const listed = await laptop.send<readonly FactoryClient[]>("GET", "/api/host/clients");
+  assert(listed.body.ok);
+  expect(listed.body.value.find((client) => client.id === requested.id)?.status).toBe(status);
+  expect((await waiting.send("GET", "/api/flows")).status).toBe(read);
+});
+
+it("an approved client revokes another device's access", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
+  const lost = await server.approved("Lost laptop");
+
+  // Act
+  const reply = await laptop.send("POST", `/api/host/clients/${lost.id}/revoke`);
+
+  // Assert
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  expect((await lost.send("GET", "/api/flows")).status).toBe(401);
+  expect((await laptop.send("GET", "/api/flows")).status).toBe(200);
+});
+
+it("a client revoking itself gets the answer and then loses access", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
+
+  // Act
+  const reply = await laptop.send("POST", `/api/host/clients/${laptop.id}/revoke`);
+
+  // Assert
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  expect((await laptop.send("GET", "/api/flows")).status).toBe(401);
+});
+
+it("a waiting client cannot list devices or approve itself", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const waiting = server.client();
+  const requested = await waiting.requestAccess("Impatient laptop");
+
+  // Act
+  const replies = [
+    await waiting.send("GET", "/api/host/clients"),
+    await waiting.send("POST", `/api/host/clients/${requested.id}/approve`),
+  ];
+
+  // Assert
+  expect(replies.map((reply) => reply.status)).toStrictEqual([401, 401]);
+  expect((await waiting.send("GET", "/api/flows")).status).toBe(401);
 });
 
 it("a client label is never treated as an approved identity", async (c) => {

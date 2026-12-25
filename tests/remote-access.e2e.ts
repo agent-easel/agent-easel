@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, test } from "./support/test.ts";
 import { expect, type Screen } from "e2e";
 import { desktopBridgeOptions, desktopBridgeScript } from "./support/desktop-bridge.ts";
+import { expectDialogSettled } from "./support/diagnostic-log.ts";
 import {
   approvedBrowser,
   expectServerInstallRequested,
@@ -177,6 +178,105 @@ test("confirming revocation in Settings removes access from an approved browser 
   await openRemoteBrowser(app);
   await expect(screen.getByRole("heading", "Access was revoked")).toBeVisible();
   await app.screenshot("remote-revoked");
+});
+
+test("an approved browser finds its own row in Devices & access and approves a waiting device", async ({
+  fixture,
+  app,
+  screen,
+}) => {
+  // Arrange
+  const tablet = `Client-approved tablet ${randomUUID().slice(0, 8)}`;
+  await fixture.remoteAccess.requestAccess({ label: tablet });
+  await openApproved(app, "/settings/devices");
+  const devices = screen.getByRole("region", "Devices");
+  await expect(devices.getByText("This device", { exact: true })).toHaveCount(1);
+  await expect(devices.getByRole("group").filter({ hasText: "This device" })).toContainText(
+    "Approved journey browser",
+  );
+  const waiting = devices.getByRole("group", `${tablet}, Waiting`, { exact: true });
+  await expect(waiting.getByRole("button", "Approve")).toBeEnabled();
+  await app.screenshot("client-devices-pending");
+
+  // Act
+  await waiting.getByRole("button", "Approve").tap();
+
+  // Assert
+  await expect(devices.getByRole("group", `${tablet}, Approved`, { exact: true })).toBeVisible();
+});
+
+test("an approved browser whose clock runs ahead of the host still shows a pairing code for five minutes", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await openApproved(app, "/settings/devices");
+  const pair = screen.getByRole("button", "Pair a phone", { exact: true });
+  await expect(pair).toBeEnabled();
+  await browser.evaluate(
+    "Date.now = (() => { const now = Date.now; return () => now() + 3_600_000; })()",
+  );
+
+  // Act
+  await pair.tap();
+
+  // Assert
+  const pairing = screen.getByRole("dialog", "Pair a phone");
+  await expect(pairing).toContainText(/Code expires in [45]:\d{2} · single use/);
+  await expect(pairing.getByRole("img", "Pairing code", { exact: true })).toBeVisible();
+});
+
+test("an approved browser turns remote access off only after confirming, and then loses the server", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await openApproved(app, "/settings/devices");
+  const toggle = screen.getByRole("switch", "Allow approved devices on my LAN or tailnet");
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeEnabled();
+  await toggle.tap();
+  const confirmation = screen.getByRole("dialog", "Turn off remote access?");
+  await expect(confirmation).toContainText("Only the AgentEasel host can turn it back on.");
+  await expectDialogSettled(browser);
+  await app.screenshot("client-remote-access-off");
+  await confirmation.getByRole("button", "Cancel", { exact: true }).tap();
+  await expect(toggle).toBeChecked();
+  await toggle.tap();
+
+  // Act
+  await confirmation.getByRole("button", "Turn off", { exact: true }).tap();
+
+  // Assert
+  await expect
+    .poll(async () => {
+      const status = await fetch(new URL("/api/host/remote-access", app.baseUrl));
+      return ((await status.json()) as { value: { enabled: boolean } }).value.enabled;
+    })
+    .toBe(false);
+  await expect(toggle).toBeDisabled();
+});
+
+test("an approved browser moves the server to the Stable release channel", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await openApproved(app, "/settings/server-updates");
+  const updates = screen.getByRole("region", "Updates");
+  await expect(updates.getByRole("radio", "Beta", { exact: true })).toBeChecked();
+  await app.screenshot("client-server-updates");
+
+  // Act
+  await updates.getByRole("radio", "Stable", { exact: true }).tap();
+
+  // Assert
+  await expect(updates.getByRole("radio", "Stable", { exact: true })).toBeChecked();
+  await browser.reload();
+  await expect(updates.getByRole("radio", "Stable", { exact: true })).toBeChecked();
 });
 
 test("an approved browser installs AgentEasel MCP on the server and retains it after reload", async ({

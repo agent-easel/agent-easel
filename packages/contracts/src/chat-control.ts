@@ -43,7 +43,6 @@ export interface ChatModelRuntimeProblem {
   readonly message: string;
 }
 
-/** Settings → Chat control → Language model, readable only on the Factory host. */
 export interface ChatModelSettings {
   /** Chat control's persisted On/Off state. Every installation starts Off. */
   readonly chatControlEnabled: boolean;
@@ -260,7 +259,6 @@ export interface ChatDeliveryDiagnostics {
   readonly reconciling: readonly ChatActionReconciliation[];
 }
 
-/** Settings → Chat control → Discord, readable only on the Factory host. */
 export interface DiscordSettings {
   /** Chat control's persisted On/Off state. Every installation starts Off. */
   readonly chatControlEnabled: boolean;
@@ -327,7 +325,6 @@ export interface RetryChatDeliveryInput {
   readonly duplicateRiskAccepted: boolean;
 }
 
-/** Host-only Chat control administration; approved clients get `host_only`. */
 export const chatControlOperations = {
   getChatModelSettings: operation<never, ChatModelSettings>()({
     method: "GET",

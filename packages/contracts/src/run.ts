@@ -1164,7 +1164,6 @@ export const runOperations = {
     method: "GET",
     path: "/api/settings/run-titles",
   }),
-  /** Host only: approved clients read the setting but cannot change it. */
   updateRunTitleSetting: operation<UpdateRunTitleSettingInput, RunTitleSetting>()({
     method: "PUT",
     path: "/api/settings/run-titles",

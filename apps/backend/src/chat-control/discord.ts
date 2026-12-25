@@ -157,10 +157,6 @@ function checkBlocksOn(connection: ConnectionRow) {
   return [];
 }
 
-/**
- * Settings → Chat control → Discord: the connection and Access sections, each with its own save,
- * and the one persisted On/Off switch. Host only, enforced by the routes.
- */
 export const makeChatDiscord = (
   credentials: ChatCredentials,
   gateway: DiscordGateway,

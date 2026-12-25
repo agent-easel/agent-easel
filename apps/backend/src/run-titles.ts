@@ -275,7 +275,6 @@ export const makeRunTitles = (
         }
         return yield* getRunTitleSetting();
       });
-    /** Host only (enforced by the route). Enabling checks the model against the live catalog. */
     const updateRunTitleSetting = (input: unknown) =>
       Effect.gen(function* (): Effect.fn.Return<Result<RunTitleSetting>, unknown> {
         const validated = validateUpdateRunTitleSetting(input);

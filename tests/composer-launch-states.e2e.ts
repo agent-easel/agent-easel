@@ -197,7 +197,7 @@ test("a rejected Start while recording exports the reporting blocker and omits t
   expect(await exported.text()).toMatch(/### Start · .* UTC · failed[\s\S]*reporting_installation/);
 });
 
-test("an approved device can see a rejected Start's next step while recording is off", async ({
+test("an approved device records a rejected Start on the host", async ({
   fixture,
   app,
   screen,
@@ -207,13 +207,16 @@ test("an approved device can see a rejected Start's next step while recording is
   await openApproved(app, "/runs/new");
   await fillReadyComposer(screen, "Diagnose a remote Start rejection");
   await fixture.reporting.breakRequiredSkill();
+  await startButton(screen).tap();
+  await expectReportingRejection(screen);
 
   // Act
-  await startButton(screen).tap();
+  await recordDiagnostics(screen).tap();
 
   // Assert
-  await expectReportingRejection(screen);
   await expect(recordDiagnostics(screen)).toHaveCount(0);
+  const status = await fetch(new URL("/api/settings/diagnostics", app.baseUrl));
+  expect(await status.json()).toMatchObject({ ok: true, value: { enabled: true } });
 });
 
 describe("AgentEasel becomes unavailable", () => {

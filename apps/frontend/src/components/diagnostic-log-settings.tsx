@@ -1,12 +1,10 @@
 import { useId, useState } from "react";
 import type { DiagnosticAttempt } from "@agent-easel/contracts";
-import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { TextLink } from "@/components/ui/text-link";
 import { MutationGate } from "../client-gate.tsx";
-import { useClientScope } from "../client-scope.ts";
 import { useDiagnosticLog, type DiagnosticLogView } from "../diagnostic-log.ts";
 import { clockTime } from "../time-format.ts";
 import {
@@ -38,7 +36,6 @@ function deletionSummary({ status, attempts, more }: DiagnosticLogView) {
 type DiagnosticLog = ReturnType<typeof useDiagnosticLog>;
 
 export function DiagnosticLogSettings() {
-  const host = useClientScope() === "host";
   const log = useDiagnosticLog(null);
   const [copying, setCopying] = useState<readonly DiagnosticAttempt[] | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -55,13 +52,11 @@ export function DiagnosticLogSettings() {
               Copy
             </Button>
             <DiagnosticExportButton />
-            {host && (
-              <MutationGate>
-                <Button variant="destructive" onClick={() => setDeleting(true)}>
-                  Delete
-                </Button>
-              </MutationGate>
-            )}
+            <MutationGate>
+              <Button variant="destructive" onClick={() => setDeleting(true)}>
+                Delete
+              </Button>
+            </MutationGate>
           </>
         )
       }
@@ -69,7 +64,7 @@ export function DiagnosticLogSettings() {
       <DiagnosticLogProblems log={log} />
       {view && (
         <>
-          <RecordingGroup log={log} view={view} host={host} />
+          <RecordingGroup log={log} view={view} />
           <LogSection log={log} view={view} onCopy={setCopying} />
           {copying && <DiagnosticCopyPreview attempts={copying} onClose={() => setCopying(null)} />}
           <DeleteConfirmation log={log} view={view} open={deleting} onOpenChange={setDeleting} />
@@ -105,15 +100,7 @@ function DiagnosticLogProblems({ log }: { log: DiagnosticLog }) {
   );
 }
 
-function RecordingGroup({
-  log,
-  view,
-  host,
-}: {
-  log: DiagnosticLog;
-  view: DiagnosticLogView;
-  host: boolean;
-}) {
+function RecordingGroup({ log, view }: { log: DiagnosticLog; view: DiagnosticLogView }) {
   const { until } = view.status;
   return (
     <SettingsGroup label="Recording">
@@ -125,37 +112,27 @@ function RecordingGroup({
             {until && (
               <span className="block">
                 Recording until {untilTime(until)}
-                {host && (
-                  <>
-                    {" · "}
-                    <MutationGate>
-                      <TextLink disabled={log.busy} onClick={() => void log.setRecording(false)}>
-                        Turn off now
-                      </TextLink>
-                    </MutationGate>
-                  </>
-                )}
+                {" · "}
+                <MutationGate>
+                  <TextLink disabled={log.busy} onClick={() => void log.setRecording(false)}>
+                    Turn off now
+                  </TextLink>
+                </MutationGate>
               </span>
             )}
           </>
         }
-        control={(text) =>
-          host ? (
-            <MutationGate>
-              <Switch
-                aria-labelledby={text.title}
-                aria-describedby={text.description}
-                checked={view.status.enabled}
-                disabled={log.busy}
-                onCheckedChange={(enabled) => void log.setRecording(enabled)}
-              />
-            </MutationGate>
-          ) : (
-            <StatusBadge kind="neutral" icon={Lock}>
-              Managed on the AgentEasel host
-            </StatusBadge>
-          )
-        }
+        control={(text) => (
+          <MutationGate>
+            <Switch
+              aria-labelledby={text.title}
+              aria-describedby={text.description}
+              checked={view.status.enabled}
+              disabled={log.busy}
+              onCheckedChange={(enabled) => void log.setRecording(enabled)}
+            />
+          </MutationGate>
+        )}
       />
     </SettingsGroup>
   );

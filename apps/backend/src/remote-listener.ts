@@ -27,7 +27,6 @@ function reachableAddresses(host: string, port: number, allowedHosts: readonly s
   );
 }
 
-/** Starts, stops and describes the approved-client HTTPS listener from the host-local panel. */
 export function remoteAccessController(
   config: Configuration,
   handlerFor: HandlerFor,
@@ -73,12 +72,20 @@ export function remoteAccessController(
     listener = null;
     await current?.close();
   };
+  const stopAfterReply = async () => {
+    if (enabled) return;
+    try {
+      await stopListener();
+    } catch {
+      problem = "Remote access is off but its listener did not close. Restart AgentEasel.";
+    }
+  };
   const status = async (): Promise<RemoteAccessStatus> => {
     const port = listener?.address.port ?? settings.port;
     return {
       enabled,
       port,
-      addresses: listener ? reachableAddresses(settings.host, port, allowedHosts) : [],
+      addresses: enabled && listener ? reachableAddresses(settings.host, port, allowedHosts) : [],
       certificateFingerprint: certificate?.fingerprint ?? null,
       certificateSource: certificate?.source ?? null,
       problem,
@@ -95,7 +102,7 @@ export function remoteAccessController(
     address: () => listener?.address ?? null,
     trustAnchor: () => certificate?.trustAnchor ?? null,
     status,
-    setEnabled: (next) =>
+    setEnabled: (next, afterReply) =>
       serialized(async (): Promise<Result<RemoteAccessStatus>> => {
         await writeConfiguration(
           (saved) => {
@@ -108,7 +115,8 @@ export function remoteAccessController(
           },
         );
         if (!next) {
-          await stopListener();
+          if (afterReply) afterReply(() => void serialized(stopAfterReply));
+          else await stopListener();
           problem = null;
           return { ok: true, value: await status() };
         }

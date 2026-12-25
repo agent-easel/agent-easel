@@ -2,9 +2,10 @@
  * The desktop server's backend: the same public Factory operations and listeners as
  * `pnpm start`, in an Electron utility process with the bundled runtime.
  */
-import type { Result, ServerUpdateAction } from "@agent-easel/contracts";
+import type { Result } from "@agent-easel/contracts";
 import { loadConfiguration } from "@agent-easel/backend/config";
 import { startServer, type ApplicationUpdates } from "@agent-easel/backend/server";
+import type { UpdateRequest } from "./backend.ts";
 
 type Message =
   | { readonly type: "shutdown" }
@@ -43,6 +44,12 @@ function hostUpdates(): ApplicationUpdates {
   };
   let next = 0;
   const pending = new Map<number, (result: Result<null>) => void>();
+  const ask = (message: UpdateRequest) =>
+    new Promise<Result<null>>((resolve) => {
+      const id = ++next;
+      pending.set(id, resolve);
+      parent.postMessage({ ...message, id });
+    });
   parent.on("message", (event: { data: Message }) => {
     if (event.data.type === "update-status") status = event.data.status;
     if (event.data.type === "update-result") {
@@ -52,12 +59,8 @@ function hostUpdates(): ApplicationUpdates {
   });
   return {
     status: () => status,
-    run: (action: ServerUpdateAction) =>
-      new Promise((resolve) => {
-        const id = ++next;
-        pending.set(id, resolve);
-        parent.postMessage({ type: "update-action", id, action });
-      }),
+    run: (action) => ask({ type: "update-action", action }),
+    setChannel: (channel) => ask({ type: "update-channel", channel }),
   };
 }
 

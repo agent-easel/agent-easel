@@ -333,10 +333,6 @@ const CARD = {
   publicKey: "discord-public-key-problem",
 } as const;
 
-/**
- * Settings → Chat control → Discord, host only: the Chat control switch, delivery problems while
- * On, then the bot and Access, saved together by one Save in that order.
- */
 export function ChatDiscordSettings() {
   const page = useDiscordPage();
   const { settings, draft, access } = page;
@@ -549,7 +545,7 @@ const CHECK_PROBLEMS: Record<
   },
   unreachable: {
     title: "AgentEasel can’t reach Discord",
-    next: "Check this computer’s network, then check the connection again.",
+    next: "Check the AgentEasel host’s network, then check the connection again.",
   },
   failed: {
     title: "The connection check failed",

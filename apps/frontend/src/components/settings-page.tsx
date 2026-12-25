@@ -1,6 +1,4 @@
 import { useId, type ReactNode } from "react";
-import { Lock } from "lucide-react";
-import { StatusBadge } from "./status-badge.tsx";
 import { cn } from "@/lib/utils";
 import { Surface } from "@/components/ui/surface";
 import { CopyButton } from "./copy-button.tsx";
@@ -13,7 +11,6 @@ export function SettingsPage({
   title,
   leading,
   badge,
-  hostManaged = false,
   action,
   children,
 }: {
@@ -21,8 +18,6 @@ export function SettingsPage({
   leading?: ReactNode;
   /** A status badge shown after the title. */
   badge?: ReactNode;
-  /** Shows the "Managed on the Factory host" chip on clients that cannot change the page. */
-  hostManaged?: boolean;
   /** Trailing page actions, ordered from secondary to primary. */
   action?: ReactNode;
   children: ReactNode;
@@ -36,11 +31,6 @@ export function SettingsPage({
             {title}
           </h2>
           {badge}
-          {hostManaged && (
-            <StatusBadge kind="neutral" icon={Lock}>
-              Managed on the AgentEasel host
-            </StatusBadge>
-          )}
           {action && <div className="ml-auto flex flex-wrap items-center gap-2">{action}</div>}
         </div>
       </header>

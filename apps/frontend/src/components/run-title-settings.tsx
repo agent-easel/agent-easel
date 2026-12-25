@@ -19,13 +19,11 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "../api.ts";
 import { MutationGate } from "../client-gate.tsx";
-import { useClientScope } from "../client-scope.ts";
 import { useSettingsNavigation } from "../settings-navigation.ts";
 import { ModelOptionSelect } from "./execution-settings-fields.tsx";
-import { modelOptionChoices } from "@/lib/agent-display";
 import { dayAndTime } from "../time-format.ts";
 import { ProblemCard } from "./problem-card.tsx";
-import { SettingsDetailRow, SettingsGroup, SettingsPage, SettingsRow } from "./settings-page.tsx";
+import { SettingsGroup, SettingsPage, SettingsRow } from "./settings-page.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 
 const rowChoiceClass = "h-8 w-55";
@@ -91,7 +89,6 @@ function useTitleSetting() {
 }
 
 export function RunTitleSettings() {
-  const host = useClientScope() === "host";
   const { setting, catalog, loadError, saveError, saving, save, retry, clearSaveError } =
     useTitleSetting();
   const [draft, setDraft] = useState<RunTitleSetting["mode"] | null>(null);
@@ -126,29 +123,24 @@ export function RunTitleSettings() {
   return (
     <SettingsPage
       title="Run titles"
-      hostManaged={!host && !checking}
       badge={<TitleSettingBadge checking={checking} unsaved={draft !== null} />}
     >
-      {setting &&
-        (host ? (
-          <MutationGate>
-            <HostTitleFields
-              enabled={setting.enabled || draft !== null}
-              setting={setting}
-              worker={worker}
-              providers={providers}
-              catalogRead={catalog !== undefined}
-              saving={saving}
-              onToggle={toggle}
-              mode={mode}
-
-              onModeChange={choose}
-              onModelChange={(model) => choose("t3", model)}
-            />
-          </MutationGate>
-        ) : (
-          <ReadOnlyTitles setting={setting} providers={providers ?? []} />
-        ))}
+      {setting && (
+        <MutationGate>
+          <TitleForm
+            enabled={setting.enabled || draft !== null}
+            setting={setting}
+            worker={worker}
+            providers={providers}
+            catalogRead={catalog !== undefined}
+            saving={saving}
+            onToggle={toggle}
+            mode={mode}
+            onModeChange={choose}
+            onModelChange={(model) => choose("t3", model)}
+          />
+        </MutationGate>
+      )}
       {saveError && (
         <ProblemCard tone="error" title="Couldn’t save Run titles" details={saveError}>
           The saved setting is unchanged. Try again in a moment.
@@ -221,7 +213,7 @@ function fieldState({
   };
 }
 
-function HostTitleFields(props: TitleFields) {
+function TitleForm(props: TitleFields) {
   const {
     mode,
     setting: { languageModel, model: saved },
@@ -596,53 +588,6 @@ function OptionRow({
         )
       }
     />
-  );
-}
-
-function ReadOnlyTitles({
-  setting,
-  providers,
-}: {
-  setting: RunTitleSetting;
-  providers: readonly AgentProviderCapability[];
-}) {
-  const provider = providers.find(
-    (entry) => entry.providerInstanceId === setting.model?.providerInstanceId,
-  );
-  const model = provider?.models.find((entry) => entry.id === setting.model?.modelId);
-  const options = setting.model?.modelOptions ?? [];
-  const names =
-    model?.options?.flatMap((descriptor) => {
-      const option = options.find((item) => item.id === descriptor.id);
-      if (!option || optionAvailability(model, option) !== "available") return [];
-      if (descriptor.type === "boolean") return option.value ? [descriptor.label] : [];
-      return [
-        modelOptionChoices(descriptor).find(
-          ({ id }) =>
-            id === (descriptor.values ? JSON.stringify(option.value) : String(option.value)),
-        )?.label ?? String(option.value),
-      ];
-    }) ?? [];
-  return (
-    <SettingsGroup label="Generation">
-      <SettingsDetailRow label="Generate Run titles" value={setting.enabled ? "On" : "Off"} />
-      <SettingsDetailRow
-        label="Generate with"
-        value={setting.mode === "direct" ? "Language model" : "T3 Code"}
-      />
-      {setting.mode === "direct" ? (
-        <SettingsDetailRow label="Model" value={setting.languageModel ?? "—"} />
-      ) : (
-        <SettingsDetailRow
-          label="Worker"
-          value={
-            model
-              ? [provider?.displayName, model.label, ...names].filter(Boolean).join(" · ") || "—"
-              : "—"
-          }
-        />
-      )}
-    </SettingsGroup>
   );
 }
 

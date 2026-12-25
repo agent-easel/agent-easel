@@ -12,12 +12,14 @@ export function phonePairingCodes(currentTimeMillis: () => number) {
   let current: IssuedCode | null = null;
   let generation = 0;
   return {
-    issue(): { token: string; expiresAt: number } {
+    issue(): { token: string; expiresInMs: number } {
       const token = randomBytes(32).toString("base64url");
-      const expiresAt = currentTimeMillis() + PHONE_PAIRING_LIFETIME_MS;
       generation += 1;
-      current = { hash: hashToken(token), expiresAt };
-      return { token, expiresAt };
+      current = {
+        hash: hashToken(token),
+        expiresAt: currentTimeMillis() + PHONE_PAIRING_LIFETIME_MS,
+      };
+      return { token, expiresInMs: PHONE_PAIRING_LIFETIME_MS };
     },
     consume(token: string): { restore(): void } | undefined {
       const issued = current;

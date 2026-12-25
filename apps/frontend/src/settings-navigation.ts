@@ -5,6 +5,7 @@ const settingsTabs = [
   "connection",
   "agent-reporting",
   "devices",
+  "server-updates",
   "diagnostics",
   "run-titles",
   "run-images",
