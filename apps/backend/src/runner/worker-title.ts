@@ -1,4 +1,4 @@
-import type { FlowBlock } from "@agent-easel/contracts";
+import { runNumberText, type FlowBlock } from "@agent-easel/contracts";
 
 import { fingerprint } from "../fingerprint.ts";
 
@@ -79,7 +79,7 @@ function capturedLabel(blocks: readonly TitleBlock[], blockId: string) {
   return label;
 }
 
-const runNumber = (number: number | null) => (number === null ? "" : `EASEL-${number}`);
+const runNumber = (number: number | null) => (number === null ? "" : runNumberText(number));
 
 export function workerThreadTitle(
   run: { readonly number: number | null; readonly title: string },

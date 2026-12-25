@@ -1,5 +1,6 @@
 import {
   definitionLink,
+  runNumberText,
   type FactoryOperations,
   type Result,
   type RunDetail,
@@ -58,7 +59,7 @@ function blockLink(
       projectId: run.project.id,
       serverId,
     },
-    `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title} · ${value.blockName}${value.invocationId ? ` · Invocation ${value.invocationNumber ?? value.invocationId}` : ""}${placement ? ` · ${placement}` : ""}`,
+    `${run.number === null ? run.id : runNumberText(run.number)} · ${run.title} · ${value.blockName}${value.invocationId ? ` · Invocation ${value.invocationNumber ?? value.invocationId}` : ""}${placement ? ` · ${placement}` : ""}`,
     run.project.name,
   );
 }
@@ -94,7 +95,7 @@ export async function withRunLinks(
     const link = (run: LinkedRun) =>
       definitionLink(
         { kind: "run", id: run.id, projectId: run.project.id, serverId: server.value },
-        `${run.number === null ? run.id : `EASEL-${run.number}`} · ${run.title}`,
+        `${run.number === null ? run.id : runNumberText(run.number)} · ${run.title}`,
         run.project.name,
       );
     const value = JSON.parse(first.text) as LinkedReply;

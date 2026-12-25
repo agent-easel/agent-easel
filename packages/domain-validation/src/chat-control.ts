@@ -12,6 +12,7 @@ import type {
   TestChatModelInput,
   UpdateChatModelInput,
 } from "@agent-easel/contracts";
+import { invalid } from "./refusal.ts";
 
 export const CHAT_MODEL_PROVIDER_KINDS: readonly ChatModelProviderKind[] = [
   "openai-compatible",
@@ -20,11 +21,6 @@ export const CHAT_MODEL_PROVIDER_KINDS: readonly ChatModelProviderKind[] = [
 export const CHAT_MODEL_BASE_URL_LIMIT = 2048;
 export const CHAT_MODEL_NAME_LIMIT = 200;
 export const CHAT_MODEL_KEY_LIMIT = 4096;
-
-const invalid = (code: string, path: string, message: string): Result<never> => ({
-  ok: false,
-  error: { code: "validation", message, issues: [{ code, path, message }] },
-});
 
 // Control characters and whitespace inside a value never belong to a URL, model id or key.
 const hasControlCharacter = (value: string) => /\p{Cc}/u.test(value);

@@ -247,6 +247,7 @@ export {
   type ProgressSubflow,
   type ProgressVisit,
 } from "./run-progress.ts";
+export { NO_RESULT_TEXT, runResultState, type RunResultState } from "./run-result.ts";
 export {
   agentCaptureBytes,
   compositionReadiness,

@@ -9,6 +9,7 @@ import {
   type Result,
   type ValidationIssue,
 } from "@agent-easel/contracts";
+import { invalidIssues } from "./refusal.ts";
 
 export type IssueReporter = (code: string, path: string, message: string) => void;
 
@@ -259,8 +260,7 @@ export function checkExits(
 export function parseAgentExits(exits: unknown): Result<BlockExit[]> {
   const issues: ValidationIssue[] = [];
   checkExits(exits, "exits", true, (code, path, message) => issues.push({ code, path, message }));
-  if (issues.length)
-    return { ok: false, error: { code: "validation", message: issues[0]!.message, issues } };
+  if (issues.length) return invalidIssues(issues);
   return {
     ok: true,
     value: (exits as BlockExit[]).map((exit) => ({

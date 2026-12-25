@@ -304,14 +304,7 @@ function definitionLabel(kind: string, value: unknown, index: number): string {
 
 const agentLabel = (value: unknown, index: number) => definitionLabel("Agent", value, index);
 const flowLabel = (value: unknown, index: number) => definitionLabel("Flow", value, index);
-
-/** How messages name a block: its name when the file gives a usable one, else its position. */
-function blockLabel(block: unknown, index: number): string {
-  const name = isRecord(block) ? block.name : undefined;
-  return typeof name === "string" && name.trim().length > 0 && name.trim().length <= 200
-    ? `Block "${name.trim()}"`
-    : `Block ${index + 1}`;
-}
+const blockLabel = (value: unknown, index: number) => definitionLabel("Block", value, index);
 
 /** A field name safe to repeat in a path; anything else is reported at its parent. */
 const shownField = (path: string, field: string) =>

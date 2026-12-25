@@ -9,10 +9,10 @@ import type {
   RunTitleModel,
   UpdateAgentInput,
   UpdateRunTitleSettingInput,
-  ValidationIssue,
 } from "@agent-easel/contracts";
 import { parseAgentExits } from "./block-exits.ts";
 import { parseExpectedOwner, parseOwningProject, parseTargetOwner } from "./placement.ts";
+import { invalid } from "./refusal.ts";
 
 /** What every create and save writes besides the owner and the Project overrides. */
 type AgentContent = Omit<
@@ -20,13 +20,7 @@ type AgentContent = Omit<
   "expectedRevision" | "expectedProjectId" | "projectOverrides"
 >;
 
-function agentNameIssue(): ValidationIssue {
-  return {
-    code: "invalid_name",
-    path: "name",
-    message: "Enter an Agent name between 1 and 200 characters.",
-  };
-}
+const NAME_REQUIRED = "Enter an Agent name between 1 and 200 characters.";
 
 function parseTrimmedString(
   value: unknown,
@@ -36,17 +30,9 @@ function parseTrimmedString(
   message: string,
 ): Result<string> {
   if (typeof value !== "string" || value.trim().length === 0 || value.trim().length > max) {
-    return {
-      ok: false,
-      error: { code: "validation", message, issues: [{ code, path, message }] },
-    };
+    return invalid(code, path, message);
   }
   return { ok: true, value: value.trim() };
-}
-
-/** A validation refusal with one field-addressed issue. */
-export function invalid(code: string, path: string, message: string): Result<never> {
-  return { ok: false, error: { code: "validation", message, issues: [{ code, path, message }] } };
 }
 
 const EXECUTION_REQUIRED =
@@ -314,7 +300,7 @@ function validateAgentContent(input: unknown): Result<AgentContent> {
     "name",
     200,
     "invalid_name",
-    "Enter an Agent name between 1 and 200 characters.",
+    NAME_REQUIRED,
   );
   if (!name.ok) return name;
   const prompt = parseTrimmedString(
@@ -376,20 +362,11 @@ export function validateUpdateAgent(input: unknown): Result<UpdateAgentInput> {
       ? input.expectedRevision
       : undefined;
   if (typeof revision !== "number" || !Number.isInteger(revision) || revision < 1) {
-    return {
-      ok: false,
-      error: {
-        code: "validation",
-        message: "Include the revision you opened before saving.",
-        issues: [
-          {
-            code: "invalid_revision",
-            path: "expectedRevision",
-            message: "Include the revision you opened before saving.",
-          },
-        ],
-      },
-    };
+    return invalid(
+      "invalid_revision",
+      "expectedRevision",
+      "Include the revision you opened before saving.",
+    );
   }
   const expectedProjectId = parseExpectedOwner(input);
   if (!expectedProjectId.ok) return expectedProjectId;
@@ -411,32 +388,13 @@ export function validateUpdateAgent(input: unknown): Result<UpdateAgentInput> {
 export function validateDuplicateAgent(input: unknown): Result<DuplicateAgentInput> {
   if (input === undefined || input === null) return { ok: true, value: {} };
   if (typeof input !== "object") {
-    return {
-      ok: false,
-      error: {
-        code: "validation",
-        message: "Send a name or an empty object to duplicate.",
-        issues: [
-          {
-            code: "invalid_body",
-            path: "",
-            message: "Send a name or an empty object to duplicate.",
-          },
-        ],
-      },
-    };
+    return invalid("invalid_body", "", "Send a name or an empty object to duplicate.");
   }
   const projectId = parseTargetOwner(input);
   if (!projectId.ok) return projectId;
   const target = projectId.value === undefined ? {} : { projectId: projectId.value };
   if (!("name" in input) || input.name === undefined) return { ok: true, value: target };
-  const name = parseTrimmedString(
-    input.name,
-    "name",
-    200,
-    "invalid_name",
-    agentNameIssue().message,
-  );
+  const name = parseTrimmedString(input.name, "name", 200, "invalid_name", NAME_REQUIRED);
   if (!name.ok) return name;
   return { ok: true, value: { name: name.value, ...target } };
 }

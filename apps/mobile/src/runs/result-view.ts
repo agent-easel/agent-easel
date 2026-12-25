@@ -1,4 +1,9 @@
 import type { RunDetail, RunPullRequest, RunResult } from "@agent-easel/contracts";
+import {
+  NO_RESULT_TEXT,
+  runResultState,
+  type RunResultState,
+} from "@agent-easel/domain-validation";
 
 interface ResultArtefact {
   readonly label: string;
@@ -6,10 +11,8 @@ interface ResultArtefact {
   readonly url: string | null;
 }
 
-type ResultViewState = "reached" | "not-yet" | "not-reached" | "none";
-
 interface ResultView {
-  readonly state: ResultViewState;
+  readonly state: RunResultState;
   readonly title: string;
   readonly body: string | null;
   readonly flag: string | null;
@@ -18,12 +21,6 @@ interface ResultView {
   readonly openUrl: string | null;
   readonly at: string | null;
 }
-
-const runResultState = (run: RunDetail): ResultViewState => {
-  if (run.result) return "reached";
-  if (!run.definitions.flow.graph.finish?.endings.length) return "none";
-  return run.lifecycle === "active" && run.gateOpen ? "not-yet" : "not-reached";
-};
 
 const pullRequestValue = (pr: RunPullRequest) =>
   pr.state ? `#${pr.number} · ${pr.state}` : `#${pr.number}`;
@@ -69,14 +66,9 @@ export function resultView(run: RunDetail): ResultView {
     };
   }
   if (state !== "reached") {
-    const copy: readonly [string, string] =
-      state === "not-yet"
-        ? ["No result yet", "The Run ends when a branch reaches an ending."]
-        : ["No result", "The Run ended without reaching an ending."];
     return {
       state,
-      title: copy[0],
-      body: copy[1],
+      ...NO_RESULT_TEXT[state],
       flag: null,
       copyText: null,
       artefacts: [],

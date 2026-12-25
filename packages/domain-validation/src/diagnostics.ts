@@ -11,6 +11,7 @@ import type {
   T3ReadStage,
 } from "@agent-easel/contracts";
 import { diagnosticStartReasons } from "@agent-easel/contracts";
+import { invalid } from "./refusal.ts";
 
 export const DIAGNOSTIC_RECORDING_MS = 24 * 60 * 60 * 1000;
 export const DIAGNOSTIC_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -337,10 +338,7 @@ const entryFields: { readonly [T in DiagnosticEntry["type"]]: Record<string, Fie
   },
 };
 
-const refusal = (message: string): Result<never> => ({
-  ok: false,
-  error: { code: "validation", message, issues: [{ code: "diagnostic_entry", path: "", message }] },
-});
+const refusal = (message: string) => invalid("diagnostic_entry", "", message);
 
 export function validateDiagnosticEntry(input: unknown): Result<DiagnosticEntry> {
   if (typeof input !== "object" || input === null || Array.isArray(input))
@@ -351,10 +349,10 @@ export function validateDiagnosticEntry(input: unknown): Result<DiagnosticEntry>
   const allowed = entryFields[type as DiagnosticEntry["type"]];
   const unknown = Object.keys(fields).find((key) => !Object.hasOwn(allowed, key));
   if (unknown !== undefined) return refusal(`A ${type} entry has no ${unknown} field.`);
-  const invalid = Object.entries(allowed).find(
+  const malformed = Object.entries(allowed).find(
     ([key, check]) => !Object.hasOwn(fields, key) || !check(fields[key]),
   );
-  if (invalid !== undefined) return refusal(`A ${type} entry needs a valid ${invalid[0]}.`);
+  if (malformed !== undefined) return refusal(`A ${type} entry needs a valid ${malformed[0]}.`);
   if (type === "start_preconditions" && (fields.outcome === "ok") !== (fields.reason === "ready"))
     return refusal("A Start readiness reason must match the verdict.");
   const closed: Record<string, unknown> = { type };
