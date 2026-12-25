@@ -2,7 +2,12 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { now } from "../time.ts";
-import { channelGrants, wakeableLoop, type DiscordSender } from "./deliveries.ts";
+import {
+  destinationOf,
+  destinationPermitted,
+  wakeableLoop,
+  type DiscordSender,
+} from "./deliveries.ts";
 
 const RESOLUTIONS = {
   confirmed: "✅ Confirmed",
@@ -49,15 +54,10 @@ export const reviewResolutions = (sql: SqlClient.SqlClient) => {
       const claimed =
         yield* sql`UPDATE chat_proposals SET resolution_settled=1 WHERE id=${row.id} AND resolution_settled=0 RETURNING id`;
       if (claimed.length === 0) return;
-      const granted = yield* channelGrants(sql, row.parent_channel_id);
-      if ((JSON.parse(row.project_ids_json) as string[]).some((id) => !granted.has(id))) return;
+      if (!(yield* destinationPermitted(sql, row))) return;
       yield* Effect.tryPromise(() =>
         sender.edit(
-          {
-            guildId: row.guild_id,
-            parentChannelId: row.parent_channel_id,
-            threadId: row.thread_id,
-          },
+          destinationOf(row),
           row.confirmation_message_id,
           RESOLUTIONS[resolutionOf(row)],
         ),

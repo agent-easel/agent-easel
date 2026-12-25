@@ -10,7 +10,7 @@ import {
 } from "@agent-easel/contracts";
 import { reachableBlocks } from "@agent-easel/flow-layout";
 import { runOverview } from "../runner/run-overview.ts";
-import { channelGrants, type Destination } from "./deliveries.ts";
+import { channelGrants, destinationOf, type Destination } from "./deliveries.ts";
 import { runSearch, type RunIdentity } from "./run-search.ts";
 import type { RunReadOperations } from "./run-tools.ts";
 
@@ -189,11 +189,7 @@ type OriginRow = {
 const originOf = (row: OriginRow): ReportOrigin => ({
   runId: row.run_id,
   applicationId: row.application_id,
-  destination: {
-    guildId: row.guild_id,
-    parentChannelId: row.parent_channel_id,
-    threadId: row.thread_id,
-  },
+  destination: destinationOf(row),
 });
 
 /**

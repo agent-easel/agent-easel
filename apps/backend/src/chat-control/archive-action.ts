@@ -9,10 +9,16 @@ import {
   type Proposed,
 } from "./actions.ts";
 import { referenceOf } from "../runner/run-reference.ts";
-import { invalid, type ChatToolOutcome, type MutationTool } from "./chat-tools.ts";
-import { refused, reviewMessages, runLine } from "./review-text.ts";
+import {
+  argumentsOf,
+  invalid,
+  refused,
+  type ChatToolOutcome,
+  type MutationTool,
+} from "./chat-tools.ts";
+import { reviewMessages, runLine } from "./review-text.ts";
 import { runSearch, type RunIdentity } from "./run-search.ts";
-import { NOT_PERMITTED, runReference } from "./run-tools.ts";
+import { permittedRuns, runReference } from "./run-tools.ts";
 import { clip, inert, LIFECYCLE } from "./status-cards.ts";
 
 /** The Factory operations a chat Archive uses: the shared Archive and the Run read. */
@@ -47,10 +53,9 @@ const inputSchema: JSONSchema7 = {
 
 /** Untrusted call arguments as a request, or what is wrong with them. */
 function archiveArguments(input: unknown) {
-  if (typeof input !== "object" || input === null || Array.isArray(input))
-    return "Arguments must be an object.";
-  const { run, supersedes, ...rest } = input as Record<string, unknown>;
-  if (Object.keys(rest).length > 0) return `Unknown arguments: ${Object.keys(rest).join(", ")}.`;
+  const args = argumentsOf(input, inputSchema);
+  if (typeof args === "string") return args;
+  const { run, supersedes } = args;
   if (typeof run !== "string" || run.trim() === "")
     return "Use the Run id or its number as EASEL-12 from find_runs or read_run.";
   if (supersedes !== undefined && typeof supersedes !== "string")
@@ -89,7 +94,7 @@ const factsOf = (detail: RunDetail): ArchiveFacts => ({
 
 /** The chat Archive: proposal validation and review, and its binding to the shared Archive. */
 export function archiveAction(sql: SqlClient.SqlClient, operations: ArchiveOperations) {
-  const search = runSearch(sql);
+  const permittedRun = permittedRuns(runSearch(sql), operations);
 
   const reconcile = (actionId: string) =>
     Effect.gen(function* (): Effect.fn.Return<ActionOutcome, unknown> {
@@ -166,17 +171,17 @@ export function archiveAction(sql: SqlClient.SqlClient, operations: ArchiveOpera
       Effect.gen(function* (): Effect.fn.Return<Proposed | ChatToolOutcome, unknown> {
         const parsed = archiveArguments(input);
         if (typeof parsed === "string") return invalid(parsed);
-        const identity = yield* search.reference(scope.projectIds, referenceOf(parsed.run));
-        if (!identity) return refused("not_found", NOT_PERMITTED);
-        if (identity.state === "archived")
-          return refused(
+        const read = yield* permittedRun(
+          scope,
+          referenceOf(parsed.run),
+          refused(
             "already_archived",
             "This Run is already Archived; there is nothing to archive. Say so.",
-          );
-        const detail = yield* operations.getRun(identity.id);
-        if (!detail.ok)
-          return refused("unavailable", "AgentEasel could not read this Run right now.");
-        const review = archiveReview(identity, detail.value);
+          ),
+        );
+        if ("output" in read) return read;
+        const { identity, detail } = read;
+        const review = archiveReview(identity, detail);
         if (exceedsReviewLimit(review))
           return refused(
             "review_too_long",

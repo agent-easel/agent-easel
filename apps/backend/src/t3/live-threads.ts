@@ -1,4 +1,6 @@
 import {
+  isT3AuthorizationRequired,
+  isT3Refusal,
   T3Failure,
   structured,
   type DispatchFence,
@@ -351,7 +353,6 @@ export class LiveT3Threads implements T3Threads {
     target: T3Endpoint & DispatchFence,
     request: WorkerTitleRenameRequest,
   ): Promise<WorkerTitleRenameDisposition> {
-    const unavailable = (): WorkerTitleRenameDisposition => ({ kind: "unavailable" });
     try {
       return await this.connection.authorized(
         target,
@@ -374,10 +375,10 @@ export class LiveT3Threads implements T3Threads {
         target,
       );
     } catch (error) {
-      if (error instanceof T3Failure && error.kind === "refused") return { kind: "unclassified" };
-      if (error instanceof T3Failure && error.kind === "authorization-required")
-        return { kind: "unclassified" };
-      return unavailable();
+      return {
+        kind:
+          isT3Refusal(error) || isT3AuthorizationRequired(error) ? "unclassified" : "unavailable",
+      };
     }
   }
   readDelegatedSettlement(target: T3Endpoint, threadId: string, runId: string) {

@@ -6,7 +6,15 @@ import { runNumberText, type Result, type RunDetail } from "@agent-easel/contrac
 import { referenceOf } from "../runner/run-reference.ts";
 import { runOverview } from "../runner/run-overview.ts";
 import { RUN_SEARCH_MAX_WORDS, searchWords } from "../runner/run-search-words.ts";
-import type { ReadTool, ChatToolOutcome, ChatToolScope } from "./chat-tools.ts";
+import {
+  argumentsOf,
+  invalid,
+  pageOf,
+  refused,
+  type ChatToolOutcome,
+  type ChatToolScope,
+  type ReadTool,
+} from "./chat-tools.ts";
 import { conversationHandles, type ConversationHandles } from "./conversation-handles.ts";
 import { conversationGenerations } from "./conversations.ts";
 import {
@@ -28,38 +36,13 @@ const OVERVIEW_PAGE = 10;
 const SECTION_PAGE = 4000;
 const MAX_TEXT = 200;
 
-export const NOT_PERMITTED =
+const NOT_PERMITTED =
   "No Run with this reference is in the Projects this thread permits. Use the Run id or its number as EASEL-12 from a permitted Project.";
 const EXPIRED =
   "This handle is no longer usable in this conversation (it was reset, cleared, expired or its turn is no longer retained). Search or read the Run again.";
 
-type Arguments = Record<string, unknown>;
-
-const failed = (error: string, message: string): ChatToolOutcome => ({
-  output: { error, message },
-  fact: { error },
-});
-const invalid = (message: string) => failed("invalid_arguments", message);
-
-/** Untrusted arguments as an object with only `allowed` keys, or why they are invalid. */
-function argumentsOf(input: unknown, allowed: readonly string[]): Arguments | string {
-  if (input === undefined || input === null) return {};
-  if (typeof input !== "object" || Array.isArray(input)) return "Arguments must be an object.";
-  const unknown = Object.keys(input).filter((key) => !allowed.includes(key));
-  if (unknown.length > 0) return `Unknown arguments: ${unknown.join(", ")}.`;
-  return input as Arguments;
-}
-
 const isText = (value: unknown, max = MAX_TEXT): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.length <= max;
-
-/** A page number from untrusted arguments, 1 when absent. */
-function pageOf(value: unknown): number | string {
-  if (value === undefined) return 1;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
-    return "page must be a whole number of at least 1.";
-  return value;
-}
 
 const handleOwner = (scope: ChatToolScope) => ({
   conversation: scope.conversation,
@@ -71,7 +54,45 @@ const handleOwner = (scope: ChatToolScope) => ({
 export const runReference = (run: Pick<RunIdentity, "id" | "number">) =>
   run.number === null ? run.id : runNumberText(run.number);
 
-const unavailable = failed("unavailable", "AgentEasel could not read this Run right now.");
+/** The permitted Run and its current detail, freshly read and authorized. */
+export const permittedRuns =
+  (search: RunSearch, operations: RunReadOperations) =>
+  (
+    scope: ChatToolScope,
+    reference: { id: string } | { number: number },
+    archivedRefusal?: ChatToolOutcome,
+  ) =>
+    Effect.gen(function* () {
+      const identity = yield* search.reference(scope.projectIds, reference);
+      if (!identity) return refused("not_found", NOT_PERMITTED);
+      if (archivedRefusal && identity.state === "archived") return archivedRefusal;
+      const detail = yield* operations.getRun(identity.id);
+      return detail.ok
+        ? { identity, detail: detail.value }
+        : refused("unavailable", "AgentEasel could not read this Run right now.");
+    });
+
+const findRunsSchema: JSONSchema7 = {
+  type: "object",
+  properties: {
+    text: { type: "string", maxLength: MAX_TEXT, description: "Words to search for." },
+    reference: {
+      type: "string",
+      description:
+        "An exact Run ID or its number as EASEL-12 (12 also works). Use it without other arguments.",
+    },
+    projectId: { type: "string", description: "Only Runs of this permitted Project." },
+    includeArchived: {
+      type: "boolean",
+      description: "Also include Archived Runs; only when the requester asks for them.",
+    },
+    continuation: {
+      type: "string",
+      description: "The next handle of an earlier page. Use it without other arguments.",
+    },
+  },
+  additionalProperties: false,
+};
 
 const findRuns = (search: RunSearch, handles: ConversationHandles): ReadTool => {
   const searchPage = (
@@ -99,27 +120,7 @@ const findRuns = (search: RunSearch, handles: ConversationHandles): ReadTool => 
   return {
     name: "find_runs",
     description: `Find Runs in the Projects this thread permits, newest first, ${SEARCH_PAGE} per page, with ID, Run number, title, Project (name and repository path), Flow and state (active, snoozed, settled or archived). Search by words (each must appear in the Run title, Project name or path, or Flow name), optionally within one Project; without words it lists recent Runs. Archived Runs are left out unless includeArchived is true. An exact reference (Run ID, or Run number as EASEL-12; 12 also works) finds that one Run in any state, Archived included. When more Runs match, "next" continues the same search; pass it as "continuation" alone. Several Runs can share a title: tell them apart by number and Project, and ask the requester which one is meant.`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        text: { type: "string", maxLength: MAX_TEXT, description: "Words to search for." },
-        reference: {
-          type: "string",
-          description:
-            "An exact Run ID or its number as EASEL-12 (12 also works). Use it without other arguments.",
-        },
-        projectId: { type: "string", description: "Only Runs of this permitted Project." },
-        includeArchived: {
-          type: "boolean",
-          description: "Also include Archived Runs; only when the requester asks for them.",
-        },
-        continuation: {
-          type: "string",
-          description: "The next handle of an earlier page. Use it without other arguments.",
-        },
-      },
-      additionalProperties: false,
-    } satisfies JSONSchema7,
+    inputSchema: findRunsSchema,
     execute: (input, scope) =>
       Effect.gen(function* () {
         const request = searchRequest(input);
@@ -131,7 +132,7 @@ const findRuns = (search: RunSearch, handles: ConversationHandles): ReadTool => 
             "run-search",
             request.handle,
           )) as { query: RunQuery; after: SearchPosition } | undefined;
-          if (!stored) return failed("expired_handle", EXPIRED);
+          if (!stored) return refused("expired_handle", EXPIRED);
           return yield* searchPage(scope, stored.query, stored.after);
         }
         const run = yield* search.reference(scope.projectIds, referenceOf(request.reference));
@@ -151,13 +152,7 @@ type SearchRequest =
 
 /** What untrusted Find Runs arguments ask for, or why they are invalid. */
 function searchRequest(input: unknown): SearchRequest | string {
-  const args = argumentsOf(input, [
-    "text",
-    "reference",
-    "projectId",
-    "includeArchived",
-    "continuation",
-  ]);
+  const args = argumentsOf(input ?? {}, findRunsSchema);
   if (typeof args === "string") return args;
   const alone = (key: string) => Object.keys(args).every((name) => name === key);
   if (args.continuation !== undefined)
@@ -172,7 +167,11 @@ function searchRequest(input: unknown): SearchRequest | string {
 }
 
 /** The words, Project and Archived choice of a search from untrusted arguments. */
-function searchQuery({ text, projectId, includeArchived }: Arguments): SearchRequest | string {
+function searchQuery({
+  text,
+  projectId,
+  includeArchived,
+}: Record<string, unknown>): SearchRequest | string {
   if (text !== undefined && !isText(text))
     return `text must be non-empty and at most ${MAX_TEXT} characters.`;
   const words = text === undefined ? [] : searchWords(text);
@@ -239,25 +238,31 @@ function runReadOverview(identity: RunIdentity, detail: RunDetail) {
 
 type ReadPayload = { readonly runId: string; readonly versions: Record<string, string> };
 
+const readRunSchema: JSONSchema7 = {
+  type: "object",
+  properties: {
+    run: {
+      type: "string",
+      description: "Run ID or its number as EASEL-12 (12 also works) for the overview.",
+    },
+    read: { type: "string", description: "The read handle of an earlier overview." },
+    section: { type: "string", description: "A section key that overview listed." },
+    page: { type: "integer", minimum: 1, description: "Overview or section page; default 1." },
+  },
+  additionalProperties: false,
+};
+
 const readRun = (
   search: RunSearch,
   handles: ConversationHandles,
   operations: RunReadOperations,
 ): ReadTool => {
-  /** The permitted Run and its current detail, freshly read and authorized. */
-  const permittedRun = (scope: ChatToolScope, reference: { id: string } | { number: number }) =>
-    Effect.gen(function* () {
-      const identity = yield* search.reference(scope.projectIds, reference);
-      if (!identity) return { kind: "denied" as const };
-      const detail = yield* operations.getRun(identity.id);
-      return detail.ok ? { kind: "read" as const, identity, detail: detail.value } : undefined;
-    });
+  const permittedRun = permittedRuns(search, operations);
 
   const overviewPage = (scope: ChatToolScope, reference: string, page: number) =>
     Effect.gen(function* (): Effect.fn.Return<ChatToolOutcome, unknown> {
       const read = yield* permittedRun(scope, referenceOf(reference));
-      if (!read) return unavailable;
-      if (read.kind === "denied") return failed("not_found", NOT_PERMITTED);
+      if ("output" in read) return read;
       const { run, lists, sections, pageCount } = runReadOverview(read.identity, read.detail);
       if (page > pageCount) return invalid(`This Run's overview has ${pageCount} page(s).`);
       const versions = Object.fromEntries(
@@ -299,21 +304,20 @@ const readRun = (
       const stored = (yield* handles.resolve(handleOwner(scope), "run-read", handle)) as
         | ReadPayload
         | undefined;
-      if (!stored) return failed("expired_handle", EXPIRED);
+      if (!stored) return refused("expired_handle", EXPIRED);
       const recorded = stored.versions[section];
       if (recorded === undefined)
-        return failed(
+        return refused(
           "unknown_section",
           "That Run read listed no such section. Use a section key the overview listed with its read handle, or read the Run again.",
         );
       const read = yield* permittedRun(scope, { id: stored.runId });
-      if (!read) return unavailable;
-      if (read.kind === "denied") return failed("not_found", NOT_PERMITTED);
+      if ("output" in read) return read;
       const text = runReadOverview(read.identity, read.detail).sections.get(section) ?? null;
       if (text === null)
-        return failed("unavailable", "AgentEasel no longer retains this text for the Run.");
+        return refused("unavailable", "AgentEasel no longer retains this text for the Run.");
       if (versionOf(text) !== recorded)
-        return failed(
+        return refused(
           "stale",
           "This section changed since the overview listed it. Read the Run again for its current sections.",
         );
@@ -336,22 +340,10 @@ const readRun = (
   return {
     name: "read_run",
     description: `Read one Run of the Projects this thread permits, in any state, as AgentEasel has it now: its state, Blocks, latest results with where each went, pending Waits and deadlines, Needs input, Problems and pending Human occurrences with the arrival that brought each, all described by the definitions the Run captured at Start (later Flow edits do not change it). Read the overview by passing "run" (Run ID, or number as EASEL-12; 12 also works) and optionally "page" when it has more overview pages. Long texts are sections listed with their size: read one by passing the overview's "read" handle, the section key and optionally "page" (${SECTION_PAGE} characters each). Keep accepted result, worker completion, handoff release and Run lifecycle distinct, and say when an observation is stale or unknown rather than calling it a Problem. Answering a Human occurrence through chat will need its complete context within a 32,000-character review; longer context stays readable here page by page.`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        run: {
-          type: "string",
-          description: "Run ID or its number as EASEL-12 (12 also works) for the overview.",
-        },
-        read: { type: "string", description: "The read handle of an earlier overview." },
-        section: { type: "string", description: "A section key that overview listed." },
-        page: { type: "integer", minimum: 1, description: "Overview or section page; default 1." },
-      },
-      additionalProperties: false,
-    } satisfies JSONSchema7,
+    inputSchema: readRunSchema,
     execute: (input, scope) =>
       Effect.gen(function* () {
-        const args = argumentsOf(input, ["run", "read", "section", "page"]);
+        const args = argumentsOf(input ?? {}, readRunSchema);
         if (typeof args === "string") return invalid(args);
         const page = pageOf(args.page);
         if (typeof page === "string") return invalid(page);

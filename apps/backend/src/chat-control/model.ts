@@ -105,6 +105,31 @@ function commitProblem(row: ModelRow, input: UpdateChatModelInput): Result<never
   return undefined;
 }
 
+const savedConnection = (
+  credentials: ChatCredentials,
+  row: ModelRow,
+  refusals: { readonly incomplete: string; readonly keyMissing: string },
+) =>
+  Effect.gen(function* (): Effect.fn.Return<Result<ConversationalModel>, unknown> {
+    if (!row.provider_kind || !row.base_url || !row.model)
+      return failure("validation", refusals.incomplete);
+    const key =
+      row.key_stage === null ? null : yield* credentials.secret(row.key_stage, "model-key");
+    if (row.key_stage !== null && key === null) return failure("conflict", refusals.keyMissing);
+    return {
+      ok: true,
+      value: {
+        revision: row.revision,
+        connection: {
+          providerKind: row.provider_kind,
+          baseUrl: row.base_url,
+          model: row.model,
+          key,
+        },
+      },
+    };
+  });
+
 export const makeChatModel = (credentials: ChatCredentials, saved: Effect.Effect<void, unknown>) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -158,30 +183,11 @@ export const makeChatModel = (credentials: ChatCredentials, saved: Effect.Effect
                 "conflict",
                 "Save or discard your edits, then test the saved configuration.",
               );
-            if (!row.provider_kind || !row.base_url || !row.model)
-              return failure(
-                "validation",
-                "Save a provider, base URL and model before testing the connection.",
-              );
-            const key =
-              row.key_stage === null ? null : yield* credentials.secret(row.key_stage, "model-key");
-            if (row.key_stage !== null && key === null)
-              return failure(
-                "conflict",
+            return yield* savedConnection(credentials, row, {
+              incomplete: "Save a provider, base URL and model before testing the connection.",
+              keyMissing:
                 "The saved key is missing from the host's protected credentials. Replace or remove it, then test again.",
-              );
-            return {
-              ok: true as const,
-              value: {
-                revision: row.revision,
-                connection: {
-                  providerKind: row.provider_kind,
-                  baseUrl: row.base_url,
-                  model: row.model,
-                  key,
-                } satisfies ChatModelConnection,
-              },
-            };
+            });
           }),
         );
         if (!resolved.ok) return resolved;
@@ -213,30 +219,13 @@ export const conversationalModel = (sql: SqlClient.SqlClient, credentials: ChatC
     provider: row.provider_kind,
   })),
   current: credentials.read(
-    Effect.gen(function* (): Effect.fn.Return<Result<ConversationalModel>, unknown> {
-      const row = yield* readRow(sql);
-      if (!row.provider_kind || !row.base_url || !row.model)
-        return failure("validation", "The Language model configuration is incomplete.");
-      const key =
-        row.key_stage === null ? null : yield* credentials.secret(row.key_stage, "model-key");
-      if (row.key_stage !== null && key === null)
-        return failure(
-          "conflict",
+    Effect.flatMap(readRow(sql), (row) =>
+      savedConnection(credentials, row, {
+        incomplete: "The Language model configuration is incomplete.",
+        keyMissing:
           "The saved key is missing from the host's protected credentials. Replace or remove it.",
-        );
-      return {
-        ok: true,
-        value: {
-          revision: row.revision,
-          connection: {
-            providerKind: row.provider_kind,
-            baseUrl: row.base_url,
-            model: row.model,
-            key,
-          },
-        },
-      };
-    }),
+      }),
+    ),
   ),
   revision: Effect.map(readRow(sql), (row) => row.revision),
   failed: (revision: number, message: string) =>

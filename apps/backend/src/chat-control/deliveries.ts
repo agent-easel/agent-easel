@@ -10,10 +10,10 @@ import type {
   Result,
   RetryChatDeliveryInput,
 } from "@agent-easel/contracts";
-import { newId } from "../ids.ts";
 import { failure } from "../result.ts";
 import { now } from "../time.ts";
 import { REVOKED_CREATE, UNKNOWN_CREATE_PROBLEM } from "./delivery-problems.ts";
+import { oweDelivery, type DeliveryState } from "./delivery-records.ts";
 import { catchUpNotices } from "./report-notices.ts";
 import { fitCardText, MESSAGE_LIMIT, withApplicationNotice } from "./status-cards.ts";
 
@@ -119,7 +119,7 @@ type DeliveryRow = {
   thread_id: string;
   project_ids_json: string;
   text: string;
-  state: "owed" | "sending" | "delivered" | "failed" | "unknown" | "cancelled" | "lost" | "retired";
+  state: DeliveryState;
   attempts: number;
   next_attempt_at: string | null;
   problem: string | null;
@@ -231,7 +231,9 @@ export const createDeduplicated = (
     }
   });
 
-const destinationOf = (row: DeliveryRow): Destination => ({
+export const destinationOf = (
+  row: Pick<DeliveryRow, "guild_id" | "parent_channel_id" | "thread_id">,
+): Destination => ({
   guildId: row.guild_id,
   parentChannelId: row.parent_channel_id,
   threadId: row.thread_id,
@@ -309,22 +311,14 @@ export const wakeableLoop = () => {
 
 /** One message owed to a destination, recorded inside the transaction of the fact it reports. */
 export interface OwedDelivery {
-  readonly purpose: "receipt";
-  readonly actionId: string | null;
+  readonly purpose: DeliveryRow["purpose"];
+  readonly actionId?: string;
+  readonly runId?: string | null;
   readonly destination: Destination;
   readonly projectIds: readonly string[];
-  readonly text: string;
+  readonly text: string | ((deliveryId: string) => string);
+  readonly problem?: string | null;
 }
-
-export const oweDelivery = (sql: SqlClient.SqlClient, owed: OwedDelivery) =>
-  Effect.gen(function* () {
-    const id = yield* newId;
-    const createdAt = yield* now;
-    const { destination } = owed;
-    yield* sql`INSERT INTO chat_deliveries (id,purpose,action_id,guild_id,parent_channel_id,thread_id,project_ids_json,text,state,created_at)
-      VALUES (${id},${owed.purpose},${owed.actionId},${destination.guildId},${destination.parentChannelId},${destination.threadId},
-        ${JSON.stringify(owed.projectIds)},${owed.text},'owed',${createdAt})`;
-  });
 
 /** The Projects a parent channel grants now, to any allowed user. */
 export const channelGrants = (sql: SqlClient.SqlClient, parentChannelId: string) =>
@@ -335,7 +329,10 @@ export const channelGrants = (sql: SqlClient.SqlClient, parentChannelId: string)
   );
 
 /** Whether current Access still lets the delivery's channel receive content about its Projects. */
-const destinationPermitted = (sql: SqlClient.SqlClient, row: DeliveryRow) =>
+export const destinationPermitted = (
+  sql: SqlClient.SqlClient,
+  row: Pick<DeliveryRow, "parent_channel_id" | "project_ids_json">,
+) =>
   Effect.map(channelGrants(sql, row.parent_channel_id), (granted) =>
     (JSON.parse(row.project_ids_json) as string[]).every((id) => granted.has(id)),
   );
@@ -426,13 +423,13 @@ export const makeChatDeliveries = (
 
     /** A new card message in the same lineage, owed or awaiting the host's Retry. */
     const replacementCard = (row: DeliveryRow, text: string, problem: string | null) =>
-      Effect.gen(function* () {
-        const id = yield* newId;
-        const createdAt = yield* now;
-        yield* sql`INSERT INTO chat_deliveries (id,purpose,run_id,guild_id,parent_channel_id,thread_id,project_ids_json,text,state,problem,problem_at,created_at)
-          VALUES (${id},'status-card',${row.run_id},${row.guild_id},${row.parent_channel_id},${row.thread_id},${row.project_ids_json},
-            ${text},${problem === null ? "owed" : "failed"},${problem},${problem === null ? null : createdAt},${createdAt})`;
-        return id;
+      oweDelivery(sql, {
+        purpose: "status-card",
+        runId: row.run_id,
+        destination: destinationOf(row),
+        projectIds: JSON.parse(row.project_ids_json) as string[],
+        text,
+        problem,
       });
 
     /**
