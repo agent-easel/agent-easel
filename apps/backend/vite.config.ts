@@ -1,10 +1,13 @@
 import "vite-plus/test/config";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defaultServerConditions, defineConfig } from "vite-plus";
 
 const nodeConditionsWithoutBundlerModule = defaultServerConditions.filter(
   (condition) => condition !== "module",
 );
+
+const memoryDisk = "/Volumes/agenteasel-tmp/t";
 
 export default defineConfig({
   run: {
@@ -25,6 +28,7 @@ export default defineConfig({
   ssr: { resolve: { conditions: ["factory-source", ...nodeConditionsWithoutBundlerModule] } },
   test: {
     environment: "node",
+    env: existsSync(memoryDisk) ? { TMPDIR: memoryDisk } : {},
     include: ["test/*.test.ts"],
     setupFiles: ["test/support/skip-disk-flushes.ts"],
     // Parallel workspace runners must not clear or write each other's module cache.
