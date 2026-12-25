@@ -47,6 +47,7 @@ export type RuntimeReply = {
   readonly invocationId?: string | null;
   readonly invocationNumber?: number;
   readonly image?: RuntimeImage;
+  readonly inputsInThread?: boolean;
   /** Internal MCP image content; excluded from the JSON reply. */
   readonly data?: Uint8Array;
   readonly reportId?: string;

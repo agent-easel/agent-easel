@@ -44,7 +44,7 @@ export function definitionLinkTool(tool: Tool): Tool {
     return tool;
   return {
     ...tool,
-    description: `${tool.description} Render each returned link as Markdown [link.label](link.url) unchanged.`,
+    description: `${tool.description} Show links as [label](url) unchanged.`,
   };
 }
 
