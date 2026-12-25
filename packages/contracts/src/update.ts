@@ -35,6 +35,9 @@ export interface ServerUpdate {
   readonly openRunCount: number;
 }
 export type ServerUpdateAction = "check" | "download" | "install";
+export interface SetServerUpdateChannelInput {
+  readonly channel: UpdateChannel;
+}
 
 /** Server update operations are answered by the server, not the Factory facade. */
 export const serverUpdateOperations = {
@@ -50,5 +53,10 @@ export const serverUpdateOperations = {
   installServerUpdate: operation<never, ServerUpdate>()({
     method: "POST",
     path: "/api/server-update/install",
+  }),
+  setServerUpdateChannel: operation<SetServerUpdateChannelInput, ServerUpdate>()({
+    method: "PUT",
+    path: "/api/server-update/channel",
+    body: "json",
   }),
 };

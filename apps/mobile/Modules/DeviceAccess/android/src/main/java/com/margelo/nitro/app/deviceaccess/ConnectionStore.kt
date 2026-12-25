@@ -27,6 +27,9 @@ object ConnectionStore {
   private const val GCM_TAG_BITS = 128
   private val lock = Any()
 
+  // Every request reads the connection, so it stays in memory once decrypted.
+  private var held: StoredSecret? = null
+
   private fun key(): SecretKey {
     val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
@@ -44,6 +47,7 @@ object ConnectionStore {
   private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
   private fun readUnlocked(context: Context): StoredSecret? {
+    held?.let { return it }
     val sealed = preferences(context).getString(ENTRY, null) ?: return null
     return try {
       val bytes = Base64.decode(sealed, Base64.NO_WRAP)
@@ -57,7 +61,7 @@ object ConnectionStore {
         fingerprint = json.getString("fingerprint"),
         record = json.getString("record"),
         credential = json.getString("credential"),
-      )
+      ).also { held = it }
     } catch (_: Exception) {
       preferences(context).edit().remove(ENTRY).commit()
       null
@@ -65,6 +69,7 @@ object ConnectionStore {
   }
 
   private fun writeUnlocked(context: Context, secret: StoredSecret) {
+    held = null
     val json = JSONObject()
       .put("origins", JSONArray(secret.origins))
       .put("fingerprint", secret.fingerprint)
@@ -75,6 +80,7 @@ object ConnectionStore {
     val sealed = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
     val saved = preferences(context).edit().putString(ENTRY, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
     if (!saved) throw AccessException("no-credential")
+    held = secret
   }
 
   fun read(context: Context): StoredSecret? = synchronized(lock) { readUnlocked(context) }
@@ -88,6 +94,7 @@ object ConnectionStore {
   }
 
   fun forget(context: Context) = synchronized(lock) {
+    held = null
     preferences(context).edit().remove(ENTRY).commit()
     Unit
   }

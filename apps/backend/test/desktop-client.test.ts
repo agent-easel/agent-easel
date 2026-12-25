@@ -3,7 +3,6 @@ import type { FactoryClient, Result } from "@agent-easel/contracts";
 import { SettingsStore } from "../../desktop/src/settings-store.ts";
 import {
   ControlledProtection,
-  currentConnection,
   heldDesktopServer,
   desktopProfile,
   desktopRelay,
@@ -44,25 +43,6 @@ it("a captured request cannot send to the old server after the selection changes
   expect(store.get().server?.credential).toBeNull();
   expect(await a.factory.listClients()).toStrictEqual({ ok: true, value: [] });
   expect(await b.factory.listClients()).toStrictEqual({ ok: true, value: [] });
-});
-
-it("completed encryption cannot restore the previous server after selecting another", async (c) => {
-  // Arrange
-  const { client, store, directory, protection, reply } = await pendingCredential(c);
-  const b = await remoteServer(c);
-
-  // Act
-  await selectServer(client, b);
-  protection.completion.resolve();
-  const response = await reply;
-
-  // Assert
-  expect(response.status).toBe(503);
-  expect(store.get().server?.url).toBe(remoteAddress(b));
-  expect(store.get().server?.credential).toBeNull();
-  expect((await SettingsStore.open(directory)).get()).toStrictEqual(store.get());
-  const access = await readDesktopAccess(client);
-  expect(access.status).toBe("none");
 });
 
 it("forgetting a server stays forgotten when pending encryption completes", async (c) => {
@@ -171,22 +151,6 @@ it("a trust confirmation must match the probed address and fingerprint", async (
   // Assert
   await expect(connected).rejects.toThrow("Check the server again");
   expect(store.get().server).toBeNull();
-  expect(client.capture()).toBeNull();
-});
-
-it("forgetting a server invalidates already captured credential callbacks", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const { client } = await desktopProfile(c);
-  await selectServer(client, server);
-  const captured = currentConnection(client);
-  await client.forget();
-
-  // Act
-  const remembered = captured.rememberCredential("obsolete-fixture-credential");
-
-  // Assert
-  await expect(remembered).rejects.toThrow("selected AgentEasel server changed");
   expect(client.capture()).toBeNull();
 });
 

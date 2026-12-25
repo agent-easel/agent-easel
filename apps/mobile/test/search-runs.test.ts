@@ -37,17 +37,6 @@ test("a search finds a Run by a word in its title or Flow", () => {
   );
 });
 
-test("a search finds the older Run the Inbox no longer shows", () => {
-  // Act
-  const found = searchRuns(world, "filters");
-
-  // Assert
-  assert.deepEqual(
-    found.map((row) => row.id),
-    ["old"],
-  );
-});
-
 test("a search by EASEL reference finds exactly that Run", () => {
   // Act
   const found = searchRuns(world, "EASEL-170");

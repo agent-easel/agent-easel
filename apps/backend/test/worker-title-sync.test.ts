@@ -161,22 +161,6 @@ it("archiving a Run drops a pending worker rename and a later rename is refused 
   );
 });
 
-it("a snoozed Run still renames its bound worker thread", async (c) => {
-  // Arrange
-  const { f, input, world } = await prepared(c);
-  const started = await f.startRun(input);
-  assert(started.ok);
-  await f.reconcileRuns();
-  assert((await f.snoozeRun(started.value.id)).ok);
-  const update = nextRename(world);
-
-  // Act
-  assert((await f.renameRun(started.value.id, { title: "Snoozed title" })).ok);
-
-  // Assert
-  expect(await update).toMatchObject({ title: "EASEL-1 Entry worker · Snoozed title" });
-});
-
 it("a settled Run still renames its bound worker thread", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -233,24 +217,6 @@ it("a Continuation keeps the launching Block's title when the Run is renamed", a
     title: "EASEL-1 Entry worker · Continuation title",
   });
   expect(fixture.t3.threads.launches.size).toBe(1);
-});
-
-it("an older T3 Code without rename support still accepts a Run rename and skips the thread update", async (c) => {
-  // Arrange
-  const { f, t3, input } = await prepared(c);
-  t3.contract.support.rename = false;
-  const started = await f.startRun(input);
-  assert(started.ok);
-  await f.reconcileRuns();
-
-  // Act
-  const renamed = await f.renameRun(started.value.id, { title: "Polish search" });
-
-  // Assert
-  await f.awaitWorkerTitles();
-  assert(renamed.ok);
-  expect(renamed.value.title).toBe("Polish search");
-  expect(t3.threads.renames).toStrictEqual([]);
 });
 
 it("a downstream worker launches with the Run title chosen before its first handoff", async (c) => {

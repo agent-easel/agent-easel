@@ -1,11 +1,10 @@
 import { assert, expect, it } from "@effect/vitest";
 import { continuationSources } from "@agent-easel/domain-validation";
-import { assertOk } from "./support/domain-setup.ts";
+import { assertOk, sampleAgentInput } from "./support/domain-setup.ts";
 import { agentBlock, connection, continuationStep, flowInput } from "./support/scenarios.ts";
 import {
   composition,
   ending,
-  heavyWriters,
   placingGraph,
   releaseGraph,
   resave,
@@ -344,8 +343,13 @@ it("Agents whose multibyte prompts total over 64 MiB of canonical bytes exceed t
   // Arrange
   const { factory, endingFlow } = await composition(c);
   const done = await endingFlow("Done check", null);
-  const prompt = "€".repeat(120_000);
-  const writers = await heavyWriters(factory, prompt);
+  const prompt = "\u0001".repeat(90_000) + "€".repeat(30_000);
+  const names = ["Lead writer", ...Array.from({ length: 109 }, (_, i) => `Writer ${i + 1}`)];
+  const writers = await Promise.all(
+    names.map(async (name) =>
+      assertOk(await factory.createAgent({ ...sampleAgentInput(name), prompt })),
+    ),
+  );
 
   // Act
   const heavy = await savedFlow(factory, {
@@ -371,7 +375,7 @@ it("Agents whose multibyte prompts total over 64 MiB of canonical bytes exceed t
   const budget = finding?.budget;
   assert(budget);
   expect(BigInt(budget.total)).toBeGreaterThan(67_108_864n);
-  expect(budget.unique).toStrictEqual({ flows: 2, agents: 191 });
+  expect(budget.unique).toStrictEqual({ flows: 2, agents: 111 });
   const { flow, agent } = budget.subtotals;
   const { name, workspace, graph } = heavy;
   expect(flow?.root).toBe(String(Buffer.byteLength(JSON.stringify({ name, workspace, graph }))));
@@ -383,7 +387,7 @@ it("Agents whose multibyte prompts total over 64 MiB of canonical bytes exceed t
   expect(agent).toMatchObject({ deeper: "0" });
   const agentRanks = budget.contributors.find((group) => group.kind === "agent");
   expect(agentRanks?.ranked).toHaveLength(10);
-  expect(agentRanks?.omitted).toBe(181);
+  expect(agentRanks?.omitted).toBe(101);
   expect(agentRanks?.ranked[0]).toMatchObject({
     name: "Lead writer",
     multiplicity: "2",

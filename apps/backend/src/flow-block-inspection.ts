@@ -12,7 +12,7 @@ const LINK_PROPERTY_BYTES = 8;
 
 interface InspectionContext {
   readonly root: FlowDraft;
-  readonly flow: FlowDraft;
+  readonly flow: Pick<FlowDraft, "id" | "graph">;
   readonly serverId: string;
   readonly path: readonly string[];
   readonly placementFlowIds: readonly string[];

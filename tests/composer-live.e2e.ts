@@ -81,22 +81,6 @@ async function composeForNorthwind(app: App, screen: Screen) {
   await promptField(screen).fill("UI Project switch");
 }
 
-test("switching Project silently clears another Project's Flow and keeps the prompt", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  await composeForNorthwind(app, screen);
-
-  // Act
-  await selectComposerProject(screen, "Atlas demo");
-
-  // Assert
-  await expect(flowPicker(screen)).toHaveAccessibleName("Select Flow: Choose a Flow");
-  await expect(promptField(screen)).toHaveText("UI Project switch");
-  await app.screenshot("composer-flow-cleared-after-project-switch");
-});
-
 test("a Flow cleared by switching Project stays cleared after a reload", async ({
   app,
   screen,

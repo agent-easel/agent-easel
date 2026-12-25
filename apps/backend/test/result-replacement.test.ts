@@ -91,6 +91,11 @@ it("after release a different-exit finished report hands off to that exit's Bloc
   const f = { ...setup, ...worker, worker };
   const revised = finishedReport("Needs another pass.", "Revise");
   assert((await report(f.world, f.worker, revised)) === "ACCEPTED");
+  assert((await f.f.reconcileRuns()).ok);
+  const held = await f.f.getRun(f.runId);
+  assert(held.ok);
+  expect(held.value.intents.find((i) => i.blockId === "follow-up")?.state).toBe("pending");
+  expect(f.t3.threads.launches.size).toBe(2);
   allTurnsEnd(f.world, f.worker);
 
   // Act
@@ -113,25 +118,6 @@ it("after release a different-exit finished report hands off to that exit's Bloc
     "working",
   );
   expect(f.t3.threads.threadStops).toStrictEqual([]);
-});
-
-it("a different-exit result after release stays held while the worker thread is still running", async (c) => {
-  // Arrange
-  const setup = await prepared(c, twoExitFlow);
-  const reported = await resultReported(setup.world, await workerAtWork(setup.world, setup.input));
-  const worker = await laterTurnAfterRelease(setup.world, reported);
-  const f = { ...setup, ...worker, worker };
-  const revised = finishedReport("Needs another pass.", "Revise");
-  assert((await report(f.world, f.worker, revised)) === "ACCEPTED");
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.intents.find((i) => i.blockId === "follow-up")?.state).toBe("pending");
-  expect(f.t3.threads.launches.size).toBe(2);
 });
 
 it("repeating the result from a later turn settles an execution failure recorded after it", async (c) => {

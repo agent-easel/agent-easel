@@ -43,9 +43,6 @@ export function reportingFixture({ factory, t3, home }: Host) {
       async removeRunsSkill() {
         await rm(join(codex, "skills", "agenteasel-runs", "SKILL.md"));
       },
-      async removeRunReviewSkill() {
-        await rm(join(codex, "skills", "agenteasel-run-review", "SKILL.md"));
-      },
       /** Replaces the optional Start a Run skill with a link, which Factory leaves for the owner. */
       async linkOptionalSkill() {
         const path = join(

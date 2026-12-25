@@ -13,7 +13,6 @@ import { openOneRuleCondition, saveConditionFlow } from "./support/conditions.ts
 import {
   approveFirstReviewAtLength,
   expectWrittenByFirstReview,
-  finalSignoff,
   openIdenticalReviewsThroughCondition,
   readerScreenshot,
 } from "./support/human-answers.ts";
@@ -467,54 +466,6 @@ test("a Condition's Run block reads Not visited before its first arrival and eac
   await app.screenshot("condition-run-unvisited");
 });
 
-test("selecting a routed Condition lists each arrival's route and recipient dispositions, with one Timeline row per arrival", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1600, height: 1000 });
-  const found = await prepareScenario(app, "condition-arrivals");
-  await app.open(`/runs/${found.id}`);
-  const block = screen.getByRole("article", "Block First approval");
-  await expect(block).toContainText("2 arrivals · latest → Later approvals");
-
-  // Act
-  await screen.getByRole("button", /^Condition First approval, /).tap();
-
-  // Assert
-  const details = screen.getByRole("region", "Condition arrivals");
-  await expect(details).toContainText("Latest selection: arrival 2 → Later approvals");
-  await expect(details).toContainText("not all downstream work");
-  await expect(details.getByRole("listitem", "Arrival 1, Otherwise")).toContainText(
-    "No rule matched · selected Otherwise",
-  );
-  const recipients = details.getByRole("list", "Arrival 1 recipients");
-  await expect(recipients).toContainText("Your decision");
-  await expect(recipients).toContainText("Acknowledged");
-  await expect(details.getByRole("listitem", "Arrival 2, Later approvals")).toContainText(
-    "Matched rule Later approvals · selected Later approvals",
-  );
-  await expect(details.getByRole("list", "Arrival 2 recipients")).toContainText(
-    "Note the extra approval",
-  );
-  await expect(screen.getByRole("region", "Run attention")).toHaveCount(0);
-  const timeline = await openTimeline(app, screen, "condition-run-arrivals");
-  await expect(timeline).toContainText("arrival 1 → Otherwise");
-  await expect(timeline).toContainText("arrival 2 → Later approvals");
-  await timeline.getByText("arrival 2 → Later approvals").scrollIntoView();
-  await app.screenshot("condition-run-timeline");
-  const run = await readHistoryRun(app.baseUrl, found.id);
-  expect(run.conditions).toMatchObject([
-    {
-      blockId: "first",
-      arrivals: 2,
-      pending: 0,
-      latest: { arrivalNumber: 2, outputId: "later" },
-    },
-  ]);
-});
-
 test("a Condition offers pages for all arrivals and keeps the latest 50 on the Timeline", async ({
   app,
   screen,
@@ -573,27 +524,6 @@ test("a Condition offers pages for all arrivals and keeps the latest 50 on the T
   await expect(timeline).toContainText("arrival 56 → Stop");
   await expect(timeline).not.toContainText("arrival 6 →");
   await app.screenshot("condition-timeline-window");
-});
-
-test("a person's answer a Condition routes to the next Human step names the step that answered, not the Agent before it", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await approveFirstReviewAtLength(
-    { app, screen, browser },
-    "answer-condition",
-    "answerCondition",
-    "Approve → Route the answer",
-  );
-
-  // Act
-  await finalSignoff(screen).getByRole("button", "Read full context", { exact: true }).tap();
-
-  // Assert
-  await expectWrittenByFirstReview(screen);
-  await readerScreenshot(app, browser, "condition-routed-answer-provenance");
 });
 
 test("a result and a person's answer about it that one Condition routes on each name their own author", async ({

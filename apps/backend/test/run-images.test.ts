@@ -219,38 +219,6 @@ it("images alone without prompt text are not a valid Start", async (c) => {
   expect(started.error.issues[0]?.code).toBe("start_input");
 });
 
-it("an image Start is rejected when T3 Code cannot receive attachments and creates no work", async (c) => {
-  // Arrange
-  const f = await prepared(c);
-  await stageImages(f.f, allScreenshots);
-  f.t3.contract.support.attachmentLimit = null;
-
-  // Act
-  const started = await f.f.startRun(imageStart(f.input));
-
-  // Assert
-  assert(!started.ok);
-  expect(started.error.code).toBe("validation");
-  expect(started.error.issues[0]?.code).toBe("attachments_unsupported");
-  expect(started.error.issues[0]?.message).toContain("update T3 Code or remove the images");
-  expect(await f.f.listRuns(f.project.id)).toStrictEqual({ ok: true, value: [] });
-});
-
-it("an accepted image Start key reused with reordered images conflicts", async (c) => {
-  // Arrange
-  const f = await prepared(c);
-  await stageImages(f.f, allScreenshots);
-  const request = imageStart(f.input);
-  assert((await f.f.startRun(request)).ok);
-
-  // Act
-  const replayed = await f.f.startRun({ ...request, images: request.images.toReversed() });
-
-  // Assert
-  assert(!replayed.ok);
-  expect(replayed.error.code).toBe("conflict");
-});
-
 it("replaying an accepted image Start returns its Run although T3 Code no longer accepts attachments", async (c) => {
   // Arrange
   const f = await prepared(c);

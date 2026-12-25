@@ -112,6 +112,10 @@ export function openRunnerDispatch(
         return;
       }
       if (kind === "continuation") return yield* prepareContinuationHandoff(current, handoff);
+      if (kind === "notification") {
+        yield* store.sendNotification(current, handoff);
+        return;
+      }
       if (kind === "human") {
         yield* store.handoffToHumanOccurrence(current, handoff, arrivalGeneration(release));
         return;

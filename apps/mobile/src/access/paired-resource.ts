@@ -6,7 +6,6 @@ interface ResourceState<Data> {
   readonly data: Data | null;
   readonly error: string | null;
   readonly fetchedAt: string | null;
-  readonly refreshing: boolean;
 }
 
 export interface ResourceCodec<Data, Stored> {
@@ -27,12 +26,7 @@ const messageOf = (cause: unknown, fallback: string) =>
   cause instanceof Error ? cause.message : fallback;
 
 export class PairedResource<Data, Stored = Data> {
-  private state_: ResourceState<Data> = {
-    data: null,
-    error: null,
-    fetchedAt: null,
-    refreshing: false,
-  };
+  private state_: ResourceState<Data> = { data: null, error: null, fetchedAt: null };
   private inflight: Promise<void> | undefined;
   private lastAttemptAt = 0;
   private epoch: number;
@@ -74,7 +68,7 @@ export class PairedResource<Data, Stored = Data> {
     this.epoch = this.options.scope.current;
     this.inflight = undefined;
     this.lastAttemptAt = 0;
-    this.publish({ data: null, error: null, fetchedAt: null, refreshing: false });
+    this.publish({ data: null, error: null, fetchedAt: null });
     void this.restore();
   }
 
@@ -89,23 +83,19 @@ export class PairedResource<Data, Stored = Data> {
   }
 
   private async fetch(started: number) {
-    this.publish({ ...this.state_, refreshing: true });
     try {
       const data = await this.options.load(this.options.scope.bind());
       if (started !== this.epoch) return;
       const fetchedAt = new Date().toISOString();
-      this.publish({ data, error: null, fetchedAt, refreshing: false });
+      this.publish({ data, error: null, fetchedAt });
       const stored = this.options.codec
         ? this.options.codec.pack(data)
         : (data as unknown as Stored);
       void this.options.cache?.write(stored, fetchedAt).catch(() => undefined);
     } catch (cause) {
       if (started !== this.epoch) return;
-      this.publish({
-        ...this.state_,
-        error: isUnreachable(cause) ? null : messageOf(cause, this.options.fallbackError),
-        refreshing: false,
-      });
+      const error = isUnreachable(cause) ? null : messageOf(cause, this.options.fallbackError);
+      if (error !== this.state_.error) this.publish({ ...this.state_, error });
     }
   }
 }

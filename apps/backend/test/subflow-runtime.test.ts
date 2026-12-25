@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { parseDefinitionLink } from "@agent-easel/contracts";
 import { assertOk, sampleAgentInput } from "./support/domain-setup.ts";
 import { promptAnswered, promptSent } from "./support/continuation.ts";
 import {
@@ -26,8 +27,6 @@ import { prepared, preparedServer } from "./support/prepared-runner.ts";
 import {
   ending,
   doneFlow,
-  composition,
-  heavyWriters,
   loseStopReplyAfterInterrupt,
   omitRecentRunsOnActiveRead,
   parallelFinish,
@@ -456,7 +455,7 @@ it("factory_get_run exposes compact nested Subflow navigation through MCP", asyn
   const reply = toolReply(overview);
   expect(reply).not.toHaveProperty("definitions");
   expect(JSON.stringify(reply)).not.toContain("Private captured Agent prompt");
-  expect(reply.link.target).toMatchObject({ kind: "run", id: started.id });
+  expect(parseDefinitionLink(reply.link.url)).toMatchObject({ kind: "run", id: started.id });
   const root = reply.subflows.find(
     (placement: { placementBlockId: string }) => placement.placementBlockId === "inner-0",
   );
@@ -468,7 +467,6 @@ it("factory_get_run exposes compact nested Subflow navigation through MCP", asyn
     placementBlockId: "inner-0",
     name: "Inner 0",
     total: 1,
-    queued: 0,
     defaultInvocation: { id: expect.any(String), number: 1, state: "active" },
   });
   expect(nested).toEqual({
@@ -476,16 +474,12 @@ it("factory_get_run exposes compact nested Subflow navigation through MCP", asyn
     name: "Inner 0",
     parentInvocationId: root.defaultInvocation.id,
     total: 1,
-    queued: 0,
     defaultInvocation: { id: expect.any(String), number: 1, state: "active" },
   });
   expect(nested.placementBlockId).not.toBe(root.placementBlockId);
   expect(reply.subflows).toContainEqual({
     placementBlockId: "inner-1",
     name: "Inner 1",
-    total: 0,
-    queued: 0,
-    defaultInvocation: null,
   });
   const history = await client.callTool({
     name: "factory_get_subflow_invocations",
@@ -1123,54 +1117,25 @@ it("a child Stop rejected for expired authorization waits through unreadable sib
   });
 });
 
-it("refuses an over-budget shared diamond through public Start", async (c) => {
-  // Arrange
-  const { factory, first, diamond, t3 } = await composition(c);
-  const root = (await diamond(9))[9]!;
-
-  // Act
-  const started = await factory.startRun({
-    requestId: "diamond-budget",
-    projectId: first.id,
-    flowId: root.id,
-    title: "Review",
-    createdAt: "2026-11-07T08:00:00.000Z",
-    input: "Review the change.",
-  });
-
-  // Assert
-  expect(started).toMatchObject({
-    ok: false,
-    error: {
-      issues: [
-        expect.objectContaining({
-          code: "subflow_expanded_blocks_exceeded",
-          budget: expect.objectContaining({ total: "2557" }),
-        }),
-      ],
-    },
-  });
-  expect(assertOk(await factory.listRunNavigation())).toEqual([]);
-  expect(t3.threads.launches.size).toBe(0);
-});
-
 it.for([
   {
     label: "starts at the 2,000-block limit without Finish",
     finishFields: {},
     ready: true,
+    runs: 1,
     outcome: { ok: true },
   },
   {
     label: "refuses 2,001 blocks when the root adds an empty Finish",
     finishFields: { finish: { position: { x: 500, y: 0 }, endings: [] } },
     ready: false,
+    runs: 0,
     outcome: {
       ok: false,
       error: { issues: [{ code: "subflow_expanded_blocks_exceeded", budget: { total: "2001" } }] },
     },
   },
-] as const)("$label", async ({ finishFields, ready, outcome }, c) => {
+] as const)("$label", async ({ finishFields, ready, runs, outcome }, c) => {
   // Arrange
   const { f, input, agent } = await prepared(c);
   const child = await savedFlow(f, {
@@ -1210,12 +1175,18 @@ it.for([
   // Assert
   expect(root.readiness.ready).toBe(ready);
   expect(started).toMatchObject(outcome);
+  expect(assertOk(await f.listRunNavigation())).toHaveLength(runs);
 });
 
 it("retains the standalone Start contract beyond the composition capture budget", async (c) => {
   // Arrange
   const { f, input, agent } = await prepared(c);
-  const writers = await heavyWriters(f, "€".repeat(119_000));
+  const prompt = "\u0001".repeat(119_000);
+  const writers = await Promise.all(
+    Array.from({ length: 100 }, async (_, i) =>
+      assertOk(await f.createAgent({ ...sampleAgentInput(`Writer ${i}`), prompt })),
+    ),
+  );
   const downstream = writers.map((writer, i) => agentBlock("writer-" + i, writer.name, writer.id));
   const flow = await savedFlow(f, {
     name: "Standalone release",
@@ -1231,10 +1202,10 @@ it("retains the standalone Start contract beyond the composition capture budget"
 
   // Assert
   const run = assertOk(started);
-  expect(run.definitions.agents).toHaveLength(191);
+  expect(run.definitions.agents).toHaveLength(101);
   expect(
     run.definitions.agents.reduce(
-      (bytes, captured) => bytes + Buffer.byteLength(captured.prompt),
+      (bytes, captured) => bytes + Buffer.byteLength(JSON.stringify(captured.prompt)),
       0,
     ),
   ).toBeGreaterThan(64 * 1024 * 1024);

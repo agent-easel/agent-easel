@@ -32,3 +32,5 @@ export type FixtureHandle<Module extends FixtureModule> = {
     ? (...input: Input) => Promise<Awaited<Output>>
     : never;
 };
+
+export const accessRequestsPerMinuteForAllBrowsers = 1_000;

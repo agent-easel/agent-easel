@@ -7,7 +7,6 @@ let name = "DeviceAccess"
 let generated = "nitrogen/generated"
 let nitroDependencies: [Target.Dependency] = [
   .product(name: "NitroModules", package: "nitro-core"),
-  .product(name: "NitroUIRenderer", package: "nitro-ui-renderer"),
 ]
 let cxxSettings: [CXXSetting] = [
   .define("DEBUG", .when(configuration: .debug)),
@@ -45,7 +44,6 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../nitro-core"),
-    .package(path: "../nitro-ui-renderer"),
   ],
   targets: [
     .target(

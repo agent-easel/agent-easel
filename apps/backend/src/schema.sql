@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: human_answer_message
+-- Newest applied migration: run_read_indexes
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -567,7 +567,7 @@ CREATE TABLE "flow_revision_blocks" (
   flow_revision_id TEXT NOT NULL REFERENCES flow_revisions(id),
   block_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
-  kind TEXT NOT NULL CHECK (kind IN ('agent', 'human', 'continuation', 'wait', 'condition', 'subflow', 'join')),
+  kind TEXT NOT NULL CHECK (kind IN ('agent', 'human', 'continuation', 'wait', 'condition', 'subflow', 'join', 'notification')),
   name TEXT NOT NULL,
   -- Unresolved by design: drafts may name a missing Agent, and history outlives the Agent.
   agent_id TEXT CHECK (kind = 'agent' OR agent_id IS NULL),
@@ -575,6 +575,8 @@ CREATE TABLE "flow_revision_blocks" (
   flow_id TEXT CHECK (kind = 'subflow' OR flow_id IS NULL),
   -- The prompt a Continuation sends once per Run; empty only in a draft.
   prompt TEXT CHECK ((kind = 'continuation') = (prompt IS NOT NULL)),
+  -- The text a Notification shows; empty only in a draft.
+  message TEXT CHECK ((kind = 'notification') = (message IS NOT NULL)),
   -- The instruction an Agent block's later visits receive, stored trimmed; empty when unset.
   revisit_instruction TEXT CHECK ((kind = 'agent') = (revisit_instruction IS NOT NULL)),
   -- Whether an Agent block's later visits keep or clear provider context ('keep' or 'fresh').
@@ -823,6 +825,9 @@ CREATE INDEX operation_intents_condition_arrival ON operation_intents(condition_
 CREATE INDEX operation_intents_join_round ON operation_intents(join_round_id) WHERE join_round_id IS NOT NULL
 ;
 
+CREATE INDEX operation_intents_report ON operation_intents(report_id) WHERE report_id IS NOT NULL
+;
+
 CREATE INDEX operation_intents_subflow_return ON operation_intents(subflow_invocation_id)
 WHERE subflow_invocation_id IS NOT NULL
 ;
@@ -887,6 +892,9 @@ CREATE TABLE run_activations (
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
 
+CREATE INDEX run_activations_block ON run_activations(run_id,block_id)
+;
+
 CREATE TRIGGER immutable_activation_agent_revision BEFORE UPDATE OF agent_revision_id ON run_activations
 BEGIN SELECT RAISE(ABORT, 'Run definition revisions are immutable'); END;
 
@@ -920,6 +928,9 @@ CREATE TABLE run_attention (
   UNIQUE(run_id,source_key),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
+
+CREATE INDEX run_attention_open ON run_attention(run_id) WHERE settled_at IS NULL
+;
 
 CREATE TRIGGER wake_run_on_new_attention AFTER INSERT ON run_attention
 WHEN NEW.settled_at IS NULL
@@ -1048,6 +1059,9 @@ CREATE INDEX run_join_events ON run_events(run_id,block_id,sequence)
 WHERE kind IN ('join-round-forwarded','join-round-cancelled')
 ;
 
+CREATE INDEX run_notification_events ON run_events(run_id,block_id,sequence) WHERE kind='notification-sent'
+;
+
 CREATE TABLE "run_executions" (
   run_id TEXT NOT NULL,
   block_id TEXT NOT NULL,
@@ -1055,7 +1069,7 @@ CREATE TABLE "run_executions" (
   execution_id TEXT NOT NULL,
   engine_status TEXT,
   report_status TEXT,
-  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id), failure_reason TEXT CHECK (failure_reason IS NULL OR failure_reason IN ('content-filter', 'other')), failure_settled_by_report INTEGER NOT NULL DEFAULT 0 CHECK (failure_settled_by_report IN (0, 1)),
+  observed_at TEXT, ordinal INTEGER, source_at TEXT, problem TEXT, native_request_count INTEGER, binding_id TEXT REFERENCES run_thread_bindings(id), activation_id TEXT REFERENCES run_activations(id), failure_reason TEXT CHECK (failure_reason IS NULL OR failure_reason IN ('content-filter', 'other')), failure_settled_by_report INTEGER NOT NULL DEFAULT 0 CHECK (failure_settled_by_report IN (0, 1)), idle_since TEXT,
   PRIMARY KEY(run_id,thread_id,execution_id),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
@@ -1449,6 +1463,9 @@ CREATE TABLE runtime_reports (
 CREATE INDEX runtime_reports_activation ON runtime_reports(activation_id)
 ;
 
+CREATE INDEX runtime_reports_run ON runtime_reports(run_id)
+;
+
 CREATE TRIGGER immutable_activation_report BEFORE UPDATE OF activation_id,result_message,execution_id,fingerprint,status,exit_id,acknowledgement_json ON runtime_reports
 WHEN OLD.activation_id IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'Activation results are immutable'); END;
@@ -1598,9 +1615,12 @@ CREATE TABLE "working_reports" (
   message TEXT NOT NULL,
   acknowledgement_json TEXT NOT NULL,
   accepted_at TEXT NOT NULL,
-  replaced_at TEXT,
+  replaced_at TEXT, needs_input INTEGER NOT NULL DEFAULT 0 CHECK (needs_input IN (0, 1)),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
 
 CREATE UNIQUE INDEX one_current_working_report ON working_reports(activation_id) WHERE replaced_at IS NULL
+;
+
+CREATE INDEX working_reports_execution ON working_reports(run_id,block_id,execution_id)
 ;

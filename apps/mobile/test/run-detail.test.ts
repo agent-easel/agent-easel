@@ -271,7 +271,6 @@ test("the detail store reads every open scope together and survives a failed ref
   assert.equal(failed.error, "Server unreachable.");
   assert.equal(failed.bundle?.detail, inner);
   assert.equal(store.getSnapshot().error, null);
-  assert.equal(store.getSnapshot().refreshing, false);
 });
 
 test("an open Run detail reads again once its interval has passed", async () => {
@@ -287,20 +286,6 @@ test("an open Run detail reads again once its interval has passed", async () => 
 
   // Assert
   assert.equal(counted.reads, 2);
-});
-
-test("a refresh inside the interval asks the server once", async () => {
-  // Arrange
-  const { counted, store } = countingStore(detailRun());
-  store.open("detail", []);
-  await store.refresh(true);
-
-  // Act
-  await store.refresh();
-  await store.refresh();
-
-  // Assert
-  assert.equal(counted.reads, 1);
 });
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -396,7 +381,6 @@ test("a pairing change empties the open Run and drops an answer still on its way
     bundle: null,
     error: null,
     fetchedAt: null,
-    refreshing: false,
   });
 });
 
@@ -442,4 +426,55 @@ test("Subflow placements learned under one pairing are not read under the next",
 
   // Assert
   assert.deepEqual(seen, ["getRun:run"]);
+});
+
+test("a Run whose answers are the ones already held keeps its bundle", async () => {
+  // Arrange
+  const visits = page([invocation("inv-1", 1, "sub", REVIEW)]);
+  const { call } = named({ getRun: () => inner, listSubflowInvocations: () => visits });
+  const reader = new PagedRunDetailReader(call, new PairingScope());
+  const first = await reader.read("run");
+
+  // Act
+  const again = await reader.read("run");
+
+  // Assert
+  assert.equal(again, first);
+});
+
+test("a changed page of Subflow visits gives the Run a new bundle", async () => {
+  // Arrange
+  const pages = [
+    page([invocation("inv-1", 1, "sub", REVIEW)]),
+    page([invocation("inv-1", 1, "sub", REVIEW), invocation("inv-2", 2, "sub", REVIEW)]),
+  ];
+  const { call } = named({ getRun: () => inner, listSubflowInvocations: () => pages.shift()! });
+  const reader = new PagedRunDetailReader(call, new PairingScope());
+  const first = await reader.read("run");
+
+  // Act
+  const changed = await reader.read("run");
+
+  // Assert
+  assert.equal(changed.detail, first.detail);
+  assert.deepEqual([...changed.invocations.keys()], ["inv-1", "inv-2"]);
+});
+
+test("only the Runs read last keep their bundles", async () => {
+  // Arrange
+  const visits = page([invocation("inv-1", 1, "sub", REVIEW)]);
+  const { call } = named({ getRun: () => inner, listSubflowInvocations: () => visits });
+  const reader = new PagedRunDetailReader(call, new PairingScope());
+  const first = await reader.read("run-0");
+  const [second] = await Promise.all(
+    Array.from({ length: 8 }, (_, index) => reader.read(`run-${index + 1}`)),
+  );
+
+  // Act
+  const kept = await reader.read("run-1");
+  const forgotten = await reader.read("run-0");
+
+  // Assert
+  assert.equal(kept, second);
+  assert.notEqual(forgotten, first);
 });

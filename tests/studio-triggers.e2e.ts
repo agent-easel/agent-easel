@@ -9,7 +9,7 @@ import type {
 } from "../packages/contracts/src/index.ts";
 import { archiveJourneyRun } from "./support/run-history.ts";
 import { saveFlowCopy, readFlow, saveFlowElsewhere } from "./support/flows.ts";
-import { expectSaveFilled, expectSaveNeutral, startHeldSave } from "./support/studio.ts";
+import { expectSaveNeutral, startHeldSave } from "./support/studio.ts";
 import { afterEach, beforeEach, test } from "./support/test.ts";
 
 /** Runs a journey's Trigger started, archived afterwards so later journeys do not list them. */
@@ -192,6 +192,7 @@ test("a GitHub Issues Trigger made in Studio starts a Run for a ready issue, and
   await app.screenshot("trigger-started-run");
   await app.open("/studio/triggers");
   await screen.getByRole("button", `${name} actions`, { exact: true }).tap();
+  await expect(screen.getByRole("menuitem", "Edit", { exact: true })).toBeVisible();
   await screen.getByRole("menuitem", "Remove", { exact: true }).tap();
 
   // Act
@@ -199,6 +200,8 @@ test("a GitHub Issues Trigger made in Studio starts a Run for a ready issue, and
 
   // Assert
   await expect(screen.getByRole("heading", "No Triggers yet", { exact: true })).toBeVisible();
+  await expect(screen.getByLabel("Search Triggers", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("combobox", "Owner filter: All")).toHaveCount(0);
   await app.open(`/runs/${run.id}`);
   await expect(screen.getByText(origin, { exact: true })).toBeVisible();
   await expect(screen.getByRole("region", "Started from")).toContainText(name);
@@ -242,6 +245,7 @@ test("a Trigger whose host gh is signed out shows Problem with the host step tha
   const guidance = "On the AgentEasel host, run gh auth login --hostname github.com as the user";
   await expect(screen.getByText(`${guidance} AgentEasel runs as.`)).toBeVisible();
   await expect(studioNavigation(screen).getByText("1 Trigger in Error")).toBeAttached();
+  await expect(screen.getByRole("link", name, { exact: false })).toContainText("Problem");
   const status = await openedInProblem(screen, name);
   await expect(status).toContainText(`${guidance} AgentEasel runs as.`);
   await app.screenshot("trigger-error-strip");
@@ -383,39 +387,6 @@ test("a complete new Trigger has Save as its only filled action", async ({ app, 
   await expect(screen.getByRole("switch", "Trigger enabled", { exact: true })).toHaveCount(0);
 });
 
-test("a saved Trigger's footer Save is filled once the Trigger has unsaved edits", async ({
-  app,
-  screen,
-  fixture,
-}) => {
-  // Arrange
-  const name = "Journey · Footer Save unsaved";
-  await openSavedTrigger({ app, screen, fixture }, name);
-
-  // Act
-  await screen.getByRole("textbox", "Name", { exact: true }).fill(`${name} edited`);
-
-  // Assert
-  await expectSaveFilled(screen);
-});
-
-test("a saved Trigger's footer Save turns neutral and disabled once saved", async ({
-  app,
-  screen,
-  fixture,
-}) => {
-  // Arrange
-  const name = "Journey · Footer Save saved";
-  await openEditedTrigger({ app, screen, fixture }, name);
-
-  // Act
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-
-  // Assert
-  await expect(screen.getByRole("heading", `${name} edited`, { exact: true })).toBeVisible();
-  await expectSaveNeutral(screen);
-});
-
 test("Escape on an edited Trigger asks before discarding and returns to the Trigger list, not out of Studio", async ({
   app,
   browser,
@@ -507,6 +478,8 @@ async function agentOverRepair(app: App, screen: Screen) {
   const repairing = await repairingTriggerFlow(app, screen);
   await screen.getByRole("link", "Open Agent", { exact: true }).tap();
   await expect(screen.getByRole("heading", "Agents", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("link", repairing.flowToRepair, { exact: true })).toBeVisible();
+  await expect(screen.getByRole("dialog", "Discard unsaved changes?")).toHaveCount(0);
   return repairing;
 }
 
@@ -521,52 +494,6 @@ async function discardPrompt(app: App, screen: Screen, browser: Browser) {
   await screen.getByRole("button", "Back to Trigger", { exact: true }).tap();
   return { ...repairing, discard: screen.getByRole("dialog", "Discard unsaved changes?") };
 }
-
-test("an Agent opens over an edited Flow and Trigger without asking to discard them", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  const { flowToRepair } = await repairingTriggerFlow(app, screen);
-
-  // Act
-  await screen.getByRole("link", "Open Agent", { exact: true }).tap();
-
-  // Assert
-  await expect(screen.getByRole("link", flowToRepair, { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "Agents", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("dialog", "Discard unsaved changes?")).toHaveCount(0);
-  await app.screenshot("agent-opened-over-flow-and-trigger");
-});
-
-test("closing an Agent opened over an edited Flow returns to the Flow draft", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  // Arrange
-  await agentOverRepair(app, screen);
-
-  // Act
-  await browser.keyboard.press("Escape");
-
-  // Assert
-  await expect(screen.getByLabel("Flow name", { exact: true })).toHaveValue(flowDraftName);
-});
-
-test("going back to the Trigger from an edited Flow asks before discarding the Flow draft", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  await repairingTriggerFlow(app, screen);
-
-  // Act
-  await screen.getByRole("button", "Back to Trigger", { exact: true }).tap();
-
-  // Assert
-  await expect(screen.getByRole("dialog", "Discard unsaved changes?")).toBeVisible();
-});
 
 test("discarding the Flow draft after its Agent was opened and closed returns to the Trigger with its edits", async ({
   app,
@@ -672,7 +599,9 @@ test("confirming the check a saved revision refused checks that revision and rep
   await confirm.tap();
 
   // Assert
-  await expect(screen.getByRole("link", "1 Run", { exact: true })).toBeVisible();
+  const started = screen.getByRole("link", "1 Run", { exact: true });
+  await expect(started).toBeVisible();
+  await expect(started).toHaveAttribute("href", /^\/runs\/[^/]+$/);
   await expect(screen.getByText("Nothing ready to start", { exact: true })).toBeHidden();
   const run = await runStartedBy(app.baseUrl, renamed);
   startedRuns.push(run.id);

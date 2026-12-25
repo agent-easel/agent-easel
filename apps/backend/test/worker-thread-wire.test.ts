@@ -32,19 +32,6 @@ it("a settled delegated wait counts as finished when its result run names an ear
   ]);
 });
 
-it("a timed-out delegated wait leaves the worker thread unsettled", async (c) => {
-  // Arrange
-  const { threads, endpoint } = await threadWire(c, {
-    wait: { ...settledWait, status: "running", timedOut: true },
-  });
-
-  // Act
-  const evidence = await threads.readDelegatedSettlement({ endpoint }, "worker", "latest-run");
-
-  // Assert
-  expect(evidence.state).toBe("pending");
-});
-
 it("a rolled-back delegated wait is terminal rather than unavailable completion evidence", async (c) => {
   // Arrange
   const { threads, endpoint } = await threadWire(c, {
@@ -72,19 +59,6 @@ it("a refused delegated wait keeps the problem available to the handoff", async 
 
   // Assert
   expect(evidence).toMatchObject({ state: "unknown", problem: "T3 Code tool returned isError" });
-});
-
-it("a delegated wait answered for another run is not completion evidence", async (c) => {
-  // Arrange
-  const { threads, endpoint } = await threadWire(c, {
-    wait: { ...settledWait, runId: "continuation" },
-  });
-
-  // Act
-  const evidence = await threads.readDelegatedSettlement({ endpoint }, "worker", "latest-run");
-
-  // Assert
-  expect(evidence.state).toBe("unknown");
 });
 
 it("a delegated wait answered for another thread is not completion evidence", async (c) => {

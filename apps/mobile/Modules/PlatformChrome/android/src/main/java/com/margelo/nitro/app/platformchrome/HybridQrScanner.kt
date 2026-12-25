@@ -1,4 +1,4 @@
-package com.margelo.nitro.app.deviceaccess
+package com.margelo.nitro.app.platformchrome
 
 import android.Manifest
 import android.content.pm.PackageManager

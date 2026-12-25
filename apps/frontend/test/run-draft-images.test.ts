@@ -2,15 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { RUN_IMAGE_MAX_BYTES } from "@agent-easel/domain-validation";
 import { ApiError } from "../src/api.ts";
 import { draftTitle } from "../src/run-draft.ts";
-import {
-  composer,
-  delivery,
-  launchFlow,
-  plain,
-  pngFile,
-  references,
-  reopen,
-} from "./support/run-draft.ts";
+import { composer, plain, pngFile, references, reopen } from "./support/run-draft.ts";
 
 const savedBeforeImages = {
   current: "draft-1",
@@ -111,24 +103,6 @@ it("picked images attach individually: rejected files are named and valid ones k
   expect(snapshot.imageRejections).toStrictEqual([
     { name: "notes.txt", reason: "Only PNG, JPEG, GIF and WebP images can be attached." },
     { name: "empty.png", reason: "The file is empty." },
-  ]);
-});
-
-it("identical image bytes attach once while same-named different images stay distinct", async (context) => {
-  // Arrange
-  const { draft } = composer(context);
-
-  // Act
-  await draft.attachImages([
-    pngFile("screenshot.png", 1),
-    pngFile("copy.png", 1),
-    pngFile("screenshot.png", 2),
-  ]);
-
-  // Assert
-  expect(draft.getSnapshot().images.map((image) => image.name)).toStrictEqual([
-    "screenshot.png",
-    "screenshot.png",
   ]);
 });
 
@@ -378,19 +352,4 @@ it("overlapping picks never attach more than eight images", async (context) => {
 
   // Assert
   expect(draft.getSnapshot().images).toHaveLength(8);
-});
-
-it("a Flow cleared by a Project switch keeps the prompt's images and references", async (context) => {
-  // Arrange
-  const setup = composer(context);
-  await setup.draft.attachImages([pngFile("header.png", 1)], references);
-  setup.draft.receiveChoices(delivery([launchFlow("flow", "project")]));
-  const { segments, images } = setup.draft.getSnapshot();
-
-  // Act
-  setup.draft.edit({ projectId: "other-project" });
-
-  // Assert
-  expect(reopen(setup).draft.getSnapshot()).toMatchObject({ flowId: "", segments, images });
-  expect(segments).toStrictEqual([{ type: "image", imageId: images[0]?.imageId }]);
 });

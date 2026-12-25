@@ -19,6 +19,7 @@ it("a named empty global Flow draft defaults to a new worktree from the default 
   expect(saved.value.workspace).toStrictEqual({ mode: "worktree", base: { kind: "default" } });
   expect(saved.value.readiness.ready).toBe(false);
   expect(saved.value.readiness.issues[0]?.code).toBe("flow_input_required");
+  expect(saved.value.readiness.issues[0]?.path).toBe("graph.flowInput.targetBlockIds");
   await factory.close();
 
   // Act

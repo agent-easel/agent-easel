@@ -5,10 +5,12 @@ import {
   type OperationParameterValues,
   type RunDetail,
   type SubflowInvocation,
+  type SubflowInvocationPage,
   type SubflowInvocationPath,
 } from "@agent-easel/contracts";
 import { progressTimeline, subflowRun, type ProgressRow } from "@agent-easel/domain-validation";
 import type { CacheSlot } from "../access/offline-cache.ts";
+import { keepNewest } from "../access/keep-newest.ts";
 import type { PairingScope } from "../access/pairing-scope.ts";
 import { isUnreachable } from "../access/server-access.ts";
 import { RUN_REFRESH_MS } from "./refresh.ts";
@@ -32,7 +34,6 @@ export interface RunDetailSnapshot {
   readonly bundle: RunDetailBundle | null;
   readonly error: string | null;
   readonly fetchedAt: string | null;
-  readonly refreshing: boolean;
 }
 
 export interface SerializedRunDetail {
@@ -55,11 +56,21 @@ const reviveBundle = (stored: SerializedRunDetail): RunDetailBundle => ({
 
 const emptyQuery = "";
 const MAX_PAGES = 20;
+const BUNDLE_LIMIT = 8;
+
+interface KnownBundle {
+  readonly answers: readonly unknown[];
+  readonly bundle: RunDetailBundle;
+}
+
+const sameAnswers = (left: readonly unknown[], right: readonly unknown[]) =>
+  left.length === right.length && left.every((answer, index) => answer === right[index]);
 
 export class PagedRunDetailReader implements RunDetailReader {
   private readonly call: PairedCall;
   private readonly pairing: PairingScope;
   private placements = new Map<string, Set<string>>();
+  private bundles = new Map<string, KnownBundle>();
   private epoch: number;
 
   constructor(call: PairedCall, pairing: PairingScope) {
@@ -74,23 +85,33 @@ export class PagedRunDetailReader implements RunDetailReader {
       current();
       return this.call(definition, values);
     };
-    const detail = await call(runOperations.getRun, [runId]);
+    const [detail, paths] = await Promise.all([
+      call(runOperations.getRun, [runId]),
+      Promise.all(scope.map((id) => call(runOperations.getSubflowInvocation, [runId, id]))),
+    ]);
     const known = this.placementsFor(runId);
-    const invocations = new Map<string, SubflowInvocation>();
-    const evidence = new Map<string, SubflowInvocationPath>();
     for (const placement of detail.subflows ?? []) known.add(placement.blockId);
-    for (const invocationId of scope) {
-      await this.trace(call, runId, invocationId, known, invocations, evidence);
-    }
-    for (const blockId of known) await this.page(call, runId, blockId, invocations);
+    for (const path of paths) for (const placement of path.placements) known.add(placement.blockId);
+    const visited = await Promise.all(
+      [...known].map((blockId) => this.visits(call, runId, blockId)),
+    );
     current();
-    return { detail, invocations, evidence };
+    const pages = visited.flat();
+    const answers = [detail, ...paths, ...pages];
+    const last = this.bundles.get(runId);
+    const read =
+      last && sameAnswers(last.answers, answers)
+        ? last
+        : { answers, bundle: { detail, ...subflowVisits(paths, pages) } };
+    keepNewest(this.bundles, runId, read, BUNDLE_LIMIT);
+    return read.bundle;
   }
 
   private placementsFor(runId: string) {
     if (this.epoch !== this.pairing.current) {
       this.epoch = this.pairing.current;
       this.placements = new Map();
+      this.bundles = new Map();
     }
     const known = this.placements.get(runId);
     if (known) return known;
@@ -99,52 +120,45 @@ export class PagedRunDetailReader implements RunDetailReader {
     return created;
   }
 
-  private async trace(
-    call: PairedCall,
-    runId: string,
-    invocationId: string,
-    known: Set<string>,
-    invocations: Map<string, SubflowInvocation>,
-    evidence: Map<string, SubflowInvocationPath>,
-  ) {
-    if (evidence.has(invocationId)) return;
-    const path = await call(runOperations.getSubflowInvocation, [runId, invocationId]);
-    evidence.set(invocationId, path);
-    for (const ancestor of path.ancestors) invocations.set(ancestor.id, ancestor);
-    for (const placement of path.placements) {
-      known.add(placement.blockId);
-      const defaulted = placement.defaultInvocation;
-      if (defaulted) invocations.set(defaulted.id, defaulted);
-    }
-    invocations.set(path.invocation.id, path.invocation);
-  }
-
-  private async page(
-    call: PairedCall,
-    runId: string,
-    blockId: string,
-    invocations: Map<string, SubflowInvocation>,
-  ) {
-    let cursor = emptyQuery;
-    for (let visited = 0; visited < MAX_PAGES; visited += 1) {
-      const read = await call(runOperations.listSubflowInvocations, [
+  private async visits(call: PairedCall, runId: string, blockId: string) {
+    const pages: SubflowInvocationPage[] = [];
+    let cursor: string | null = emptyQuery;
+    while (cursor !== null && pages.length < MAX_PAGES) {
+      const page: SubflowInvocationPage = await call(runOperations.listSubflowInvocations, [
         runId,
         blockId,
         emptyQuery,
         cursor,
       ]);
-      for (const invocation of read.invocations) invocations.set(invocation.id, invocation);
-      if (read.nextCursor === null) return;
-      cursor = read.nextCursor;
+      pages.push(page);
+      cursor = page.nextCursor;
     }
+    return pages;
   }
+}
+
+function subflowVisits(
+  paths: readonly SubflowInvocationPath[],
+  pages: readonly SubflowInvocationPage[],
+): Omit<RunDetailBundle, "detail"> {
+  const invocations = new Map<string, SubflowInvocation>();
+  const evidence = new Map<string, SubflowInvocationPath>();
+  const keep = (invocation: SubflowInvocation) => invocations.set(invocation.id, invocation);
+  for (const path of paths) {
+    evidence.set(path.invocation.id, path);
+    path.ancestors.forEach(keep);
+    for (const { defaultInvocation } of path.placements)
+      if (defaultInvocation) keep(defaultInvocation);
+    keep(path.invocation);
+  }
+  for (const page of pages) page.invocations.forEach(keep);
+  return { invocations, evidence };
 }
 
 const emptyDetailSnapshot = (): RunDetailSnapshot => ({
   bundle: null,
   error: null,
   fetchedAt: null,
-  refreshing: false,
 });
 
 interface RunDetailStoreDeps {
@@ -169,6 +183,7 @@ export class RunDetailStore {
   private readonly pairing: PairingScope;
   private readonly cache: CacheSlot<SerializedRunDetail> | undefined;
   private epoch: number;
+  private packed: { bundle: RunDetailBundle; stored: SerializedRunDetail } | undefined;
 
   constructor(deps: RunDetailStoreDeps) {
     this.runId = deps.runId;
@@ -209,25 +224,21 @@ export class RunDetailStore {
     if (!force && this.now() - this.lastAttemptAt < this.refreshMs) return Promise.resolve();
     this.lastAttemptAt = this.now();
     const started = this.epoch;
-    this.publish({ ...this.snapshot, refreshing: true });
     const settled = this.read().then(
       (bundle) => {
         if (started !== this.epoch) return;
         const fetchedAt = new Date(this.now()).toISOString();
-        this.publish({ bundle, error: null, fetchedAt, refreshing: false });
-        void this.cache?.write(serializeBundle(bundle), fetchedAt).catch(() => undefined);
+        this.publish({ bundle, error: null, fetchedAt });
+        void this.cache?.write(this.serialized(bundle), fetchedAt).catch(() => undefined);
       },
       (cause: unknown) => {
         if (started !== this.epoch) return;
-        this.publish({
-          ...this.snapshot,
-          error: isUnreachable(cause)
-            ? null
-            : cause instanceof Error
-              ? cause.message
-              : "The server did not answer.",
-          refreshing: false,
-        });
+        const error = isUnreachable(cause)
+          ? null
+          : cause instanceof Error
+            ? cause.message
+            : "The server did not answer.";
+        if (error !== this.snapshot.error) this.publish({ ...this.snapshot, error });
       },
     );
     const inflight = settled.finally(() => {
@@ -235,6 +246,11 @@ export class RunDetailStore {
     });
     this.inflight = inflight;
     return inflight;
+  }
+
+  private serialized(bundle: RunDetailBundle) {
+    if (this.packed?.bundle !== bundle) this.packed = { bundle, stored: serializeBundle(bundle) };
+    return this.packed.stored;
   }
 
   private startOver() {

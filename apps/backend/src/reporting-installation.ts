@@ -268,10 +268,10 @@ async function readConfig(path: string) {
   }
 }
 
-async function replace(path: string, before: string, after: string, mode = 0o600) {
+async function replace(path: string, before: string, after: string) {
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
-    const file = await open(temp, "wx", mode);
+    const file = await open(temp, "wx", 0o600);
     try {
       await file.writeFile(after);
       await file.sync();

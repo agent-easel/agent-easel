@@ -55,7 +55,6 @@ import {
 } from "../components/prompt-images.tsx";
 import { PromptEditor, type PromptEditorHandle } from "../components/prompt-editor.tsx";
 import { cn } from "../lib/utils.ts";
-import { useClientScope } from "../client-scope.ts";
 import { useDiagnosticLog } from "../diagnostic-log.ts";
 
 /** A Flow launches when its captured Agents and graph are ready. */
@@ -513,7 +512,6 @@ function StartCauseList({
   causes: readonly StartCause[];
   readinessRejected: boolean;
 }) {
-  const canRecord = useClientScope() === "host" && readinessRejected;
   return (
     <ul aria-label="Start blockers" className="grid gap-1">
       {causes.map((cause, index) => (
@@ -521,11 +519,11 @@ function StartCauseList({
           key={`${cause.destination}:${cause.message}:${index}`}
           className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 break-words"
         >
-          <span className={canRecord && index === 0 ? "basis-full" : undefined}>
+          <span className={readinessRejected && index === 0 ? "basis-full" : undefined}>
             {cause.message}
           </span>
           <CauseLink cause={cause} />
-          {canRecord && index === 0 && <RecordStartDiagnostics />}
+          {readinessRejected && index === 0 && <RecordStartDiagnostics />}
         </li>
       ))}
     </ul>

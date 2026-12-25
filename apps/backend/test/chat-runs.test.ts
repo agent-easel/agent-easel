@@ -84,38 +84,26 @@ it("Find Runs leaves Archived Runs out unless they are asked for", async (c) => 
     createdAt: "2026-11-07T09:00:00.000Z",
   });
   assert((await fixture.f.archiveRun(archived.id)).ok);
-  fixture.model.script(calls(findRuns(), findRuns({ includeArchived: true })), { text: "Done." });
+  fixture.model.script(
+    calls(
+      findRuns(),
+      findRuns({ includeArchived: true }),
+      findRuns({ reference: `#${archived.number}` }),
+    ),
+    { text: "Done." },
+  );
 
   // Act
   await answered(fixture.discord, "300000000000001002", 1);
 
   // Assert
-  const [standard, withArchived] = toolResults(fixture.model, 1);
+  const [standard, withArchived, exact] = toolResults(fixture.model, 1);
   expect(standard!.runs).toStrictEqual([runIdentity(kept, fixture.project)]);
   expect(withArchived!.runs).toStrictEqual([
     runIdentity(archived, fixture.project, "archived"),
     runIdentity(kept, fixture.project),
   ]);
-});
-
-it("an exact Run number reaches an Archived Run", async (c) => {
-  // Arrange
-  const fixture = await runConversation(c);
-  const archived = await startedRun(fixture, {
-    requestId: "archived",
-    title: "Archived work",
-    createdAt: "2026-11-07T08:00:00.000Z",
-  });
-  assert((await fixture.f.archiveRun(archived.id)).ok);
-  fixture.model.script(calls(findRuns({ reference: `#${archived.number}` })), { text: "Found." });
-
-  // Act
-  await answered(fixture.discord, "300000000000001003", 1);
-
-  // Assert
-  expect(toolResults(fixture.model, 1)).toStrictEqual([
-    { runs: [runIdentity(archived, fixture.project, "archived")] },
-  ]);
+  expect(exact!.runs).toStrictEqual([runIdentity(archived, fixture.project, "archived")]);
 });
 
 it("a Run of a Project the thread does not permit is not found, even by its exact ID or number", async (c) => {
@@ -275,9 +263,10 @@ it("Read Run gives the complete overview while an ending has been reached and a 
   assert(reached.result?.output === pullRequest.url);
   assert(reached.repositories[0]?.pullRequests[0]?.url === pullRequest.url);
   const finished = reached.reports.find((report) => report.blockId === "worker");
+  const lastObservedBlock = reached.blocks.find((block) => block.blockId === "worker");
   const delayed = reached.reports.find((report) => report.blockId === "second");
   const waitingBlock = reached.blocks.find((block) => block.blockId === "cool-down");
-  assert(finished && delayed && waitingBlock?.observedAt);
+  assert(finished && lastObservedBlock && delayed && waitingBlock?.observedAt);
   fixture.model.script(calls(readRun({ run: String(run.number) })), { text: "Read." });
 
   // Act
@@ -317,7 +306,7 @@ it("Read Run gives the complete overview while an ending has been reached and a 
             blockId: "worker",
             name: "Entry worker",
             kind: "agent",
-            state: "working",
+            state: lastObservedBlock.state,
             observation: "fresh",
             observedAt: expect.any(String),
             problem: null,

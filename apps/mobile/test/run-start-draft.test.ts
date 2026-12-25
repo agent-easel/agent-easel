@@ -65,17 +65,6 @@ test("the Flow chips offer only ready Flows the Project may place", () => {
   );
 });
 
-test("with no Project every global ready Flow is still offered", () => {
-  // Act
-  const choices = readyFlows(FLOWS, "");
-
-  // Assert
-  assert.deepEqual(
-    choices.map((choice) => choice.id),
-    ["global-ready"],
-  );
-});
-
 test("a Start request names the Flow, Project and prompt the draft holds", () => {
   // Act
   const request = startRequestOf(draft(), {

@@ -14,10 +14,13 @@ export function RunsScreen({ actions }: { actions: ScreenHeaderAction[] }) {
       newRun={newRun}
       server={server}
       empty={rows.length === 0 ? "No Runs yet" : null}
+      total={rows.length}
     >
-      {rows.map((run) => (
-        <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />
-      ))}
+      {(mounted) =>
+        rows
+          .slice(0, mounted)
+          .map((run) => <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />)
+      }
     </RunListScreen>
   );
 }

@@ -33,14 +33,20 @@ it("swapping two prompt lines is visible on both sides", () => {
   expect(diff.theirsChanged.filter(Boolean)).toHaveLength(1);
 });
 
-it("a new Flow revision exposes Wait, Continuation and Condition edits in the compared panes", () => {
+it("a new Flow revision exposes Wait, Continuation, Notification and Condition edits in the compared panes", () => {
   // Arrange
   const blocks = [
     { id: "wait", name: "Pause", position: { x: 0, y: 0 } },
     { id: "continuation", name: "Review again", position: { x: 300, y: 0 } },
+    { id: "notification", name: "Reviewed", position: { x: 450, y: 0 } },
     { id: "condition", name: "Route", position: { x: 600, y: 0 } },
   ] as const;
-  const flow = (amount: number, prompt: string, fromArrival: number): FlowContent => ({
+  const flow = (
+    amount: number,
+    prompt: string,
+    message: string,
+    fromArrival: number,
+  ): FlowContent => ({
     name: "Review",
     workspace: { mode: "checkout" },
     graph: {
@@ -50,8 +56,9 @@ it("a new Flow revision exposes Wait, Continuation and Condition edits in the co
       blocks: [
         { ...blocks[0], kind: "wait", duration: { amount, unit: "minutes" } },
         { ...blocks[1], kind: "continuation", prompt },
+        { ...blocks[2], kind: "notification", message },
         {
-          ...blocks[2],
+          ...blocks[3],
           kind: "condition",
           rules: [{ id: "route", name: "Approve", fromArrival }],
           otherwise: { id: "otherwise" },
@@ -59,8 +66,8 @@ it("a new Flow revision exposes Wait, Continuation and Condition edits in the co
       ],
     },
   });
-  const mine = comparedFlowLines(flow(5, "Check the tests.", 2), []);
-  const theirs = comparedFlowLines(flow(15, "Check the build.", 3), []);
+  const mine = comparedFlowLines(flow(5, "Check the tests.", "Tests checked.", 2), []);
+  const theirs = comparedFlowLines(flow(15, "Check the build.", "Build checked.", 3), []);
 
   // Act
   const { theirsChanged } = diffRevisionLines(mine, theirs);
@@ -69,6 +76,7 @@ it("a new Flow revision exposes Wait, Continuation and Condition edits in the co
   expect(theirs.filter((_, index) => theirsChanged[index])).toStrictEqual([
     "    Wait for  15 minutes",
     "      Check the build.",
+    "      Build checked.",
     expect.objectContaining({ text: "    Approve · From arrival 3 onward" }),
   ]);
 });

@@ -52,6 +52,12 @@ export async function mcp(base: string | undefined, name: string, args: Record<s
   return JSON.parse(reply.result.content[0].text);
 }
 
+export async function createdFlow(base: string | undefined, args: Record<string, unknown>) {
+  const created = await mcp(base, "factory_create_flow", args);
+  const { graph } = await mcp(base, "factory_get_flow", { flowId: created.id });
+  return { ...created, graph };
+}
+
 export function changedLinkContext(value: string, key: string, replacement: string) {
   const url = new URL(value);
   const fragment = new URL(`/${url.hash.slice(1)}`, "https://fragment.invalid");

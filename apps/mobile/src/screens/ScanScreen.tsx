@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { QrScannerView, type ScannerStatus } from "app-deviceaccess";
-import { ScreenHeader } from "app-platformchrome";
+import { QrScannerView, ScreenHeader, type ScannerStatus } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import { Image, Text, View, useSafeAreaInsets } from "nitro-ui-renderer";

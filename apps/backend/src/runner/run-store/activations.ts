@@ -50,7 +50,8 @@ export function recordActivationPhase(
   phase: "assessing" | "reported",
   problem: string | null,
 ) {
-  return sql`UPDATE run_activations SET phase=CASE WHEN phase='finished' THEN phase ELSE ${phase} END,problem=${problem} WHERE id=${activationId}`;
+  return sql`UPDATE run_activations SET phase=CASE WHEN phase='finished' THEN phase ELSE ${phase} END,problem=${problem}
+    WHERE id=${activationId} AND ((phase<>'finished' AND phase<>${phase}) OR problem IS NOT ${problem})`;
 }
 
 /** Entry launches are durable before any T3 call: one activation, delivered by a launch, per given

@@ -1,7 +1,6 @@
 import { assert, type TestContext } from "@effect/vitest";
 import {
   FINISH_BLOCK_ID,
-  type AgentDefinition,
   type CreateFlowInput,
   type EndingOutput,
   type FlowGraphInput,
@@ -150,23 +149,6 @@ export const placingGraph = (...flowIds: (string | null)[]): FlowGraphInput => (
   ],
   finish: { position: { x: 300 * flowIds.length, y: 0 }, endings: [ending("done", "Done")] },
 });
-
-export async function heavyWriters(
-  factory: AgentEasel,
-  prompt: string,
-): Promise<AgentDefinition[]> {
-  const writers: AgentDefinition[] = [];
-  for (let i = 0; i < 190; i++)
-    writers.push(
-      assertOk(
-        await factory.createAgent({
-          ...sampleAgentInput(i === 0 ? "Lead writer" : `Writer ${i}`),
-          prompt,
-        }),
-      ),
-    );
-  return writers;
-}
 
 export async function savedFlow(factory: Pick<AgentEasel, "createFlow">, input: CreateFlowInput) {
   return assertOk(await factory.createFlow(input));

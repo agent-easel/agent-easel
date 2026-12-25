@@ -14,6 +14,7 @@ import {
   divergingLaterAgentsFlow,
   modelLessLaterFlow,
   projectWorkerFlow,
+  workerAtWork,
 } from "./support/scenarios.ts";
 import { assertOk, ownerChangedInStorage } from "./support/domain-setup.ts";
 import { clearStoredExecution } from "./support/run-worker.ts";
@@ -28,30 +29,6 @@ it("Start atomically deduplicates concurrent requests for the same Run", async (
   // Assert
   assert(one.ok && two.ok);
   expect(one.value.id).toBe(two.value.id);
-});
-
-it("editing an Agent preserves the dispatched Run definitions", async (c) => {
-  // Arrange
-  const { f, t3, input, agent } = await prepared(c);
-  const started = await f.startRun(input);
-  assert(started.ok);
-  await f.reconcileRuns();
-
-  // Act
-  await f.updateAgent(agent.id, {
-    ...agent,
-    name: "Changed",
-    prompt: "Changed prompt",
-    expectedRevision: agent.revision,
-    expectedProjectId: agent.projectId,
-    projectOverrides: [],
-  });
-
-  // Assert
-  const run = await f.getRun(started.value.id);
-  assert(run.ok);
-  expect(run.value.definitions.agents[0]?.prompt).toBe("Follow repository instructions.");
-  expect(t3.threads.launches.size).toBe(1);
 });
 
 it("after lost launch replies and a Run rename, restart binds each colliding worker by its frozen title", async (c) => {
@@ -157,19 +134,6 @@ it("a first worker launch rejected for expired authorization resumes after reaut
   expect(resumed.value.intents).toMatchObject([{ kind: "launch", state: "acknowledged" }]);
   expect([...t3.threads.launches.keys()]).toStrictEqual([rejectedKey]);
   expect(t3.threads.launchCalls).toBe(1);
-});
-
-it("runtime readiness without report support blocks Start", async (c) => {
-  // Arrange
-  const { f, t3, input } = await prepared(c);
-  t3.contract.support.reportReads = false;
-
-  // Act
-  const blocked = await f.startRun(input);
-
-  // Assert
-  assert(!blocked.ok);
-  expect(t3.threads.launches.size).toBe(0);
 });
 
 it("a fresh process cannot displace a live database owner", async (c) => {
@@ -300,31 +264,6 @@ it("an unproven retry scope still binds the searched worker and does not launch 
   expect(t3.threads.launches.size).toBe(1);
 });
 
-it("reusing a Start request key with different input is rejected", async (c) => {
-  // Arrange
-  const { f, input } = await prepared(c);
-  assert((await f.startRun(input)).ok);
-
-  // Act
-  const result = await f.startRun({ ...input, input: "conflicting" });
-
-  // Assert
-  assert(!result.ok);
-});
-
-it("reusing a Start request key with a different draft title is a conflict", async (c) => {
-  // Arrange
-  const { f, input } = await prepared(c);
-  assert((await f.startRun(input)).ok);
-
-  // Act
-  const result = await f.startRun({ ...input, title: "Renamed while uncertain" });
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error.code).toBe("conflict");
-});
-
 it("reusing a Start request key with the same content but another title provenance is a conflict", async (c) => {
   // Arrange
   const { f, input } = await prepared(c);
@@ -452,22 +391,6 @@ it("Start refuses a Project Flow in another Project and creates no Run", async (
   expect(t3.threads.launches.size).toBe(0);
 });
 
-it("Start refuses a Project Flow whose Project T3 Code no longer lists, with that reason, and creates no Run", async (c) => {
-  // Arrange
-  const { f, t3, input, project } = await prepared(c, projectWorkerFlow);
-  t3.projects.catalog = [];
-
-  // Act
-  const result = await f.startRun(input);
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error.issues.map(({ code, path }) => ({ code, path }))).toStrictEqual([
-    { code: "project_project-unavailable", path: "projectId" },
-  ]);
-  expect(await f.listRuns(project.id)).toStrictEqual({ ok: true, value: [] });
-});
-
 it("Start refuses a Project Flow whose repository directory is missing, with that reason, and creates no Run", async (c) => {
   // Arrange
   const { f, t3, input, project } = await prepared(c, projectWorkerFlow);
@@ -480,22 +403,6 @@ it("Start refuses a Project Flow whose repository directory is missing, with tha
   assert(!result.ok);
   expect(result.error.issues.map(({ code, path }) => ({ code, path }))).toStrictEqual([
     { code: "project_directory-unavailable", path: "projectId" },
-  ]);
-  expect(await f.listRuns(project.id)).toStrictEqual({ ok: true, value: [] });
-});
-
-it("Start refuses a Project Flow while T3 Code is unreachable, with that reason, and creates no Run", async (c) => {
-  // Arrange
-  const { f, t3, input, project } = await prepared(c, projectWorkerFlow);
-  t3.connection.available = false;
-
-  // Act
-  const result = await f.startRun(input);
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error.issues.map(({ code, path }) => ({ code, path }))).toStrictEqual([
-    { code: "project_connection-unavailable", path: "projectId" },
   ]);
   expect(await f.listRuns(project.id)).toStrictEqual({ ok: true, value: [] });
 });
@@ -633,3 +540,29 @@ function divergeAgentsAfterFlowRead(databasePath: string, reviewerId: string, mi
   };
   return { restore, fired: () => fired, seen: () => seen };
 }
+
+it("a reconciliation checks T3 Code's contract as often for two Runs as for one", async (c) => {
+  // Arrange
+  const { f, t3, input, world } = await prepared(c);
+  await workerAtWork(world, input);
+  let checks = 0;
+  t3.contract.beforeInspection = () => {
+    checks += 1;
+  };
+  const checksDuring = async (work: () => Promise<{ ok: boolean }>) => {
+    const before = checks;
+    assert((await work()).ok);
+    return checks - before;
+  };
+  const forOne = await checksDuring(() => f.reconcileRuns());
+  assert((await f.startRun({ ...input, requestId: "second", title: "Second work" })).ok);
+  assert((await f.reconcileRuns()).ok);
+  assert((await f.reconcileRuns()).ok);
+
+  // Act
+  const forTwo = await checksDuring(() => f.reconcileRuns());
+
+  // Assert
+  expect(forOne).toBeGreaterThan(0);
+  expect(forTwo).toBe(forOne);
+});

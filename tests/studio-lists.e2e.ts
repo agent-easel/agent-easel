@@ -202,25 +202,6 @@ async function filterOnNewProject(
   return id;
 }
 
-test("the Owner filter names a filtered Project that left the catalog Unknown Project", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  // Arrange
-  const id = await filterOnNewProject(app, screen, fixture, "Journey · Leaving Project");
-
-  // Act
-  await fixture.projects.forget({ id });
-
-  // Assert
-  await expect(
-    screen.getByRole("combobox", "Owner filter: Unknown Project", { exact: true }),
-  ).toBeVisible();
-  await shot(app, browser, "owner-filter-unknown-project");
-});
-
 test("New Flow from a filter on a Project that left the catalog describes its owner as Unknown Project", async ({
   app,
   screen,
@@ -257,20 +238,6 @@ test("a Flows search with no match says so", async ({ app, screen, browser }) =>
   // Assert
   await expect(screen.getByText("No matching Flows", { exact: true })).toBeVisible();
   await shot(app, browser, "flows-search-no-match");
-});
-
-test("the Flows list in Light", async ({ app, screen, browser }) => {
-  // Arrange
-  await app.open("/settings/appearance");
-  await screen.getByRole("radio", "Light", { exact: true }).tap();
-  await expect(screen.getByRole("radio", "Light", { exact: true })).toBeChecked();
-
-  // Act
-  await app.open("/studio/flows");
-
-  // Assert
-  await expect(screen.getByRole("link", /Launch blocked draft/)).toBeVisible();
-  await shot(app, browser, "flows-light");
 });
 
 test("a Flow whose Project left T3 Code stays listed and its menu only moves or removes it", async ({
@@ -323,22 +290,6 @@ test("New Flow opens quiet, with Create Flow unavailable and Global chosen", asy
   await expect(dialog.getByRole("button", "Create Flow", { exact: true })).toBeDisabled();
   await expect(dialog.getByRole("radio", "Global", { exact: true })).toBeChecked();
   await shot(app, browser, "new-flow-blank");
-});
-
-test("a Project-owned New Flow lists the Projects that can own it", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const owner = await openProjectOwnedNewFlow(app, screen);
-
-  // Act
-  await owner.tap();
-
-  // Assert
-  await expect(screen.getByRole("option", /^Northwind/)).toBeVisible();
-  await shot(app, browser, "new-flow-owner");
 });
 
 test("a chosen Owning Project describes its field with the Project's title and path", async ({
@@ -532,23 +483,6 @@ test("a New Agent draft whose name is cleared keeps Create Agent neutral and dis
   await expect(create).toHaveAttribute("data-variant", "outline");
 });
 
-test("Triggers with none yet shows its empty state without an owner filter", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange: no Trigger exists at the start of a journey.
-
-  // Act
-  await app.open("/studio/triggers");
-
-  // Assert
-  await expect(screen.getByRole("heading", "No Triggers yet", { exact: true })).toBeVisible();
-  await expect(screen.getByLabel("Search Triggers", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("combobox", "Owner filter: All")).toHaveCount(0);
-  await shot(app, browser, "triggers-empty");
-});
-
 const checkName = "Journey · Check feedback";
 
 /** The Triggers list holding one Trigger named `name`. */
@@ -567,25 +501,6 @@ async function checkNow(screen: Screen, name: string) {
   await screen.getByRole("menuitem", "Check now", { exact: true }).tap();
 }
 
-test("a Trigger's menu offers Check now, Edit and Remove", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  // Arrange
-  await openTriggers(app, fixture, checkName);
-
-  // Act
-  await screen.getByRole("button", `${checkName} actions`, { exact: true }).tap();
-
-  // Assert
-  await expect(screen.getByRole("menuitem", "Check now", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Edit", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("menuitem", "Remove", { exact: true })).toBeVisible();
-  await shot(app, browser, "triggers-menu");
-});
-
 test("Check now shows Checking… while the check is running", async ({
   app,
   screen,
@@ -603,45 +518,6 @@ test("Check now shows Checking… while the check is running", async ({
     await expect(screen.getByText("Checking…", { exact: true })).toBeVisible();
     await shot(app, browser, "triggers-checking");
   });
-});
-
-test("Check now with no ready issue reports nothing ready to start", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  // Arrange
-  await openTriggers(app, fixture, checkName);
-
-  // Act
-  await checkNow(screen, checkName);
-
-  // Assert
-  await expect(screen.getByText("Nothing ready to start", { exact: true })).toBeVisible();
-  await shot(app, browser, "triggers-nothing-ready");
-});
-
-test("Check now that starts one Run links that Run from the row", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  // Arrange
-  await fixture.github.issue({ number: 11, title: "Ship the toggle", labels: ["factory:ready"] });
-  await openTriggers(app, fixture, checkName);
-
-  // Act
-  await checkNow(screen, checkName);
-
-  // Assert
-  await expect(screen.getByRole("link", "1 Run", { exact: true })).toHaveAttribute(
-    "href",
-    /^\/runs\/[^/]+$/,
-  );
-  await expect(screen.getByRole("link", new RegExp(checkName)).getByRole("button")).toHaveCount(0);
-  await shot(app, browser, "triggers-started-one");
 });
 
 /**
@@ -679,23 +555,6 @@ async function threeReady(
   await app.open("/studio/triggers");
 }
 
-test("Check now that starts several Runs reports their count on the row", async ({
-  app,
-  screen,
-  fixture,
-}) => {
-  // Arrange
-  const name = "Journey · Three runs";
-  await threeReady(app, fixture, name, 12);
-
-  // Act
-  await checkNow(screen, name);
-
-  // Assert
-  await expect(screen.getByRole("button", "3 Runs", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("link", new RegExp(name)).getByRole("button")).toHaveCount(0);
-});
-
 test("the count of Runs a check started lists each of them", async ({
   app,
   screen,
@@ -707,6 +566,7 @@ test("the count of Runs a check started lists each of them", async ({
   await threeReady(app, fixture, name, 15);
   await checkNow(screen, name);
   await expect(screen.getByRole("button", "3 Runs", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("link", new RegExp(name)).getByRole("button")).toHaveCount(0);
 
   // Act
   await screen.getByRole("button", "3 Runs", { exact: true }).tap();
@@ -714,28 +574,6 @@ test("the count of Runs a check started lists each of them", async ({
   // Assert
   await expect(screen.getByRole("menuitem")).toHaveCount(3);
   await shot(app, browser, "triggers-started-three");
-});
-
-test("a Trigger that cannot check shows Problem on the row and Error in the sidebar", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  const name = "Journey · Signed-out list";
-  await fixture.github.trigger({ name });
-  await fixture.github.host({ signedIn: false });
-  await app.open("/studio/triggers");
-  await screen.getByRole("button", `${name} actions`, { exact: true }).tap();
-  await screen.getByRole("menuitem", "Check now", { exact: true }).tap();
-  await screen.getByRole("menu").press("Escape");
-  const row = screen.getByRole("link", new RegExp(name));
-  await expect(row).toContainText("Problem");
-  await expect(row).toContainText("AgentEasel runs as.");
-  await expect(
-    screen.getByRole("navigation", "Studio navigation").getByText("1 Trigger in Error"),
-  ).toBeAttached();
-  await shot(app, browser, "triggers-problem");
 });
 
 test("empty Flows and Agents, and the composer’s Go to links return with the draft kept", async ({

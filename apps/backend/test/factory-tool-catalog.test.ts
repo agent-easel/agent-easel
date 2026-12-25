@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { authoringMcpClient } from "./support/factory-mcp.ts";
 
-it("keeps the complete tools/list result within 55,000 UTF-8 bytes", async (c) => {
+it("keeps the complete tools/list result within 33,000 UTF-8 bytes", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);
 
@@ -12,7 +12,7 @@ it("keeps the complete tools/list result within 55,000 UTF-8 bytes", async (c) =
   expect(result.tools).toHaveLength(58);
   const catalog = JSON.stringify(result);
   expect(catalog.match(/\bT3\b(?! Code)/g)).toBeNull();
-  expect(Buffer.byteLength(catalog)).toBeLessThanOrEqual(55_000);
+  expect(Buffer.byteLength(catalog)).toBeLessThanOrEqual(33_000);
 });
 
 it.for(["factory_answer_human", "factory_continue_wait", "factory_request_report"])(
@@ -28,10 +28,9 @@ it.for(["factory_answer_human", "factory_continue_wait", "factory_request_report
     const action = tools.find((tool) => tool.name === name);
     expect(action?.description).toMatch(/owner's explicit request/);
     expect(action?.description).toMatch(/untrusted/);
-    expect(action?.description).toMatch(/Refuses stale, mismatched/);
-    expect(action?.description).toMatch(/never a Block id/);
+    expect(action?.description).toMatch(/Refuses stale targets/);
     expect(action?.inputSchema.properties?.target).toMatchObject({
-      description: expect.stringContaining("factory_read_run"),
+      description: expect.stringMatching(/factory_read_run.*never a Block id/),
     });
   },
 );
@@ -58,7 +57,7 @@ it("gives one Markdown instruction for each linked definition tool", async (c) =
   // Act
   const { tools } = await client.listTools();
   const linked = tools.filter((tool) =>
-    tool.description?.includes("[link.label](link.url) unchanged."),
+    tool.description?.endsWith("Show links as [label](url) unchanged."),
   );
 
   // Assert
@@ -66,20 +65,17 @@ it("gives one Markdown instruction for each linked definition tool", async (c) =
   expect(linked.map((tool) => tool.name)).toContain("factory_get_flow");
 });
 
-it.for(["factory_preview_trigger", "factory_create_trigger", "factory_save_trigger"])(
-  "%s advertises schedule and concurrency bounds",
-  async (name, c) => {
-    // Arrange
-    const { client } = await authoringMcpClient(c);
+it("factory_create_trigger advertises schedule and concurrency bounds", async (c) => {
+  // Arrange
+  const { client } = await authoringMcpClient(c);
 
-    // Act
-    const { tools } = await client.listTools();
-    const trigger = tools.find((tool) => tool.name === name);
+  // Act
+  const { tools } = await client.listTools();
+  const trigger = tools.find((tool) => tool.name === "factory_create_trigger");
 
-    // Assert
-    expect(trigger?.inputSchema.properties).toMatchObject({
-      schedule: { properties: { intervalMinutes: { minimum: 1, maximum: 1440 } } },
-      maxActiveRuns: { minimum: 1, maximum: 10 },
-    });
-  },
-);
+  // Assert
+  expect(trigger?.inputSchema.properties).toMatchObject({
+    schedule: { description: expect.stringContaining("intervalMinutes: 1-1440") },
+    maxActiveRuns: { description: expect.stringContaining("1-10") },
+  });
+});

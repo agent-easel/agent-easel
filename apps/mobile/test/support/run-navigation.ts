@@ -110,18 +110,6 @@ export const workingRow = (overrides: Partial<RunNavigationEntry> = {}) =>
     ...overrides,
   });
 
-export const askedInT3Row = (overrides: Partial<RunNavigationEntry> = {}) =>
-  runRow({
-    id: "asked-in-t3",
-    number: 173,
-    title: "Agent asked about empty-state wording",
-    flowName: "Ending optional",
-    lastActivityAt: minutesAgo(3),
-    blocks: blocksWith("working", "Which label should the button use?"),
-    attention: { needsInput: true, problem: false, matters: [] },
-    ...overrides,
-  });
-
 export const settledRow = (output: string | null, overrides: Partial<RunNavigationEntry> = {}) =>
   runRow({
     id: "settled",

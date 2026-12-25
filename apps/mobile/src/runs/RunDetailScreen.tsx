@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { RUN_NUMBER_PREFIX } from "@agent-easel/contracts";
+import { memo, useCallback, useMemo, useState } from "react";
+import { RUN_NUMBER_PREFIX, type RunDetail } from "@agent-easel/contracts";
 import { SegmentedControl, type ScreenHeaderAction } from "app-platformchrome";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import ellipsis from "../assets/icons/ellipsis.svg";
@@ -47,7 +47,7 @@ const moreActions = (canStartAgain: boolean): ScreenHeaderAction[] => [
 const numberLabel = (number: number | null) =>
   number === null ? "Run" : `${RUN_NUMBER_PREFIX}${String(number)}`;
 
-function RunDetailBody({
+const RunDetailBody = memo(function RunDetailBody({
   bundle,
   error,
   projectTitle,
@@ -59,7 +59,7 @@ function RunDetailBody({
   error: string | null;
   projectTitle: string | null;
   onOpenSubflow: (invocationId: string) => void;
-  onStartAgain: () => void;
+  onStartAgain: (run: RunDetail) => void;
   canStartAgain: boolean;
 }) {
   const [tab, setTab] = useState("progress");
@@ -88,13 +88,13 @@ function RunDetailBody({
         <InputPanel
           run={run}
           options={{ projectTitle, time: dayAndTime }}
-          onStartAgain={onStartAgain}
+          onStartAgain={() => onStartAgain(run)}
           canStartAgain={canStartAgain}
         />
       ) : null}
     </>
   );
-}
+});
 
 const paramsOf = (params: unknown) =>
   (params as { readonly runId?: string } | undefined)?.runId ?? "";
@@ -109,10 +109,15 @@ export function RunDetailScreen() {
   const projectTitle = rows.find((row) => row.id === runId)?.project.title ?? null;
   const canStartAgain = bundle !== null && !unreachable;
   const actions = useMemo(() => moreActions(canStartAgain), [canStartAgain]);
-  const startAgain = () => {
-    if (!bundle) return;
-    navigation.navigate("NewRun", { draft: startAgainDraft(bundle.detail), again: true });
-  };
+  const openSubflow = useCallback(
+    (invocationId: string) =>
+      navigation.navigate("SubflowTimeline", { runId, scope: invocationId }),
+    [navigation, runId],
+  );
+  const startAgain = useCallback(
+    (run: RunDetail) => navigation.navigate("NewRun", { draft: startAgainDraft(run), again: true }),
+    [navigation],
+  );
   return (
     <DetailShell
       title={numberLabel(bundle?.detail.number ?? null)}
@@ -120,7 +125,7 @@ export function RunDetailScreen() {
       onBack={() => navigation.goBack()}
       onAction={(id) => {
         if (id === "refresh") void refreshRunDetail(runId);
-        if (id === "start-again") startAgain();
+        if (id === "start-again" && bundle) startAgain(bundle.detail);
       }}
     >
       {unreachable ? <ServerUnreachableBanner fetchedAt={fetchedAt} onRetry={retry} /> : null}
@@ -130,9 +135,7 @@ export function RunDetailScreen() {
             bundle={bundle}
             error={error}
             projectTitle={projectTitle}
-            onOpenSubflow={(invocationId) =>
-              navigation.navigate("SubflowTimeline", { runId, scope: invocationId })
-            }
+            onOpenSubflow={openSubflow}
             onStartAgain={startAgain}
             canStartAgain={canStartAgain}
           />

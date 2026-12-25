@@ -172,7 +172,6 @@ export const connectionOperations = {
     path: "/api/setup",
     query: ["poll"],
   }),
-  /** Host only: records that First-run setup is completed. */
   completeFirstRunSetup: operation<never, FirstRunSetup>()({
     method: "POST",
     path: "/api/setup/complete",

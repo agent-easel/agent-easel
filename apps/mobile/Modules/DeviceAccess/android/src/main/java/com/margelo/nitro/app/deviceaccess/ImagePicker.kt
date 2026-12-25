@@ -7,10 +7,10 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
-import android.util.Base64
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.renderer.AndroidHost
 import java.io.ByteArrayOutputStream
@@ -63,7 +63,7 @@ object ImagePicker {
     mimeType = mimeType,
     sha256 = digest(bytes),
     sizeBytes = bytes.size.toDouble(),
-    data = Base64.encodeToString(bytes, Base64.NO_WRAP),
+    data = ArrayBuffer.copy(bytes),
   )
 
   // The same file signatures the host reads from the bytes; a declared type never overrides them.

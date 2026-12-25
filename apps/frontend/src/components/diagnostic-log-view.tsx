@@ -232,7 +232,7 @@ export function DiagnosticCopyPreview({
   );
 }
 
-export function DiagnosticLogViewer({ attempts }: { attempts: readonly string[] | null }) {
+export function DiagnosticLogViewer({ attempts }: { attempts: readonly string[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -273,10 +273,10 @@ function DiagnosticLogDialog({
   attempts,
   onClose,
 }: {
-  attempts: readonly string[] | null;
+  attempts: readonly string[];
   onClose: () => void;
 }) {
-  const [whole, setWhole] = useState(attempts === null);
+  const [whole, setWhole] = useState(false);
   const log = useDiagnosticLog(whole ? null : attempts);
   const [copying, setCopying] = useState<readonly DiagnosticAttempt[] | null>(null);
   const shown = log.view?.attempts ?? [];

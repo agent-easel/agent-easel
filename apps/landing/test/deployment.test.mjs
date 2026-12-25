@@ -71,21 +71,6 @@ await test("a Vercel build links the published Release it is given, not the root
   );
 });
 
-await test("a build without a site URL uses the production domain", (context) => {
-  // Arrange
-  const env = { FACTORY_SITE_URL: "" };
-
-  // Act
-  const output = buildLanding(context, env);
-
-  // Assert
-  assert.ok(
-    readFileSync(join(output, "index.html"), "utf8").includes(
-      '<link rel="canonical" href="https://agenteasel.app/"',
-    ),
-  );
-});
-
 await test("a Vercel build without a published Release version fails instead of linking a draft", (context) => {
   // Arrange
   const env = { VERCEL: "1", FACTORY_RELEASE_VERSION: "" };
@@ -109,7 +94,7 @@ function heroAttributeAndPngSizes(html, output, name) {
   };
 }
 
-await test("the built hero images, desktop and phone, exist and match their PNG dimensions", (context) => {
+await test("a build without a site URL uses the production domain, and its hero images, desktop and phone, exist and match their PNG dimensions", (context) => {
   // Arrange
   const env = { FACTORY_SITE_URL: "" };
 
@@ -118,6 +103,7 @@ await test("the built hero images, desktop and phone, exist and match their PNG 
 
   // Assert
   const html = readFileSync(join(output, "index.html"), "utf8");
+  assert.ok(html.includes('<link rel="canonical" href="https://agenteasel.app/"'));
   const desktop = heroAttributeAndPngSizes(html, output, "run-detail");
   const phone = heroAttributeAndPngSizes(html, output, "run-detail-mobile");
   assert.ok(desktop.attributes && desktop.png);

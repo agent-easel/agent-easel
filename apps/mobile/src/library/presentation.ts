@@ -37,6 +37,7 @@ const BLOCK_KIND_LABEL: Record<FlowBlock["kind"], string> = {
   condition: "Condition",
   subflow: "Subflow",
   join: "Join",
+  notification: "Notification",
 };
 
 function blockCountLabel(count: number) {
@@ -110,7 +111,6 @@ export function flowListRow(flow: FlowDraft, runCount: number): FlowListRow {
 export function owningProjectLabel(
   projectId: string | null,
   projects: readonly LibraryProject[],
-  _selectedProjectId: string | null,
 ): "Mine" | "Global" | "built-in" {
   if (projectId === null) return "Global";
   return projects.some((project) => project.id === projectId) ? "Mine" : "built-in";
@@ -136,14 +136,13 @@ export function agentListRow(
   agent: AgentDefinition,
   capabilities: AgentCapabilities | null,
   projects: readonly LibraryProject[],
-  selectedProjectId: string | null,
 ): AgentListRow {
   return {
     id: agent.id,
     name: agent.name,
     meta: [
       agentRuntimeLabel(agent, capabilities),
-      owningProjectLabel(agent.projectId, projects, selectedProjectId),
+      owningProjectLabel(agent.projectId, projects),
     ].join(" · "),
   };
 }

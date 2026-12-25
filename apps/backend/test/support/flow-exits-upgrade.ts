@@ -36,7 +36,12 @@ interface Capture {
 
 /** Captured same-host Git fields, now on the harness's controlled Git, and per-probe support
  * flags, now the controlled T3's `support` answers; they all held the defaults. */
-const MOVED_ADAPTER_FIELDS = new Set(["defaultBranch", "refs", ...SUPPORT_FLAG_FIELDS]);
+const RETIRED_ADAPTER_FIELDS = new Set([
+  "defaultBranch",
+  "refs",
+  "reportCheckoutWorkspace",
+  ...SUPPORT_FLAG_FIELDS,
+]);
 
 /**
  * The capture of the last outcome-exit build (source commit cd0d25d), restored with its adapter
@@ -49,7 +54,7 @@ export async function flowExitsUpgradeData(c: TestContext) {
     h.databasePath,
     "flow-exits-upgrade-data.json",
   );
-  const t3 = await restoreCapturedAdapter(observations, h.processHome, MOVED_ADAPTER_FIELDS);
+  const t3 = await restoreCapturedAdapter(observations, h.processHome, RETIRED_ADAPTER_FIELDS);
   return { h, t3, ...expected };
 }
 

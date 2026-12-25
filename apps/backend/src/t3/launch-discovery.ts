@@ -1,4 +1,4 @@
-import type { LaunchCandidate, LaunchDiscovery, ThreadIdentityRead } from "./threads.ts";
+import type { LaunchCandidate, LaunchDiscovery } from "./threads.ts";
 
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 
@@ -20,29 +20,6 @@ export async function discoverLaunches(
   } catch {
     return { available: false };
   }
-}
-
-/** Exact thread identity for a Factory-launched worker. Missing fields stay unproven. */
-export function threadIdentityRead(value: unknown, threadId: string): ThreadIdentityRead {
-  const body = flattenThreadRead(value);
-  if (body.threadId !== threadId) throw Error("Thread identity mismatch");
-  if (!("parentThreadId" in body)) throw Error("Thread parent evidence is unavailable");
-  const runs = Array.isArray(body.recentRuns)
-    ? body.recentRuns
-    : Array.isArray(body.runs)
-      ? body.runs
-      : null;
-  if (!runs) throw Error("Execution evidence is unavailable");
-  return {
-    threadId,
-    projectId: requiredString(body.projectId),
-    parentThreadId: body.parentThreadId === null ? null : requiredString(body.parentThreadId),
-    workspaceRoot: requiredWorkspace(body),
-    branch: knownBranch(body.branch),
-    providerInstanceId: requiredString(body.providerInstanceId),
-    model: requiredString(body.model),
-    executions: runs.map(executionIdentity),
-  };
 }
 
 async function listProjectThreads(call: Call, projectId: string) {
@@ -158,15 +135,6 @@ function knownBranch(value: unknown) {
   if (value === undefined || value === null) return null;
   if (typeof value === "string" && value.length > 0) return value;
   throw Error("Thread branch evidence is unavailable");
-}
-
-/** Explicit null is T3's project checkout. A missing or non-string workspace stays unproven. */
-function requiredWorkspace(body: Record<string, unknown>) {
-  if (!("workspaceRoot" in body)) throw Error("Thread workspace evidence is unavailable");
-  const workspace = body.workspaceRoot;
-  if (workspace === null) return null;
-  if (typeof workspace === "string" && workspace.length > 0) return workspace;
-  throw Error("Thread workspace evidence is unavailable");
 }
 
 function launchEvidenceGap(thread: Record<string, unknown>) {

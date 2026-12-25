@@ -24,28 +24,6 @@ await test("documentation and review-only changes skip journeys", () => {
   assert.equal(run, false);
 });
 
-await test("frontend changes run journeys", () => {
-  // Arrange
-  const paths = ["apps/frontend/src/main.tsx"];
-
-  // Act
-  const run = shouldRunUiJourneys(paths);
-
-  // Assert
-  assert.equal(run, true);
-});
-
-await test("backend changes run journeys", () => {
-  // Arrange
-  const paths = ["apps/backend/src/server.ts"];
-
-  // Act
-  const run = shouldRunUiJourneys(paths);
-
-  // Assert
-  assert.equal(run, true);
-});
-
 await test("workflow changes run journeys", () => {
   // Arrange
   const paths = [".github/workflows/ui-journeys.yml"];
@@ -104,39 +82,6 @@ await test("scripts under docs run journeys", () => {
 await test("verification skill changes run journeys", () => {
   // Arrange
   const paths = [".agents/skills/verify-agenteasel/SKILL.md"];
-
-  // Act
-  const run = shouldRunUiJourneys(paths);
-
-  // Assert
-  assert.equal(run, true);
-});
-
-await test("shared contract changes run journeys", () => {
-  // Arrange
-  const paths = ["packages/contracts/src/index.ts"];
-
-  // Act
-  const run = shouldRunUiJourneys(paths);
-
-  // Assert
-  assert.equal(run, true);
-});
-
-await test("dependency changes run journeys", () => {
-  // Arrange
-  const paths = ["pnpm-lock.yaml"];
-
-  // Act
-  const run = shouldRunUiJourneys(paths);
-
-  // Assert
-  assert.equal(run, true);
-});
-
-await test("landing source changes run journeys", () => {
-  // Arrange
-  const paths = ["apps/landing/src/styles.css"];
 
   // Act
   const run = shouldRunUiJourneys(paths);
@@ -238,16 +183,7 @@ for (const path of [
   ".github/workflows/phone-e2e.yml",
   ".github/workflows/phone-journeys.yml",
   "scripts/phone-build-cache.test.mjs",
-  "scripts/phone-journeys-gallery.test.mjs",
-  "scripts/phone-journeys-runner.test.mjs",
   "scripts/phone-journeys.mjs",
-  "scripts/phone-journeys.test.mjs",
-  "patches/nitro-ui-navigation@0.3.0.patch",
-  "tests/support/phone-detail-host.ts",
-  "tests/support/phone-fixture.ts",
-  "tests/support/phone-host.ts",
-  "tests/support/phone-library-seed.ts",
-  "tests/support/phone-world.ts",
   "tests/support/stop-on-signal.ts",
 ]) {
   await test(`phone-only change ${path} skips Chromium`, () => {

@@ -120,6 +120,38 @@ async function fillChatModel(screen: Screen) {
   return connection;
 }
 
+async function testReachesProviderWith(
+  screen: Screen,
+  reached: Awaited<ReturnType<typeof controlledProvider>>,
+  key: string,
+) {
+  await screen.getByRole("button", "Test connection").tap();
+  await expect(screen.getByText("Test passed", { exact: true })).toBeVisible();
+  assert.deepStrictEqual(
+    reached.requests.map((headers) => headers.authorization),
+    [`Bearer ${key}`],
+  );
+}
+
+async function expectStoredKeyHidden(app: App, key: string) {
+  const settings = await chatModelSettings(app.baseUrl);
+  expect(settings).toMatchObject({ ok: true, value: { configuration: { keyConfigured: true } } });
+  assert(!JSON.stringify(settings).includes(key));
+}
+
+async function storeModelKey(app: App, key: string) {
+  const model = await chatModelSettings(app.baseUrl);
+  assert(model.ok);
+  const saved = await hostCall(app.baseUrl, "PUT", "/api/chat-control/model", {
+    revision: model.value.configuration.revision,
+    providerKind: "openai-compatible",
+    baseUrl: provider.baseUrl,
+    model: "ui-model",
+    key: { kind: "replace", value: key },
+  });
+  assert(saved.ok, JSON.stringify(saved));
+}
+
 test("the host saves a keyed Language model, tests the saved connection and never sees the key again", async ({
   app,
   screen,
@@ -134,15 +166,10 @@ test("the host saves a keyed Language model, tests the saved connection and neve
   await app.screenshot("chat-model-saved");
 
   // Act
-  await screen.getByRole("button", "Test connection").tap();
+  await testReachesProviderWith(screen, provider, "sk-ui-journey");
 
   // Assert
-  await expect(screen.getByText("Test passed", { exact: true })).toBeVisible();
   await expect(connection.getByText("Last tested")).toBeVisible();
-  assert.deepStrictEqual(
-    provider.requests.map((headers) => headers.authorization),
-    ["Bearer sk-ui-journey"],
-  );
   await app.screenshot("chat-model-tested");
   await browser.reload();
   await expect(
@@ -151,9 +178,7 @@ test("the host saves a keyed Language model, tests the saved connection and neve
   await expect(screen.getByRole("region", "Connection").getByLabel("Base URL")).toHaveValue(
     provider.baseUrl,
   );
-  const settings = await chatModelSettings(app.baseUrl);
-  expect(settings).toMatchObject({ ok: true, value: { configuration: { keyConfigured: true } } });
-  assert(!JSON.stringify(settings).includes("sk-ui-journey"));
+  await expectStoredKeyHidden(app, "sk-ui-journey");
 });
 
 /**
@@ -161,16 +186,7 @@ test("the host saves a keyed Language model, tests the saved connection and neve
  * Settings with its Base URL moved to a second provider, so the stored key needs a choice.
  */
 async function storedKeyMoved(app: App, screen: Screen, key: string) {
-  const model = await chatModelSettings(app.baseUrl);
-  assert(model.ok);
-  const saved = await hostCall(app.baseUrl, "PUT", "/api/chat-control/model", {
-    revision: model.value.configuration.revision,
-    providerKind: "openai-compatible",
-    baseUrl: provider.baseUrl,
-    model: "ui-model",
-    key: { kind: "replace", value: key },
-  });
-  assert(saved.ok, JSON.stringify(saved));
+  await storeModelKey(app, key);
   movedProvider = await controlledProvider();
   await app.open("/settings/chat-control/model");
   const connection = screen.getByRole("region", "Connection");
@@ -208,34 +224,13 @@ test("a stored key the host chose to use at a new address is the one the new pro
   await expect(connection.getByRole("button", "Replace the API key")).toBeVisible();
 
   // Act
-  await screen.getByRole("button", "Test connection").tap();
+  await testReachesProviderWith(screen, moved, "sk-ui-moved");
 
   // Assert
-  await expect(screen.getByText("Test passed", { exact: true })).toBeVisible();
-  assert.deepStrictEqual(
-    moved.requests.map((headers) => headers.authorization),
-    ["Bearer sk-ui-moved"],
-  );
   expect(await chatModelSettings(app.baseUrl)).toMatchObject({
     ok: true,
     value: { configuration: { baseUrl: moved.baseUrl, keyConfigured: true } },
   });
-});
-
-test("after the address changes, Replace opens a blank key field that can't be saved", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  const { connection } = await storedKeyMoved(app, screen, "sk-ui-blank");
-
-  // Act
-  await connection.getByRole("button", "Replace the API key").tap();
-
-  // Assert
-  await expect(connection.getByLabel("API key")).toBeFocused();
-  await expect(screen.getByRole("button", "Save", { exact: true })).toBeDisabled();
-  await app.screenshot("chat-model-key-replace-open");
 });
 
 test("after the address changes, Cancel on a replacement returns to the stored-key choice", async ({
@@ -246,6 +241,7 @@ test("after the address changes, Cancel on a replacement returns to the stored-k
   const { connection } = await storedKeyMoved(app, screen, "sk-ui-kept");
   await connection.getByRole("button", "Replace the API key").tap();
   await expect(connection.getByLabel("API key")).toBeFocused();
+  await expect(screen.getByRole("button", "Save", { exact: true })).toBeDisabled();
 
   // Act
   await connection.getByRole("button", "Cancel", { exact: true }).tap();
@@ -741,25 +737,25 @@ test("the host retries failed command setup while the Gateway is connected", asy
   await app.screenshot("chat-discord-command-retried");
 });
 
-test("an approved client's Settings has no Chat control section or search entry", async ({
+test("an approved client replaces the host's Language model key and never sees it again", async ({
   app,
   screen,
 }) => {
   // Arrange
+  await storeModelKey(app, "sk-host-journey");
   await openRemoteBrowser(app);
-  await openApproved(app, "/settings/run-titles");
-  const sections = screen.getByRole("navigation", "Settings sections");
-  await expect(
-    sections.getByRole("link", "Run titles, Managed on the AgentEasel host", { exact: true }),
-  ).toBeVisible();
-  await expect(sections.getByRole("link", /^Language model/)).toHaveCount(0);
-  await expect(sections.getByRole("link", /^Discord/)).toHaveCount(0);
+  await openApproved(app, "/settings/chat-control/model");
+  const connection = screen.getByRole("region", "Connection");
+  await connection.getByRole("button", "Replace the API key").tap();
+  await connection.getByLabel("API key").fill("sk-remote-journey");
+  await screen.getByRole("button", "Save", { exact: true }).tap();
+  await expect(connection.getByText("Stored", { exact: true })).toBeVisible();
 
   // Act
-  await screen.getByLabel("Search settings").fill("chat control");
+  await testReachesProviderWith(screen, provider, "sk-remote-journey");
 
   // Assert
-  await expect(screen.getByText("No settings match “chat control”.")).toBeVisible();
+  await expectStoredKeyHidden(app, "sk-remote-journey");
   await app.screenshot("chat-control-approved-client");
 });
 

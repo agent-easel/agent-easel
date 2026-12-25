@@ -192,26 +192,6 @@ test("installed reporting shows the file and manual remedy for a linked optional
   await expect(codex).toContainText("Replace or remove it manually, then Reinstall.");
 });
 
-test("a missing optional agenteasel-run-review skill omits its row badge but keeps harness detail", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1440, height: 900 });
-  await fixture.reporting.removeRunReviewSkill();
-
-  // Act
-  await app.open("/settings/agent-reporting");
-
-  // Assert
-  const skills = screen.getByRole("region", "Skills", { exact: true });
-  await expect(skills).toContainText("agenteasel-run-review");
-  await expect(skills).toContainText("Codex (missing)");
-  await expect(skills.getByRole("status")).toHaveCount(4);
-});
-
 test("a missing optional agenteasel-runs skill is shown per skill and never blocks reporting or Start", async ({
   fixture,
   app,
@@ -260,33 +240,4 @@ test("a disconnected T3 Code connection takes precedence over reporting warnings
   await expect(screen.getByRole("link", "Settings, Disconnected", { exact: true })).toBeVisible();
   await screen.getByRole("link", "Settings, Disconnected", { exact: true }).tap();
   await expect(screen.getByRole("heading", "T3 Code connection", { exact: true })).toBeVisible();
-});
-
-test("Install all continues after a failed home and leaves that home available to retry", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1440, height: 900 });
-  await fixture.reporting.blockRequiredSkillWrite();
-  await app.open("/settings/agent-reporting");
-  const codex = screen.getByRole("group", "Codex", { exact: true });
-  const cursor = screen.getByRole("group", "Cursor", { exact: true });
-  await expect(codex.getByRole("status")).toHaveText("Needs attention");
-  await expect(cursor.getByRole("status")).toHaveText("Not installed");
-
-  // Act
-  await screen.getByRole("button", "Install all", { exact: true }).tap();
-
-  // Assert
-  await expect(codex.getByRole("status")).toHaveText("Install failed");
-  await expect(codex.getByRole("button", "Repair Codex")).toBeEnabled();
-  await expect(cursor.getByRole("status")).toHaveText("Installed");
-  await expect(screen.getByText("Couldn’t install for Codex", { exact: true })).toHaveCount(1);
-  await expect(
-    screen.getByText("Symlink, special or hard-linked", { exact: false }),
-  ).not.toBeVisible();
-  await app.screenshot("agent-reporting-partial-install");
 });

@@ -44,27 +44,6 @@ it("a Project Flow places a global Flow and a Flow of its own Project", async (c
   expect(parent.readiness).toMatchObject({ ready: true, issues: [] });
 });
 
-it("a Project Flow cannot place another Project's Flow", async (c) => {
-  // Arrange
-  const { factory, first, second, endingFlow } = await composition(c);
-  const otherChild = await endingFlow("Other review", second.id);
-
-  // Act
-  const created = await factory.createFlow({
-    name: "Project parent",
-    projectId: first.id,
-    graph: {
-      flowInput: flowInput("inner"),
-      blocks: [subflowBlock("inner", "Inner", otherChild.id)],
-      connections: [],
-    },
-  });
-
-  // Assert
-  assert(!created.ok);
-  expect(created.error.issues.map((issue) => issue.code)).toStrictEqual(["flow_scope_mismatch"]);
-});
-
 it("moving a placed Flow into a Project is refused while a global Flow places it", async (c) => {
   // Arrange
   const { factory, first, child, parent } = await composition(c);

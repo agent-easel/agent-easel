@@ -14,6 +14,9 @@ enum ConnectionStore {
   private static let account = "connection"
   private static let installationMarker = "app.agenteasel.mobile.server-access.installed"
   private static let lock = NSLock()
+  // Every request reads the connection, so it stays in memory. Only a found one does: the Keychain
+  // also answers nothing before the phone's first unlock.
+  nonisolated(unsafe) private static var held: StoredSecret?
 
   private static var query: [String: Any] {
     [
@@ -31,6 +34,7 @@ enum ConnectionStore {
   }
 
   private static func readUnlocked() -> StoredSecret? {
+    if let held { return held }
     ensureInstallation()
     var lookup = query
     lookup[kSecReturnData as String] = true
@@ -39,18 +43,21 @@ enum ConnectionStore {
     guard SecItemCopyMatching(lookup as CFDictionary, &item) == errSecSuccess,
       let data = item as? Data
     else { return nil }
-    return try? JSONDecoder().decode(StoredSecret.self, from: data)
+    held = try? JSONDecoder().decode(StoredSecret.self, from: data)
+    return held
   }
 
   private static func writeUnlocked(_ secret: StoredSecret) throws {
     ensureInstallation()
     let data = try JSONEncoder().encode(secret)
+    held = nil
     SecItemDelete(query as CFDictionary)
     var item = query
     item[kSecValueData as String] = data
     item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     let status = SecItemAdd(item as CFDictionary, nil)
     guard status == errSecSuccess else { throw AccessError.noCredential }
+    held = secret
   }
 
   static func read() -> StoredSecret? {
@@ -73,6 +80,7 @@ enum ConnectionStore {
   static func forget() {
     lock.withLock {
       ensureInstallation()
+      held = nil
       _ = SecItemDelete(query as CFDictionary)
     }
   }

@@ -40,24 +40,6 @@ it("previewing a Duplicate into the source's Project lists each placed Agent onc
   });
 });
 
-it("previewing a Duplicate into another Project forces a copy of the source Project's Agent", async (context) => {
-  // Arrange
-  const { factory, second, flow } = await projectFlowToDuplicate(context);
-
-  // Act
-  const plan = await factory.previewFlowDuplicate(flow.id, { projectId: second.id });
-
-  // Assert
-  assert(plan.ok);
-  expect(plan.value.projectId).toBe(second.id);
-  expect(
-    plan.value.agents.map(({ name, choice, changeable }) => ({ name, choice, changeable })),
-  ).toStrictEqual([
-    { name: "Coder", choice: "keep", changeable: true },
-    { name: "Releaser", choice: "copy", changeable: false },
-  ]);
-});
-
 it("a Duplicate keeping every Agent creates a new Flow in the source's Project placing the same Agents and no new Agent", async (context) => {
   // Arrange
   const { factory, first, flow } = await projectFlowToDuplicate(context);

@@ -23,20 +23,6 @@ it("missing user installation blocks readiness without launching setup work", as
   expect(t3.connection.authorizationStarts).toBe(0);
 });
 
-it("recheckRuntime reports reporting_unsupported when T3 Code lacks report support", async (c) => {
-  // Arrange
-  const { f, t3, selection } = await runtimeReadinessFixture(c);
-  t3.contract.support.reportReads = false;
-
-  // Act
-  const result = await f.recheckRuntime(selection);
-
-  // Assert
-  assert(result.ok);
-  expect(result.value.ready).toBe(false);
-  assert(result.value.issues.some((i) => i.code === "reporting_unsupported"));
-});
-
 it("recheckRuntime reports reporting_unsupported from its own connection check, though a later check finds report support", async (c) => {
   // Arrange
   const { f, t3, selection } = await runtimeReadinessFixture(c);
@@ -48,6 +34,7 @@ it("recheckRuntime reports reporting_unsupported from its own connection check, 
 
   // Assert
   assert(result.ok);
+  expect(result.value.ready).toBe(false);
   assert(result.value.issues.some((i) => i.code === "reporting_unsupported"));
 });
 

@@ -24,6 +24,18 @@ export function readRunRow(sql: SqlClient.SqlClient, id: string) {
   });
 }
 
+export function rowsChangedBy<A, E, R>(sql: SqlClient.SqlClient, write: Effect.Effect<A, E, R>) {
+  return Effect.gen(function* () {
+    const total = sql<{ rows: number }>`SELECT total_changes() AS rows`;
+    const [before] = yield* total;
+    const value = yield* write;
+    const [after] = yield* total;
+    return { value, changed: before!.rows !== after!.rows };
+  });
+}
+
+type Moved = "facts" | "times" | "nothing";
+
 /** Private transaction and publication machinery shared by the store operations. */
 export function openRunnerDatabase(
   sqlClient: SqlClient.SqlClient,
@@ -58,6 +70,21 @@ export function openRunnerDatabase(
         ),
       ),
     );
+  const recordObservation = <A>(
+    id: string,
+    fn: (
+      sql: SqlClient.SqlClient,
+    ) => Effect.Effect<{ value: A; moved: Moved }, unknown, SqlClient.SqlClient>,
+  ) =>
+    serial(id, () =>
+      transaction(fn).pipe(
+        Effect.map(({ value, moved }) => {
+          if (moved === "facts") changes.runChanged(id);
+          if (moved === "times") changes.runObserved(id);
+          return value;
+        }),
+      ),
+    );
   const row = (id: string) =>
     run(
       Effect.gen(function* () {
@@ -77,6 +104,7 @@ export function openRunnerDatabase(
     owner,
     changes,
     mutate,
+    recordObservation,
     row,
     transaction,
     runHeldInEnvironment,

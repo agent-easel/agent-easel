@@ -235,6 +235,9 @@ test("Settings Reset restores the desktop default for New Run", async ({
   const newRunGroup = await recordDesktopNewRunCandidate(app, screen, browser);
   await screen.getByRole("button", "Save", { exact: true }).tap();
   await expect(newRunGroup).toContainText(customDesktopNewRunHint);
+  await expect
+    .poll(() => browser.evaluate("window.__desktopMenu.newRun.binding"))
+    .toEqual({ key: "n", mod: true, alt: false, shift: true });
 
   // Act
   await newRunGroup.getByRole("button", "Reset New Run").tap();
@@ -463,19 +466,6 @@ test("the shortcuts cheat sheet does not open over the command palette", async (
   // Assert
   await expect(screen.getByRole("dialog", "Command palette")).toBeVisible();
   await expect(screen.getByRole("dialog", "Keyboard shortcuts")).toBeHidden();
-});
-
-test("a customized binding reaches the desktop menu", async ({ app, screen, browser }) => {
-  // Arrange
-  await recordDesktopNewRunCandidate(app, screen, browser);
-
-  // Act
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-
-  // Assert
-  await expect
-    .poll(() => browser.evaluate("window.__desktopMenu.newRun.binding"))
-    .toEqual({ key: "n", mod: true, alt: false, shift: true });
 });
 
 test("the desktop menu enables Run actions once an active Run is open", async ({

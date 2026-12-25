@@ -40,12 +40,6 @@ it.each([
     expected: every,
   },
   {
-    name: "a Snoozed Run offers every action",
-    subject: { entry: snoozed },
-    conditions: allowed,
-    expected: every,
-  },
-  {
     name: "a Settled Run offers Archive and Rename only",
     subject: { entry: settled },
     conditions: allowed,

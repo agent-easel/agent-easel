@@ -79,6 +79,7 @@ export type WorkingReportRecord = {
   execution_id: string | null;
   fingerprint: string;
   message: string;
+  needs_input: 0 | 1;
   acknowledgement_json: string;
   accepted_at: string;
   replaced_at: string | null;

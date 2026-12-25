@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { discoverLaunches, threadIdentityRead } from "../src/t3/launch-discovery.ts";
+import { discoverLaunches } from "../src/t3/launch-discovery.ts";
 
 const title = "AgentEasel #1 · 1 Entry";
 
@@ -98,38 +98,6 @@ it("an explicit top-level parent in the list is accepted without another read", 
   });
 });
 
-it("a null worktree is the project checkout and a missing workspace stays unproven", () => {
-  // Arrange
-  const checkout = {
-    thread: {
-      threadId: "thread-1",
-      projectId: "project-1",
-      parentThreadId: null,
-      worktreePath: null,
-      providerInstanceId: "codex-main",
-      model: "gpt-6.1-sol",
-    },
-    recentRuns: [execution()],
-  };
-  const { worktreePath: _worktree, ...thread } = {
-    threadId: "thread-1",
-    projectId: "project-1",
-    parentThreadId: null,
-    worktreePath: "/repo",
-    providerInstanceId: "codex-main",
-    model: "gpt-6.1-sol",
-  };
-
-  // Act
-  const identity = threadIdentityRead(checkout, "thread-1");
-
-  // Assert
-  expect(identity.workspaceRoot).toBeNull();
-  expect(() => threadIdentityRead({ thread, recentRuns: [execution()] }, "thread-1")).toThrow(
-    /workspace/i,
-  );
-});
-
 it("a listed null worktree stays a project-checkout candidate", async () => {
   // Arrange
   let reads = 0;
@@ -163,37 +131,6 @@ it("a non-string workspace withholds the launch search", async () => {
   // Assert
   expect(reads).toBe(0);
   expect(found).toEqual({ available: false });
-});
-
-it("a live thread read proves identity from the nested thread and its worktree", () => {
-  // Arrange
-  const body = {
-    thread: {
-      threadId: "thread-1",
-      projectId: "project-1",
-      parentThreadId: null,
-      worktreePath: "/repo",
-      branch: "factory/run-1",
-      providerInstanceId: "codex-main",
-      model: "gpt-6.1-sol",
-    },
-    recentRuns: [execution()],
-  };
-
-  // Act
-  const identity = threadIdentityRead(body, "thread-1");
-
-  // Assert
-  expect(identity).toMatchObject({
-    threadId: "thread-1",
-    projectId: "project-1",
-    parentThreadId: null,
-    workspaceRoot: "/repo",
-    branch: "factory/run-1",
-    providerInstanceId: "codex-main",
-    model: "gpt-6.1-sol",
-    executions: [{ runId: "execution-1", providerInstanceId: "codex-main", model: "gpt-6.1-sol" }],
-  });
 });
 
 it("a nested thread read supplies the project, parent, workspace and branch the list omitted", async () => {
@@ -245,6 +182,30 @@ it("a nested thread read supplies the project, parent, workspace and branch the 
       },
     ],
   });
+});
+
+it("a null worktree in a nested thread read is the project checkout", async () => {
+  // Arrange
+  const { workspaceRoot: _workspace, ...listed } = thread({ parentThreadId: null });
+  const call = listedThreads([listed], () => ({ thread: { ...listed, worktreePath: null } }));
+
+  // Act
+  const found = await discoverLaunches(call, "project-1", title);
+
+  // Assert
+  expect(found).toMatchObject({ available: true, candidates: [{ workspaceRoot: null }] });
+});
+
+it("a workspace missing from the list and the thread read withholds the launch search", async () => {
+  // Arrange
+  const { workspaceRoot: _workspace, ...listed } = thread({ parentThreadId: null });
+  const call = listedThreads([listed], () => ({ thread: listed }));
+
+  // Act
+  const found = await discoverLaunches(call, "project-1", title);
+
+  // Assert
+  expect(found).toEqual({ available: false });
 });
 
 it("a missing project id stays unproven when the thread read also omits it", async () => {

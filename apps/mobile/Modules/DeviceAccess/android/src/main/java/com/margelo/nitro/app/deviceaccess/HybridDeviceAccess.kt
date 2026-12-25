@@ -7,7 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.util.Base64
+import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.renderer.AndroidHost
@@ -30,14 +30,15 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
 
     override fun send(request: PinnedRequest): Promise<PinnedResponse> = Promise.parallel { exchange(request) }
 
-    // The same exchange carrying an image: its bytes go and come as Base64 text.
-    override fun sendBinary(request: PinnedRequest, body: String): Promise<PinnedResponse> =
-      Promise.parallel {
-      // Only a JSON answer carries a credential, so the bytes path never captures one.
-      if (request.credential == CredentialUse.CAPTURE) throw AccessException("invalid-request")
-      val sent = if (body.isEmpty()) ByteArray(0) else Base64.decode(body, Base64.DEFAULT)
-      val reply = deliver(request, sent)
-      PinnedResponse(reply.status.toDouble(), Base64.encodeToString(reply.body, Base64.NO_WRAP))
+    // The same exchange carrying an image as its bytes, copied while JavaScript still holds them.
+    override fun sendBinary(request: PinnedRequest, body: ArrayBuffer?): Promise<PinnedBytesResponse> {
+      val sent = body?.toByteArray()
+      return Promise.parallel {
+        // Only a JSON answer carries a credential, so the bytes path never captures one.
+        if (request.credential == CredentialUse.CAPTURE) throw AccessException("invalid-request")
+        val reply = deliver(request, sent)
+        PinnedBytesResponse(reply.status.toDouble(), ArrayBuffer.copy(reply.body))
+      }
     }
 
     override fun pickImage(): Promise<PickedImage?> = ImagePicker.pick()
@@ -58,6 +59,12 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
       localValues.edit().putString(key, value).commit()
     }
 
+    override fun readOffline(key: String): Promise<String?> =
+      Promise.parallel { OfflineFiles.read(context, key) }
+
+    override fun writeOffline(key: String, value: String): Promise<Unit> =
+      Promise.parallel { OfflineFiles.write(context, key, value) }
+
     // Copying is the phone's own clipboard, so the Run's text never leaves the device.
     override fun copyText(text: String) {
       val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -76,8 +83,8 @@ class HybridDeviceAccess : HybridDeviceAccessSpec() {
     private fun exchange(request: PinnedRequest): PinnedResponse {
       val reply = deliver(request, request.body?.toByteArray(Charsets.UTF_8))
       if (request.credential != CredentialUse.CAPTURE || reply.status != 201)
-        return PinnedResponse(reply.status.toDouble(), reply.body.decodeToString())
-      return PinnedResponse(reply.status.toDouble(), capture(reply.body.decodeToString(), request))
+        return PinnedResponse(reply.status.toDouble(), reply.body.decodeToString(), reply.etag)
+      return PinnedResponse(reply.status.toDouble(), capture(reply.body.decodeToString(), request), null)
     }
 
     private fun deliver(request: PinnedRequest, body: ByteArray?): PinnedReply {

@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import type { ProgressJoin, ProgressSubflow, ProgressVisit } from "@agent-easel/domain-validation";
-import {
-  parallelLabel,
-  progressRowView,
-  subflowRowTitle,
-  visitTag,
-} from "../src/runs/progress-view.ts";
+import { parallelLabel, progressRowView, visitTag } from "../src/runs/progress-view.ts";
 import { atMinute } from "./support/run-detail.ts";
 
 const visit = (overrides: Partial<ProgressVisit> = {}): ProgressVisit => ({
@@ -18,7 +13,6 @@ const visit = (overrides: Partial<ProgressVisit> = {}): ProgressVisit => ({
   at: atMinute(2),
   visit: 1,
   attention: null,
-  blockKind: "agent",
   exit: null,
   ...overrides,
 });
@@ -139,7 +133,7 @@ test("a Subflow row opens and names the Ending it returned by", () => {
 
   // Assert
   assert.deepEqual(
-    [view.opens, view.exit, view.visits, subflowRowTitle(row)],
+    [view.opens, view.exit, view.visits, view.title],
     [true, "Approved", "2nd visit", "Review"],
   );
 });

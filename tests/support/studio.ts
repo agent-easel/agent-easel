@@ -46,13 +46,6 @@ export async function openStudioAgent({ app, screen }: StudioFixtures, name: str
   return agent;
 }
 
-/** A saved copy of Sample worker is open in Studio with an unsaved Prompt edit. */
-export async function openEditedStudioAgent(fixtures: StudioFixtures, name: string) {
-  const agent = await openStudioAgent(fixtures, name);
-  await fixtures.screen.getByLabel("Prompt", { exact: true }).fill("Edited prompt");
-  return agent;
-}
-
 /**
  * How long a held save waits at most. A journey that fails before its release cannot run cleanup
  * first: the runner settles route handlers before `afterEach` within the default 30 s cleanup
@@ -161,6 +154,12 @@ export async function saveFlowWithReadiness(screen: Screen, readiness: "Ready" |
   await screen.getByRole("button", "Save", { exact: true }).tap();
   await expectFlowSaved(screen);
   await expect(readinessSummary(screen, readiness)).toBeVisible();
+}
+
+export async function savedReadinessIssues(screen: Screen, readiness: RegExp) {
+  await saveFlowWithReadiness(screen, readiness);
+  await readinessSummary(screen, readiness).tap();
+  return screen.getByRole("list", "Readiness issues");
 }
 
 /** The Agent editor's status line names the saved revision `revision` with no unsaved changes. */

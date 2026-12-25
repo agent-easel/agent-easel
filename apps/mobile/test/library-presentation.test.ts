@@ -74,30 +74,6 @@ const graph = (
   },
 });
 
-test("a Flow with only sequential blocks shows the block count", () => {
-  // Arrange
-  const flow = graph([block("a", "human"), block("b", "human"), block("c", "human")]);
-
-  // Act
-  const meta = flowStructureMeta(flow);
-
-  // Assert
-  assert.equal(meta, "3 blocks");
-});
-
-test("a Flow with multiple starts reports branches", () => {
-  // Arrange
-  const flow = graph([block("a", "human"), block("b", "human"), block("c", "join")], {
-    targets: ["a", "b"],
-  });
-
-  // Act
-  const meta = flowStructureMeta(flow);
-
-  // Assert
-  assert.equal(meta, "3 blocks · branches · Join");
-});
-
 test("a Flow with a cycle reports loop", () => {
   // Arrange
   const flow = graph(
@@ -185,10 +161,10 @@ test("Owning Project labels are Mine, Global or built-in", () => {
 
   // Act
   const labels = [
-    owningProjectLabel(null, projects, "proj-mine"),
-    owningProjectLabel("proj-mine", projects, "proj-mine"),
-    owningProjectLabel("proj-other", projects, "proj-mine"),
-    owningProjectLabel("missing", projects, "proj-mine"),
+    owningProjectLabel(null, projects),
+    owningProjectLabel("proj-mine", projects),
+    owningProjectLabel("proj-other", projects),
+    owningProjectLabel("missing", projects),
   ];
 
   // Assert
@@ -232,12 +208,7 @@ test("an Agent list row shows provider, model and Owning Project", () => {
   } satisfies AgentCapabilities;
 
   // Act
-  const row = agentListRow(
-    agent,
-    capabilities,
-    [{ id: "proj-mine", title: "agent-easel" }],
-    "proj-mine",
-  );
+  const row = agentListRow(agent, capabilities, [{ id: "proj-mine", title: "agent-easel" }]);
 
   // Assert
   assert.deepEqual(row, {
@@ -263,7 +234,7 @@ test("an Agent without execution settings needs a model", () => {
   } satisfies AgentDefinition;
 
   // Act
-  const row = agentListRow(agent, null, [], null);
+  const row = agentListRow(agent, null, []);
 
   // Assert
   assert.deepEqual(row, {

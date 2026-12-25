@@ -10,6 +10,7 @@ import {
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { textResult, toolArguments } from "./authoring-tools.ts";
 import { inspectFlowBlocks } from "./flow-block-inspection.ts";
+import type { CurrentFlow } from "./flow-revisions.ts";
 import { MCP_FLOW_BLOCK_ID_LIMIT } from "./mcp-argument-limits.ts";
 
 export type DefinitionLinkOperations = Pick<
@@ -17,6 +18,7 @@ export type DefinitionLinkOperations = Pick<
   "listProjects" | "getAgent" | "getFlow"
 > & {
   getServerId(): Promise<Result<string>>;
+  readFlowWithoutReadiness(id: string): Promise<Result<CurrentFlow>>;
 };
 
 const kinds: Readonly<Record<string, "flow" | "agent">> = {
@@ -42,7 +44,7 @@ export function definitionLinkTool(tool: Tool): Tool {
     return tool;
   return {
     ...tool,
-    description: `${tool.description} Render each returned link as Markdown [link.label](link.url) unchanged.`,
+    description: `${tool.description} Show links as [label](url) unchanged.`,
   };
 }
 
@@ -93,13 +95,13 @@ async function linkContext(factory: DefinitionLinkOperations, serverId: string) 
       const request = inspectionRequest(input);
       if (!request) return {};
       const { path, blockId } = request;
-      let flow = root;
+      let flow: Pick<FlowDraft, "id" | "graph"> = root;
       const names: string[] = [];
       const placementFlowIds: string[] = [];
       for (const id of path) {
         const placement = flow.graph.blocks.find((block) => block.id === id);
         if (placement?.kind !== "subflow" || placement.flowId === null) return {};
-        const child = await factory.getFlow(placement.flowId);
+        const child = await factory.readFlowWithoutReadiness(placement.flowId);
         if (
           !child.ok ||
           (child.value.projectId !== null && child.value.projectId !== root.projectId)

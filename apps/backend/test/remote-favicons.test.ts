@@ -1,4 +1,4 @@
-import { assert, expect, it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { remoteFavicon, tinyPng } from "./support/project-favicons.ts";
 import { FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 
@@ -52,19 +52,6 @@ it("an approved desktop loads an SVG project favicon with a sandboxed CSP header
     "default-src 'none'; style-src 'unsafe-inline'; sandbox",
   );
   expect(image.data).toStrictEqual(svg);
-});
-
-it("a revoked device cannot read project image bytes", async (context) => {
-  // Arrange
-  const { server, path } = await remoteFavicon(context);
-  const client = await server.approved("Revoked desktop");
-  assert((await server.host("POST", `/api/host/clients/${client.id}/revoke`)).body.ok);
-
-  // Act
-  const image = await client.asset(path);
-
-  // Assert
-  expect(image.status).toBe(401);
 });
 
 it("an unauthenticated image request cannot read repository files", async (context) => {

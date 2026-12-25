@@ -369,7 +369,7 @@ function WorkPeriods({ run }: { run: RunDetail }) {
                 )
                 .map((r) => (
                   <p key={r.attentionId}>
-                    Manual report recovery for {r.sourceExecutionId} ·{" "}
+                    Report requested after {r.sourceExecutionId} ·{" "}
                     {r.settledAt ? "reporting obligation settled" : "unresolved"}
                   </p>
                 ))}

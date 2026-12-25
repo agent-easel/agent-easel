@@ -65,7 +65,9 @@ test("real MCP Run links open their own visible execution, reopen the overview, 
 }) => {
   const { first, second, read, before } = await comparisonRuns(app.baseUrl);
   const listed = await mcp(app.baseUrl, "factory_list_runs", { query: "Navigation research" });
-  const secondLink = listed.runs.find((run: { id: string }) => run.id === second.id).link;
+  const secondLink = listed.runs.find(
+    (run: { number: number }) => run.number === second.number,
+  ).link;
   const flow = await mcp(app.baseUrl, "factory_create_flow", { name: "Run link draft" });
   await openDesktopWindow({ app, screen, browser });
   await routeWindow(browser, { kind: "link", url: flow.link.url });

@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 import { newId } from "../../ids.ts";
 import { failure } from "../../result.ts";
 import type { RunRow } from "../runner-types.ts";
@@ -30,6 +31,59 @@ export type RequestReportSettlement = {
   readonly executionId: string;
 };
 
+const REQUEST_REPORT_MESSAGE =
+  "AgentEasel Request report: assess the existing work without repeating the task. This thread is idle without a result, so do not end this turn on a plain working report. Report finished if the task is complete, continue open work now, or, if only the user can unblock you, report working with needsInput: true and end with your question.";
+
+export function createReportRequest(
+  sql: SqlClient.SqlClient,
+  run: RunRow,
+  request: {
+    readonly blockId: string;
+    readonly publicId: string;
+    readonly threadId: string;
+    readonly executionId: string;
+    readonly automatic?: { readonly attempt: number; readonly maxAttempts: number };
+  },
+  time: string,
+) {
+  return Effect.gen(function* () {
+    const { blockId, threadId, executionId, automatic } = request;
+    const intentId = yield* newId,
+      key = yield* newId;
+    const [problem] = yield* sql<{
+      id: string;
+    }>`SELECT id FROM run_attention WHERE run_id=${run.id} AND block_id=${blockId} AND kind='missing-report' AND execution_id=${executionId} AND settled_at IS NULL`;
+    yield* createDelivery(sql, {
+      id: intentId,
+      runId: run.id,
+      blockId,
+      kind: "send",
+      cause: "recovery:" + intentId,
+      target: { ...runTarget(run), blockId, threadId },
+      requestKey: key,
+      payload: workerRevisitPayload(
+        { environmentId: run.environment_id },
+        threadId,
+        key,
+        REQUEST_REPORT_MESSAGE,
+        request.publicId,
+      ),
+      contextId: run.context_id,
+      retryScope: null,
+    });
+    yield* sql`INSERT INTO report_recoveries(intent_id,attention_id,run_id,block_id,source_execution_id,requested_at,thread_scope,attempt) VALUES(${intentId},${problem?.id ?? null},${run.id},${blockId},${executionId},${time},${threadId},${automatic?.attempt ?? null})`;
+    yield* appendTimelineEvent(sql, {
+      kind: "report-recovery-requested",
+      runId: run.id,
+      blockId,
+      executionId,
+      intentId,
+      ...(automatic ? { automatic } : {}),
+      observedAt: time,
+    });
+  });
+}
+
 export function openRunRequestReport(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
 
@@ -56,42 +110,15 @@ export function openRunRequestReport(database: RunnerDatabase) {
             "conflict",
             "The Run changed or has competing work. Refresh before requesting a report.",
           );
-        const intentId = yield* newId,
-          key = yield* newId,
-          time = yield* now;
         const [block] = yield* sql<{
           public_id: string;
         }>`SELECT public_id FROM run_blocks WHERE run_id=${current.id} AND block_id=${blockId}`;
-        const [problem] = yield* sql<{
-          id: string;
-        }>`SELECT id FROM run_attention WHERE run_id=${current.id} AND block_id=${blockId} AND kind='missing-report' AND execution_id=${executionId} AND settled_at IS NULL`;
-        yield* createDelivery(sql, {
-          id: intentId,
-          runId: current.id,
-          blockId,
-          kind: "send",
-          cause: "recovery:" + intentId,
-          target: { ...runTarget(current), blockId, threadId },
-          requestKey: key,
-          payload: workerRevisitPayload(
-            { environmentId: current.environment_id },
-            threadId,
-            key,
-            "AgentEasel Request report: assess the existing work without repeating the task.",
-            block!.public_id,
-          ),
-          contextId: current.context_id,
-          retryScope: null,
-        });
-        yield* sql`INSERT INTO report_recoveries(intent_id,attention_id,run_id,block_id,source_execution_id,requested_at,thread_scope) VALUES(${intentId},${problem?.id ?? null},${current.id},${blockId},${executionId},${time},${threadId})`;
-        yield* appendTimelineEvent(sql, {
-          kind: "report-recovery-requested",
-          runId: current.id,
-          blockId,
-          executionId,
-          intentId,
-          observedAt: time,
-        });
+        yield* createReportRequest(
+          sql,
+          current,
+          { blockId, publicId: block!.public_id, threadId, executionId },
+          yield* now,
+        );
         yield* advanceGeneration(sql, current.id);
         return { ok: true as const, value: undefined };
       }),
@@ -137,5 +164,14 @@ export function openRunRequestReport(database: RunnerDatabase) {
       }),
     );
 
-  return { acceptRequestReport, settleRequestReportLinks };
+  const owesRequestedReport = (runId: string) =>
+    database.transaction((sql) =>
+      Effect.map(
+        sql`SELECT 1 FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id
+          WHERE r.run_id=${runId} AND r.kind='request-report' AND r.settled_at IS NULL AND i.state<>'cancelled' LIMIT 1`,
+        (rows) => rows.length > 0,
+      ),
+    );
+
+  return { acceptRequestReport, settleRequestReportLinks, owesRequestedReport };
 }

@@ -25,15 +25,9 @@ const runTools = new Set([
 
 export function runLinkTool(tool: Tool): Tool {
   if (!runTools.has(tool.name)) return tool;
-  if (tool.name === "factory_get_run" || tool.name === "factory_get_block") {
-    return {
-      ...tool,
-      description: `${tool.description} Top-level link {url, label, target}. Render link.label as a Markdown link to link.url, both unchanged, retaining EASEL-N.`,
-    };
-  }
   return {
     ...tool,
-    description: `${tool.description} Render [link.label](link.url) unchanged, including EASEL-N.`,
+    description: `${tool.description} Show links as [label](url) unchanged, with EASEL-N.`,
   };
 }
 

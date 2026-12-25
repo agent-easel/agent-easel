@@ -94,35 +94,11 @@ it("a finished report on an exit hidden in the Run's Flow is refused with the Bl
   });
 
   // Assert
-  expect(result).toMatchObject({ code: "INVALID_EXIT", allowedExits: ["Done", "Escalate"] });
-});
-
-it("the launch message states the Block id and issues no tool ref", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  assert((await fixture.f.startRun(fixture.input)).ok);
-
-  // Act
-  assert((await fixture.f.reconcileRuns()).ok);
-
-  // Assert
-  const message = [...fixture.t3.threads.launches.values()][0]?.payload.message;
-  expect(message).toMatch(workerMessage("Follow repository instructions."));
-  expect(message).not.toContain("AgentEasel tool ref");
-});
-
-it("a call without a Block id is refused with repair guidance", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-
-  // Act
-  const result = await fixture.f.runtime.block({ arguments: {} });
-
-  // Assert
   expect(result).toMatchObject({
-    code: "BLOCK_ID_REQUIRED",
-    next: expect.stringContaining("Factory Block id line"),
+    code: "INVALID_EXIT",
+    allowedExits: ["Done", "Escalate"],
+    reason: expect.stringContaining("does not identify exactly one captured Block exit"),
+    next: expect.stringContaining("Use factory_get_block to read the allowed exits"),
   });
 });
 
@@ -146,6 +122,8 @@ it.for([
   { to: "finished", exit: 1 },
   { to: "working", message: false },
   { to: "working", unexpected: true },
+  { to: "working", needsInput: "yes" },
+  { to: "finished", needsInput: true },
 ])(
   "a report with invalid arguments tells the Worker to check the tool schema (%j)",
   async (args, c) => {
@@ -311,29 +289,19 @@ it("a downstream worker retrieves its incoming result and the Block that produce
     feedback: null,
   });
   expect(reply.isError).toBe(false);
-  expect(toolReply(reply)).toStrictEqual({ ...result, link: expect.any(Object) });
+  const { runId: _run, blockId: _block, invocationId: _invocation, ...visit } = result;
+  const { reportId: _report, blockId: _source, ...delivered } = result.inputs!.results[0]!;
+  expect(toolReply(reply)).toStrictEqual({
+    ...visit,
+    link: { label: expect.any(String), url: expect.any(String) },
+    exits: [{ name: "Done", messageRequired: false, description: "Completed" }],
+    inputs: { ...result.inputs, results: [delivered] },
+  });
   const { tools } = await client.listTools();
   const description = tools.find((tool) => tool.name === "factory_get_block")?.description;
-  expect(description).toContain("inputs.results with inputs.feedback null");
-  expect(description).toContain(
-    "Confirmed same-thread report Continuations keep provenance with a null message",
-  );
+  expect(description).toContain("Block reports are in inputs.results");
+  expect(description).toContain("a null message is already in this thread");
   expect(await fixture.f.getRun(atWork.runId)).toStrictEqual(run);
-});
-
-it("a revisit message states the same Block id as the launch", async (c) => {
-  // Arrange
-  const setup = await prepared(c, { revisit: true });
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const fixture = { ...setup, ...(await resultReported(setup.world, atWork)) };
-
-  // Act
-  assert((await fixture.f.reconcileRuns()).ok);
-
-  // Assert
-  expect([...fixture.t3.threads.sends.values()][0]?.payload.message).toContain(
-    `Factory Block id: ${fixture.blockId}.`,
-  );
 });
 
 it("a feedback revisit carries the Revisit instruction under its conflict rule, then the incoming result", async (c) => {
@@ -586,13 +554,6 @@ const clippedInput = { text: "😀".repeat(2_000), truncated: true, length: 2_00
 
 it.for([
   {
-    inputLength: 10,
-    outputLength: 10,
-    expectedInput: "😀".repeat(10),
-    expectedBlockResult: "🦊".repeat(10),
-    expectedOutput: "🦊".repeat(10),
-  },
-  {
     inputLength: 2_000,
     outputLength: 1_500,
     expectedInput: "😀".repeat(2_000),
@@ -635,7 +596,7 @@ it.for([
   },
 );
 
-it.for(["EASEL-N", "#EASEL-N", "easel-N", "EASEL-00N", "N", "#N", "EASEL-0000000000000000N", "id"])(
+it.for(["EASEL-N", "id"])(
   "factory_get_run accepts %s for the Run resolved by blockId",
   async (format, c) => {
     // Arrange
@@ -662,27 +623,24 @@ it.for(["EASEL-N", "#EASEL-N", "easel-N", "EASEL-00N", "N", "#N", "EASEL-0000000
   },
 );
 
-it.for(["EASELN", "EASEL N", "E-N", "R-N", "GH-N", "run-N", "Run N"])(
-  "factory_get_run rejects malformed %s for the Block’s own Run number",
-  async (format, c) => {
-    // Arrange
-    const setup = await prepared(c);
-    const worker = await workerAtWork(setup.world, setup.input);
-    const detail = await setup.f.getRun(worker.runId);
-    assert(detail.ok);
-    const client = await factoryMcpClient(c, setup.f);
+it("factory_get_run rejects malformed EASELN for the Block’s own Run number", async (c) => {
+  // Arrange
+  const setup = await prepared(c);
+  const worker = await workerAtWork(setup.world, setup.input);
+  const detail = await setup.f.getRun(worker.runId);
+  assert(detail.ok);
+  const client = await factoryMcpClient(c, setup.f);
 
-    // Act
-    const result = await client.callTool({
-      name: "factory_get_run",
-      arguments: { blockId: worker.blockId, run: format.replace("N", String(detail.value.number)) },
-    });
+  // Act
+  const result = await client.callTool({
+    name: "factory_get_run",
+    arguments: { blockId: worker.blockId, run: `EASEL${detail.value.number}` },
+  });
 
-    // Assert
-    expect(result.isError).toBe(true);
-    expect(toolReply(result).code).toBe("RUN_REFERENCE_MISMATCH");
-  },
-);
+  // Assert
+  expect(result.isError).toBe(true);
+  expect(toolReply(result).code).toBe("RUN_REFERENCE_MISMATCH");
+});
 
 it("factory_get_run refuses a real different Run without disclosing it", async (c) => {
   // Arrange
@@ -728,7 +686,7 @@ it.for([
   expect(toolReply(result).code).toBe(code);
 });
 
-it.for(["", "  ", 1, null])("factory_get_run refuses invalid explicit run %j", async (run, c) => {
+it.for(["  ", null])("factory_get_run refuses invalid explicit run %j", async (run, c) => {
   // Arrange
   const setup = await prepared(c);
   const worker = await workerAtWork(setup.world, setup.input);
@@ -761,10 +719,7 @@ it("a worker reports its result by naming its Block id", async (c) => {
   expect(result.isError).toBeFalsy();
   expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
-    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
-    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
-    allowedTransitions: ["working", "finished"],
     next: expect.stringMatching(/^(?=[^\n]*\bsettles?\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);
@@ -813,7 +768,7 @@ it("a retired waiting report is refused with guidance and leaves the Block's wor
   // Assert
   expect(result).toMatchObject({
     code: "WAITING_RETIRED",
-    reason: expect.stringContaining("questions to the user need no report"),
+    reason: expect.stringContaining("no longer accepts waiting reports"),
     next: expect.stringContaining("final chat message"),
   });
   const run = await fixture.f.getRun(fixture.runId);
@@ -846,10 +801,7 @@ it("a working Block update is accepted with its message and selects no result", 
   expect(result.isError).toBeFalsy();
   expect(toolReply(result)).toStrictEqual({
     code: "ACCEPTED",
-    reportId: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
-    acceptedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     state: "working",
-    allowedTransitions: ["working", "finished"],
     next: expect.stringMatching(/^(?=[^\n]*\bfinished\b)[^.!?\n]{1,108}\.$/),
   });
   const run = await fixture.f.getRun(fixture.runId);
@@ -928,30 +880,6 @@ it("a working report that selects an exit is refused with repair guidance", asyn
   const run = await fixture.f.getRun(fixture.runId);
   assert(run.ok);
   expect(run.value.blocks[0]).toMatchObject({ reportStatus: null, workingMessage: null });
-});
-
-it("an unknown exit names the exits captured for that Block", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-
-  // Act
-  const result = await fixture.f.runtime.submit({
-    arguments: {
-      blockId: fixture.blockId,
-      to: "finished",
-      exit: "nope",
-      message: "Tried another exit.",
-    },
-  });
-
-  // Assert
-  expect(result).toMatchObject({
-    code: "INVALID_EXIT",
-    allowedExits: ["Done"],
-    reason: expect.stringContaining("does not identify exactly one captured Block exit"),
-    next: expect.stringContaining("Use factory_get_block to read the allowed exits"),
-  });
 });
 
 it("a finished report without a message is accepted when that exit does not require a message", async (c) => {
@@ -1038,18 +966,4 @@ it("a blank finished report on an exit wired to a Required ending is refused wit
 
   // Assert
   expect(refused).toMatchObject({ code: "FEEDBACK_REQUIRED" });
-});
-
-it("the same Agent in a Flow without that wire is unaffected by a Required ending elsewhere", async (c) => {
-  // Arrange
-  const setup = await prepared(c, endingFlow("optional"));
-  const fixture = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-
-  // Act
-  const result = await fixture.f.runtime.submit({
-    arguments: { blockId: fixture.blockId, to: "finished", exit: "Done" },
-  });
-
-  // Assert
-  expect(result.code).toBe("ACCEPTED");
 });

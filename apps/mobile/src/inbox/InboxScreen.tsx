@@ -12,17 +12,18 @@ import { Spacing } from "../theme/tokens.ts";
 import { useLastViewed } from "./use-last-viewed.ts";
 
 export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
-  const { rows, error, now, fetchedAt, openRun, onAction, newRun, server } = useRunRows();
+  const { rows, error, now, openRun, onAction, newRun, server } = useRunRows();
   const viewed = useLastViewed();
-  const groups = useMemo(
+  const { needsYou, working, newResults } = useMemo(
     () => groupInboxRuns(rows, { now, lastViewedAt: (runId) => viewed.at.get(runId) }),
-    [rows, viewed, fetchedAt],
+    [rows, viewed, now],
   );
   const available = useMemo(
     () => startAvailableActions(actions, !server.unreachable) as ScreenHeaderAction[],
     [actions, server.unreachable],
   );
-  const caughtUp = groups.needsYou.length + groups.working.length + groups.newResults.length === 0;
+  const beforeResults = needsYou.length + working.length;
+  const total = beforeResults + newResults.length;
   return (
     <RunListScreen
       title="Inbox"
@@ -31,12 +32,35 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
       onAction={onAction}
       newRun={newRun}
       server={server}
-      empty={caughtUp ? "You’re all caught up" : null}
+      empty={total === 0 ? "You’re all caught up" : null}
       gap={Spacing[5]}
+      total={total}
     >
-      <InboxGroup title="Needs you" runs={groups.needsYou} now={now} openRun={openRun} />
-      <InboxGroup title="Working" runs={groups.working} now={now} openRun={openRun} />
-      <InboxGroup title="New results" runs={groups.newResults} now={now} openRun={openRun} />
+      {(mounted) => (
+        <>
+          <InboxGroup
+            title="Needs you"
+            runs={needsYou}
+            mounted={mounted}
+            now={now}
+            openRun={openRun}
+          />
+          <InboxGroup
+            title="Working"
+            runs={working}
+            mounted={mounted - needsYou.length}
+            now={now}
+            openRun={openRun}
+          />
+          <InboxGroup
+            title="New results"
+            runs={newResults}
+            mounted={mounted - beforeResults}
+            now={now}
+            openRun={openRun}
+          />
+        </>
+      )}
     </RunListScreen>
   );
 }
@@ -44,19 +68,21 @@ export function InboxScreen({ actions }: { actions: ScreenHeaderAction[] }) {
 function InboxGroup({
   title,
   runs,
+  mounted,
   now,
   openRun,
 }: {
   title: string;
   runs: readonly RunNavigationEntry[];
+  mounted: number;
   now: string;
-  openRun: (run: RunNavigationEntry) => void;
+  openRun: (runId: string) => void;
 }) {
-  if (runs.length === 0) return null;
+  if (runs.length === 0 || mounted <= 0) return null;
   return (
     <View layout={{ alignSelf: "stretch", gap: Spacing[2] }}>
       <SectionHeading label={`${title} · ${String(runs.length)}`} />
-      <RunListCard runs={runs} now={now} openRun={openRun} />
+      <RunListCard runs={runs.slice(0, mounted)} now={now} openRun={openRun} />
     </View>
   );
 }

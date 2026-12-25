@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { RunImageMimeType } from "@agent-easel/contracts";
 import { definitionsAtBlock } from "./run-definitions.ts";
+import { progressOverdueSince } from "./current-report.ts";
 import { activeArrivalVisitPredicate } from "./handoffs.ts";
 import type { BlockRow } from "../runner-types.ts";
 import type { RunnerDatabase } from "./database.ts";
@@ -39,6 +40,8 @@ export function openRunReads(database: RunnerDatabase) {
           ([row]) => row,
         ),
       ),
+    progressOverdueSince: (since: number, at: number) =>
+      transaction((sql) => progressOverdueSince(sql, since, at)),
     routedMessage: (runId: string, blockId: string, cause: string) =>
       transaction((sql) =>
         Effect.map(
@@ -60,12 +63,14 @@ export function openRunReads(database: RunnerDatabase) {
         JOIN continuation_visits cv ON cv.run_id=${runId} AND cv.kind='pass-through' AND c.cause LIKE 'pass:' || cv.id || '/%'
         JOIN operation_intents prev ON prev.id=cv.incoming_intent_id
       )
-      SELECT COALESCE(h.answer_message,w.message,j.message,c.message) AS message
+      SELECT COALESCE(h.answer_message,w.message,j.message,c.message,p.result_message,x.output) AS message
       FROM chain
       LEFT JOIN human_occurrences h ON h.id=chain.occurrence_id AND h.run_id=${runId}
       LEFT JOIN wait_arrivals w ON w.id=chain.wait_arrival_id AND w.run_id=${runId}
       LEFT JOIN join_rounds j ON j.id=chain.join_round_id AND j.run_id=${runId}
       LEFT JOIN condition_arrivals c ON c.id=chain.condition_arrival_id AND c.run_id=${runId}
+      LEFT JOIN runtime_reports p ON p.run_id=${runId} AND chain.cause LIKE 'report:' || p.id || '/%'
+      LEFT JOIN subflow_results x ON chain.cause LIKE 'subflow:' || x.invocation_id || '/%'
       WHERE chain.cause NOT LIKE 'pass:%'`,
           ([row]) => row?.message ?? null,
         ),

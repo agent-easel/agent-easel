@@ -50,6 +50,16 @@ const project = (r: Row): FactoryProject => ({
   projectIcon: storedProjectIcon(r.project_icon_json),
   faviconUrl: projectFaviconUrl(r.id, r.favicon_path),
 });
+const observedFacts = (p: T3Project) => ({
+  title: p.title,
+  workspace_root: p.workspaceRoot,
+  availability: p.available ? ("available" as const) : ("directory-unavailable" as const),
+  project_icon_json: persistProjectIcon(p.projectIcon),
+  favicon_path:
+    p.faviconPath === undefined || p.faviconPath === null
+      ? null
+      : parseProjectFaviconPath(p.faviconPath, p.workspaceRoot),
+});
 /**
  * Why a Project cannot take new Runs: its availability reason, or `project_not_found` for an id
  * Factory never discovered.
@@ -74,7 +84,7 @@ export const makeProjects = (
   connection: {
     getConnection(): Effect.Effect<Result<T3Connection>, unknown>;
     recheckConnection(): Effect.Effect<Result<T3Connection>, unknown>;
-    observeConnection(): Effect.Effect<Result<T3Connection>, unknown>;
+    checkedConnection(): Effect.Effect<Result<T3Connection>, unknown>;
   },
   intervalMs: number,
   changes: LiveChanges,
@@ -130,25 +140,48 @@ export const makeProjects = (
         latest.value.authorizationContext?.id !== context.id
       )
         return yield* Effect.fail(new Error("Context changed"));
-      yield* sql.withTransaction(
+      const time = yield* now;
+      const listed = yield* sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`UPDATE projects SET availability = 'project-unavailable' WHERE endpoint = ${context.endpoint} AND environment_id = ${context.environmentId}`;
+          const known = new Map(
+            (yield* sql<Row>`SELECT * FROM projects WHERE endpoint = ${context.endpoint} AND environment_id = ${context.environmentId}`).map(
+              (row) => [row.project_id, row],
+            ),
+          );
+          let changed = false;
           for (const p of observations) {
-            const observedAt = yield* now;
-            const id = yield* newId;
-            const availability = p.available ? "available" : "directory-unavailable";
-            const projectIconJson = persistProjectIcon(p.projectIcon ?? null);
-            const faviconPath =
-              p.faviconPath === undefined || p.faviconPath === null
-                ? null
-                : parseProjectFaviconPath(p.faviconPath, p.workspaceRoot);
-            yield* sql`INSERT INTO projects (id, endpoint, environment_id, project_id, title, workspace_root, availability, observed_at, project_icon_json, favicon_path)
-          VALUES (${id}, ${context.endpoint}, ${context.environmentId}, ${p.projectId}, ${p.title}, ${p.workspaceRoot}, ${availability}, ${observedAt}, ${projectIconJson}, ${faviconPath})
-          ON CONFLICT(endpoint, environment_id, project_id) DO UPDATE SET title = excluded.title, workspace_root = excluded.workspace_root, availability = excluded.availability, observed_at = excluded.observed_at, project_icon_json = excluded.project_icon_json, favicon_path = excluded.favicon_path`;
+            const facts = observedFacts(p);
+            const saved = known.get(p.projectId);
+            known.delete(p.projectId);
+            if (
+              saved &&
+              Object.entries(facts).every(
+                ([key, value]) => saved[key as keyof typeof facts] === value,
+              )
+            )
+              continue;
+            changed = true;
+            yield* sql`INSERT INTO projects ${sql.insert({
+              id: yield* newId,
+              endpoint: context.endpoint,
+              environment_id: context.environmentId,
+              project_id: p.projectId,
+              ...facts,
+              observed_at: time,
+            })} ON CONFLICT(endpoint, environment_id, project_id) DO UPDATE SET title = excluded.title, workspace_root = excluded.workspace_root, availability = excluded.availability, project_icon_json = excluded.project_icon_json, favicon_path = excluded.favicon_path`;
           }
+          const missing = [...known.values()].filter(
+            (row) => row.availability !== "project-unavailable",
+          );
+          if (missing.length)
+            yield* sql`UPDATE projects SET availability = 'project-unavailable' WHERE id IN ${sql.in(missing.map((row) => row.id))}`;
+          if (observations.length)
+            yield* sql`UPDATE projects SET observed_at = ${time} WHERE endpoint = ${context.endpoint} AND environment_id = ${context.environmentId} AND availability <> 'project-unavailable'`;
+          return { changed: changed || missing.length > 0 };
         }),
       );
-      changes.projectsChanged();
+      if (listed.changed) changes.projectsChanged();
+      else changes.projectsObserved();
     });
     /** Lists T3's Projects under `status`, the connection check the caller relies on. */
     const reconcileUnder = Effect.fn("Projects.reconcile")(function* (
@@ -167,8 +200,9 @@ export const makeProjects = (
           onSuccess: () => Effect.sync(() => setProblem(null)),
           onFailure: () =>
             Effect.gen(function* () {
-              yield* sql`UPDATE projects SET availability = 'connection-unavailable' WHERE endpoint = ${c.endpoint} AND environment_id = ${c.environmentId}`;
-              changes.projectsChanged();
+              const lost =
+                yield* sql`UPDATE projects SET availability = 'connection-unavailable' WHERE endpoint = ${c.endpoint} AND environment_id = ${c.environmentId} AND availability <> 'connection-unavailable' RETURNING id`;
+              if (lost.length) changes.projectsChanged();
               setProblem(
                 "Project discovery failed. Recheck T3 Code and its project contract. Saved references are retained.",
               );
@@ -241,7 +275,7 @@ export const makeProjects = (
     });
     const stopWorker = yield* periodicWorker(
       intervalMs,
-      serial(Effect.flatMap(connection.observeConnection(), reconcileUnder)),
+      serial(Effect.flatMap(connection.checkedConnection(), reconcileUnder)),
       serial(Effect.void),
     );
     const close = Effect.gen(function* () {

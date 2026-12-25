@@ -1,4 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
+import type { ChatModelSettings, DiscordSettings } from "@agent-easel/contracts";
 import { remoteServer } from "./support/remote-clients.ts";
 import { controlledDiscord, PARTICIPANT_ID } from "./support/controlled-discord.ts";
 import {
@@ -9,167 +10,94 @@ import {
   savedDiscordConnection,
 } from "./support/chat-control.ts";
 
-it("an approved client cannot read the host's Chat control model settings", async (c) => {
+const modelKey = "sk-controlled-model-key";
+
+it("an approved client saves the host's Language model, and no reply carries its key", async (c) => {
   // Arrange
   const server = await remoteServer(c);
-  await savedChatModel(server.factory, { baseUrl: "https://private-gateway.example/v1" });
   const laptop = await server.approved("Laptop");
 
   // Act
-  const reply = await laptop.send("GET", "/api/chat-control/model");
+  const saved = await laptop.send<ChatModelSettings>(
+    "PUT",
+    "/api/chat-control/model",
+    chatModelSave({ key: { kind: "replace", value: modelKey } }),
+  );
 
   // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
-  expect(JSON.stringify(reply.body)).not.toContain("private-gateway");
+  assert(saved.body.ok, JSON.stringify(saved.body));
+  const read = await laptop.send<ChatModelSettings>("GET", "/api/chat-control/model");
+  assert(read.body.ok);
+  expect(await server.factory.getChatModelSettings()).toStrictEqual(read.body);
+  expect(read.body.value.configuration.model).toBe("model-a");
+  expect(JSON.stringify([saved.body, read.body])).not.toContain(modelKey);
 });
 
-it("an approved client cannot change the host's Chat control model settings", async (c) => {
+it("an approved client connects the host's Discord bot, and no reply carries its token", async (c) => {
   // Arrange
-  const server = await remoteServer(c);
-  const before = await server.factory.getChatModelSettings();
+  const discord = await controlledDiscord(c);
+  discord.addBot(discordBot);
+  const server = await remoteServer(c, { discordApiUrl: discord.apiUrl });
   const laptop = await server.approved("Laptop");
-
-  // Act
-  const reply = await laptop.send("PUT", "/api/chat-control/model", chatModelSave());
-
-  // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
-  expect(await server.factory.getChatModelSettings()).toStrictEqual(before);
-});
-
-it("an approved client cannot run the host's Chat control model Test", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const saved = await savedChatModel(server.factory);
-  const laptop = await server.approved("Laptop");
-
-  // Act
-  const reply = await laptop.send("POST", "/api/chat-control/model/test", {
-    revision: saved.configuration.revision,
-  });
-
-  // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
-  expect(await server.factory.getChatModelSettings()).toStrictEqual({ ok: true, value: saved });
-});
-
-it("an approved client cannot read the host's Discord connection", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  await savedDiscordConnection(server.factory);
-  const laptop = await server.approved("Laptop");
-
-  // Act
-  const reply = await laptop.send("GET", "/api/chat-control/discord");
-
-  // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
-  expect(JSON.stringify(reply.body)).not.toContain(discordBot.applicationId);
-});
-
-it("an approved client cannot change the host's Discord connection", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const before = await server.factory.getDiscordSettings();
-  const laptop = await server.approved("Laptop");
-
-  // Act
-  const reply = await laptop.send(
+  const saved = await laptop.send<DiscordSettings>(
     "PUT",
     "/api/chat-control/discord/connection",
     discordConnectionSave(),
   );
-
-  // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
-  expect(await server.factory.getDiscordSettings()).toStrictEqual(before);
-});
-
-it("an approved client cannot make the host connect to Discord", async (c) => {
-  // Arrange
-  const discord = await controlledDiscord(c);
-  discord.addBot(discordBot);
-  const server = await remoteServer(c, { discordApiUrl: discord.apiUrl });
-  const saved = await savedDiscordConnection(server.factory);
-  const laptop = await server.approved("Laptop");
+  assert(saved.body.ok, JSON.stringify(saved.body));
 
   // Act
-  const reply = await laptop.send("POST", "/api/chat-control/discord/check", {
-    revision: saved.configuration.revision,
+  const checked = await laptop.send<DiscordSettings>("POST", "/api/chat-control/discord/check", {
+    revision: saved.body.value.configuration.revision,
   });
 
   // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
-  expect(discord.requests).toHaveLength(0);
+  assert(checked.body.ok, JSON.stringify(checked.body));
+  expect(discord.requests.length).toBeGreaterThan(0);
+  const read = await laptop.send("GET", "/api/chat-control/discord");
+  expect(await server.factory.getDiscordSettings()).toStrictEqual(read.body);
+  expect(JSON.stringify([saved.body, checked.body, read.body])).not.toContain(discordBot.token);
 });
 
-it("an approved client cannot change the host's Chat control Access", async (c) => {
+it("an approved client changes the host's Chat control Access", async (c) => {
   // Arrange
   const server = await remoteServer(c);
-  const before = await server.factory.getDiscordSettings();
   const laptop = await server.approved("Laptop");
 
   // Act
-  const reply = await laptop.send("PUT", "/api/chat-control/discord/access", {
+  const reply = await laptop.send<DiscordSettings>("PUT", "/api/chat-control/discord/access", {
     revision: 0,
     users: [PARTICIPANT_ID],
+    bots: [],
     channels: [],
   });
 
   // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
-  expect(await server.factory.getDiscordSettings()).toStrictEqual(before);
-});
-
-it("an approved client cannot turn the host's Chat control On", async (c) => {
-  // Arrange
-  const discord = await controlledDiscord(c);
-  discord.addBot(discordBot);
-  const server = await remoteServer(c, { discordApiUrl: discord.apiUrl });
-  await savedChatModel(server.factory);
-  await savedDiscordConnection(server.factory);
-  const laptop = await server.approved("Laptop");
-
-  // Act
-  const reply = await laptop.send("PUT", "/api/chat-control/enabled", { enabled: true });
-
-  // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
+  assert(reply.body.ok, JSON.stringify(reply.body));
   const read = await server.factory.getDiscordSettings();
   assert(read.ok);
-  expect(read.value.chatControlEnabled).toBe(false);
-  expect(discord.requests).toHaveLength(0);
+  expect(read.value.access.users).toStrictEqual([PARTICIPANT_ID]);
 });
 
-it("an approved client cannot retry the host's Chat control deliveries", async (c) => {
+it("a client still waiting for approval reads and changes no Chat control settings", async (c) => {
   // Arrange
   const server = await remoteServer(c);
-  const laptop = await server.approved("Laptop");
+  await savedChatModel(server.factory, { baseUrl: "https://private-gateway.example/v1" });
+  await savedDiscordConnection(server.factory);
+  const model = await server.factory.getChatModelSettings();
+  const waiting = server.client();
+  await waiting.requestAccess("Unapproved laptop");
 
   // Act
-  const reply = await laptop.send("POST", "/api/chat-control/deliveries/retry", {
-    deliveryId: "delivery-1",
-    duplicateRiskAccepted: true,
-  });
+  const replies = [
+    await waiting.send("GET", "/api/chat-control/model"),
+    await waiting.send("PUT", "/api/chat-control/model", chatModelSave({ revision: 1 })),
+    await waiting.send("GET", "/api/chat-control/discord"),
+    await waiting.send("PUT", "/api/chat-control/enabled", { enabled: true }),
+  ];
 
   // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
+  expect(replies.map((reply) => reply.status)).toStrictEqual([401, 401, 401, 401]);
+  expect(JSON.stringify(replies.map((reply) => reply.body))).not.toContain("private-gateway");
+  expect(await server.factory.getChatModelSettings()).toStrictEqual(model);
 });

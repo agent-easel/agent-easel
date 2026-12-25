@@ -43,7 +43,7 @@ await test("journeys, phone tests, Android, backend and simulator execution reus
   write("tests/mobile-connect.e2e.ts", "journey");
   write("apps/mobile/test/App.test.tsx", "unit");
   write("apps/mobile/android/app/build.gradle.kts", "android");
-  write("apps/mobile/Modules/DeviceAccess/android/build.gradle", "module");
+  write("apps/mobile/Modules/PlatformChrome/android/build.gradle", "module");
   write("apps/backend/src/server.ts", "backend");
   const updated = workflow.replace("runs-on: macos-15", "runs-on: macos-next");
   write(workflowPath, updated);
@@ -58,17 +58,10 @@ await test("journeys, phone tests, Android, backend and simulator execution reus
 
 for (const input of [
   "apps/mobile/src/App.tsx",
-  "apps/mobile/src/assets/icons/history.svg",
-  "apps/mobile/Modules/DeviceAccess/src/specs/DeviceAccess.nitro.ts",
   "apps/mobile/Modules/PlatformChrome/ios/ScreenAnchorView.swift",
-  "apps/mobile/ios/NitroUI.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
   "apps/mobile/ios/Simulator.entitlements",
   "apps/mobile/scripts/build-ios-simulator.sh",
-  "apps/mobile/scripts/ci-simulator.xcconfig",
-  "apps/mobile/app.json",
-  "apps/mobile/package.json",
   "packages/contracts/src/index.ts",
-  "packages/domain-validation/package.json",
   "packages/domain-validation/src/index.ts",
   "patches/nitro-ui-bundler@0.4.0.patch",
   "pnpm-lock.yaml",
@@ -162,7 +155,7 @@ await test("the APK tracks shared, native, signing and tool inputs, and ignores 
   const changed = [
     "apps/mobile/android/app/debug.keystore",
     "apps/mobile/android/gradle/wrapper/gradle-wrapper.properties",
-    "apps/mobile/Modules/DeviceAccess/android/build.gradle",
+    "apps/mobile/Modules/PlatformChrome/android/build.gradle",
     "apps/mobile/android/app/src/main/AndroidManifest.xml",
     "apps/mobile/src/App.tsx",
     "packages/contracts/src/index.ts",

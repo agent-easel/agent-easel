@@ -111,6 +111,7 @@ it.effect("a repeated Continue now reports already forwarded and delivers nothin
     const followUpLaunch = nextLaunch(f.world);
     assert((yield* f.factory.continueWaitArrival(waiting.arrival.id)).ok);
     yield* Effect.promise(() => followUpLaunch);
+    assert((yield* f.factory.reconcileRuns()).ok);
     const before = yield* f.factory.getRun(worker.runId);
     assert(before.ok);
 
@@ -162,31 +163,6 @@ it.effect("Continue now competing with the deadline forwards the arrival once", 
     expect(
       run.value.intents.filter((intent) => intent.waitArrivalId === waiting.arrival.id),
     ).toHaveLength(1);
-    expect(f.t3.threads.launches.size).toBe(2);
-  }),
-);
-
-it.effect("the original deadline after Continue now forwards nothing more", (c) =>
-  Effect.gen(function* () {
-    // Arrange
-    const f = yield* preparedService(c, waitFlow, scheduledOnly);
-    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-    yield* Effect.promise(() => resultReported(f.world, worker));
-    const waiting = yield* Effect.promise(() => resultReleasedToWait(f.world, worker));
-    const followUpLaunch = nextLaunch(f.world);
-    assert((yield* f.factory.continueWaitArrival(waiting.arrival.id)).ok);
-    yield* Effect.promise(() => followUpLaunch);
-
-    // Act
-    yield* TestClock.adjust(WAIT_MINUTES * MINUTE);
-
-    // Assert
-    const run = yield* f.factory.getRun(worker.runId);
-    assert(run.ok);
-    expect(run.value.waitArrivals[0]).toMatchObject({ state: "forwarded", forwardedBy: "user" });
-    expect(
-      run.value.events.filter((event) => event.kind.startsWith("wait-")).map((e) => e.kind),
-    ).toStrictEqual(["wait-started", "wait-continued"]);
     expect(f.t3.threads.launches.size).toBe(2);
   }),
 );

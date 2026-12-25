@@ -34,19 +34,6 @@ it("opening authorization again within the cooldown does not open the host brows
   expect(t3.connection.reopenedApprovals).toBe(0);
 });
 
-it("a revoked client cannot open authorization on the host", async (c) => {
-  // Arrange
-  const { server, laptop, t3 } = await remoteConnection(c);
-  assert((await server.host("POST", `/api/host/clients/${laptop.id}/revoke`)).body.ok);
-
-  // Act
-  const reply = await laptop.send("POST", openAuthorization);
-
-  // Assert
-  expect(reply.status).toBe(401);
-  expect(t3.connection.authorizationStarts).toBe(0);
-});
-
 it("a client still waiting for host approval cannot open authorization on the host", async (c) => {
   // Arrange
   const { server, t3 } = await remoteConnection(c);
@@ -61,38 +48,50 @@ it("a client still waiting for host approval cannot open authorization on the ho
   expect(t3.connection.authorizationStarts).toBe(0);
 });
 
-it("an approved client cannot change the host's saved T3 Code endpoint", async (c) => {
+it("an approved client changes the host's saved T3 Code endpoint", async (c) => {
   // Arrange
   const { server, laptop } = await remoteConnection(c);
 
   // Act
-  const reply = await laptop.send("PUT", "/api/connection", {
+  const reply = await laptop.send<T3Connection>("PUT", "/api/connection", {
     endpoint: "https://elsewhere.example/mcp",
   });
 
   // Assert
-  expect(reply.status).toBe(403);
-  assert(!reply.body.ok);
-  expect(reply.body.error.code).toBe("host_only");
+  assert(reply.body.ok);
   const connection = await server.factory.getConnection();
   assert(connection.ok);
-  expect(connection.value.endpoint).toBe("https://t3.example/mcp");
+  expect(connection.value.endpoint).toBe("https://elsewhere.example/mcp");
 });
 
-it("an approved client cannot reauthorize and replace the host's ready grant", async (c) => {
+it("an approved client reauthorizes the host's ready T3 Code connection", async (c) => {
   // Arrange
   const { server, laptop, t3 } = await remoteConnection(c);
   t3.connection.approve();
-  const ready = await server.factory.recheckConnection();
-  assert(ready.ok);
+  assert((await server.factory.recheckConnection()).ok);
 
   // Act
-  const reply = await laptop.send("POST", "/api/connection/authorize");
+  const reply = await laptop.send<T3Connection>("POST", "/api/connection/authorize");
 
   // Assert
-  expect(reply.status).toBe(403);
+  assert(reply.body.ok);
+  expect(t3.connection.authorizationStarts).toBe(1);
+});
+
+it("a client still waiting for approval cannot change the host's saved T3 Code endpoint", async (c) => {
+  // Arrange
+  const { server } = await remoteConnection(c);
+  const waiting = server.client();
+  await waiting.requestAccess("Unapproved laptop");
+
+  // Act
+  const reply = await waiting.send("PUT", "/api/connection", {
+    endpoint: "https://elsewhere.example/mcp",
+  });
+
+  // Assert
+  expect(reply.status).toBe(401);
   const connection = await server.factory.getConnection();
   assert(connection.ok);
-  expect(connection.value.authorizationContext).toStrictEqual(ready.value.authorizationContext);
-  expect(t3.connection.authorizationStarts).toBe(0);
+  expect(connection.value.endpoint).toBe("https://t3.example/mcp");
 });

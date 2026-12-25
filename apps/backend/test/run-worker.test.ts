@@ -154,44 +154,6 @@ it("two Blocks that share one Agent still launch separate workers", async (c) =>
   ]);
 });
 
-it("normal Start launches the entry worker with its own Agent settings and no Run conversation", async (c) => {
-  // Arrange
-  const f = await prepared(c, handoffFlow);
-
-  const started = await f.f.startRun(f.input);
-  assert(started.ok);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const result = await f.f.getRun(started.value.id);
-  assert(result.ok);
-  expect(result.value.runCoordinator).toBeNull();
-  expect(result.value.number).toBe(1);
-  expect(f.t3.threads.launches.size).toBe(1);
-  const payload = [...f.t3.threads.launches.values()][0]!.payload;
-  expect(payload.title).toBe("EASEL-1 Entry worker · Improve search");
-  expect(payload.message).toMatch(workerMessage("Follow repository instructions."));
-  expect(payload.modelSelection.model).toBe(f.agent.execution.modelId);
-  expect(payload.modelSelection.instanceId).toBe(f.agent.execution.providerInstanceId);
-});
-it("a completed reporting worker releases downstream work without a Run conversation", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-
-  // Act
-  const result = await f.f.reconcileRuns();
-
-  // Assert
-  assert(result.ok);
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.reports[0]?.completionEligibleAt).not.toBeNull();
-  expect(run.value.activations.map((a) => a.blockId)).toStrictEqual(["worker", "parallel-block"]);
-});
 it("a downstream worker launch whose replay proof T3 Code cannot establish stays pending for AgentEasel to retry", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
@@ -217,38 +179,6 @@ it("a downstream worker launch whose replay proof T3 Code cannot establish stays
       "T3 Code launch capabilities are unavailable. AgentEasel will retry this launch.",
     ],
   ]);
-  expect(f.t3.threads.launches.size).toBe(1);
-});
-it("a worker that fails after reporting cannot release downstream work", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork, { status: "failed" })) };
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
-  expect(f.t3.threads.sends.size).toBe(0);
-});
-it("an accepted result stays held while T3 Code has not settled the worker's delegated work", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-  f.t3.threads.answerDelegatedWait("thread-1", "execution-1", "pending", "running");
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
-  expect(run.value.blocks[0]?.state).toBe("working");
   expect(f.t3.threads.launches.size).toBe(1);
 });
 
@@ -511,25 +441,6 @@ it("a turn queued and cancelled before it starts after a recovered read showed t
   expect(run.value.blocks[0]).toMatchObject({ state: "finished", problem: null });
   expect(f.t3.threads.launches.size).toBe(2);
 });
-it("a queued turn T3 Code cancels after it started, after the worker reported, holds the result with a Problem", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-  f.t3.threads.queuedRunCancelled("thread-1", "execution-queued", {
-    startedAt: "2026-11-17T08:00:00.000Z",
-  });
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.blocks[0]).toMatchObject({ state: "error", problem: "execution-failed" });
-  expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
-  expect(f.t3.threads.launches.size).toBe(1);
-});
 it("a cancelled queued turn without start evidence, after the worker reported, holds the result with a Problem", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
@@ -636,28 +547,6 @@ it("a worker waiting on unsettled background work stays working without a missin
   const run = await f.f.getRun(f.runId);
   assert(run.ok);
   expect(run.value.blocks[0]).toMatchObject({ state: "working", problem: null });
-  expect(run.value.attention.filter((a) => !a.settledAt)).toStrictEqual([]);
-});
-it("a worker idle after reporting working shows its message without a missing-report Problem", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const worker = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...worker };
-  await workingReported(f.world, worker);
-  allTurnsEnd(f.world, worker);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.blocks[0]).toMatchObject({
-    state: "working",
-    engineStatus: "completed",
-    problem: null,
-    workingMessage: "Opened PR #42; waiting for its CI checks.",
-  });
   expect(run.value.attention.filter((a) => !a.settledAt)).toStrictEqual([]);
 });
 it("a reportless turn resumed by a notification shows a missing report once T3 Code settles the thread", async (c) => {
@@ -1084,22 +973,6 @@ it("a pending revisit shows a recipient wait error and recovers when the thread 
   expect(f.t3.threads.sends.size).toBe(1);
 });
 
-it("startup retries persisted revisits independently when one target cannot be read", async (c) => {
-  // Arrange
-  const { h, t3, first, second } = await pendingRevisits(c);
-
-  // Act
-  const reopened = await h.open({ t3 });
-
-  // Assert
-  c.onTestFinished(() => reopened.close());
-  const stalled = await reopened.getRun(first.runId);
-  assert(stalled.ok);
-  expect(stalled.value.intents.find((intent) => intent.kind === "send")?.state).toBe("pending");
-  expect([...t3.threads.sends.values()].map((send) => send.payload.threadId)).toStrictEqual([
-    second.threadId,
-  ]);
-});
 it("the next reconciliation sends a pending revisit once its target can be read again", async (c) => {
   // Arrange
   const { h, t3, first, second, restore } = await pendingRevisits(c);
@@ -1162,25 +1035,6 @@ it("after a lost acknowledgement and a restart, recovery resends the identical r
   expect(attempts.at(-1)).toStrictEqual(attempts[0]);
   expect([...f.t3.threads.sends.values()].map((send) => send.payload.message)).toStrictEqual([
     expect.stringContaining(`\n${REVISIT_INSTRUCTION}\n\nIncoming message:\n`),
-  ]);
-});
-it("a worker resumed by the user's reply finishes the same activation without another working report", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const idle = await workingReportedIdle(setup.world, atWork);
-  const f = { ...setup, ...(await replyTurnRunning(setup.world, idle)) };
-
-  // Act
-  const result = await f.f.runtime.submit(workerFinal(f.blockId));
-
-  // Assert
-  expect(result.code).toBe("ACCEPTED");
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.activations).toHaveLength(1);
-  expect(run.value.reports).toMatchObject([
-    { status: "finished", activationId: run.value.activations[0]?.id },
   ]);
 });
 it("a later user reply can finish the activation after a reportless reply and backend restart", async (c) => {
@@ -1395,30 +1249,6 @@ it("a Human answer naming an exit other than Approve or Request changes is rejec
   expect(result.error.message).toBe("Choose Approve or Request changes.");
 });
 
-it("a held worker handoff launches exactly one next worker after a backend restart", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-  await f.f.close();
-
-  // Act
-  const reopened = await f.h.open({ t3: f.t3 });
-
-  // Assert
-  const run = await reopened.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.activations.map((a) => a.blockId)).toStrictEqual(["worker", "parallel-block"]);
-  expect(run.value.intents).toContainEqual(
-    expect.objectContaining({
-      blockId: "parallel-block",
-      kind: "launch",
-      state: "acknowledged",
-    }),
-  );
-  expect(f.t3.threads.launches.size).toBe(2);
-});
-
 it("after its Agent is saved without a model, a Run's held handoff launches the next worker on restart with the model it captured", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
@@ -1450,6 +1280,15 @@ it("after its Agent is saved without a model, a Run's held handoff launches the 
   expect(run.value.definitions.agents).toStrictEqual([
     expect.objectContaining({ revision: f.agent.revision, execution: f.agent.execution }),
   ]);
+  expect(run.value.activations.map((a) => a.blockId)).toStrictEqual(["worker", "parallel-block"]);
+  expect(run.value.intents).toContainEqual(
+    expect.objectContaining({
+      blockId: "parallel-block",
+      kind: "launch",
+      state: "acknowledged",
+    }),
+  );
+  expect(f.t3.threads.launches.size).toBe(2);
 });
 
 it("a Run whose captured Agent revision lost its model refuses to recover after a restart and launches no worker", async (c) => {

@@ -210,8 +210,6 @@ export class ControlledT3Threads implements T3Threads {
   }
   rejectLaunch = false;
   discoverAvailable = true;
-  /** Live root-strategy threads report the project checkout as a null worktree. */
-  reportCheckoutWorkspace = false;
   omitCandidateOptions = false;
   readonly extraCandidates: LaunchCandidate[] = [];
   async discoverLaunchCandidates(
@@ -224,33 +222,6 @@ export class ControlledT3Threads implements T3Threads {
       this.launchCandidate(target, launch),
     );
     return { available: true, candidates: [...candidates, ...this.extraCandidates] };
-  }
-  async readThreadIdentity(
-    target: T3Target,
-    threadId: string,
-  ): ReturnType<T3Threads["readThreadIdentity"]> {
-    const launch = this.launchedThread(threadId);
-    this.connection.requireConnection("Unknown thread");
-    if (!launch) throw new T3Failure("refused", "Unknown thread");
-    const observation = await this.readExecution(target, threadId);
-    return {
-      threadId,
-      projectId: launch.payload.projectId,
-      parentThreadId: null,
-      ...this.threadWorkspace(
-        launch.payload,
-        threadId,
-        this.reportCheckoutWorkspace ? null : target.workspaceRoot,
-      ),
-      providerInstanceId: launch.payload.modelSelection.instanceId,
-      model: launch.payload.modelSelection.model,
-      executions: observation.recentRuns.map((run) => ({
-        runId: run.runId,
-        providerInstanceId: launch.payload.modelSelection.instanceId,
-        model: launch.payload.modelSelection.model,
-        status: run.status,
-      })),
-    };
   }
   private launchCandidate(
     target: T3Target,

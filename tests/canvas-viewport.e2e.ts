@@ -135,55 +135,6 @@ test("opening a working Run at 100% shifts just enough to show the next Block", 
   await app.screenshot("working-run-entry-focus");
 });
 
-test("a followed Run moves the view to the newly active Block", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openFollowedReviewRun(app, screen, browser, "follow");
-
-  // Act
-  await liveStates(
-    app,
-    "follow",
-    ["result reported", "result released to a second worker"],
-    "Ready for review.",
-  );
-
-  // Assert
-  await expectFollowingReview(screen);
-  await app.screenshot("followed-run-moves-to-reviewer");
-});
-
-test("after a pan, a newly active Block marks Follow active instead of moving the view", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const canvas = await openFollowedReviewRun(app, screen, browser, "follow-off");
-  await canvas.press("ArrowRight");
-  const layer = browser.locator('[aria-label="Execution canvas"] > div[style]');
-  const panned = await layer.getAttribute("style");
-
-  // Act
-  await liveStates(
-    app,
-    "follow-off",
-    ["result reported", "result released to a second worker"],
-    "Ready for review.",
-  );
-
-  // Assert
-  await expect(
-    screen.getByRole("button", "Follow active, active Blocks changed", { exact: true }),
-  ).toBeVisible();
-  await expect(canvas).toHaveAttribute("data-following", "false");
-  await expect(layer).toHaveAttribute("style", panned!);
-  await app.screenshot("follow-active-marked-after-pan");
-});
-
 test("Follow active resumes following on the newly active Block", async ({
   app,
   screen,
@@ -192,6 +143,8 @@ test("Follow active resumes following on the newly active Block", async ({
   // Arrange
   const canvas = await openFollowedReviewRun(app, screen, browser, "follow-resume");
   await canvas.press("ArrowRight");
+  const layer = browser.locator('[aria-label="Execution canvas"] > div[style]');
+  const panned = await layer.getAttribute("style");
   await liveStates(
     app,
     "follow-resume",
@@ -202,6 +155,8 @@ test("Follow active resumes following on the newly active Block", async ({
     exact: true,
   });
   await expect(marked).toBeVisible();
+  await expect(canvas).toHaveAttribute("data-following", "false");
+  await expect(layer).toHaveAttribute("style", panned!);
 
   // Act
   await marked.tap();
@@ -530,29 +485,6 @@ test("a click on an Execution canvas wire returns the inspector to the Run overv
   expect(await executionWireFocused(browser)).toBe(false);
 });
 
-test("hovering a Studio wire frames its blocks and shows its label, and hovering a block emphasizes its outgoing wires", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openParallelReviewStudio(app, screen, browser);
-  const wire = await studioWirePoint(browser, 1);
-
-  // Act
-  await browser.mouse.move(wire.x, wire.y);
-
-  // Assert
-  await expectLabelledWirePreview(browser);
-
-  // Act
-  await hoverImplementChange(screen);
-
-  // Assert
-  await expect.poll(() => studioPreview(browser)).toMatchObject({ frames: 1, labels: [] });
-  expect((await studioPreview(browser)).emphasized).toBeGreaterThan(0);
-});
-
 test("Studio Subflow bridges stay passive next to the outer ports", async ({
   app,
   screen,
@@ -583,27 +515,6 @@ test("Studio Subflow bridges stay passive next to the outer ports", async ({
 
   // Assert
   await expect.poll(() => studioPreview(browser)).toMatchObject({ frames: 0, emphasized: 0 });
-});
-
-test("keyboard focus on a Studio wire previews it without panning or selecting", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openParallelReviewStudio(app, screen, browser);
-  const view = await studioCanvasPosition(browser);
-
-  // Act
-  const wire = screen.getByRole("button", /^Connection (?!from )/).first();
-  await browser.keyboard.press("Tab");
-  await wire.focus();
-
-  // Assert
-  await expectLabelledWirePreview(browser);
-  await expect(wire).toBeFocused();
-  await expect(wire).toHaveAttribute("aria-pressed", "false");
-  expect(await studioCanvasPosition(browser)).toEqual(view);
 });
 
 test("Tab focuses an offscreen Studio wire without moving the canvas", async ({
@@ -664,6 +575,7 @@ test("Enter reclaims the Studio wire preview from the pointer without changing f
   await expectLabelledWirePreview(browser);
   await hoverImplementChange(screen);
   await expect.poll(() => studioPreview(browser)).toMatchObject({ frames: 1, labels: [] });
+  expect((await studioPreview(browser)).emphasized).toBeGreaterThan(0);
   await expect(wire).toBeFocused();
 
   // Act

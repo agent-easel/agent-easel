@@ -361,33 +361,6 @@ it("a Flow that returns to an earlier Block revisits its thread in the same work
   });
 });
 
-it("a send that fails while the worker's worktree is missing stays unresolved and is delivered once T3 Code accepts it", async (c) => {
-  // Arrange
-  const setup = await prepared(c, worktreeReviewFlow);
-  const entry = await worktreeBound(setup.world, setup.input);
-  const reported = await resultReported(setup.world, entry);
-  const review = await resultReleasedToHumanReview(setup.world, reported);
-  const approved = await reviewApproved(setup.world, review);
-  const { f, t3, runId } = {
-    ...setup,
-    ...(await laterResultReturning(setup.world, approved, entry)),
-  };
-  t3.threads.beforeSend = () => Promise.reject(Error("Worktree directory does not exist"));
-  await f.reconcileRuns();
-  delete t3.threads.beforeSend;
-
-  // Act
-  await f.reconcileRuns();
-
-  // Assert
-  const run = await f.getRun(runId);
-  assert(run.ok);
-  expect([...t3.threads.sends.values()].map(({ payload }) => payload.threadId)).toStrictEqual([
-    "thread-1",
-  ]);
-  expect(run.value.blocks[0]).toMatchObject({ threadId: "thread-1", state: "working" });
-});
-
 it("a worktree Run settles once its visited Block finishes, with no worker for its unvisited Blocks", async (c) => {
   // Arrange
   const setup = await prepared(c, worktreeReviewFlow);

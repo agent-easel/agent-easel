@@ -1,7 +1,12 @@
 import { expect } from "e2e";
 import { test } from "./support/test.ts";
 import { openDesktopWindow, routeWindow } from "./support/sidebar.ts";
-import { changedLinkContext, mcp, rememberCanvasView } from "./support/navigation-links.ts";
+import {
+  changedLinkContext,
+  createdFlow,
+  mcp,
+  rememberCanvasView,
+} from "./support/navigation-links.ts";
 import type { Browser } from "@e2e-dev/web";
 
 async function flowBlockBoxes(browser: Browser, selector: string) {
@@ -141,43 +146,38 @@ for (const nested of [false, true]) {
   });
 }
 
-for (const [direction, position] of [
-  ["left", { x: 9000, y: 0 }],
-  ["above", { x: 0, y: 9000 }],
-] as const) {
-  test(`a linked Block stays visible with a distant successor ${direction}`, async ({
-    app,
-    screen,
-    browser,
-  }) => {
-    const flow = await mcp(app.baseUrl, "factory_create_flow", {
-      name: `Distant successor ${direction}`,
-      graph: {
-        flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
-        blocks: [
-          { id: "target", name: "Linked review", kind: "human", position },
-          {
-            id: "next",
-            name: "Distant successor",
-            kind: "wait",
-            duration: null,
-            position: { x: 400, y: 0 },
-          },
-        ],
-        connections: [{ sourceBlockId: "target", exitId: "approve", targetBlockId: "next" }],
-      },
-    });
-    const read = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id, placementPath: [] });
-    const link = read.blockInspection.blocks[0].link;
-    await openDesktopWindow({ app, screen, browser });
-    await routeWindow(browser, { kind: "link", url: link.url });
-    await expect(screen.getByLabel("Name", { exact: true })).toHaveValue("Linked review");
-    await expectRevealed(browser, 'article[data-block-id="target"]');
-    await panPastBlock(browser, 'article[data-block-id="target"]');
-    await routeWindow(browser, { kind: "link", url: link.url });
-    await expectRevealed(browser, 'article[data-block-id="target"]');
+test("a linked Block stays visible with a distant successor above", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const flow = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Distant successor above",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+      blocks: [
+        { id: "target", name: "Linked review", kind: "human", position: { x: 0, y: 9000 } },
+        {
+          id: "next",
+          name: "Distant successor",
+          kind: "wait",
+          duration: null,
+          position: { x: 400, y: 0 },
+        },
+      ],
+      connections: [{ sourceBlockId: "target", exitId: "approve", targetBlockId: "next" }],
+    },
   });
-}
+  const read = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id, placementPath: [] });
+  const link = read.blockInspection.blocks[0].link;
+  await openDesktopWindow({ app, screen, browser });
+  await routeWindow(browser, { kind: "link", url: link.url });
+  await expect(screen.getByLabel("Name", { exact: true })).toHaveValue("Linked review");
+  await expectRevealed(browser, 'article[data-block-id="target"]');
+  await panPastBlock(browser, 'article[data-block-id="target"]');
+  await routeWindow(browser, { kind: "link", url: link.url });
+  await expectRevealed(browser, 'article[data-block-id="target"]');
+});
 
 test("a saved Block named flow-input opens its own inspector and retains a Unicode-joiner name", async ({
   app,
@@ -221,7 +221,7 @@ test("MCP Flow Block link selects and reveals an off-screen Block, restores focu
   screen,
   browser,
 }) => {
-  const flow = await mcp(app.baseUrl, "factory_create_flow", {
+  const flow = await createdFlow(app.baseUrl, {
     name: "Block link parent",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["near"] },
@@ -342,7 +342,7 @@ test("MCP nested Flow Block inspection selects the exact repeated placement with
   screen,
   browser,
 }) => {
-  const child = await mcp(app.baseUrl, "factory_create_flow", {
+  const child = await createdFlow(app.baseUrl, {
     name: "Repeated review",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
@@ -352,7 +352,7 @@ test("MCP nested Flow Block inspection selects the exact repeated placement with
       connections: [],
     },
   });
-  const root = await mcp(app.baseUrl, "factory_create_flow", {
+  const root = await createdFlow(app.baseUrl, {
     name: "Repeated parent",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["first"] },
@@ -451,7 +451,7 @@ test("nested Studio inspection can expand a collapsed Subflow and restores ordin
       connections: [],
     },
   });
-  const middle = await mcp(app.baseUrl, "factory_create_flow", {
+  const middle = await createdFlow(app.baseUrl, {
     name: "Middle",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
@@ -468,7 +468,7 @@ test("nested Studio inspection can expand a collapsed Subflow and restores ordin
       connections: [],
     },
   });
-  const root = await mcp(app.baseUrl, "factory_create_flow", {
+  const root = await createdFlow(app.baseUrl, {
     name: "Collapse parent",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["outer"] },
@@ -530,7 +530,7 @@ test("nested preview hit testing cannot connect parent wires to same-ID child Bl
     position: { x: 1000, y: 0 },
     endings: [{ id: "done", name: "Done", description: "", output: "none", outputDescription: "" }],
   };
-  const child = await mcp(app.baseUrl, "factory_create_flow", {
+  const child = await createdFlow(app.baseUrl, {
     name: "Child targets",
     graph: {
       flowInput: { position: { x: 0, y: 0 }, targetBlockIds: ["shared"] },

@@ -31,6 +31,7 @@ const STEPS = [
   { kind: "continuation", name: "Continuation", detail: "Same thread, new prompt" },
   { kind: "condition", name: "Condition", detail: "Routes by arrival number" },
   { kind: "join", name: "Join", detail: "Waits for every source" },
+  { kind: "notification", name: "Notification", detail: "Sends a system notification" },
 ] as const satisfies readonly { kind: FlowBlock["kind"]; name: string; detail: string }[];
 
 const FINISH_STEP = {
@@ -459,6 +460,7 @@ const LIBRARY_ICON_TILES: Record<LibraryKind, string> = {
   join: "border bg-muted text-brand-cyan",
   continuation: "border bg-muted text-brand-cyan",
   condition: "border bg-muted text-muted-foreground",
+  notification: "border bg-muted text-muted-foreground",
   finish: "border bg-muted text-muted-foreground",
   subflow: "border bg-muted text-muted-foreground",
 };

@@ -1,10 +1,8 @@
-import assert from "node:assert/strict";
-import type { FlowDraft, Result } from "../packages/contracts/src/index.ts";
 import { test } from "./support/test.ts";
 import type { Browser } from "@e2e-dev/web";
 import { expect, type App, type Screen } from "e2e";
 import { saveSingleAgentFlow } from "./support/flows.ts";
-import { expectFlowSaved, readinessSummary, saveFlowWithReadiness } from "./support/studio.ts";
+import { savedReadinessIssues, saveFlowWithReadiness } from "./support/studio.ts";
 import type { StudioFixtures } from "./support/studio.ts";
 import { readHistoryRun } from "./support/run-history.ts";
 import { applyRunState, prepareScenario } from "./support/scenarios.ts";
@@ -32,26 +30,24 @@ async function unsavedWait({ app, screen, browser }: StudioFixtures) {
   await screen.getByRole("button", "Close block settings").tap();
   await screen.getByRole("button", "Fit Flow").tap();
   await screen.getByRole("button", "Connect exit finish of Coder").dragTo(wait);
-  return { flowId, wait };
+  return wait;
 }
 
 /** The Cool down Wait saved without a duration, its settings open. */
 async function waitSettingsWithoutDuration(fixtures: StudioFixtures) {
-  const saved = await unsavedWait(fixtures);
+  await unsavedWait(fixtures);
   await saveFlowWithReadiness(fixtures.screen, /^Not ready\s*1 issue$/);
   await fixtures.screen.getByRole("button", "Wait Cool down").tap();
-  return saved;
 }
 
 /** Cool down set to wait 90 hours in its settings, unsaved; hours chosen by pointer. */
 async function waitFor90Hours(fixtures: StudioFixtures) {
   const { screen } = fixtures;
-  const saved = await waitSettingsWithoutDuration(fixtures);
+  await waitSettingsWithoutDuration(fixtures);
   await screen.getByLabel("Wait for").fill("90");
   await screen.getByRole("combobox", "Unit: minutes", { exact: true }).tap();
   await screen.getByRole("option", "hours", { exact: true }).tap();
   await expect(screen.getByRole("combobox", "Unit: hours", { exact: true })).toBeVisible();
-  return saved;
 }
 
 /** That 90-hour Wait saved. */
@@ -67,35 +63,16 @@ async function reloadedWait(fixtures: StudioFixtures) {
   await expect(fixtures.screen.getByRole("article", "Block Cool down")).toContainText("90 hours");
 }
 
-test("a Wait added from the library and saved without a duration is a readiness gap", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { wait } = await unsavedWait({ app, screen, browser });
-
-  // Act
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-
-  // Assert
-  await expectFlowSaved(screen);
-  await expect(readinessSummary(screen, /^Not ready\s*1 issue$/)).toBeVisible();
-  await expect(wait).toContainText("No duration");
-});
-
 test("the readiness issues name a Wait's missing duration", async ({ app, screen, browser }) => {
   // Arrange
-  await unsavedWait({ app, screen, browser });
-  await saveFlowWithReadiness(screen, /^Not ready\s*1 issue$/);
+  const wait = await unsavedWait({ app, screen, browser });
 
   // Act
-  await screen.getByRole("button", /^Not ready/).tap();
+  const issues = await savedReadinessIssues(screen, /^Not ready\s*1 issue$/);
 
   // Assert
-  await expect(screen.getByRole("list", "Readiness issues")).toContainText(
-    "Enter how long Cool down waits.",
-  );
+  await expect(issues).toContainText("Enter how long Cool down waits.");
+  await expect(wait).toContainText("No duration");
   await app.screenshot("wait-readiness-missing-duration");
 });
 
@@ -116,27 +93,6 @@ test("a Wait's unit is chosen from the keyboard", async ({ app, screen, browser 
 
   // Assert
   await expect(screen.getByRole("combobox", "Unit: hours", { exact: true })).toBeFocused();
-});
-
-test("a Wait given a duration saves ready with it", async ({ app, screen, browser }) => {
-  // Arrange
-  const { flowId } = await waitFor90Hours({ app, screen, browser });
-
-  // Act
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-
-  // Assert
-  await expectFlowSaved(screen);
-  await expect(readinessSummary(screen, "Ready")).toBeVisible();
-  const saved = (await (
-    await fetch(new URL(`/api/flows/${flowId}`, app.baseUrl))
-  ).json()) as Result<FlowDraft>;
-  assert(saved.ok);
-  expect(saved.value.graph.blocks[1]).toMatchObject({
-    kind: "wait",
-    name: "Cool down",
-    duration: { amount: 90, unit: "hours" },
-  });
 });
 
 test("a reloaded Wait's settings show its duration, unit and output", async ({

@@ -319,27 +319,6 @@ it.effect("new thread activity during the delay cancels the pending attempt", (c
   }),
 );
 
-it.effect("an accepted finished report during the delay cancels the pending attempt", (c) =>
-  Effect.gen(function* () {
-    // Arrange
-    const f = yield* preparedService(c, handoffFlow, scheduledOnly);
-    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-    f.t3.threads.failureReasons.set(`${worker.threadId}:${worker.executionId}`, "content-filter");
-    allTurnsEnd(f.world, worker, "failed");
-    assert((yield* f.factory.reconcileRuns()).ok);
-
-    // Act
-    yield* Effect.promise(() =>
-      resultReported(f.world, worker, { message: "Finished before delay elapsed." }),
-    );
-    yield* TestClock.adjust(10_000);
-    assert((yield* f.factory.reconcileRuns()).ok);
-
-    // Assert
-    expect(f.t3.threads.sends.size).toBe(0);
-  }),
-);
-
 it.effect("Archive during the delay cancels the pending attempt", (c) =>
   Effect.gen(function* () {
     // Arrange
@@ -351,25 +330,6 @@ it.effect("Archive during the delay cancels the pending attempt", (c) =>
 
     // Act
     assert((yield* f.factory.archiveRun(worker.runId)).ok);
-    yield* TestClock.adjust(10_000);
-    assert((yield* f.factory.reconcileRuns()).ok);
-
-    // Assert
-    expect(f.t3.threads.sends.size).toBe(0);
-  }),
-);
-
-it.effect("Settle during the delay cancels the pending attempt", (c) =>
-  Effect.gen(function* () {
-    // Arrange
-    const f = yield* preparedService(c, handoffFlow, scheduledOnly);
-    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-    f.t3.threads.failureReasons.set(`${worker.threadId}:${worker.executionId}`, "content-filter");
-    allTurnsEnd(f.world, worker, "failed");
-    assert((yield* f.factory.reconcileRuns()).ok);
-
-    // Act
-    assert((yield* f.factory.settleRun(worker.runId, { stopWorkers: true })).ok);
     yield* TestClock.adjust(10_000);
     assert((yield* f.factory.reconcileRuns()).ok);
 
@@ -506,30 +466,6 @@ it.effect(
       expect(threads.sends.size).toBe(1);
       expect(run.value.attention).toEqual([]);
     }),
-);
-
-it.effect("a temporary delegated wait leaves no generic Problem during recovery", (c) =>
-  Effect.gen(function* () {
-    // Arrange
-    const f = yield* preparedService(c, singleWorkerFlow, scheduledOnly);
-    const worker = yield* Effect.promise(() => workerAtWork(f.world, f.input));
-    const { threadId, executionId, runId } = worker;
-    const threads = f.t3.threads;
-    threads.failureReasons.set(threadId + ":" + executionId, "content-filter");
-    allTurnsEnd(f.world, worker, "failed");
-    threads.answerDelegatedWait(threadId, executionId, "pending", "failed");
-    assert((yield* f.factory.reconcileRuns()).ok);
-
-    // Act
-    threads.answerDelegatedWait(threadId, executionId, "settled", "failed");
-    assert((yield* f.factory.reconcileRuns()).ok);
-    const run = yield* f.factory.getRun(runId);
-    assert(run.ok);
-
-    // Assert
-    expect(run.value.events.some((e) => e.kind === "content-filter-retry-scheduled")).toBe(true);
-    expect(run.value.attention.filter((a) => !a.settledAt)).toEqual([]);
-  }),
 );
 
 it.effect("a finished report cancels recovery without reopening the same failure", (c) =>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { MutationGate } from "@/client-gate";
+import { useHostName } from "@/client-scope";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ProblemCard } from "./problem-card.tsx";
@@ -36,25 +37,27 @@ export function T3AddressHelp({
   /** Shows the existing validation message for the typed address. */
   invalid: boolean;
 }) {
+  const host = useHostName();
   return (
     <div className="grid gap-2.5 text-sm text-muted-foreground">
       <p>
         T3 Code serves AgentEasel’s connection at /mcp on its own address. With T3 Code’s default
         port that is http://127.0.0.1:3773/mcp — if you started T3 Code on another port, use that
-        port. T3 Code must run on this computer, as the same user as AgentEasel.
+        port. T3 Code must run on {host}, as the same user as AgentEasel.
       </p>
       {children}
       {invalid && <AddressProblem />}
       <p className="text-2xs font-medium text-subtle-foreground">
-        HTTPS, or HTTP on this computer. Never paste tokens into the URL.
+        HTTPS, or HTTP on {host}. Never paste tokens into the URL.
       </p>
     </div>
   );
 }
 
 function AddressProblem() {
+  const host = useHostName();
   return (
-    <ProblemCard id={addressProblemId} tone="error" title="Use HTTPS, or HTTP on this computer">
+    <ProblemCard id={addressProblemId} tone="error" title={`Use HTTPS, or HTTP on ${host}`}>
       Leave credentials, queries and fragments out of the address.
     </ProblemCard>
   );

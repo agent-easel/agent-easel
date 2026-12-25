@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { Pressable } from "app-platformchrome";
 import type { RunNavigationEntry } from "@agent-easel/contracts";
 import { Text, View } from "nitro-ui-renderer";
 import { runRowAge, runRowContext, runRowStatus } from "../runs/run-row.ts";
-import { Color, Spacing } from "../theme/tokens.ts";
+import { Color, Spacing, type RunStateKind } from "../theme/tokens.ts";
 import { CardRows } from "./Card.tsx";
 import { RunNumber } from "./RunNumber.tsx";
 import { StatusBadge } from "./StatusBadge.tsx";
@@ -14,29 +15,36 @@ const contextLine = (run: RunNavigationEntry, now: string) =>
     .filter((part): part is string => !!part)
     .join(" · ");
 
-function RunRow({
-  run,
-  now,
-  onPress,
+const ROW = { alignSelf: "stretch", gap: Spacing[1.5], padding: Spacing[4] } as const;
+const ROW_HEADING = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+} as const;
+
+const RunRow = memo(function RunRow({
+  runId,
+  number,
+  title,
+  status,
+  context,
+  openRun,
 }: {
-  run: RunNavigationEntry;
-  now: string;
-  onPress: () => void;
+  runId: string;
+  number: number | null;
+  title: string;
+  status: RunStateKind;
+  context: string;
+  openRun: (runId: string) => void;
 }) {
-  const context = contextLine(run, now);
   return (
-    <Pressable
-      onPress={onPress}
-      layout={{ alignSelf: "stretch", gap: Spacing[1.5], padding: Spacing[4] }}
-    >
-      <View
-        layout={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
-      >
-        {run.number === null ? <View /> : <RunNumber number={run.number} />}
-        <StatusBadge kind={runRowStatus(run)} />
+    <Pressable onPress={() => openRun(runId)} layout={ROW}>
+      <View layout={ROW_HEADING}>
+        {number === null ? <View /> : <RunNumber number={number} />}
+        <StatusBadge kind={status} />
       </View>
       <Text fontSize={17} lineHeight={22} fontWeight="medium" color={Color.foreground}>
-        {run.title}
+        {title}
       </Text>
       {context ? (
         <Text fontSize={14} lineHeight={19} color={Color.mutedForeground} numberOfLines={2}>
@@ -45,7 +53,7 @@ function RunRow({
       ) : null}
     </Pressable>
   );
-}
+});
 
 export function RunListCard({
   runs,
@@ -54,13 +62,22 @@ export function RunListCard({
 }: {
   runs: readonly RunNavigationEntry[];
   now: string;
-  openRun: (run: RunNavigationEntry) => void;
+  openRun: (runId: string) => void;
 }) {
   return (
     <CardRows
       items={runs}
       keyOf={(run) => run.id}
-      render={(run) => <RunRow run={run} now={now} onPress={() => openRun(run)} />}
+      render={(run) => (
+        <RunRow
+          runId={run.id}
+          number={run.number}
+          title={run.title}
+          status={runRowStatus(run)}
+          context={contextLine(run, now)}
+          openRun={openRun}
+        />
+      )}
     />
   );
 }

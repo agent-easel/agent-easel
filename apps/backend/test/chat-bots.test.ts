@@ -12,7 +12,6 @@ import {
   confirmations,
   confirmed,
   createdBesidesReports,
-  isNotice,
   isStatusCard,
   lifecycleOf,
   proposed,
@@ -38,7 +37,6 @@ import {
   userEnvelopes,
 } from "./support/chat-conversation.ts";
 import { PARTICIPANT_ID, type CreatedMessage } from "./support/controlled-discord.ts";
-import { launchedWorkers, resultReported } from "./support/scenarios.ts";
 
 const HERMES_ID = "200000000000000009";
 const HERMES_MENTION = `<@${HERMES_ID}>`;
@@ -144,24 +142,6 @@ it("webhook messages, unlisted bots and AgentEasel's own messages are ignored ev
   await answered(world.discord, SENTINEL, 1);
   expect(world.model.requests).toHaveLength(1);
   expect(userEnvelopes(world.model, 0).at(-1)!.from).toBe(`discord-user:${PARTICIPANT_ID}`);
-});
-
-it("a bot's Reply to a status card is dropped even when it explicitly mentions AgentEasel", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  await hermesListed(world.factory);
-  const confirmation = await hermesProposedStart(world, "600000000000000001");
-  await confirmed(world.discord, confirmation, "610000000000000001", 1, hermesReply);
-  await world.discord.createdWhere(isStatusCard, 1);
-  const card = world.discord.created.find(isStatusCard)!;
-
-  // Act
-  world.discord.deliver(invocation("620000000000000001", namedReply(card)));
-
-  // Assert
-  await answered(world.discord, SENTINEL, 4);
-  expect(world.model.requests).toHaveLength(2);
-  expect(userEnvelopes(world.model, 1).at(-1)!.from).toBe(`discord-user:${PARTICIPANT_ID}`);
 });
 
 it("a bot's Reply to a Start receipt is dropped even when it explicitly mentions AgentEasel", async (c) => {
@@ -425,77 +405,6 @@ it("a listed bot cannot propose an Archive: the model is refused, no review is p
   expect(toolResults(world.model, 1)[0]!.error).toBe("requester_not_permitted");
   expect(confirmations(world.discord)).toStrictEqual([]);
   expect(await lifecycleOf(world.factory, world.runId)).toBe("active");
-});
-
-async function reportedBotRun(c: Parameters<typeof startingWorld>[0]) {
-  const world = await startingWorld(c);
-  await hermesListed(world.factory);
-  const confirmation = await hermesProposedStart(world, "600000000000000001");
-  await confirmed(world.discord, confirmation, "610000000000000001", 1, hermesReply);
-  const navigation = await world.factory.listRunNavigation();
-  assert(navigation.ok, JSON.stringify(navigation));
-  const { workers } = await launchedWorkers(world.world, navigation.value[0]!.id);
-  await resultReported(world.world, workers[0]!, { message: "Implemented the requested result." });
-  return world;
-}
-
-it("a bot-started Run's notices go to the requesting thread and mention the bot", async (c) => {
-  // Arrange
-  const world = await reportedBotRun(c);
-
-  // Act
-  assert((await world.factory.reconcileRuns()).ok);
-
-  // Assert
-  await world.discord.createdWhere(isNotice, 1);
-  const notice = world.discord.created.find(isNotice)!;
-  expect(notice.channelId).toBe(THREAD);
-  expect(notice.content).toContain(HERMES_MENTION);
-  expect(world.discord.requested("POST", /\/messages$/)).toContainEqual(
-    expect.objectContaining({
-      body: expect.objectContaining({
-        content: notice.content,
-        allowed_mentions: { parse: [], users: [HERMES_ID] },
-      }),
-    }),
-  );
-});
-
-it("a bot's Reply to a Run notice is dropped even when it explicitly mentions AgentEasel", async (c) => {
-  // Arrange
-  const world = await reportedBotRun(c);
-  assert((await world.factory.reconcileRuns()).ok);
-  await world.discord.createdWhere(isNotice, 1);
-  const notice = world.discord.created.find(isNotice)!;
-
-  // Act
-  world.discord.deliver(invocation("620000000000000001", namedReply(notice)));
-
-  // Assert
-  await answered(world.discord, SENTINEL, 5);
-  expect(world.model.requests).toHaveLength(2);
-  expect(userEnvelopes(world.model, 1).at(-1)!.from).toBe(`discord-user:${PARTICIPANT_ID}`);
-});
-
-it("an allowed person still talks to AgentEasel in a thread where a bot is conversing", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  await hermesListed(world.factory);
-  await answered(world.discord, "300000000000000001", 1, { ...hermes, content: "list Flows" });
-
-  // Act
-  const replies = await answered(world.discord, "300000000000000002", 2, {
-    content: "what can I start?",
-  });
-
-  // Assert
-  expect(replies).toStrictEqual(["OK", "OK"]);
-  expect(userEnvelopes(world.model, 1).at(-1)).toStrictEqual(
-    expect.objectContaining({
-      from: `discord-user:${PARTICIPANT_ID}`,
-      message: expect.stringContaining("what can I start?"),
-    }),
-  );
 });
 
 it("an Access save that keeps the bot listed leaves its pending Start review confirmable", async (c) => {

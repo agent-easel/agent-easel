@@ -33,8 +33,6 @@ export interface T3Threads {
   launchThread(target: T3Endpoint, payload: LaunchPayload): Promise<LaunchReference>;
   /** Search one project for a launch that may already exist. Incomplete scans withhold candidates. */
   discoverLaunchCandidates(target: T3Target, title: string): Promise<LaunchDiscovery>;
-  /** Independent thread identity. Callers still prove it is the saved worker. */
-  readThreadIdentity(target: T3Target, threadId: string): Promise<ThreadIdentityRead>;
   findStartCall(target: T3Endpoint, threadId: string, requestId: string): Promise<boolean>;
   /** One thread read: active/latest run, recent runs and the pending native request count. */
   readExecution(target: T3Endpoint, threadId: string): Promise<ExecutionObservation>;
@@ -130,16 +128,6 @@ export interface LaunchCandidate {
 export type LaunchDiscovery =
   | { readonly available: false }
   | { readonly available: true; readonly candidates: readonly LaunchCandidate[] };
-export interface ThreadIdentityRead {
-  readonly threadId: string;
-  readonly projectId: string;
-  readonly parentThreadId: string | null;
-  readonly workspaceRoot: string | null;
-  readonly branch: string | null;
-  readonly providerInstanceId: string;
-  readonly model: string;
-  readonly executions: readonly LaunchCandidateExecution[];
-}
 export interface PendingBackgroundTask {
   readonly taskId: string;
   readonly kind: string;

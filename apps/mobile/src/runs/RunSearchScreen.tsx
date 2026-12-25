@@ -3,6 +3,7 @@ import { ScreenHeader } from "app-platformchrome";
 import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, View } from "nitro-ui-renderer";
 import { EmptyState } from "../components/ListState.tsx";
+import { useGrowingRows } from "../components/use-growing-rows.ts";
 import { RunListCard } from "../components/RunRow.tsx";
 import { Dimmed, ServerUnreachableBanner } from "../components/ServerUnreachableBanner.tsx";
 import { Color, Spacing } from "../theme/tokens.ts";
@@ -15,6 +16,7 @@ export function RunSearchScreen() {
   const { rows, now, openRun, goBack, server } = useRunRows();
   const [query, setQuery] = useState("");
   const found = useMemo(() => searchRuns(rows, query), [rows, query]);
+  const { mounted, scroll, content, onScroll } = useGrowingRows(found.length);
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <ScreenHeader
@@ -24,8 +26,14 @@ export function RunSearchScreen() {
         onBack={goBack}
         search={{ placeholder: "Title, Flow or EASEL-N", onChange: setQuery }}
       />
-      <ScrollView layout={{ flex: 1 }} contentInsetAdjustmentBehavior="always">
+      <ScrollView
+        ref={scroll}
+        onScroll={onScroll}
+        layout={{ flex: 1 }}
+        contentInsetAdjustmentBehavior="always"
+      >
         <ScrollViewContent
+          ref={content}
           layout={{
             alignSelf: "stretch",
             gap: Spacing[3],
@@ -38,7 +46,7 @@ export function RunSearchScreen() {
             <ServerUnreachableBanner fetchedAt={server.fetchedAt} onRetry={server.retry} />
           ) : null}
           <Dimmed dim={server.unreachable} gap={Spacing[3]}>
-            {found.map((run) => (
+            {found.slice(0, mounted).map((run) => (
               <RunListCard key={run.id} runs={[run]} now={now} openRun={openRun} />
             ))}
           </Dimmed>

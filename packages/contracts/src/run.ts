@@ -473,6 +473,14 @@ export interface RunNavigationEntry {
   readonly attention: RunAttentionSummary;
   readonly presentation: RunPresentation;
   readonly steps: RunStepSummary;
+  readonly notifications?: readonly RunNotification[];
+}
+
+export interface RunNotification {
+  readonly blockId: string;
+  readonly blockName: string;
+  readonly message: string;
+  readonly sentAt: string;
 }
 
 export type RunStepState =
@@ -1156,7 +1164,6 @@ export const runOperations = {
     method: "GET",
     path: "/api/settings/run-titles",
   }),
-  /** Host only: approved clients read the setting but cannot change it. */
   updateRunTitleSetting: operation<UpdateRunTitleSettingInput, RunTitleSetting>()({
     method: "PUT",
     path: "/api/settings/run-titles",

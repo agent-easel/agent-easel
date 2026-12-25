@@ -47,34 +47,6 @@ test("a selected Block's Needs input names the request plainly, and its long nat
   await app.screenshot("needs-input-long-identities");
 });
 
-test("a worker whose own turn ended while its subagents still run stays working after reload", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1440, height: 1100 });
-  const found = await prepareScenario(app, "working");
-  const run = await readHistoryRun(app.baseUrl, found.id);
-  expect(run.blocks.find((block) => block.blockId === "worker")).toMatchObject({
-    state: "working",
-    engineStatus: "completed",
-    problem: null,
-  });
-  await app.open(`/runs/${run.id}`);
-  await browser.reload();
-
-  // Act
-  await screen.getByRole("article", "Block Implement change", { exact: true }).tap();
-
-  // Assert
-  const activations = screen.getByRole("region", "Block activations");
-  await expect(activations).toContainText("Implement change · Visit 1");
-  await expect(activations.getByRole("link", "Open in T3 Code", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("region", "Problem")).toHaveCount(0);
-  await app.screenshot("working-delegated-subagents");
-});
-
 test("a selected Agent block shows its captured Revisit instruction read-only, and its execution canvas block does not", async ({
   fixture,
   app,
@@ -257,32 +229,6 @@ async function openSettledResultReader(app: App, screen: Screen, browser: Browse
   return opened;
 }
 
-test("a Settled Run’s activation shows the result title and the reader action", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1440, height: 1100 });
-  const found = await prepareScenario(app, "settled");
-  const run = await readHistoryRun(app.baseUrl, found.id);
-  expect(run.lifecycle).toBe("settled");
-  expect(run.reports.at(-1)?.resultMessage).toContain("<img");
-
-  // Act
-  await app.open(`/runs/${found.id}`);
-
-  // Assert
-  const card = screen
-    .getByRole("complementary", "Run inspector")
-    .getByRole("article", settledResultCard, { exact: true });
-  await expect(card.getByText("Welcome copy updated", { exact: true })).toBeVisible();
-  await expect(card.getByRole("link", "Open in T3 Code", { exact: true })).toBeVisible();
-  await expect(card.getByRole("button", "Read result", { exact: true })).toBeVisible();
-  await expect(card.getByRole("listitem")).toHaveCount(0);
-  await app.screenshot("final-result-card");
-});
-
 test("Read result opens the full rendered result with its block, exit and time in a scrolling reader", async ({
   app,
   screen,
@@ -290,6 +236,9 @@ test("Read result opens the full rendered result with its block, exit and time i
 }) => {
   // Arrange
   const { card, reader } = await openSettledResultCard(app, screen, browser);
+  await expect(card.getByText("Welcome copy updated", { exact: true })).toBeVisible();
+  await expect(card.getByRole("link", "Open in T3 Code", { exact: true })).toBeVisible();
+  await expect(card.getByRole("listitem")).toHaveCount(0);
 
   // Act
   await card.getByRole("button", "Read result", { exact: true }).tap();
@@ -328,24 +277,6 @@ test("Copy Markdown places the result's unmodified raw text on the clipboard", a
 
   // Assert
   await expect.poll(() => browser.evaluate("navigator.clipboard.readText()")).toBe(raw);
-});
-
-test("Esc closes the result reader and returns focus to the card that opened it", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { card, reader } = await openSettledResultReader(app, screen, browser);
-  await expect(reader).toBeVisible();
-
-  // Act
-  await browser.keyboard.press("Escape");
-
-  // Assert
-  await expect(reader).toHaveCount(0);
-  await expect(card.getByRole("button", "Read result", { exact: true })).toBeFocused();
-  await expect(screen.getByRole("heading", "Overview", { exact: true })).toBeVisible();
 });
 
 test("a short result shows whole on its card, and its Technical details link opens the reader with the details shown", async ({

@@ -6,27 +6,22 @@ import {
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import type * as SqlClient from "effect/sql/SqlClient";
-import {
-  blockState,
-  cancelledBeforeStart,
-  decidingRun,
-  failedRun,
-  missingReport,
-} from "../observation-rules.ts";
+import { blockState, cancelledBeforeStart, decidingRun, failedRun } from "../observation-rules.ts";
 import type { BlockRow, RunRow } from "../runner-types.ts";
 import { now } from "../../time.ts";
 import { failureRecoveryState, type WorkerThread } from "../worker-thread.ts";
 import { recordActivationPhase } from "./activations.ts";
 import { observeAttention, settlePendingAttention } from "./attention.ts";
 import {
-  cancelPendingContentFilterIntent,
+  cancelPendingRecovery,
   evaluateContentFilterFailure,
   type ScheduledContentFilterRecovery,
 } from "./content-filter-recovery.ts";
-import { currentReports } from "./current-report.ts";
+import { currentReports, type CurrentReport } from "./current-report.ts";
+import { followIdleWorker } from "./idle-worker.ts";
 import { refreshWorkerLink } from "./deliveries.ts";
 import { guardsHold } from "./guards.ts";
-import type { RunnerDatabase } from "./database.ts";
+import { rowsChangedBy, type RunnerDatabase } from "./database.ts";
 import { advanceGeneration, appendTimelineEvent } from "./steps.ts";
 import { writeBlockState } from "./blocks.ts";
 
@@ -84,6 +79,7 @@ export function recordExecution(
   execution: ExecutionRead,
   nativeRequestCount: number,
   problem: "execution-failed" | null | "keep",
+  threadIsIdle: boolean,
   time: string,
 ) {
   return Effect.gen(function* () {
@@ -93,7 +89,11 @@ export function recordExecution(
     }>`SELECT engine_status FROM run_executions WHERE run_id=${runId} AND thread_id=${threadId} AND execution_id=${execution.runId}`;
     const keep = problem === "keep" ? 1 : 0;
     const recorded = problem === "keep" ? null : problem;
-    yield* sql`INSERT INTO run_executions(run_id,block_id,thread_id,execution_id,binding_id,engine_status,ordinal,observed_at,problem,native_request_count) VALUES(${runId},${blockId},${threadId},${execution.runId},${bindingId},${execution.status},${execution.ordinal ?? null},${time},${recorded},${nativeRequestCount}) ON CONFLICT(run_id,thread_id,execution_id) DO UPDATE SET engine_status=excluded.engine_status,ordinal=COALESCE(excluded.ordinal,run_executions.ordinal),observed_at=excluded.observed_at,problem=CASE WHEN ${keep}=1 THEN run_executions.problem ELSE excluded.problem END,native_request_count=excluded.native_request_count`;
+    const idle = threadIsIdle ? 1 : 0;
+    yield* sql`INSERT INTO run_executions(run_id,block_id,thread_id,execution_id,binding_id,engine_status,ordinal,observed_at,problem,native_request_count) VALUES(${runId},${blockId},${threadId},${execution.runId},${bindingId},${execution.status},${execution.ordinal ?? null},${time},${recorded},${nativeRequestCount}) ON CONFLICT(run_id,thread_id,execution_id) DO UPDATE SET engine_status=excluded.engine_status,ordinal=COALESCE(excluded.ordinal,run_executions.ordinal),observed_at=excluded.observed_at,problem=CASE WHEN ${keep}=1 THEN run_executions.problem ELSE excluded.problem END,native_request_count=excluded.native_request_count,idle_since=CASE WHEN ${idle}=1 THEN run_executions.idle_since END
+      WHERE run_executions.engine_status IS NOT excluded.engine_status OR run_executions.ordinal IS NOT COALESCE(excluded.ordinal,run_executions.ordinal)
+        OR run_executions.native_request_count IS NOT excluded.native_request_count OR (${keep}=0 AND run_executions.problem IS NOT excluded.problem)
+        OR (${idle}=0 AND run_executions.idle_since IS NOT NULL)`;
     if (previous?.engine_status !== execution.status)
       yield* appendTimelineEvent(sql, {
         kind: "execution-observed",
@@ -107,6 +107,17 @@ export function recordExecution(
   });
 }
 
+export function recordExecutionTimes(
+  sql: SqlClient.SqlClient,
+  scope: { readonly runId: string; readonly threadId: string },
+  executions: readonly ExecutionRead[],
+  time: string,
+) {
+  if (!executions.length) return Effect.void;
+  return sql`UPDATE run_executions SET observed_at=${time} WHERE run_id=${scope.runId} AND thread_id=${scope.threadId}
+    AND execution_id IN (SELECT value FROM json_each(${JSON.stringify(executions.map((execution) => execution.runId))}))`;
+}
+
 /** The Problem recorded on `execution`: a failed run is an execution failure, unless it did no work
  * after the Block's finished report (`noWork`). A run cancelled before it started keeps the
  * classification recorded when it was first seen cancelled once it no longer decides. */
@@ -115,8 +126,9 @@ function executionProblem(
   deciding: ExecutionRead | null,
   noWork: boolean,
   recordedCancelled: boolean,
+  isLatest: boolean,
 ): "execution-failed" | null | "keep" {
-  if (!failedRun(execution.status)) return null;
+  if (!failedRun(execution.status)) return isLatest ? "keep" : null;
   if (execution.runId === deciding?.runId) return "execution-failed";
   if (cancelledBeforeStart(execution) && recordedCancelled) return "keep";
   return noWork ? null : "execution-failed";
@@ -127,15 +139,16 @@ type FinishedReportEvidence = {
   readonly accepted_at: string;
 };
 
+type Activations = Effect.Success<ReturnType<typeof currentReports>>;
+
 function currentFinishedReports(
   sql: SqlClient.SqlClient,
-  runId: string,
+  activations: Activations,
   blockIds: ReadonlySet<string>,
 ) {
   return Effect.gen(function* () {
     const reports = new Map<string, FinishedReportEvidence>();
-    const current = yield* currentReports(sql, runId);
-    for (const activation of current) {
+    for (const activation of activations) {
       if (!blockIds.has(activation.blockId) || activation.report?.status !== "finished") continue;
       const [report] =
         yield* sql<FinishedReportEvidence>`SELECT reporting_execution_id,accepted_at FROM runtime_reports WHERE activation_id=${activation.activationId} AND status='finished' ORDER BY rowid DESC LIMIT 1`;
@@ -193,7 +206,7 @@ function recordExecutions(
   sql: SqlClient.SqlClient,
   run: RunRow,
   bindingId: string,
-  { thread }: WorkerThread,
+  { thread, finished, latest }: WorkerThread,
   ownerOf: (execution: ExecutionRead) => string,
   deciding: ExecutionRead | null,
   noWork: (execution: ExecutionRead) => boolean,
@@ -217,17 +230,18 @@ function recordExecutions(
           deciding,
           noWork(execution),
           recordedCancelled(execution.runId),
+          execution.runId === latest?.runId,
         ),
+        finished,
         time,
       );
   });
 }
 
-function workerObservation(worker: WorkerThread, time: string, ownsLatest: boolean) {
+function workerObservation(worker: WorkerThread, ownsLatest: boolean) {
   return {
     worker_finished: ownsLatest && worker.finished ? 1 : 0,
     freshness: "fresh",
-    observed_at: time,
     pending_request_count: worker.thread.pendingRequestCount,
   } as const;
 }
@@ -257,11 +271,50 @@ function activationExecutionFields(
   return ownExecutionStatus !== null ? { engine_status: ownExecutionStatus } : {};
 }
 
+function recordIdleWorkerAttention(
+  sql: SqlClient.SqlClient,
+  run: RunRow,
+  block: { readonly block_id: string },
+  worker: WorkerThread,
+  latest: ExecutionRead,
+  report: CurrentReport | null,
+  time: string,
+) {
+  return Effect.gen(function* () {
+    const { block_id: blockId } = block;
+    const missing =
+      (yield* followIdleWorker(sql, run, blockId, worker, latest, report, time)) ===
+      "missing-report";
+    yield* observeAttention(
+      sql,
+      run.id,
+      { block_id: blockId },
+      latest.runId,
+      "missing-report",
+      missing,
+      time,
+    );
+    return missing;
+  });
+}
+
+function recordLatestProblem(
+  sql: SqlClient.SqlClient,
+  run: RunRow,
+  { thread, latest }: WorkerThread,
+  missingReport: boolean,
+) {
+  if (!latest || failedRun(latest.status)) return Effect.void;
+  const problem = missingReport ? "missing-report" : null;
+  return sql`UPDATE run_executions SET problem=${problem} WHERE run_id=${run.id} AND thread_id=${thread.threadId} AND execution_id=${latest.runId} AND problem IS NOT ${problem}`;
+}
+
 function recordActivation(
   sql: SqlClient.SqlClient,
   run: RunRow,
   block: BlockRow,
   worker: WorkerThread,
+  activation: Activations[number] | undefined,
   latestOwner: string,
   ownExecutionStatus: string | null,
   time: string,
@@ -269,17 +322,12 @@ function recordActivation(
   return Effect.gen(function* () {
     const { latest } = worker;
     const ownedByOther = latest !== null && latestOwner !== block.block_id;
-    const activation = (yield* currentReports(sql, run.id)).find(
-      (entry) => entry.blockId === block.block_id,
-    );
     if (!activation) throw Error("Activation is missing.");
     const current = activation.report?.status;
-    if (latest && !ownedByOther) {
-      const missing = missingReport(worker, current);
-      yield* observeAttention(sql, run.id, block, latest.runId, "missing-report", missing, time);
-      if (missing)
-        yield* sql`UPDATE run_executions SET problem='missing-report' WHERE run_id=${run.id} AND thread_id=${block.thread_id} AND execution_id=${latest.runId}`;
-    }
+    const missing =
+      latest && !ownedByOther
+        ? yield* recordIdleWorkerAttention(sql, run, block, worker, latest, activation.report, time)
+        : false;
     const [pending] = yield* sql<{
       kind: RunAttention["kind"];
     }>`SELECT kind FROM run_attention WHERE run_id=${run.id} AND block_id=${block.block_id} AND kind IN ('execution-failed','missing-report') AND settled_at IS NULL ORDER BY kind LIMIT 1`;
@@ -292,10 +340,11 @@ function recordActivation(
       activationBlockState(ownedByOther, problem, worker, current),
       {
         ...activationExecutionFields(ownedByOther, block, latest, ownExecutionStatus),
-        ...workerObservation(worker, time, latest !== null),
+        ...workerObservation(worker, latest !== null),
         problem,
       },
     );
+    return missing;
   });
 }
 
@@ -354,36 +403,30 @@ function executionOwnerResolver(
   };
 }
 
+const reportOfVisit = (activations: Activations, visit: SentContinuation) =>
+  activations.find((entry) => entry.activationId === visit.activation_id)?.report ?? null;
+
 function recordContinuations(
   sql: SqlClient.SqlClient,
   run: RunRow,
   visits: readonly SentContinuation[],
   worker: WorkerThread,
+  activations: Activations,
   latestOwner: string,
   time: string,
 ) {
   return Effect.gen(function* () {
-    if (!visits.length) return;
-    const reports = yield* currentReports(sql, run.id);
     const { latest } = worker;
+    let missing = false;
     for (const visit of visits) {
-      const current = reports.find((entry) => entry.activationId === visit.activation_id)?.report
-        ?.status;
+      const report = reportOfVisit(activations, visit);
+      const current = report?.status;
       const owned = latest && latestOwner === visit.block_id;
-      if (owned) {
-        const missing = missingReport(worker, current);
-        yield* observeAttention(
-          sql,
-          run.id,
-          { block_id: visit.block_id },
-          latest.runId,
-          "missing-report",
-          missing,
-          time,
-        );
-        if (missing)
-          yield* sql`UPDATE run_executions SET problem='missing-report' WHERE run_id=${run.id} AND thread_id=${worker.thread.threadId} AND execution_id=${latest.runId}`;
-      }
+      if (
+        owned &&
+        (yield* recordIdleWorkerAttention(sql, run, visit, worker, latest, report, time))
+      )
+        missing = true;
       const [pending] = yield* sql<{
         kind: RunAttention["kind"];
       }>`SELECT kind FROM run_attention WHERE run_id=${run.id} AND block_id=${visit.block_id} AND kind IN ('execution-failed','missing-report') AND settled_at IS NULL ORDER BY kind LIMIT 1`;
@@ -400,11 +443,12 @@ function recordContinuations(
         problem ? "error" : "sent",
         {
           ...(owned ? { execution_id: latest.runId, engine_status: latest.status } : {}),
-          ...workerObservation(worker, time, Boolean(owned)),
+          ...workerObservation(worker, Boolean(owned)),
           problem,
         },
       );
     }
+    return missing;
   });
 }
 
@@ -554,14 +598,7 @@ function cancelSupersededContentFilterRecoveries(
         : recovery.inactive_subflow
           ? "subflow-inactive"
           : "thread-activity";
-      yield* cancelPendingContentFilterIntent(
-        sql,
-        runId,
-        recovery.intent_id,
-        recovery.block_id,
-        reason,
-        time,
-      );
+      yield* cancelPendingRecovery(sql, runId, recovery.intent_id, recovery.block_id, reason, time);
     }
   });
 }
@@ -602,9 +639,11 @@ function recordWorkerThread(
       ...sentContinuations.map((visit) => visit.block_id),
       ...recorded.map((entry) => entry.block_id),
     ]);
-    const reportsByOwner = yield* currentFinishedReports(sql, run.id, ownerIds);
+    const activations = yield* currentReports(sql, run.id);
+    const reportsByOwner = yield* currentFinishedReports(sql, activations, ownerIds);
     const noWork = buildNoWorkPredicate(recorded, thread.recentRuns, reportsByOwner, ownerOf);
     const deciding = decidingRun(worker, noWork);
+    const latestOwner = latest ? ownerOf(latest) : block.block_id;
     yield* recordExecutions(
       sql,
       run,
@@ -618,12 +657,11 @@ function recordWorkerThread(
     );
     if (latest && latest.status === "failed" && failureReason !== undefined) {
       const storedReason = failureReason === "content-filter" ? "content-filter" : "other";
-      yield* sql`UPDATE run_executions SET failure_reason=COALESCE(failure_reason,${storedReason})
-        WHERE run_id=${run.id} AND thread_id=${thread.threadId} AND execution_id=${latest.runId}`;
+      yield* sql`UPDATE run_executions SET failure_reason=${storedReason}
+        WHERE run_id=${run.id} AND thread_id=${thread.threadId} AND execution_id=${latest.runId} AND failure_reason IS NULL`;
     }
     if (block.engine_status === "failed" || sentContinuations.length > 0)
       yield* cancelSupersededContentFilterRecoveries(sql, run.id, worker, reportsByOwner, time);
-    const latestOwner = latest ? ownerOf(latest) : block.block_id;
     const ownExecutionStatus = block.execution_id
       ? (thread.recentRuns.find((entry) => entry.runId === block.execution_id)?.status ??
         recordOf(block.execution_id)?.engine_status ??
@@ -644,13 +682,39 @@ function recordWorkerThread(
       deciding,
       time,
     );
-    if (ownedHere)
-      yield* recordActivation(sql, run, block, worker, latestOwner, ownExecutionStatus, time);
-    yield* recordContinuations(sql, run, sentContinuations, worker, latestOwner, time);
-    yield* advanceGeneration(sql, run.id);
-    return scheduled;
+    const ownMissing =
+      ownedHere &&
+      (yield* recordActivation(
+        sql,
+        run,
+        block,
+        worker,
+        activations.find((entry) => entry.blockId === block.block_id),
+        latestOwner,
+        ownExecutionStatus,
+        time,
+      ));
+    const visitMissing = yield* recordContinuations(
+      sql,
+      run,
+      sentContinuations,
+      worker,
+      activations,
+      latestOwner,
+      time,
+    );
+    yield* recordLatestProblem(sql, run, worker, ownMissing || visitMissing);
+    return {
+      scheduled,
+      observedBlocks: [
+        ...(ownedHere ? [block.block_id] : []),
+        ...sentContinuations.map((visit) => visit.block_id),
+      ],
+    };
   });
 }
+
+const OBSERVATION_UNAVAILABLE = "Worker thread observation unavailable.";
 
 export function openRunObservation(database: RunnerDatabase) {
   const ownerToken = database.owner.token;
@@ -661,23 +725,45 @@ export function openRunObservation(database: RunnerDatabase) {
     worker: WorkerThread,
     failureReason?: "content-filter" | null,
   ) =>
-    database.mutate(run.id, (sql) =>
+    database.recordObservation(run.id, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* database.runHeldInEnvironment(sql, run))) return undefined;
+        if (!(yield* database.runHeldInEnvironment(sql, run)))
+          return { value: undefined, moved: "nothing" as const };
         const unchanged = yield* guardsHold(sql, ownerToken, run.id, {
           generation: run.generation,
         });
-        if (!unchanged) return undefined;
-        return yield* recordWorkerThread(sql, run, block, worker, yield* now, failureReason);
+        if (!unchanged) return { value: undefined, moved: "nothing" as const };
+        const time = yield* now;
+        const { value, changed } = yield* rowsChangedBy(
+          sql,
+          recordWorkerThread(sql, run, block, worker, time, failureReason),
+        );
+        yield* recordExecutionTimes(
+          sql,
+          { runId: run.id, threadId: worker.thread.threadId },
+          worker.thread.recentRuns,
+          time,
+        );
+        if (value.observedBlocks.length)
+          yield* sql`UPDATE run_blocks SET observed_at=${time} WHERE run_id=${run.id} AND block_id IN ${sql.in(value.observedBlocks)}`;
+        yield* advanceGeneration(sql, run.id);
+        return { value: value.scheduled, moved: changed ? ("facts" as const) : ("times" as const) };
       }),
     );
 
   const markObservationUnavailable = (run: RunRow, blockId: string) =>
-    database.mutate(run.id, (sql) =>
+    database.recordObservation(run.id, (sql) =>
       Effect.gen(function* () {
-        if (!(yield* database.runHeldInEnvironment(sql, run))) return;
-        yield* sql`UPDATE run_blocks SET freshness='stale',problem='Worker thread observation unavailable.' WHERE run_id=${run.id} AND block_id=${blockId} AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=run_blocks.invocation_id AND i.state<>'active')`;
+        if (!(yield* database.runHeldInEnvironment(sql, run)))
+          return { value: undefined, moved: "nothing" as const };
+        const { changed } = yield* rowsChangedBy(
+          sql,
+          sql`UPDATE run_blocks SET freshness='stale',problem=${OBSERVATION_UNAVAILABLE} WHERE run_id=${run.id} AND block_id=${blockId}
+            AND (freshness<>'stale' OR problem IS NOT ${OBSERVATION_UNAVAILABLE})
+            AND NOT EXISTS(SELECT 1 FROM subflow_invocations i WHERE i.id=run_blocks.invocation_id AND i.state<>'active')`,
+        );
         yield* advanceGeneration(sql, run.id);
+        return { value: undefined, moved: changed ? ("facts" as const) : ("nothing" as const) };
       }),
     );
 

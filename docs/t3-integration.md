@@ -17,6 +17,20 @@ structures are refused; unrelated content is preserved. Installation refuses det
 Installation proves configuration, not effective native trust or visibility under higher-priority project policy. A missing Cursor directory is created on install.
 An open harness session keeps the tool list it read at start; new tools reach the next session.
 
+## Idle Workers
+
+A Worker’s turn can end while its Block is still open. AgentEasel reads T3 Code to see whether something will wake the thread: a running or queued turn, a native request, delegated work, a background task or a pull request watch that T3 Code still waits for. If so, AgentEasel leaves the thread alone.
+
+Otherwise the Worker owes a decision, and one of these settles it:
+
+- **Finished**: the Worker reports `finished`, and the Run moves on.
+- **Needs the user**: the Worker reports `working` with `needsInput: true` in that turn, then asks in its last chat message. AgentEasel does not read chat, so the question itself stays in T3 Code. The flag counts for that turn only.
+- **Neither**: after 10 idle minutes AgentEasel sends a Request report to the same thread. The Worker reports a result, continues, or says that it needs the user.
+
+If two of these requests in a row end without a decision, the Block gets a missing-report Problem, and AgentEasel stops asking. A turn started by anything else begins a new count. A Worker that never reported in its visit gets the Problem as soon as it is idle, and is still asked after 10 minutes. Any accepted report clears the Problem.
+
+The idle time and the count survive a restart. A new turn cancels a request that was not sent yet. Settled and Archived Runs ask nothing.
+
 ## Worker failures
 
 When a Worker turn fails, AgentEasel checks the provider error for that turn in the Worker’s own T3 Code thread. If the provider’s content filter stopped it, the Run timeline shows when AgentEasel schedules a continuation. The first delay is 10 seconds. If the next turn hits the same filter, the second delay is 60 seconds. Both attempts use the same thread and model. The limit applies to one Block activation and survives a restart.
@@ -29,13 +43,25 @@ You can continue manually in T3 Code during the delay. New activity or an accept
 
 In either case, open the thread to inspect the error. A later completed turn clears the Problem.
 
+## MCP replies
+
+Every MCP reply stays in the calling model's context, so `apps/backend/src/mcp-replies.ts` leaves out what the model already has. It is the only place that trims ([ADR 0009](adr/0009-mcp-replies-leave-out-what-the-model-holds.md)): domain operations and `factory.runtime` keep their complete replies, and errors pass through unchanged.
+
+- `factory_get_block` returns the whole visit until the worker's thread holds it: until the first accepted report of a visit, or until the message of a later visit that kept its context carried it. Later reads return state, exit names, images and the sending Blocks, and name what they left out in `omitted`. `full: true` returns everything, for example after compaction. A `fresh` later visit starts with the whole visit again. An exit carries its `id` only while its name does not identify it.
+- `factory_update_block` acknowledges an accepted report with `code`, `state` and `next`.
+- `factory_get_run`, `factory_list_runs` and `factory_read_run` omit fields that are null, false, 0 or empty, and return text that was not cut as a plain string. Cut text stays `{text, truncated, length}`. A numbered Run is named by its number; its id is in its link. `factory_list_runs` names each Project once under `projects`.
+- Creates, saves, owner changes and duplicates return the id, revision, link and readiness or settings status, not the definition. Read it with `factory_get_agent` or `factory_get_flow`, which omits the default `revisitInstruction` and `revisitContext`.
+- `factory_list_agents` and `factory_list_flows` return summaries unless `compact` is false.
+
+`factory-tool-catalog.test.ts` and `run-links-mcp.test.ts` hold the size budgets of the tool definitions.
+
 ## Navigation links
 
-Definition MCP reads, lists (including compact lists), creates, saves, owner changes and duplicates add `link: {url, label, target}` without changing the existing fields. A Flow Duplicate carries it on `flow`; export carries the source definition's link; import carries it on each resolved created Agent or Flow and on the root Flow result. Removed or unresolved definitions have no link. Metadata failure never changes the reported outcome of a successful write.
+Definition MCP reads, lists (including compact lists), creates, saves, owner changes and duplicates add `link: {url, label}`. The URL carries the whole target; only `flow-block` links also return it as `target`. A Flow Duplicate carries it on `flow`; export carries the source definition's link; import carries it on each resolved created Agent or Flow and on the root Flow result. Removed or unresolved definitions have no link. Metadata failure never changes the reported outcome of a successful write.
 
 Present `link.label` as a Markdown link to `link.url`. The label includes the saved name, definition kind and Global or Project owner. Project titles are a label enhancement; when unavailable, the Project id remains readable. Keep the label visible for clients that cannot open the link.
 
-Run lookup uses the same additive shape: `factory_read_run` returns `run.link`, `factory_list_runs` returns `runs[].link`, and a successful worker `factory_get_run` returns top-level `link`. Run labels retain `EASEL-N` (or the id for historical Runs without a number), title and Project. Worker enrichment uses only the Run identity already authorized by the Block read. Errors receive no link; unavailable metadata preserves the original response. The installed `agenteasel-runs` skill teaches callers to present returned URLs unchanged.
+Run lookup uses the same shape: `factory_read_run` returns `run.link`, `factory_list_runs` returns `runs[].link`, and a successful worker `factory_get_run` returns top-level `link`. Run labels retain `EASEL-N` (or the id for historical Runs without a number), title and Project. Worker enrichment uses only the Run identity already authorized by the Block read. Errors receive no link; unavailable metadata preserves the original response. The installed `agenteasel-runs` skill teaches callers to present returned URLs unchanged.
 
 `DefinitionLinkTarget` in `packages/contracts/src/links.ts` is the canonical identity: `kind` (`flow`, `agent` or `run`), `id`, `serverId` and expected `projectId` (`null` for Global definitions; required for a Run). The HTTPS Universal Link is `https://agenteasel.app/open#v1/<kind>/<encoded-id>?serverId=<id>&projectId=<id-or-empty>`. All identity state is in the fragment, never the website's request path/query. Names and revisions are not routing keys: old links open the current saved definition after a rename. A changed owner is a mismatch, not permission to guess a replacement. The rejected custom-scheme format is no longer emitted or handled by the desktop.
 
@@ -47,7 +73,7 @@ Explicit `factory_get_flow` inspection takes `placementPath: []` for root Blocks
 
 Bulk inspection still lists every saved Block, but repeated link generation has a conservative **512 KiB metadata allowance**. Shared encoded context is measured once; a JSON/percent-encoding upper bound is reserved before constructing each candidate URL, including candidates that cannot be emitted. Once the allowance is exhausted, later Blocks retain their ordinary fields without `link`. `blockInspection.linkCoverage` reports `total`, `returned`, `omitted`, emitted `bytes`, `budgetBytes`, `truncated` and `selectedBlockId`. This allowance concerns generated link fields, not the existing Flow/Block data; conservative admission can stop before the exact byte ceiling. The original root Flow fields and definition link remain present, without relying on a serialization failure.
 
-To obtain any omitted exact target, call `factory_get_flow({flowId, placementPath, blockId})`, using its saved leaf Block id from the listing. Selected inspection returns at most that one Block and its full link independently of the bulk allowance (`budgetBytes: null`), retaining the existing 4 MiB per-link scope and every intermediate identity. Omit `placementPath` to select a root Block. A missing id returns an empty inspection list, never a name-based replacement. Omit both optional fields for the unchanged normal definition read; compact/list enrichment is unchanged.
+To obtain any omitted exact target, call `factory_get_flow({flowId, placementPath, blockId})`, using its saved leaf Block id from the listing. Selected inspection returns at most that one Block and its full link independently of the bulk allowance (`budgetBytes: null`), retaining the existing 4 MiB per-link scope and every intermediate identity. Omit `placementPath` to select a root Block. A missing id returns an empty inspection list, never a name-based replacement. Omit both optional fields for the normal definition read.
 
 Exact Flow Block selection reserves **12,301 bytes of selector-only JSON headroom** beyond the ordinary 2,000,000-byte argument ceiling: at most 2,048 UTF-16 selector units × six JSON bytes, plus 13 bytes for the added field. The `flowId`/`placementPath` arguments with `blockId` removed must still fit their original ceiling; only the defined exact-selection shape can use this allowance. Bulk and unrelated tool limits are unchanged. The MCP Web Request handler retains its existing finite image-staging body ceiling (13,985,112 bytes), which already accommodates the compact JSON-RPC envelope and selector headroom; the host HTTP listener forwards `/mcp` through that same handler rather than the smaller REST JSON-body readers. Image staging retains its separate existing checks.
 
@@ -57,7 +83,7 @@ The producer/parser and native activity intake share a finite **4 MiB encoded-UR
 
 An arrival reveal remains pending only through its initial layout stabilization, including the first inspector-induced resize. Two consecutive animation frames without another reveal settle it; pointer, wheel or keyboard input cancels it earlier. Later window/inspector resizing preserves the viewer's manual view. Reopening the same link creates a fresh reveal.
 
-Successful `factory_get_block` inspection returns a top-level `link` to the recorded Block. Its distinct `run-block` target uses `id` for the Run, plus required `blockId` (the resolved runtime Block, not a template id) and `invocationId` (null for the root Flow). The fragment adds `blockId=<id>&invocationId=<id-or-empty>` to the same canonical transport. The label retains EASEL-N, Run title, captured Block name, readable placement names and frozen placement references with invocation numbers, and Project. Present this returned label and URL unchanged. Run, exact stored Block location and invocation reads validate identities before existing read-only selection pins the captured invocation, temporarily opens its inspector and reveals the Block. Reopening repeats the reveal without saving layout or changing the saved inspector preference. A genuinely missing Block opens the available Run overview with persistent, dismissible feedback; an existing historical Block paired with the wrong or missing invocation preserves the current screen without prompting draft disposal. The current Flow is not read to resolve a historical target.
+A whole `factory_get_block` reply returns a top-level `link` to the recorded Block. Its distinct `run-block` target uses `id` for the Run, plus required `blockId` (the resolved runtime Block, not a template id) and `invocationId` (null for the root Flow). The fragment adds `blockId=<id>&invocationId=<id-or-empty>` to the same canonical transport. The label retains EASEL-N, Run title, captured Block name, readable placement names and frozen placement references with invocation numbers, and Project. Present this returned label and URL unchanged. Run, exact stored Block location and invocation reads validate identities before existing read-only selection pins the captured invocation, temporarily opens its inspector and reveals the Block. Reopening repeats the reveal without saving layout or changing the saved inspector preference. A genuinely missing Block opens the available Run overview with persistent, dismissible feedback; an existing historical Block paired with the wrong or missing invocation preserves the current screen without prompting draft disposal. The current Flow is not read to resolve a historical target.
 
 `apps/backend/src/definition-links.ts` and `run-links.ts` own additive MCP metadata. The main process registers `continue-activity` before startup, admits only `NSUserActivityTypeBrowsingWeb` for the exact HTTPS origin/path, and preserves `details.webpageURL` including its fragment. `main.ts` and `preload.ts` deliver it through `DesktopRoute`; `apps/frontend/src/use-definition-link.ts` resolves authorized identities. An owned `/open` URL with a malformed target still reaches normal warning feedback; unrelated activity types, hosts and paths are ignored. Block targets extend this same contract and delivery path, preserving their containing definition or frozen Run/invocation context.
 

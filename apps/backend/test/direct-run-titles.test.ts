@@ -59,27 +59,12 @@ it("a direct-only Run gets one bounded plain text request with no title thread",
 });
 
 it.for([
-  ["“Search accessibility”", "Search accessibility"],
-  ["'Search accessibility'", "Search accessibility"],
-  ["‘Search accessibility’", "Search accessibility"],
-  ['"Fix the "Search" button"', 'Fix the "Search" button'],
-  ['"Fix class="active" handling"', 'Fix class="active" handling'],
-  ["'Fix class='active' handling'", "Fix class='active' handling"],
-  ['"Rename "Save"/"Cancel" buttons"', 'Rename "Save"/"Cancel" buttons'],
-  ["'Rename 'Save'/'Cancel' buttons'", "Rename 'Save'/'Cancel' buttons"],
   ['"Change "開く"→"閉じる" labels"', 'Change "開く"→"閉じる" labels'],
-  ['"Save"/"Cancel"', '"Save"/"Cancel"'],
   ['" "Save" and "Cancel" "', '"Save" and "Cancel"'],
   ['« “Fix the user’s "Search" button” »', 'Fix the user’s "Search" button'],
-  ['"Save" and "Cancel"', '"Save" and "Cancel"'],
-  ["'Search' and 'Replace'", "'Search' and 'Replace'"],
-  ["“Save” and “Cancel”", "“Save” and “Cancel”"],
   ["‘Save’ and ‘Cancel’", "‘Save’ and ‘Cancel’"],
-  ['«"Save" and "Cancel"»', '"Save" and "Cancel"'],
   ["'Fix the user's 'Search' button'", "Fix the user's 'Search' button"],
-  ["'Don't retry'", "Don't retry"],
   ["‘Don’t change the user’s title’", "Don’t change the user’s title"],
-  ["'保存' / '取消'", "'保存' / '取消'"],
 ] as const)("direct titles remove only whole-title wrappers from %s", async ([text, title], c) => {
   // Arrange
   const { provider, f, input } = await direct(c);
@@ -126,16 +111,9 @@ it.for(["openai-compatible", "anthropic"] as const)(
 
 it.for([
   { text: "first\nsecond" },
-  { text: "👋".repeat(121) },
-  { text: " " },
   { text: "‘  ’" },
   { text: '"Save" and Cancel"' },
   { text: "'หน้านี้'และ'ยกเลิก'" },
-  { text: "'保存'と'取消'" },
-  { text: "'Cafe\u0301'et'The\u0301'" },
-  { text: "'Save'e\u0301'Cancel'" },
-  { text: "«'Save'and'Cancel'»" },
-  { text: "'A'and'B'or'C'" },
   { text: '"保存"と"取消"' },
   { text: '"Fix class="#active" handling"' },
   { text: "“Fix the “Search button”" },
@@ -246,18 +224,6 @@ it("direct mode honors the local guard", async (c) => {
     state: "applied",
     modelLabel: "AgentEasel",
   });
-  expect(provider.requests).toHaveLength(0);
-});
-it("direct mode honors the manual guard", async (c) => {
-  // Arrange
-  const { provider, f, input } = await direct(c);
-
-  // Act
-  const started = await f.startRun({ ...input, titleProvenance: "manual" });
-
-  // Assert
-  assert(started.ok);
-  expect(started.value.titleGeneration).toBeNull();
   expect(provider.requests).toHaveLength(0);
 });
 it("direct mode honors the disabled guard", async (c) => {

@@ -1,4 +1,13 @@
-import { Bot, CornerDownLeft, Hourglass, Merge, Split, User, Workflow } from "lucide-react";
+import {
+  BellRing,
+  Bot,
+  CornerDownLeft,
+  Hourglass,
+  Merge,
+  Split,
+  User,
+  Workflow,
+} from "lucide-react";
 import type { AgentDefinition, FlowBlock, FlowDraft, FlowGraph } from "@agent-easel/contracts";
 import { joinSlots, type EffectiveExit, type ExitSource } from "@agent-easel/domain-validation";
 import { continuedThread } from "./flow-graph.ts";
@@ -15,8 +24,6 @@ interface BlockKind {
   readonly label: string;
   /** The kind label on the Execution canvas header. */
   readonly executionLabel: string;
-  /** The kind badge on the Flow editor's block panel. */
-  readonly panelLabel: string;
   readonly name: string;
   /** It runs in a worker thread of its own. Only an Agent block does; Human steps, Waits,
    * Continuations and Conditions work with the worker of the message that reaches them. */
@@ -39,7 +46,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Bot,
     label: "AGENT",
     executionLabel: "AGENT",
-    panelLabel: "AGENT BLOCK",
     name: "Agent",
     workerThread: true,
     dashedFrame: false,
@@ -50,7 +56,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: User,
     label: "HUMAN STEP",
     executionLabel: "HUMAN",
-    panelLabel: "HUMAN STEP",
     name: "Human step",
     workerThread: false,
     dashedFrame: true,
@@ -61,7 +66,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Hourglass,
     label: "WAIT",
     executionLabel: "WAIT",
-    panelLabel: "WAIT",
     name: "Wait",
     workerThread: false,
     dashedFrame: false,
@@ -72,7 +76,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: CornerDownLeft,
     label: "CONTINUATION",
     executionLabel: "CONTINUATION",
-    panelLabel: "CONTINUATION BLOCK",
     name: "Continuation",
     workerThread: false,
     dashedFrame: false,
@@ -83,7 +86,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Split,
     label: "CONDITION",
     executionLabel: "CONDITION",
-    panelLabel: "CONDITION",
     name: "Condition",
     workerThread: false,
     dashedFrame: false,
@@ -94,7 +96,6 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Workflow,
     label: "SUBFLOW",
     executionLabel: "SUBFLOW",
-    panelLabel: "SUBFLOW",
     name: "Subflow",
     workerThread: false,
     dashedFrame: false,
@@ -105,8 +106,17 @@ export const BLOCK_KINDS: Record<FlowBlock["kind"], BlockKind> = {
     Icon: Merge,
     label: "JOIN",
     executionLabel: "JOIN",
-    panelLabel: "JOIN",
     name: "Join",
+    workerThread: false,
+    dashedFrame: false,
+    singleOutput: true,
+    observed: { references: false, freshness: false },
+  },
+  notification: {
+    Icon: BellRing,
+    label: "NOTIFICATION",
+    executionLabel: "NOTIFICATION",
+    name: "Notification",
     workerThread: false,
     dashedFrame: false,
     singleOutput: true,
@@ -123,6 +133,7 @@ const EXIT_SOURCE_KINDS: Record<ExitSource, FlowBlock["kind"]> = {
   join: "join",
   continuation: "continuation",
   condition: "condition",
+  notification: "notification",
   ending: "subflow",
 };
 
@@ -228,6 +239,11 @@ export function blockReference(
         line: { text: `${kind} · waits for every source`, tone: "plain" },
         header: `${kind} · waits for every source`,
       };
+    case "notification": {
+      const text = block.message || "no message";
+      const tone: ReferenceTone = block.message ? "plain" : "absent";
+      return { card: { label: "", value: text, tone }, line: { text, tone }, header: kind };
+    }
   }
 }
 

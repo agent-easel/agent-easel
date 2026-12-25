@@ -5,6 +5,7 @@ import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import { Color, Spacing } from "../theme/tokens.ts";
 import { EmptyState, LoadingState } from "./ListState.tsx";
 import { ControlIcon } from "./icons.ts";
+import { useGrowingRows } from "./use-growing-rows.ts";
 import { Dimmed, ServerUnreachableBanner } from "./ServerUnreachableBanner.tsx";
 
 const ios = Platform.OS === "ios";
@@ -43,6 +44,7 @@ export function RunListScreen({
   server,
   empty,
   gap = Spacing[3],
+  total,
   children,
 }: {
   readonly title: string;
@@ -53,8 +55,10 @@ export function RunListScreen({
   readonly server: ServerStatus;
   readonly empty: string | null;
   readonly gap?: number;
-  readonly children: ReactNode;
+  readonly total: number;
+  readonly children: (mounted: number) => ReactNode;
 }) {
+  const rows = useGrowingRows(total);
   return (
     <View layout={{ flex: 1 }} style={{ background: Color.background }}>
       <ScreenHeader
@@ -65,10 +69,13 @@ export function RunListScreen({
         onAction={onAction}
       />
       <ScrollView
+        ref={rows.scroll}
+        onScroll={rows.onScroll}
         layout={{ flex: 1 }}
         contentInsetAdjustmentBehavior={INSET_SHORT_CONTENT_BELOW_NAVIGATION_BAR}
       >
         <ScrollViewContent
+          ref={rows.content}
           layout={{
             alignSelf: "stretch",
             gap,
@@ -87,7 +94,7 @@ export function RunListScreen({
           ) : null}
           <Dimmed dim={server.unreachable} gap={gap}>
             <ListBody empty={empty} server={server} failed={error !== null}>
-              {children}
+              {children(rows.mounted)}
             </ListBody>
           </Dimmed>
         </ScrollViewContent>

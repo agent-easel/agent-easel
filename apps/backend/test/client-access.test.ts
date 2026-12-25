@@ -25,9 +25,10 @@ it("a remote read without an approved credential is refused before any operation
   expect(reply.body.error.code).toBe("unauthorized");
 });
 
-it("a pending client's mutation is refused and changes nothing", async (c) => {
+it("a pending client's mutation is refused and changes nothing, even under an approved client's label", async (c) => {
   // Arrange
   const server = await remoteServer(c);
+  await server.approved("Laptop");
   const pending = server.client();
   await pending.requestAccess("Laptop");
 
@@ -54,21 +55,6 @@ it("a host-approved client operates the host's authoritative state", async (c) =
   expect(reply.body.value.map((flow) => flow.id)).toStrictEqual([created.value.id]);
 });
 
-it("a denied client's credential never grants access", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const laptop = server.client();
-  const requested = await laptop.requestAccess("Unknown laptop");
-
-  // Act
-  const denied = await server.host<FactoryClient>("POST", `/api/host/clients/${requested.id}/deny`);
-
-  // Assert
-  assert(denied.body.ok);
-  expect(denied.body.value.status).toBe("denied");
-  expect((await laptop.send("GET", "/api/flows")).status).toBe(401);
-});
-
 it("revoking one client ends its existing session while another approved client continues", async (c) => {
   // Arrange
   const server = await remoteServer(c);
@@ -88,7 +74,7 @@ it("revoking one client ends its existing session while another approved client 
   expect((await browser.send("GET", "/api/flows")).status).toBe(200);
 });
 
-it("an approved client cannot change host T3 Code setup or submit runtime reports", async (c) => {
+it("an approved client cannot submit runtime reports", async (c) => {
   // Arrange
   const server = await remoteServer(c);
   const laptop = await server.approved("Laptop");
@@ -148,18 +134,73 @@ it("browser approval keeps the secret in an HttpOnly cookie instead of the respo
   );
 });
 
-it("a client label is never treated as an approved identity", async (c) => {
+it.for([
+  ["approve", "approved", 200],
+  ["deny", "denied", 401],
+] as const)("an approved client can %s a waiting device", async ([decision, status, read], c) => {
   // Arrange
   const server = await remoteServer(c);
-  await server.approved("Laptop");
-  const impostor = server.client();
-  await impostor.requestAccess("Laptop");
+  const laptop = await server.approved("Laptop");
+  const waiting = server.client();
+  const requested = await waiting.requestAccess("Second laptop");
 
   // Act
-  const reply = await impostor.send("GET", "/api/flows");
+  const reply = await laptop.send<FactoryClient>(
+    "POST",
+    `/api/host/clients/${requested.id}/${decision}`,
+  );
 
   // Assert
-  expect(reply.status).toBe(401);
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  const listed = await laptop.send<readonly FactoryClient[]>("GET", "/api/host/clients");
+  assert(listed.body.ok);
+  expect(listed.body.value.find((client) => client.id === requested.id)?.status).toBe(status);
+  expect((await waiting.send("GET", "/api/flows")).status).toBe(read);
+});
+
+it("an approved client revokes another device's access", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
+  const lost = await server.approved("Lost laptop");
+
+  // Act
+  const reply = await laptop.send("POST", `/api/host/clients/${lost.id}/revoke`);
+
+  // Assert
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  expect((await lost.send("GET", "/api/flows")).status).toBe(401);
+  expect((await laptop.send("GET", "/api/flows")).status).toBe(200);
+});
+
+it("a client revoking itself gets the answer and then loses access", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const laptop = await server.approved("Laptop");
+
+  // Act
+  const reply = await laptop.send("POST", `/api/host/clients/${laptop.id}/revoke`);
+
+  // Assert
+  assert(reply.body.ok, JSON.stringify(reply.body));
+  expect((await laptop.send("GET", "/api/flows")).status).toBe(401);
+});
+
+it("a waiting client cannot list devices or approve itself", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const waiting = server.client();
+  const requested = await waiting.requestAccess("Impatient laptop");
+
+  // Act
+  const replies = [
+    await waiting.send("GET", "/api/host/clients"),
+    await waiting.send("POST", `/api/host/clients/${requested.id}/approve`),
+  ];
+
+  // Assert
+  expect(replies.map((reply) => reply.status)).toStrictEqual([401, 401]);
+  expect((await waiting.send("GET", "/api/flows")).status).toBe(401);
 });
 
 it("a denied access request cannot later be approved", async (c) => {
@@ -167,7 +208,10 @@ it("a denied access request cannot later be approved", async (c) => {
   const server = await remoteServer(c);
   const laptop = server.client();
   const requested = await laptop.requestAccess("Denied laptop");
-  assert((await server.host("POST", `/api/host/clients/${requested.id}/deny`)).body.ok);
+  const denied = await server.host<FactoryClient>("POST", `/api/host/clients/${requested.id}/deny`);
+  assert(denied.body.ok);
+  expect(denied.body.value.status).toBe("denied");
+  expect((await laptop.send("GET", "/api/flows")).status).toBe(401);
 
   // Act
   const approved = await server.host("POST", `/api/host/clients/${requested.id}/approve`);
@@ -210,6 +254,9 @@ it("an approved client's image load returns the original bytes, revalidated by d
 
   // Act
   const image = await laptop.asset(runImageUrl(digest, "0"));
+  const revalidated = await laptop.asset(runImageUrl(digest, "0"), "GET", {
+    "if-none-match": `"${digest}"`,
+  });
 
   // Assert
   expect(image.status).toBe(200);
@@ -217,23 +264,8 @@ it("an approved client's image load returns the original bytes, revalidated by d
   expect(image.cacheControl).toBe("private, no-cache");
   expect(image.etag).toBe(`"${digest}"`);
   expect(image.data.equals(Buffer.from(screenshots.green.data))).toBe(true);
-});
-
-it("an image load revalidating a cached copy is told it is unchanged without the bytes", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const laptop = await server.approved("Laptop");
-  await stageImages(server.factory, [screenshots.green]);
-  const digest = sha256Hex(screenshots.green.data);
-
-  // Act
-  const image = await laptop.asset(runImageUrl(digest, "0"), "GET", {
-    "if-none-match": `"${digest}"`,
-  });
-
-  // Assert
-  expect(image.status).toBe(304);
-  expect(image.data.byteLength).toBe(0);
+  expect(revalidated.status).toBe(304);
+  expect(revalidated.data.byteLength).toBe(0);
 });
 
 it("a deleted image's load answers not found even when revalidating a copy cached under its tag", async (c) => {
@@ -253,23 +285,6 @@ it("a deleted image's load answers not found even when revalidating a copy cache
 
   // Assert
   expect(image.status).toBe(404);
-});
-
-it("a revoked client cannot probe whether AgentEasel holds a known image", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  await stageImages(server.factory, [screenshots.green]);
-  const laptop = await server.approved("Laptop");
-  assert((await server.host("POST", `/api/host/clients/${laptop.id}/revoke`)).body.ok);
-
-  // Act
-  const probe = await laptop.sendBytes(
-    "HEAD",
-    `/api/run-images/${sha256Hex(screenshots.green.data)}`,
-  );
-
-  // Assert
-  expect(probe.status).toBe(401);
 });
 
 it("a pending client cannot even probe whether AgentEasel holds a known image", async (c) => {

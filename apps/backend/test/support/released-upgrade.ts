@@ -215,6 +215,7 @@ const RETIRED_ADAPTER_FIELDS = new Set([
   "descendantEvidence",
   "remoteObservations",
   "reportActivities",
+  "reportCheckoutWorkspace",
 ]);
 
 /** The one released-version capture, restored without rewriting its durable state. */

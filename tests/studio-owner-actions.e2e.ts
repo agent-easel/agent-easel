@@ -75,23 +75,6 @@ test("Change owner moves an Agent into a Project without a new revision", async 
   await app.screenshot("change-owner-success");
 });
 
-test("an Agent moved into a Project opens with that owner after reload", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { northwind, agent } = await openGlobalAgent({ app, browser }, "Owner reload");
-  await changeAgentOwnerElsewhere(app.baseUrl, agent, northwind);
-
-  // Act
-  await app.open(`/studio/agents/${agent.id}`);
-
-  // Assert
-  await expectListedUnder(screen, "Northwind", agent.name);
-  await app.screenshot("change-owner-reload");
-});
-
 /** A global Agent placed by a global Flow, whose Change owner to Northwind was just refused. */
 async function refusedChangeOwner({ app, screen, browser }: StudioFixtures) {
   await browser.setViewport(viewport);
@@ -126,6 +109,7 @@ async function duplicateAfterRefusal(fixtures: StudioFixtures) {
   await refusal.getByRole("button", "Duplicate to Northwind…", { exact: true }).tap();
   const duplicate = fixtures.screen.getByRole("dialog", `Duplicate “${agent.name}”`);
   await expect(duplicate).toBeVisible();
+  await expect(duplicate.getByRole("combobox", "Owning Project")).toContainText("Northwind");
   return duplicate;
 }
 
@@ -150,24 +134,6 @@ test("a refused Change owner names the blocking Flow and offers Duplicate into t
   assert.equal((await readAgentDefinition(app.baseUrl, agent.id)).projectId, null);
   await browser.evaluate(settled);
   await app.screenshot("change-owner-refused");
-});
-
-test("Duplicate from a refused Change owner targets that Project", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { agent, refusal } = await shownRefusal({ app, screen, browser });
-
-  // Act
-  await refusal.getByRole("button", "Duplicate to Northwind…", { exact: true }).tap();
-
-  // Assert
-  const duplicate = screen.getByRole("dialog", `Duplicate “${agent.name}”`);
-  await expect(duplicate.getByRole("combobox", "Owning Project")).toContainText("Northwind");
-  await browser.evaluate(settled);
-  await app.screenshot("change-owner-refused-duplicate");
 });
 
 test("cancelling the Duplicate that replaced a refusal returns focus to More actions", async ({
@@ -320,28 +286,6 @@ test("Import on the Agents list creates the file's Agent and opens it", async ({
   assert.equal(imported[0]!.name, source.name);
 });
 
-test("an unavailable owner of a Duplicate is described by its title and then its problem", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport(viewport);
-  const source = await ownedFlow(app.baseUrl, "Docs refresh");
-  await app.open(`/studio/flows/${source.id}`);
-
-  // Act
-  await chooseFlowAction(screen, "Duplicate…");
-
-  // Assert
-  const dialog = screen.getByRole("dialog", "Duplicate “Docs refresh”");
-  const owner = dialog.getByRole("combobox", "Owning Project", { exact: true });
-  await expect(owner).toHaveAttribute("aria-invalid", "true");
-  expect(await descriptionOf(browser, owner)).toMatch(
-    /^Docs site .*Docs site: Project unavailable\. Choose Global or an available Project\.$/,
-  );
-});
-
 test("a Flow of an unavailable Project is rescued by duplicating it and its Agent into another Project", async ({
   app,
   screen,
@@ -361,6 +305,9 @@ test("a Flow of an unavailable Project is rescued by duplicating it and its Agen
   const owner = dialog.getByRole("combobox", "Owning Project", { exact: true });
   await expect(owner).toHaveAttribute("aria-invalid", "true");
   await expect(dialog.getByRole("alert")).toContainText("Docs site: Project unavailable");
+  expect(await descriptionOf(browser, owner)).toMatch(
+    /^Docs site .*Docs site: Project unavailable\. Choose Global or an available Project\.$/,
+  );
   await owner.tap();
   await screen.getByRole("option", /^Northwind/).tap();
   await expect(dialog).toContainText("Copied");

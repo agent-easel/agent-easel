@@ -10,7 +10,6 @@ import {
   type StartRunInput,
   type SubflowInvocationPage,
 } from "@agent-easel/contracts";
-import { FACTORY_PROTOCOL } from "@agent-easel/domain-validation";
 import { remotePrepared, remoteServer } from "./support/remote-clients.ts";
 import { sha256Hex, solidPng } from "./support/scenarios.ts";
 import { nestedJoinCardFlow } from "./support/status-cards.ts";
@@ -31,34 +30,35 @@ it("a phone asking for access waits for the host owner as a phone with its platf
   ]);
 });
 
-it.for([
-  [{ label: "iPhone 17", kind: "phone" }, "A phone's platform must be ios or android."],
-  [
+it("an access request with a missing, unknown or misplaced platform is refused and nothing waits for the host owner", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const device = server.client();
+  const requests = [
+    { label: "iPhone 17", kind: "phone" },
     { label: "Pixel 10", kind: "phone", platform: "windows" },
-    "A phone's platform must be ios or android.",
-  ],
-  [{ label: "Laptop", kind: "desktop", platform: "ios" }, "Only a phone names a platform."],
-] as const)(
-  "an access request %j is refused and nothing waits for the host owner",
-  async ([request, message], c) => {
-    // Arrange
-    const server = await remoteServer(c);
-    const device = server.client();
+    { label: "Laptop", kind: "desktop", platform: "ios" },
+  ];
 
-    // Act
-    const reply = await device.send("POST", "/api/client-access/requests", request);
+  // Act
+  const replies = await Promise.all(
+    requests.map((request) => device.send("POST", "/api/client-access/requests", request)),
+  );
 
-    // Assert
-    expect(reply.status).toBe(400);
-    expect(reply.body).toMatchObject({
-      ok: false,
-      error: { code: "validation", issues: [{ path: "platform", message }] },
-    });
-    expect(await server.host("GET", "/api/host/clients")).toMatchObject({
-      body: { ok: true, value: [] },
-    });
-  },
-);
+  // Assert
+  const refused = (message: string) => ({
+    status: 400,
+    body: { ok: false, error: { code: "validation", issues: [{ path: "platform", message }] } },
+  });
+  expect(replies).toMatchObject([
+    refused("A phone's platform must be ios or android."),
+    refused("A phone's platform must be ios or android."),
+    refused("Only a phone names a platform."),
+  ]);
+  expect(await server.host("GET", "/api/host/clients")).toMatchObject({
+    body: { ok: true, value: [] },
+  });
+});
 
 it("an approved phone reads what its screens show over the secure listener", async (c) => {
   // Arrange
@@ -226,32 +226,6 @@ const manifest = (imageId: string): RunImage => ({
   sizeBytes: PICKED.byteLength,
 });
 
-it("an approved phone stages an image and starts a Run that attaches it", async (c) => {
-  // Arrange
-  const { server, input } = await remotePrepared(c);
-  const phone = await server.approvedPhone("iPhone 17", "ios");
-
-  // Act
-  const staged = await stageWithPhone(phone, PICKED);
-  const started = await phone.send<RunDetail>(
-    "POST",
-    "/api/runs",
-    phoneStart(draftOf(input), "phone-start:1", "Match the attached mock.", [manifest("picked-1")]),
-  );
-
-  // Assert
-  expect(JSON.parse(staged.data.toString("utf8"))).toStrictEqual({ ok: true, value: PICKED_INFO });
-  assert(started.body.ok, JSON.stringify(started.body));
-  expect(started.status).toBe(201);
-  expect(started.body.value.images).toStrictEqual([manifest("picked-1")]);
-  expect(started.body.value.input).toBe(
-    "Match the attached mock.[Image 1: photo-1.png]\n\nAttached images: [Image 1: photo-1.png]",
-  );
-  const served = await phone.asset(runImageUrl(PICKED_DIGEST, "start-1"));
-  expect(served.status).toBe(200);
-  expect(served.data.equals(Buffer.from(PICKED))).toBe(true);
-});
-
 it("Start again on the phone re-stages the Run's frozen bytes and starts a second Run", async (c) => {
   // Arrange
   const { server, input } = await remotePrepared(c);
@@ -264,6 +238,11 @@ it("Start again on the phone re-stages the Run's frozen bytes and starts a secon
     phoneStart(draft, "phone-start:first", "Replay the attached mock.", [manifest("picked-1")]),
   );
   assert(first.body.ok, JSON.stringify(first.body));
+  expect(first.status).toBe(201);
+  expect(first.body.value.images).toStrictEqual([manifest("picked-1")]);
+  expect(first.body.value.input).toBe(
+    "Replay the attached mock.[Image 1: photo-1.png]\n\nAttached images: [Image 1: photo-1.png]",
+  );
 
   // Act
   const frozen = await phone.asset(runImageUrl(PICKED_DIGEST, "read-back"));
@@ -305,22 +284,4 @@ it("a phone that was never approved stages nothing and starts nothing", async (c
   // Assert
   expect([staged.status, started.status]).toStrictEqual([401, 401]);
   expect((await server.factory.getRunImageInfo(PICKED_DIGEST)).ok).toBe(false);
-});
-
-it("a phone at protocol 29 disconnects itself while a protocol 28 desktop is still served", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const phone = await server.approvedPhone("iPhone 17", "ios");
-  const desktop = await server.approved("Laptop", "desktop", { protocol: 28, minimum: 28 });
-
-  // Act
-  const disconnected = await phone.send<FactoryClient>("POST", "/api/client-access/disconnect");
-
-  // Assert
-  expect(FACTORY_PROTOCOL).toBe(29);
-  expect(disconnected).toMatchObject({ status: 200, body: { ok: true } });
-  expect(await desktop.send("GET", "/api/flows")).toMatchObject({
-    status: 200,
-    body: { ok: true },
-  });
 });

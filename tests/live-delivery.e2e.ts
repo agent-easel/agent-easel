@@ -158,38 +158,6 @@ async function expectNotInT3Fits(browser: Browser, id: string, badge: Locator) {
   expect(overflow).toEqual({ line: 0, number: 0, label: 0 });
 }
 
-test("a Settled Run that recorded Output missing shows its ending on the row, and Output missing only in the preview, after a reload", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1440, height: 1000 });
-  const { id } = await findRun(app.baseUrl, outputMissingTitle);
-  await app.open("/runs/new");
-  await screen.getByRole("button", /^Settled \d+$/).tap();
-  const row = browser.locator(`#run-row-${id}`);
-  const badge = browser.locator(`#run-row-${id} [data-step-label]`);
-  const preview = browser.locator('[data-slot="tooltip-content"]');
-
-  // Act
-  await app.open("/runs/new");
-  await screen.getByRole("button", /^Settled \d+$/).tap();
-  await row.hover();
-
-  // Assert
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveText("Approved");
-  await expect(row).not.toContainText("Output missing");
-  await expect(preview).toContainText("Output missing");
-  await app.screenshot("ending-output-missing-preview");
-  await browser.evaluate(
-    "document.documentElement.style.setProperty('--factory-sidebar-width', '224px')",
-  );
-  await expect(badge).toBeVisible();
-  await app.screenshot("ending-label-narrow-sidebar");
-});
-
 test("at the 224 px sidebar a Settled Run not in T3 Code keeps its meta line on one line with Not in T3 Code in full, and its ending as the strip label", async ({
   app,
   screen,

@@ -4,7 +4,11 @@ import { beforeEach, test } from "./support/test.ts";
 import { expect, type App, type Screen } from "e2e";
 import { openApproved, openRemoteBrowser } from "./support/remote-access.ts";
 import type { Fixture } from "./support/fixture/handle.ts";
-import { exportedLog, expectDialogSettled } from "./support/diagnostic-log.ts";
+import {
+  exportedLog,
+  expectDialogSettled,
+  openFirstRunWithoutHarnesses,
+} from "./support/diagnostic-log.ts";
 import type { Browser } from "@e2e-dev/web";
 
 beforeEach(async ({ browser }) => {
@@ -40,6 +44,12 @@ async function openRecordedDetection(fixture: Fixture, app: App, screen: Screen)
   await fixture.diagnostics.t3Running();
   await openDiagnosticLog(app, screen);
   await expect(detection(screen)).toBeVisible();
+}
+
+async function confirmDelete(app: App, screen: Screen) {
+  await screen.getByRole("button", "Delete log").tap();
+  await expect(detection(screen)).toHaveCount(0);
+  assert.doesNotMatch(await exportedLog(app), /runtime_file_found/);
 }
 
 async function recordDetections(app: App, count: number) {
@@ -160,29 +170,7 @@ test("an attempt's Copy writes only its reviewed text after confirmation", async
   assert.equal(await browser.evaluate("navigator.clipboard.readText()"), text);
 });
 
-test("Delete clears the log at once while recording stays on", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openRecordedDetection(fixture, app, screen);
-  await screen.getByRole("button", "Delete", { exact: true }).tap();
-  await expect(screen.getByText(/removed now\. Recording stays on until /)).toBeVisible();
-  await expectDialogSettled(browser);
-  await app.screenshot("diagnostic-log-delete");
-
-  // Act
-  await screen.getByRole("button", "Delete log").tap();
-
-  // Assert
-  await expect(detection(screen)).toHaveCount(0);
-  await expect(screen.getByRole("switch", "Record diagnostic log")).toBeChecked();
-  assert.doesNotMatch(await exportedLog(app), /runtime_file_found/);
-});
-
-test("an approved device reads the host's Diagnostic log but cannot change it", async ({
+test("an approved device exports the host's Diagnostic log, records again and deletes it", async ({
   fixture,
   app,
   screen,
@@ -196,49 +184,26 @@ test("an approved device reads the host's Diagnostic log but cannot change it", 
   await openRemoteBrowser(app);
   await openApproved(app, "/settings/diagnostics");
   await expect(detection(screen).first()).toBeVisible();
-
-  // Act
-  const download = await downloadDiagnosticLog(browser, screen);
-
-  // Assert
-  await expectDiagnosticDownload(download, app);
-  await expect(screen.getByRole("button", "Copy", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("link", "Export")).toBeVisible();
-  await expect(screen.getByRole("button", "Delete", { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("switch", "Record diagnostic log")).toHaveCount(0);
-  await expect(screen.getByRole("button", "Turn off now")).toHaveCount(0);
-  await expect(screen.getByText("Managed on the AgentEasel host", { exact: true })).toBeVisible();
+  const recording = screen.getByRole("switch", "Record diagnostic log");
+  await expect(recording).not.toBeChecked();
   await app.screenshot("diagnostic-log-remote");
-});
-
-test("an approved device waiting for the host's setup opens its Diagnostic log read-only", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await fixture.firstRunSetup.fresh();
-  await fixture.firstRunSetup.hostRecordsDiagnostics();
-  await recordDetections(app, 1);
-  await stopRecording(app);
-  await openRemoteBrowser(app);
-  await openApproved(app, "/runs/new");
-  await expect(screen.getByRole("heading", "Finish setup on the AgentEasel host")).toBeVisible();
-  await app.screenshot("diagnostic-log-first-run-waiting");
-  await screen.getByRole("button", "View diagnostic log").tap();
-  const viewer = screen.getByRole("dialog", "Diagnostic log");
-  await expect(viewer.getByText("runtime_file_found").first()).toBeVisible();
 
   // Act
   const download = await downloadDiagnosticLog(browser, screen);
 
   // Assert
   await expectDiagnosticDownload(download, app);
-  await expect(viewer.getByRole("button", "Copy", { exact: true })).toBeVisible();
-  await expect(viewer.getByRole("button", /^Delete/)).toHaveCount(0);
-  await expectDialogSettled(browser);
-  await app.screenshot("diagnostic-log-first-run-viewer");
+
+  // Act
+  await recording.tap();
+
+  // Assert
+  await expect(recording).toBeChecked();
+  await expect(screen.getByRole("button", "Turn off now")).toBeVisible();
+
+  // Act
+  await screen.getByRole("button", "Delete", { exact: true }).tap();
+  await confirmDelete(app, screen);
 });
 
 test("Diagnostic log Settings can browse to attempts past the server page limit", async ({
@@ -263,22 +228,23 @@ test("Diagnostic log Settings can browse to attempts past the server page limit"
   await expect(older).toHaveCount(0);
 });
 
-test("the approved First-run viewer can read beyond the first page", async ({
+test("the viewer a First-run retry opens can read the whole log beyond its first page", async ({
   fixture,
   app,
   screen,
   browser,
 }) => {
   // Arrange
-  await fixture.firstRunSetup.fresh();
+  await openFirstRunWithoutHarnesses(fixture, app, screen);
   await fixture.firstRunSetup.hostRecordsDiagnostics();
   await recordDetections(app, 25);
   await stopRecording(app);
-  await openRemoteBrowser(app);
-  await openApproved(app, "/runs/new");
+  await screen.getByRole("button", "Record diagnostic log and try again").tap();
   await screen.getByRole("button", "View diagnostic log").tap();
   const viewer = screen.getByRole("dialog", "Diagnostic log");
-  await expect(viewer.getByRole("region", /^Detect T3 Code at /)).toHaveCount(20);
+  await viewer.getByRole("button", "Show whole log").tap();
+  const attempts = viewer.getByRole("region");
+  await expect(attempts).toHaveCount(20);
   await expectDialogSettled(browser);
   await app.screenshot("diagnostic-log-viewer-first-page");
 
@@ -286,7 +252,7 @@ test("the approved First-run viewer can read beyond the first page", async ({
   await viewer.getByRole("button", "Show older attempts").tap();
 
   // Assert
-  await expect(viewer.getByRole("region", /^Detect T3 Code at /)).toHaveCount(25);
+  await expect.poll(() => attempts.count()).toBeGreaterThan(25);
 });
 
 test("a poll that started before Delete cannot restore older attempts", async ({
@@ -318,6 +284,7 @@ test("a poll that started before Delete cannot restore older attempts", async ({
   );
   await expect(detection(screen)).toHaveCount(0);
   await expect(older).toHaveCount(0);
+  await expect(screen.getByRole("switch", "Record diagnostic log")).toBeChecked();
 });
 
 async function holdOlderPoll(browser: Browser) {

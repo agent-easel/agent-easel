@@ -204,5 +204,11 @@ export async function preparedServer(c: TestContext) {
   );
   c.onTestFinished(() => server.close());
   const mcp = new URL(`http://127.0.0.1:${server.address.port}/mcp`);
-  return { f: server.factory, t3, mcp, ...(await readyFlow(server.factory, t3, root)) };
+  return {
+    f: server.factory,
+    t3,
+    mcp,
+    databasePath: h.databasePath,
+    ...(await readyFlow(server.factory, t3, root)),
+  };
 }

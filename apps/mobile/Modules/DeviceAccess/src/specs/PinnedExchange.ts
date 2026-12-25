@@ -15,6 +15,12 @@ export interface PinnedRequest {
 export interface PinnedResponse {
   status: number;
   body: string;
+  etag?: string;
+}
+
+export interface PinnedBytesResponse {
+  status: number;
+  body: ArrayBuffer;
 }
 
 export interface PickedImage {
@@ -22,7 +28,7 @@ export interface PickedImage {
   mimeType: string;
   sha256: string;
   sizeBytes: number;
-  data: string;
+  data: ArrayBuffer;
 }
 
 export interface StoredConnection {

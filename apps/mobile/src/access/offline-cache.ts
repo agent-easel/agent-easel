@@ -1,4 +1,5 @@
 import type { LocalStore } from "./local-store.ts";
+import { pairingIdentity } from "./pairing-record.ts";
 import type { PairingScope } from "./pairing-scope.ts";
 import type { ServerAccess } from "./server-access.ts";
 
@@ -12,15 +13,24 @@ export interface CacheSlot<T> {
   write(data: T, fetchedAt: string): Promise<void>;
 }
 
-interface Stored {
+type FetchTimes = Readonly<Record<string, string>>;
+
+interface CacheIndex {
   readonly pairing: string;
-  readonly entries: Readonly<Record<string, CachedEntry<unknown>>>;
+  readonly fetched: FetchTimes;
 }
 
-const STORE_KEY = "offline.cache";
+interface HeldEntry {
+  readonly data: unknown;
+  readonly text: string;
+}
+
+const INDEX_KEY = "offline.index";
 const DETAIL_PREFIX = "detail:";
 const DETAIL_LIMIT = 8;
 const REWRITE_AFTER_MS = 60_000;
+
+const entryKey = (key: string) => `offline.entry:${key}`;
 
 interface OfflineCacheDeps {
   readonly local: LocalStore;
@@ -28,40 +38,37 @@ interface OfflineCacheDeps {
   readonly scope: PairingScope;
 }
 
-function parse(text: string | undefined): Stored | null {
-  if (text === undefined || text === "") return null;
+function parsed(text: string | undefined): unknown {
+  if (text === undefined || text === "") return undefined;
   try {
-    const value = JSON.parse(text) as Partial<Stored> | null;
-    return typeof value?.pairing === "string" &&
-      typeof value.entries === "object" &&
-      value.entries !== null
-      ? (value as Stored)
-      : null;
+    return JSON.parse(text) as unknown;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-function newestDetails(entries: Readonly<Record<string, CachedEntry<unknown>>>) {
-  return Object.entries(entries)
-    .filter(([key]) => key.startsWith(DETAIL_PREFIX))
-    .sort(([, a], [, b]) => Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt))
-    .slice(0, DETAIL_LIMIT)
-    .map(([key]) => key);
+function parseIndex(text: string | undefined): CacheIndex | null {
+  const value = parsed(text) as Partial<CacheIndex> | null | undefined;
+  return typeof value?.pairing === "string" &&
+    typeof value.fetched === "object" &&
+    value.fetched !== null
+    ? (value as CacheIndex)
+    : null;
 }
 
-function trimmed(entries: Record<string, CachedEntry<unknown>>) {
-  const keep = new Set(newestDetails(entries));
-  return Object.fromEntries(
-    Object.entries(entries).filter(([key]) => !key.startsWith(DETAIL_PREFIX) || keep.has(key)),
-  );
-}
+const expiredDetails = (fetched: FetchTimes) =>
+  Object.entries(fetched)
+    .filter(([key]) => key.startsWith(DETAIL_PREFIX))
+    .sort(([, a], [, b]) => Date.parse(b) - Date.parse(a))
+    .slice(DETAIL_LIMIT)
+    .map(([key]) => key);
 
 export class OfflineCache {
   private readonly local: LocalStore;
   private readonly pairing: Pick<ServerAccess, "stored">;
   private readonly scope: PairingScope;
-  private held: Stored | null | undefined;
+  private index: CacheIndex | null | undefined;
+  private readonly held = new Map<string, HeldEntry>();
   private pending: Promise<unknown> = Promise.resolve();
 
   constructor(deps: OfflineCacheDeps) {
@@ -69,7 +76,8 @@ export class OfflineCache {
     this.pairing = deps.pairing;
     this.scope = deps.scope;
     deps.scope.subscribe(() => {
-      this.held = undefined;
+      this.index = undefined;
+      this.held.clear();
       void this.enqueue(() => this.eraseUnlessCurrent());
     });
   }
@@ -78,10 +86,16 @@ export class OfflineCache {
     const epoch = this.scope.current;
     return this.enqueue(async () => {
       const identity = await this.identity();
-      const stored = await this.load();
-      if (epoch !== this.scope.current || identity === undefined || stored?.pairing !== identity)
+      const index = await this.loadIndex();
+      const fetchedAt = index?.fetched[key];
+      if (identity === undefined || index?.pairing !== identity || fetchedAt === undefined)
         return undefined;
-      return stored.entries[key] as CachedEntry<T> | undefined;
+      const text = await this.local.read(entryKey(key));
+      const data = parsed(text);
+      if (epoch !== this.scope.current || text === undefined || data === undefined)
+        return undefined;
+      this.held.set(key, { data, text });
+      return { data: data as T, fetchedAt };
     });
   }
 
@@ -90,22 +104,15 @@ export class OfflineCache {
     return this.enqueue(async () => {
       const identity = await this.identity();
       if (epoch !== this.scope.current || identity === undefined) return;
-      const loaded = await this.load();
-      const stored: Stored =
-        loaded?.pairing === identity ? loaded : { pairing: identity, entries: {} };
-      const known = stored.entries[key];
-      if (
-        known !== undefined &&
-        JSON.stringify(known.data) === JSON.stringify(data) &&
-        Date.parse(fetchedAt) - Date.parse(known.fetchedAt) < REWRITE_AFTER_MS
-      )
-        return;
-      const next: Stored = {
-        pairing: identity,
-        entries: trimmed({ ...stored.entries, [key]: { data, fetchedAt } }),
-      };
-      this.held = next;
-      await this.local.write(STORE_KEY, JSON.stringify(next));
+      const fetched = await this.fetchedUnder(identity);
+      const known = this.held.get(key);
+      const text = known && known.data === data ? known.text : JSON.stringify(data);
+      const unchanged = known?.text === text;
+      const age = Date.parse(fetchedAt) - Date.parse(fetched[key] ?? "");
+      if (unchanged && age < REWRITE_AFTER_MS) return;
+      if (!unchanged) await this.local.write(entryKey(key), text);
+      this.held.set(key, { data, text });
+      await this.saveIndex(identity, { ...fetched, [key]: fetchedAt });
     });
   }
 
@@ -118,20 +125,48 @@ export class OfflineCache {
 
   private async identity(): Promise<string | undefined> {
     const stored = await this.pairing.stored();
-    return stored === undefined ? undefined : `${stored.fingerprint}|${stored.record}`;
+    return stored === undefined ? undefined : pairingIdentity(stored);
   }
 
-  private async load(): Promise<Stored | null> {
-    if (this.held === undefined) this.held = parse(await this.local.read(STORE_KEY));
-    return this.held;
+  private async loadIndex(): Promise<CacheIndex | null> {
+    if (this.index === undefined) this.index = parseIndex(await this.local.read(INDEX_KEY));
+    return this.index;
+  }
+
+  private async fetchedUnder(identity: string): Promise<FetchTimes> {
+    const index = await this.loadIndex();
+    if (index?.pairing === identity) return index.fetched;
+    if (index) await this.erase(index);
+    return {};
+  }
+
+  private async saveIndex(pairing: string, fetched: FetchTimes) {
+    const expired = new Set(expiredDetails(fetched));
+    this.index = {
+      pairing,
+      fetched: Object.fromEntries(Object.entries(fetched).filter(([key]) => !expired.has(key))),
+    };
+    await this.local.write(INDEX_KEY, JSON.stringify(this.index));
+    await this.eraseEntries([...expired]);
   }
 
   private async eraseUnlessCurrent(): Promise<void> {
     const identity = await this.identity();
-    const stored = await this.load();
-    if (stored === null || stored.pairing === identity) return;
-    this.held = null;
-    await this.local.write(STORE_KEY, "");
+    const index = await this.loadIndex();
+    if (index !== null && index.pairing !== identity) await this.erase(index);
+  }
+
+  private async erase(index: CacheIndex): Promise<void> {
+    this.index = null;
+    await this.eraseEntries(Object.keys(index.fetched));
+    await this.local.write(INDEX_KEY, "");
+  }
+
+  private async eraseEntries(keys: readonly string[]): Promise<void> {
+    for (const key of keys) {
+      this.held.delete(key);
+      await this.local.write(entryKey(key), "");
+    }
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {

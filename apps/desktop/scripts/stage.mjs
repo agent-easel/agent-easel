@@ -81,8 +81,6 @@ if ((await digest(workspaceBinary)) !== workspaceBefore)
   );
 await cp(isolated, stage, { recursive: true });
 await cp(join(root, "build"), join(stage, "build"), { recursive: true });
-// Keep the native runtime asset outside node_modules: electron-builder's pnpm collector
-// otherwise walks to the workspace and substitutes its Node-ABI build for this copy.
 await cp(join(isolated, "node_modules", "fs-ext"), join(stage, "build", "native", "fs-ext"), {
   recursive: true,
 });

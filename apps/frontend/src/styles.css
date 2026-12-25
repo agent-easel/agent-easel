@@ -72,13 +72,6 @@
   --shadow-floating: 0 4px 6px rgb(0 0 0 / 0.4); /* canvas controls */
   --shadow-panel: 0 2px 6px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.55);
   --shadow-lift: 0 14px 14px rgb(0 0 0 / 0.6); /* a block being moved */
-
-  /* Motion (E01 interaction spec): panel open/close and in-place content changes. */
-  --ease-panel-in: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-panel-out: cubic-bezier(0.4, 0, 1, 1);
-  --duration-panel-in: 180ms;
-  --duration-panel-out: 140ms;
-  --duration-fast: 100ms;
 }
 
 /*
@@ -183,13 +176,6 @@ html[data-desktop="true"] [data-studio] {
     top: 48px;
     height: calc(100vh - 64px);
     translate: -50% 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --duration-panel-in: 100ms;
-    --duration-panel-out: 100ms;
   }
 }
 
@@ -313,9 +299,6 @@ html[data-desktop="true"] [data-studio] {
   --shadow-floating: var(--shadow-floating);
   --shadow-panel: var(--shadow-panel);
   --shadow-lift: var(--shadow-lift);
-
-  --ease-panel-in: var(--ease-panel-in);
-  --ease-panel-out: var(--ease-panel-out);
 }
 
 @layer base {

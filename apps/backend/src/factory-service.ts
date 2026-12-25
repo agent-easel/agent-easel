@@ -15,6 +15,7 @@ import { makeDiagnosticLog } from "./diagnostic-log.ts";
 import { makeFirstRunSetup } from "./first-run-setup.ts";
 import { makeProjects } from "./projects.ts";
 import { makeDefinitions } from "./definitions.ts";
+import type { CurrentFlow } from "./flow-revisions.ts";
 import * as RuntimeSetup from "./runtime-setup.ts";
 import * as ReportingInstaller from "./reporting-installation.ts";
 import type { T3Modules } from "./t3/modules.ts";
@@ -70,6 +71,7 @@ export class FactoryService extends Context.Service<
     readonly readRunByReference: (
       reference: { id: string } | { number: number },
     ) => Effect.Effect<Result<RunReadSource | null>>;
+    readonly readFlowWithoutReadiness: (id: string) => Effect.Effect<Result<CurrentFlow>>;
     readonly setRuntimeBackendUrl: (url: string) => void;
     readonly live: LiveStreams;
   }
@@ -372,7 +374,7 @@ export const makeFactoryService = (
             listRuns: (id) => runner.listRuns(id),
             listTasks: (id) => runner.listTasks(id),
             updateTask: (id, input) => runner.updateTask(id, input),
-            reconcileRuns: () => runner.reconcileRuns(),
+            reconcileRuns: (onlyRunId) => runner.reconcileRuns(onlyRunId),
             recheckRuntime: (i) => setup.recheckRuntime(i),
             listProjects: () => projects.listProjects(),
             recheckProjects: () => projects.recheckProjects(),
@@ -424,6 +426,7 @@ export const makeFactoryService = (
               ),
             readRunByReference: (reference) =>
               inspectRun(runReadSource(sql, runner.getRun, runner.getSubflowInvocation)(reference)),
+            readFlowWithoutReadiness: (id) => guard(definitions.readFlowWithoutReadiness(id)),
             setRuntimeBackendUrl: (url) => {
               runtimeBackendUrl = url;
             },

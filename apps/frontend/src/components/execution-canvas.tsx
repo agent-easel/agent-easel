@@ -114,7 +114,7 @@ export function blockVisits(run: RunDetail, block: FlowBlock): readonly BlockVis
         end: arrival.settledAt,
         status: arrival.state,
       }));
-  if (block.kind === "continuation") {
+  if (block.kind === "continuation" || block.kind === "notification") {
     return run.continuationVisits
       .filter((visit) => visit.blockId === block.id)
       .map((visit) => ({
@@ -271,15 +271,24 @@ function joinActivity(run: RunDetail, blockId: string) {
   );
 }
 
+function forwarderActivity(
+  run: RunDetail,
+  block: FlowBlock,
+  state: RunBlock["state"],
+  end: string | null,
+) {
+  if (block.kind === "continuation") return continuationActivity(run, block.id, state);
+  return block.kind === "notification" && end ? `Sent · ${clockTime(end)}` : null;
+}
+
 /** The latest visit's times, how it stopped, or the exit it took. */
 function visitActivityText(run: RunDetail, block: FlowBlock, recorded: RunBlock | undefined) {
   const visits = blockVisits(run, block);
   const latest = visits[visits.length - 1];
   if (!recorded || recorded.state === "not-started" || !latest) return "Not visited";
   if (recorded.state === "stopped") return stoppedVisitText(run, visits.length, latest.end);
-  const continuation =
-    block.kind === "continuation" && continuationActivity(run, block.id, recorded.state);
-  if (continuation) return continuation;
+  const forwarded = forwarderActivity(run, block, recorded.state, latest.end);
+  if (forwarded) return forwarded;
   const start = latest.start ?? recorded.observedAt;
   const end = latest.end;
   const active = recorded.state === "working" || recorded.state === "waiting";

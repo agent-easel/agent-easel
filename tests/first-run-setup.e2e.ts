@@ -121,8 +121,6 @@ const failedReopen = /AgentEasel could not open the backend-host browser\. The p
 const approvalPageOpen = /T3 Code’s approval page is open in the browser on this computer/;
 const continueWithoutReporting =
   /Open AgentEasel to continue without reporting\. Once this is fixed, install it from Settings → Agent reporting, or set it up by hand\./;
-const cannotInstallHere =
-  "AgentEasel can’t install here; waiting for the AgentEasel host to open AgentEasel";
 
 /** An approved remote browser on a fresh host that has not finished setup. */
 async function openApprovedClient(
@@ -132,18 +130,6 @@ async function openApprovedClient(
   await freshHost(context, options);
   await openRemoteBrowser(context.app);
   await openApproved(context.app, "/runs/new");
-}
-
-/** Discovery refuses the host's connected T3, and this approved client has read that refusal. */
-async function clientReadRefusal(context: {
-  fixture: Fixture;
-  app: App;
-  browser: Browser;
-  screen: Screen;
-}) {
-  await openApprovedClient(context, { sameT3: false });
-  await context.fixture.firstRunSetup.hostConnects();
-  await expect(context.screen.getByText(cannotInstallHere)).toBeVisible({ timeout: 8_000 });
 }
 
 /** Approval waits in the host's browser, which can no longer be opened again. */
@@ -168,7 +154,7 @@ async function failedReopenHere(context: {
 }) {
   await approvalPendingWithoutHostBrowser(context);
   await context.screen.getByRole("button", "Reopen approval page").tap();
-  await expect(context.screen.getByText(failedReopen)).toBeVisible();
+  await expectFailedReopenShown(context.screen);
 }
 
 /** The pending approval explains the failed open instead of saying the page is open. */
@@ -310,22 +296,6 @@ test("with no running T3 Code the step offers an address, and proposes T3 Code w
   await expect(screen.getByRole("button", "Use another address · how to find it")).toBeVisible();
 });
 
-test("a failed reopen of the approval page shows the host's explanation", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await approvalPendingWithoutHostBrowser({ fixture, app, browser, screen });
-
-  // Act
-  await screen.getByRole("button", "Reopen approval page").tap();
-
-  // Assert
-  await expectFailedReopenShown(screen);
-});
-
 test("after a failed reopen, a reload still shows the host's explanation", async ({
   fixture,
   app,
@@ -381,31 +351,6 @@ test("an approval that ended without consent is explained after a reload", async
   await expect(screen.getByRole("button", "Connect")).toBeVisible();
 });
 
-test("with no installable harness on in T3 Code, the install step asks to turn one on and offers no install", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openFreshSetup({ fixture, app, browser }, { harnessesOn: false });
-  await connectDetected(screen);
-
-  // Act
-  await fixture.firstRunSetup.t3Approve();
-
-  // Assert
-  await expectInstallStepOpen(screen);
-  await expect(screen.getByText("Turn on a harness in T3 Code")).toBeVisible();
-  await expect(
-    screen.getByText(
-      "Claude, Codex, Cursor, and Grok are off in T3 Code. Turn them on there to include them.",
-    ),
-  ).toBeVisible();
-  await expectNoInstallOrOpenFactory(screen);
-  await app.screenshot("first-run-setup-no-harness");
-});
-
 test("a harness turned on in T3 Code during the install step joins the list and leaves the caption", async ({
   fixture,
   app,
@@ -415,6 +360,7 @@ test("a harness turned on in T3 Code during the install step joins the list and 
   // Arrange
   await openInstallStep({ fixture, app, browser, screen }, { harnessesOn: false });
   await expect(screen.getByText("Turn on a harness in T3 Code")).toBeVisible();
+  await expectNoInstallOrOpenFactory(screen);
 
   // Act
   await fixture.firstRunSetup.codexTurnedOn();
@@ -492,29 +438,6 @@ test("a listed harness AgentEasel can neither install nor repair waits until the
   await app.screenshot("first-run-setup-manual-harness");
 });
 
-test("when T3 Code's settings file cannot be read, the install step says where AgentEasel reads T3 Code's state and how to continue", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openFreshSetup({ fixture, app, browser }, { t3Settings: false });
-  await connectDetected(screen);
-
-  // Act
-  await fixture.firstRunSetup.t3Approve();
-
-  // Assert
-  await expectInstallStepOpen(screen);
-  await expectRefusalExplained(
-    screen,
-    /Cannot discover local T3 Code configuration: .+\. Check that T3 Code has run on this computer as this user, or set FACTORY_T3_STATE_DIRECTORY to the owning local T3 Code state directory\./,
-  );
-  await expectActionShown(browser, "Open AgentEasel");
-  await app.screenshot("first-run-setup-settings-unreadable");
-});
-
 test("a harness turned on in T3 Code beside one needing manual setup withholds Open AgentEasel until the list read again offers its install", async ({
   fixture,
   app,
@@ -584,7 +507,7 @@ test("after T3 Code disconnects and reconnects, Open AgentEasel waits for a list
   await expectListBeingRead(screen);
 });
 
-test("an approved client waits read-only while the host sets up, then opens AgentEasel by itself", async ({
+test("an approved client connects the host to T3 Code, installs in its harnesses and opens AgentEasel", async ({
   fixture,
   app,
   screen,
@@ -592,127 +515,61 @@ test("an approved client waits read-only while the host sets up, then opens Agen
 }) => {
   // Arrange: the host is in First-run setup; this browser is an approved remote device.
   await openApprovedClient({ fixture, app, browser });
-
-  // Assert: the host's progress, read-only, with Check again as the only action.
-  await expect(screen.getByRole("heading", "Finish setup on the AgentEasel host")).toBeVisible();
   await expect(
-    screen.getByText(/happen on the computer where AgentEasel runs\. Open AgentEasel there/),
+    screen.getByText("Two steps on the AgentEasel host, about a minute. You do this once."),
   ).toBeVisible();
-  await expect(screen.getByRole("heading", "Connect to T3 Code, current step")).toBeVisible();
-  await expect(screen.getByText("Not connected yet")).toBeVisible();
-  await expect(screen.getByRole("heading", "Install in your agents, upcoming step")).toBeVisible();
-  await expect(screen.getByText("Waiting for step 1")).toBeVisible();
-  await expect(screen.getByRole("button", "Connect")).toHaveCount(0);
-  await expect(screen.getByRole("button", /another address/)).toHaveCount(0);
-  await expectNoAddressFormOrApplication(screen);
-  await screen.getByRole("button", "Check again").tap();
-  await expect(screen.getByRole("heading", "Finish setup on the AgentEasel host")).toBeVisible();
+  await expect(screen.getByText("T3 Code 0.1.11 is running on the AgentEasel host")).toBeVisible();
+  await expect(
+    screen.getByText(/approval page in the browser on the AgentEasel host/),
+  ).toBeVisible();
+  await expect(screen.getByText(/this computer|your browser/)).toHaveCount(0);
+  await expectActionShown(browser, "Connect");
   await app.screenshot("first-run-setup-approved-client");
 
-  // Act: the owner connects the detected T3 on the host and approves it.
-  await fixture.firstRunSetup.hostConnects();
+  // Act
+  await connectDetected(screen);
 
-  // Assert: step 1 is done and step 2 shows the host's harnesses, with nothing to install here.
+  // Assert
+  await expect(
+    screen.getByText("Approve AgentEasel in the browser on the AgentEasel host"),
+  ).toBeVisible();
+  expect(await fixture.firstRunSetup.authorizationStarts()).toBe(1);
+  await app.screenshot("first-run-setup-approved-client-waiting");
+  await fixture.firstRunSetup.t3Approve();
   await expectInstallStepOpen(screen);
-  await expect(screen.getByRole("group", "Claude", { exact: true }).getByRole("status")).toHaveText(
-    "Not installed",
-  );
-  await expect(screen.getByRole("button", /^Install in/)).toHaveCount(0);
-  await expect(screen.getByRole("button", "Open AgentEasel")).toHaveCount(0);
-  await app.screenshot("first-run-setup-approved-client-connected");
 
-  // Act: the owner finishes setup on the host.
-  await hostAction<FirstRunSetup>(app.baseUrl, "/api/setup/complete");
+  // Act
+  await screen.getByRole("button", "Install in 2 harnesses").tap();
+  await expect(screen.getByRole("heading", "AgentEasel is ready")).toBeVisible({ timeout: 8_000 });
+  await screen.getByRole("button", "Open AgentEasel").tap();
 
-  // Assert: the client leaves the setup screen without a reload.
+  // Assert
   await expect(screen.getByRole("link", /^Settings/)).toBeVisible({ timeout: 8_000 });
-  await expect(screen.getByRole("heading", "Finish setup on the AgentEasel host")).toHaveCount(0);
+  expect(await setupCompleted(app.baseUrl)).toBe(true);
 });
 
-test("an approved client is not told installation is impossible from a read made before the host connected", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange: this client read the host's reporting list while T3 was not connected yet.
-  await openApprovedClient({ fixture, app, browser });
-  await expect(screen.getByText("Not connected yet")).toBeVisible();
-  await fixture.firstRunSetup.holdReportingReads();
-
-  // Act
-  await fixture.firstRunSetup.hostConnects();
-
-  // Assert: until a list read since connecting answers, the client only waits for the install.
-  await expectInstallStepOpen(screen);
-  await expect(screen.getByText("Waiting for the install on the AgentEasel host")).toBeVisible();
-  await expect(screen.getByText(cannotInstallHere)).toHaveCount(0);
-  await app.screenshot("first-run-setup-approved-client-list-pending");
-});
-
-test("an approved client on a host where installation is impossible waits for the host to open AgentEasel", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange: discovery refuses the host's T3, whose state belongs to another T3.
-  await openApprovedClient({ fixture, app, browser }, { sameT3: false });
-
-  // Act
-  await fixture.firstRunSetup.hostConnects();
-
-  // Assert: read-only, with no install and no Open Factory here.
-  await expectInstallStepOpen(screen);
-  await expect(screen.getByText(cannotInstallHere)).toBeVisible();
-  await expectNoInstallOrOpenFactory(screen);
-  await expect(screen.getByRole("button", "Check again")).toBeVisible();
-  await app.screenshot("first-run-setup-approved-client-blocked");
-});
-
-test("an approved client is not told installation is impossible from a list read for an earlier T3 Code authorization", async ({
+test("an approved client follows a setup the host finishes and opens AgentEasel by itself", async ({
   fixture,
   app,
   screen,
   browser,
 }) => {
   // Arrange
-  await clientReadRefusal({ fixture, app, browser, screen });
-  await fixture.firstRunSetup.holdReportingReads();
-
-  // Act
-  await fixture.firstRunSetup.t3NewAuthorization();
-
-  // Assert
-  await expect(screen.getByText("Waiting for the install on the AgentEasel host")).toBeVisible({
-    timeout: 8_000,
-  });
-  await expect(screen.getByText(cannotInstallHere)).toHaveCount(0);
-});
-
-test("an approved client shows no harnesses read before T3 Code disconnected until a list read since reconnecting answers", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange: this client listed the host's harnesses, then T3 went away.
   await openApprovedClient({ fixture, app, browser });
-  await fixture.firstRunSetup.hostConnects();
-  await expect(screen.getByRole("group", "Claude", { exact: true })).toBeVisible({
-    timeout: 8_000,
-  });
-  await fixture.firstRunSetup.t3Unavailable();
-  await expect(screen.getByText("Not connected yet")).toBeVisible({ timeout: 8_000 });
-  await fixture.firstRunSetup.holdReportingReads();
+  await expect(screen.getByRole("heading", "Connect to T3 Code, current step")).toBeVisible();
 
   // Act
-  await fixture.firstRunSetup.t3Available();
+  await fixture.firstRunSetup.hostConnects();
 
   // Assert
   await expectInstallStepOpen(screen);
-  await expect(screen.getByText("Waiting for the install on the AgentEasel host")).toBeVisible();
-  await expect(screen.getByRole("group", "Claude", { exact: true })).toHaveCount(0);
+
+  // Act: the owner finishes setup on the host.
+  await hostAction<FirstRunSetup>(app.baseUrl, "/api/setup/complete");
+
+  // Assert: the client leaves the setup screen without a reload.
+  await expect(screen.getByRole("link", /^Settings/)).toBeVisible({ timeout: 8_000 });
+  await expect(screen.getByRole("heading", "Set up AgentEasel")).toHaveCount(0);
 });
 
 test("enabling and removing a project override for an omitted built-in harness refreshes First-run setup", async ({

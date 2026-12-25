@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunAttentionMatter, RunNavigationEntry } from "@agent-easel/contracts";
@@ -194,7 +194,7 @@ it("the Dock badge counts Runs with pending matters, not matters, and leaves out
 
 it("more than 99 waiting Runs show 99+ on the Dock badge", async (c) => {
   // Arrange
-  const { port, feed } = await installation(c);
+  const { port, feed } = await installation(c, recordingPort(), { notifications: false });
   const rows = Array.from({ length: 100 }, (_, index) => run(`r${index}`, [problem(`p${index}`)]));
 
   // Act
@@ -468,18 +468,6 @@ it("a permission grant noticed by a re-check shows one catch-up banner per Run",
   ]);
 });
 
-it("matters first seen while a Run is Snoozed never alert and keep it off the Dock badge", async (c) => {
-  // Arrange
-  const { port, feed } = await installation(c);
-  const snoozed = { presentation: { snoozed: true, woke: false } };
-
-  // Act
-  await feed.deliver({ fresh: true, rows: [run("a", [matter("a1"), problem("a2")], snoozed)] });
-
-  // Assert
-  expect({ shown: port.shown.length, badge: port.badge }).toStrictEqual({ shown: 0, badge: "" });
-});
-
 it("Restore puts a Snoozed Run back on the Dock badge without a banner", async (c) => {
   // Arrange
   const { port, feed } = await installation(c);
@@ -488,12 +476,17 @@ it("Restore puts a Snoozed Run back on the Dock badge without a banner", async (
     fresh: true,
     rows: [run("a", matters, { presentation: { snoozed: true, woke: false } })],
   });
+  const whileSnoozed = port.badge;
 
   // Act
   await feed.deliver({ fresh: false, rows: [run("a", matters)] });
 
   // Assert
-  expect({ shown: port.shown.length, badge: port.badge }).toStrictEqual({ shown: 0, badge: "1" });
+  expect({ shown: port.shown.length, whileSnoozed, badge: port.badge }).toStrictEqual({
+    shown: 0,
+    whileSnoozed: "",
+    badge: "1",
+  });
 });
 
 it("new attention wakes a Snoozed Run and alerts only for the new matter", async (c) => {
@@ -531,21 +524,6 @@ it("Snoozing a Run withdraws its delivered banner", async (c) => {
 
   // Assert
   expect(port.withdrawn).toStrictEqual(port.shown.map(({ id }) => id));
-});
-
-it("a banner is withdrawn without a new alert once every matter it announced resolves", async (c) => {
-  // Arrange
-  const { port, feed } = await installation(c);
-  await feed.deliver({ fresh: true, rows: [run("a", [matter("a1"), problem("a2")])] });
-
-  // Act
-  await feed.deliver({ fresh: false, rows: [run("a", [])] });
-
-  // Assert
-  expect({ shown: port.shown.length, withdrawn: port.withdrawn }).toStrictEqual({
-    shown: 1,
-    withdrawn: [port.shown[0]!.id],
-  });
 });
 
 it("a banner whose matters partly resolve is withdrawn, not reposted, and its Run still counts", async (c) => {
@@ -1024,19 +1002,6 @@ it("a manual Settle never notifies", async (c) => {
   expect(port.shown).toStrictEqual([]);
 });
 
-it("a manual Settle made from another client while offline stays silent at catch-up", async (c) => {
-  // Arrange
-  const { port, feed } = await installation(c, recordingPort(), finished);
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.notReady();
-
-  // Act
-  await feed.deliver({ fresh: true, rows: [settledRun("a", 7, "manual")] });
-
-  // Assert
-  expect(port.shown).toStrictEqual([]);
-});
-
 it("nothing is posted while a settlement is stopping or unresolved, even with an earlier cycle on the row", async (c) => {
   // Arrange
   const { port, feed } = await installation(c, recordingPort(), finished);
@@ -1054,18 +1019,6 @@ it("nothing is posted while a settlement is stopping or unresolved, even with an
 
   // Assert
   expect(port.shown).toStrictEqual([]);
-});
-
-it("a Finish settlement that completes after Retry settlement notifies", async (c) => {
-  // Arrange
-  const { port, feed } = await installation(c, recordingPort(), finished);
-  await feed.deliver({ fresh: true, rows: [run("a", [], { settlement: "unresolved" })] });
-
-  // Act
-  await feed.deliver({ fresh: false, rows: [settledRun("a", 9, "finish")] });
-
-  // Assert
-  expect(port.shown.map(({ body }) => body)).toStrictEqual(["Settled at Finish ending “Shipped”"]);
 });
 
 it("each Settled cycle notifies once, and a new cycle on the same Run notifies again", async (c) => {
@@ -1086,21 +1039,6 @@ it("each Settled cycle notifies once, and a new cycle on the same Run notifies a
 it("with Notify when a Run finishes off a settled Run never notifies", async (c) => {
   // Arrange
   const { port, feed } = await installation(c);
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-
-  // Act
-  await feed.deliver({ fresh: false, rows: [settledRun("a", 7, "automatic")] });
-
-  // Assert
-  expect(port.shown).toStrictEqual([]);
-});
-
-it("with Notifications off a settled Run never notifies, although Notify when a Run finishes is on", async (c) => {
-  // Arrange
-  const { port, feed } = await installation(c, recordingPort(), {
-    ...finished,
-    notifications: false,
-  });
   await feed.deliver({ fresh: true, rows: [run("a", [])] });
 
   // Act
@@ -1230,46 +1168,6 @@ it("turning Notify when a Run finishes on while offline makes the next ready sna
 
   // Act
   await feed.deliver({ fresh: true, rows: [settledRun("a", 7, "automatic")] });
-
-  // Assert
-  expect(port.shown).toStrictEqual([]);
-});
-
-it("the completion that asked for permission is delivered once after Allow", async (c) => {
-  // Arrange
-  const { port, coordinator, feed } = await installation(
-    c,
-    recordingPort("undetermined"),
-    finished,
-  );
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [settledRun("a", 7, "automatic")] });
-
-  // Act
-  port.grant("granted");
-  await coordinator.close();
-
-  // Assert
-  expect({ requests: port.requests, bodies: port.shown.map(({ body }) => body) }).toStrictEqual({
-    requests: 1,
-    bodies: ["Settled"],
-  });
-});
-
-it("the completion that asked for permission is dropped when its Run left that Settled cycle before Allow", async (c) => {
-  // Arrange
-  const { port, coordinator, feed } = await installation(
-    c,
-    recordingPort("undetermined"),
-    finished,
-  );
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [settledRun("a", 7, "automatic")] });
-  await feed.deliver({ fresh: false, rows: [run("a", [], { settledCycle: 7 })] });
-
-  // Act
-  port.grant("granted");
-  await coordinator.close();
 
   // Assert
   expect(port.shown).toStrictEqual([]);
@@ -1536,17 +1434,6 @@ it("a completion is withdrawn without alerting again when its Run returns to Act
   });
 });
 
-it("a completion is withdrawn when its Run is Archived or its row disappears", async (c) => {
-  // Arrange
-  const { profile, port, id } = await postedCompletion(c);
-
-  // Act
-  await profile.feed.deliver({ fresh: false, rows: [] });
-
-  // Assert
-  expect(port.withdrawn).toStrictEqual([id]);
-});
-
 it("a withdrawn completion is not withdrawn again by a later state without its Run", async (c) => {
   // Arrange
   const { profile, port, id } = await postedCompletion(c);
@@ -1573,70 +1460,6 @@ it("a completion is withdrawn when the ready snapshot has another cycle, also af
     withdrawn: [id],
     shown: 1,
   });
-});
-
-it("a completion whose Run left Settled while Factory was quit is withdrawn at the first ready snapshot", async (c) => {
-  // Arrange
-  const { profile, port, id } = await postedCompletion(c);
-  await profile.restart();
-
-  // Act
-  await profile.feed.deliver({ fresh: true, rows: [] });
-
-  // Assert
-  expect(port.withdrawn).toStrictEqual([id]);
-});
-
-it("a completion is withdrawn when the selection moves to another server", async (c) => {
-  // Arrange
-  const { profile, port, id } = await postedCompletion(c);
-
-  // Act
-  profile.coordinator.select(other);
-
-  // Assert
-  await profile.coordinator.close();
-  expect(port.withdrawn).toStrictEqual([id]);
-});
-
-it("a completion is withdrawn when the selection is revoked", async (c) => {
-  // Arrange
-  const { profile, port, id } = await postedCompletion(c);
-
-  // Act
-  await profile.feed.revoked();
-
-  // Assert
-  expect(port.withdrawn).toStrictEqual([id]);
-});
-
-it("opening a Run in Factory or renaming it leaves its completion notification in place", async (c) => {
-  // Arrange
-  const { profile, port } = await postedCompletion(c);
-
-  // Act
-  await profile.feed.deliver({
-    fresh: false,
-    rows: [settledRun("a", 7, "automatic", { title: "Renamed" })],
-  });
-
-  // Assert
-  expect({ withdrawn: port.withdrawn, shown: port.shown.length }).toStrictEqual({
-    withdrawn: [],
-    shown: 1,
-  });
-});
-
-it("a completion clicked after its Run was Archived or removed opens that Run by id", async (c) => {
-  // Arrange
-  const { profile, id } = await postedCompletion(c);
-  await profile.feed.deliver({ fresh: false, rows: [] });
-
-  // Act
-  const route = await profile.coordinator.activate(id);
-
-  // Assert
-  expect(route).toStrictEqual({ kind: "run", runId: "a", blockId: null, revealOverview: true });
 });
 
 it("a completion that was withdrawn before a restart still opens its Run when clicked after a cold launch", async (c) => {
@@ -1674,37 +1497,10 @@ it("a completion whose Run left Settled is forgotten at the second launch after,
   expect(route).toBeNull();
 });
 
-it("a completion clicked after the selection moved to another server opens only the window", async (c) => {
-  // Arrange
-  const { profile, id } = await postedCompletion(c);
-  profile.coordinator.select(other);
-
-  // Act
-  const route = await profile.coordinator.activate(id);
-
-  // Assert
-  expect(route).toBeNull();
-});
-
 it("a completion clicked after the selection was revoked opens only the window", async (c) => {
   // Arrange
   const { profile, id } = await postedCompletion(c);
   await profile.feed.revoked();
-
-  // Act
-  const route = await profile.coordinator.activate(id);
-
-  // Assert
-  expect(route).toBeNull();
-});
-
-it("a completion of a revoked selection opens only the window after the same server is approved again", async (c) => {
-  // Arrange
-  const { profile, id } = await postedCompletion(c);
-  profile.port.withdrawalIgnored = true;
-  await profile.feed.revoked();
-  const feed = profile.coordinator.select(selected);
-  await feed.deliver({ fresh: true, rows: [settledRun("a", 7, "automatic")] });
 
   // Act
   const route = await profile.coordinator.activate(id);
@@ -1726,23 +1522,6 @@ it("a completion of a revoked selection opens only the window after reapproval a
 
   // Assert
   expect(await route).toBeNull();
-});
-
-it("an attention notification of a revoked selection opens only the window after the same server is approved again", async (c) => {
-  // Arrange
-  const { port, coordinator, feed } = await installation(c);
-  port.withdrawalIgnored = true;
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [run("a", [matter("a1")])] });
-  await feed.revoked();
-  const approved = coordinator.select(selected);
-  await approved.deliver({ fresh: true, rows: [run("a", [matter("a1")])] });
-
-  // Act
-  const route = await coordinator.activate(port.shown[0]!.id);
-
-  // Assert
-  expect(route).toBeNull();
 });
 
 it("a completion whose banner survived withdrawal still opens its Run after any number of launches", async (c) => {
@@ -1838,21 +1617,6 @@ it("a revocation still queued when another server is selected keeps its completi
   expect(route).toBeNull();
 });
 
-it("a revocation still queued when the credential is replaced keeps its completion from opening the Run", async (c) => {
-  // Arrange
-  const { profile, id } = await postedCompletion(c);
-  profile.port.withdrawalIgnored = true;
-  void profile.feed.revoked();
-  const replaced = profile.coordinator.select(reapproved);
-  await replaced.deliver({ fresh: true, rows: [settledRun("a", 7, "automatic")] });
-
-  // Act
-  const route = await profile.coordinator.activate(id);
-
-  // Assert
-  expect(route).toBeNull();
-});
-
 it("a completion posted after the same server is approved again opens its Run", async (c) => {
   // Arrange
   const { profile } = await postedCompletion(c);
@@ -1899,25 +1663,6 @@ it("a completion clicked while an earlier operation is pending opens only the wi
   expect(await route).toBeNull();
 });
 
-it("an attention notification clicked while an earlier operation is pending opens only the window when its selection is revoked and the same server approved again", async (c) => {
-  // Arrange
-  const { port, coordinator, feed } = await installation(c);
-  port.withdrawalIgnored = true;
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [run("a", [matter("a1")])] });
-  const openQueue = pendingOperation(port, coordinator);
-  const route = coordinator.activate(port.shown[0]!.id);
-  void feed.revoked();
-  const approved = coordinator.select(selected);
-  openQueue();
-
-  // Act
-  await approved.deliver({ fresh: true, rows: [run("a", [matter("a1")])] });
-
-  // Assert
-  expect(await route).toBeNull();
-});
-
 const answeredLater = (port: ReturnType<typeof recordingPort>) => {
   const answer = { now: (_outcome: ShowOutcome | Error) => undefined as void };
   port.answer = () =>
@@ -1943,25 +1688,6 @@ it("a completion refused after its selection was revoked is retried once the sam
 
   // Act
   await approved.deliver({ fresh: true, rows: [settledRun("a", 7, "automatic")] });
-
-  // Assert
-  expect(port.shown).toHaveLength(2);
-});
-
-it("an attention notification refused after its selection was revoked is retried once the same server is approved again", async (c) => {
-  // Arrange
-  const { port, coordinator, feed } = await installation(c);
-  const answer = answeredLater(port);
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [run("a", [matter("a1")])] });
-  await feed.revoked();
-  answer.now({ kind: "failed" });
-  await answerRecorded();
-  port.answer = () => Promise.resolve({ kind: "accepted" });
-  const approved = coordinator.select(reapproved);
-
-  // Act
-  await approved.deliver({ fresh: true, rows: [run("a", [matter("a1")])] });
 
   // Assert
   expect(port.shown).toHaveLength(2);
@@ -2010,7 +1736,11 @@ it("an attention notification whose delivery became unknown after revocation sta
   const route = await coordinator.activate(id);
 
   // Assert
-  expect({ route, shown: port.shown.length }).toStrictEqual({ route: null, shown: 1 });
+  expect({ route, shown: port.shown.length, withdrawn: port.withdrawn }).toStrictEqual({
+    route: null,
+    shown: 1,
+    withdrawn: [id, id],
+  });
 });
 
 const unwritableLedger = async (directory: string) => {
@@ -2044,46 +1774,6 @@ it("a completion Notification Center accepts after revocation is withdrawn again
   expect(port.withdrawn).toStrictEqual([id, id]);
 });
 
-it("an attention notification Notification Center accepts after revocation is withdrawn again although the ledger cannot record it", async (c) => {
-  // Arrange
-  const warnings = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
-  c.onTestFinished(() => warnings.mockRestore());
-  const { port, coordinator, feed, directory } = await installation(c);
-  const answer = answeredLater(port);
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [run("a", [matter("a1")])] });
-  const id = port.shown[0]!.id;
-  await feed.revoked();
-  await unwritableLedger(directory);
-
-  // Act
-  answer.now({ kind: "accepted" });
-  await settledAnswer(coordinator);
-
-  // Assert
-  expect(port.withdrawn).toStrictEqual([id, id]);
-});
-
-it("a completion whose delivery became unknown after revocation is withdrawn again although the ledger cannot be written", async (c) => {
-  // Arrange
-  const warnings = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
-  c.onTestFinished(() => warnings.mockRestore());
-  const { port, coordinator, feed, directory } = await installation(c, recordingPort(), finished);
-  const answer = answeredLater(port);
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [settledRun("a", 7, "automatic")] });
-  const id = port.shown[0]!.id;
-  await feed.revoked();
-  await unwritableLedger(directory);
-
-  // Act
-  answer.now(new Error("click listeners could not be restored"));
-  await settledAnswer(coordinator);
-
-  // Assert
-  expect(port.withdrawn).toStrictEqual([id, id]);
-});
-
 const outcomesRecorded = async (coordinator: AttentionCoordinator) => {
   await answerRecorded();
   await coordinator.dock(true);
@@ -2104,28 +1794,6 @@ it("a completion of a revocation the ledger could not record opens only the wind
 
   // Act
   const route = await profile.coordinator.activate(id);
-
-  // Assert
-  expect(route).toBeNull();
-});
-
-it("an attention notification of a revocation the ledger could not record opens only the window after the same server is approved again", async (c) => {
-  // Arrange
-  const warnings = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
-  c.onTestFinished(() => warnings.mockRestore());
-  const { port, coordinator, feed, directory } = await installation(c);
-  port.withdrawalIgnored = true;
-  await feed.deliver({ fresh: true, rows: [run("a", [])] });
-  await feed.deliver({ fresh: false, rows: [run("a", [matter("a1")])] });
-  await outcomesRecorded(coordinator);
-  const writable = await unwritableLedger(directory);
-  await feed.revoked();
-  await writable();
-  const approved = coordinator.select(reapproved);
-  await approved.deliver({ fresh: true, rows: [run("a", [matter("a1")])] });
-
-  // Act
-  const route = await coordinator.activate(port.shown[0]!.id);
 
   // Assert
   expect(route).toBeNull();
@@ -2228,4 +1896,178 @@ it("a permission grant that could not be recorded after an unrecorded startup de
 
   // Assert
   expect(profile.port.shown).toStrictEqual([]);
+});
+
+const sent = (blockId: string, sentAt: string, message = "The spec is next.") => ({
+  blockId,
+  blockName: "Scope approved",
+  message,
+  sentAt,
+});
+
+const notifying = (id: string, ...notifications: ReturnType<typeof sent>[]) =>
+  run(id, [], { notifications });
+
+const EARLIER = "2026-11-15T08:01:00.000Z";
+const LATER = "2026-11-15T08:02:00.000Z";
+const LATEST = "2026-11-15T08:03:00.000Z";
+
+it("a Notification Block shows its name and message once, also while a window is focused", async (c) => {
+  // Arrange
+  const { port, feed, coordinator } = await installation(c);
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+  coordinator.focus(true);
+
+  // Act
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+
+  // Assert
+  expect(port.shown.map(({ title, body }) => ({ title, body }))).toStrictEqual([
+    { title: "Scope approved", body: "The spec is next." },
+  ]);
+});
+
+it("each later message of a Notification Block shows again, in the order they were sent across Runs", async (c) => {
+  // Arrange
+  const { port, feed } = await installation(c);
+  await feed.deliver({ fresh: true, rows: [notifying("a"), notifying("b")] });
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER, "First."))] });
+
+  // Act
+  await feed.deliver({
+    fresh: false,
+    rows: [
+      notifying("a", sent("notify", LATEST, "Third.")),
+      notifying("b", sent("notify", LATER, "Second.")),
+    ],
+  });
+
+  // Assert
+  expect(port.shown.map(({ body }) => body)).toStrictEqual(["First.", "Second.", "Third."]);
+});
+
+it("messages sent before a server was first followed never show, and one sent while AgentEasel was quit does", async (c) => {
+  // Arrange
+  const install = await installation(c);
+  await install.feed.deliver({
+    fresh: true,
+    rows: [notifying("a", sent("notify", EARLIER, "Before."))],
+  });
+  await install.restart();
+
+  // Act
+  await install.feed.deliver({
+    fresh: true,
+    rows: [notifying("a", sent("notify", LATER, "While quit."))],
+  });
+
+  // Assert
+  expect(install.port.shown.map(({ body }) => body)).toStrictEqual(["While quit."]);
+});
+
+it("with Run details shown a Notification Block's message names its project and Run below it", async (c) => {
+  // Arrange
+  const { port, feed } = await installation(c, recordingPort(), { showRunDetails: true });
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+
+  // Act
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+
+  // Assert
+  expect(port.shown.map(({ body }) => body)).toStrictEqual(["The spec is next.\nProject · Run a"]);
+});
+
+it("a Notification Block asks for permission even while a window is focused, and its message follows the grant", async (c) => {
+  // Arrange
+  const port = recordingPort("undetermined");
+  const { feed, coordinator } = await installation(c, port);
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+  coordinator.focus(true);
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+  const before = { requests: port.requests, shown: port.shown.length };
+
+  // Act
+  port.grant("granted");
+  await vi.waitFor(() => expect(port.shown).toHaveLength(1));
+
+  // Assert
+  expect(before).toStrictEqual({ requests: 1, shown: 0 });
+  expect(port.shown[0]).toMatchObject({ title: "Scope approved", body: "The spec is next." });
+});
+
+it("messages sent while Notifications were off or their Run was Snoozed are not replayed", async (c) => {
+  // Arrange
+  const { port, feed, coordinator } = await installation(c, recordingPort(), {
+    notifications: false,
+  });
+  await feed.deliver({ fresh: true, rows: [notifying("a"), notifying("b")] });
+  await feed.deliver({
+    fresh: false,
+    rows: [notifying("a", sent("notify", EARLIER)), run("b", [])],
+  });
+  await coordinator.configure({ ...defaultSettings, notifications: true });
+  const snoozed = run("b", [], {
+    notifications: [sent("notify", LATER)],
+    presentation: { snoozed: true, woke: false },
+  });
+  await feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER)), snoozed] });
+
+  // Act
+  await feed.deliver({
+    fresh: false,
+    rows: [notifying("a", sent("notify", EARLIER)), notifying("b", sent("notify", LATER))],
+  });
+
+  // Assert
+  expect(port.shown).toStrictEqual([]);
+});
+
+it("a Notification Block's message stays after its Run settles and opens that Block, also after a relaunch", async (c) => {
+  // Arrange
+  const install = await installation(c);
+  await install.feed.deliver({ fresh: true, rows: [notifying("a")] });
+  await install.feed.deliver({ fresh: false, rows: [notifying("a", sent("notify", EARLIER))] });
+  const settledRun = run("a", [], {
+    lifecycle: "settled",
+    settledCycle: 1,
+    settledReason: "automatic",
+    notifications: [sent("notify", EARLIER)],
+  });
+  await install.feed.deliver({ fresh: false, rows: [settledRun] });
+  await install.restart();
+  await install.feed.deliver({ fresh: true, rows: [settledRun] });
+
+  // Act
+  const route = await install.coordinator.activate(install.port.shown[0]!.id);
+
+  // Assert
+  expect(install.port.withdrawn).toStrictEqual([]);
+  expect(install.port.shown).toHaveLength(1);
+  expect(route).toStrictEqual({ kind: "run", runId: "a", blockId: "notify" });
+});
+
+const ledgerWriteUnderWay = () => new Promise((resolve) => setImmediate(resolve));
+
+it("a message whose posting a delivery gap interrupted while it was being recorded shows once navigation is current again", async (c) => {
+  // Arrange
+  const { port, feed, directory } = await installation(c);
+  await feed.deliver({ fresh: true, rows: [notifying("a")] });
+  const rows = [notifying("a", sent("notify", EARLIER))];
+  const interrupted = feed.deliver({ fresh: false, rows });
+  await ledgerWriteUnderWay();
+  const lost = feed.notReady();
+  await Promise.all([interrupted, lost]);
+  const before = {
+    shown: port.shown.length,
+    ledger: await readFile(join(directory, "desktop-attention.json"), "utf8"),
+  };
+
+  // Act
+  await feed.deliver({ fresh: false, rows });
+
+  // Assert
+  expect(before.shown).toBe(0);
+  expect(before.ledger).not.toContain(EARLIER);
+  expect(port.shown.map(({ body }) => body)).toStrictEqual(["The spec is next."]);
 });

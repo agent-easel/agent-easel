@@ -39,7 +39,6 @@ it("the pairing link names the listener's addresses, its pinned authority and a 
     "/api/host/remote-access",
   );
   assert(remote.body.ok);
-  const before = Date.now();
 
   // Act
   const issued = await server.host<PhonePairing>("POST", "/api/host/phone-pairing");
@@ -47,16 +46,14 @@ it("the pairing link names the listener's addresses, its pinned authority and a 
   // Assert
   expect(issued.headers["cache-control"]).toBe("no-store");
   assert(issued.body.ok);
-  const { payload, expiresAt } = issued.body.value;
+  const { payload, expiresInMs } = issued.body.value;
   expect(payload).toMatch(/^agenteasel:\/\/pair\?/);
   expect(parsePhonePairingLink(payload)).toStrictEqual({
     addresses: remote.body.value.addresses,
     fingerprint: remote.body.value.certificateFingerprint,
     token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
   });
-  const lifetime = Date.parse(expiresAt) - before;
-  expect(lifetime).toBeGreaterThan(4.5 * 60_000);
-  expect(lifetime).toBeLessThanOrEqual(5 * 60_000 + 1000);
+  expect(expiresInMs).toBe(5 * 60_000);
 });
 
 const refusedCode = {
@@ -144,16 +141,35 @@ it("choosing New code invalidates the code shown before it", async (c) => {
   expect(await waitingLabels(server)).toStrictEqual(["New scan"]);
 });
 
-it("an approved remote client cannot issue a pairing code", async (c) => {
+it("a phone pairs with the code an approved client issued", async (c) => {
   // Arrange
   const server = await remoteServer(c);
   const laptop = await server.approved("Laptop");
+  const issued = await laptop.send<PhonePairing>("POST", "/api/host/phone-pairing");
+  assert(issued.body.ok, JSON.stringify(issued.body));
+  const phone = await pairingPhone(c, issued.body.value.payload, "ios");
 
   // Act
-  const reply = await laptop.send("POST", "/api/host/phone-pairing");
+  const redeemed = await phone.redeemPairing("iPhone 17");
 
   // Assert
-  expect(reply).toMatchObject({ status: 404, body: { ok: false } });
+  expect(redeemed).toMatchObject({
+    status: 201,
+    body: { ok: true, value: { client: { label: "iPhone 17", status: "pending" } } },
+  });
+});
+
+it("a client still waiting for approval cannot issue a pairing code", async (c) => {
+  // Arrange
+  const server = await remoteServer(c);
+  const waiting = server.client();
+  await waiting.requestAccess("Unapproved laptop");
+
+  // Act
+  const reply = await waiting.send("POST", "/api/host/phone-pairing");
+
+  // Assert
+  expect(reply).toMatchObject({ status: 401, body: { ok: false } });
 });
 
 it("the host cannot issue a pairing code while remote access is off", async (c) => {

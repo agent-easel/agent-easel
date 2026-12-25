@@ -24,6 +24,7 @@ function emitted(
     case "human":
     case "wait":
     case "condition":
+    case "notification":
       return [arrived];
   }
 }

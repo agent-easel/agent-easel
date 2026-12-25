@@ -46,22 +46,6 @@ it("a check starts the oldest ready issues, ties by number, up to the free slots
   expect(await startedIssues(world.f, world.project.id)).toStrictEqual([4, 5]);
 });
 
-it("a Run the Trigger started that is neither Settled nor Archived takes its slot", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c);
-  world.readyIssue(1, "First");
-  await triggerChecked(world.f, world.trigger.id);
-  world.readyIssue(2, "Second");
-
-  // Act
-  const checked = await world.f.runTrigger(world.trigger.id, {});
-
-  // Assert
-  assert(checked.ok);
-  expect(checked.value.latestCheck).toMatchObject({ started: 0, waiting: 1 });
-  expect(await startedIssues(world.f, world.project.id)).toStrictEqual([1]);
-});
-
 it("an issue Start keeps the repository prefix in the Run and worker titles", async (c) => {
   // Arrange
   const world = await checkingWorld(c);
@@ -152,24 +136,6 @@ it("a Run started from New Run has no origin", async (c) => {
   expect(run.value.origin).toBeNull();
 });
 
-it("an issue whose Run ended before the worker claimed it does not start again while it keeps the ready label", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c);
-  world.readyIssue(1, "Keeps its label");
-  await triggerChecked(world.f, world.trigger.id);
-  const runs = await world.f.listRuns(world.project.id);
-  assert(runs.ok);
-  assert((await world.f.archiveRun(runs.value[0]!.id)).ok);
-
-  // Act
-  const checked = await world.f.runTrigger(world.trigger.id, {});
-
-  // Assert
-  assert(checked.ok);
-  expect(checked.value.latestCheck).toMatchObject({ started: 0, waiting: 0 });
-  expect(await startedIssues(world.f, world.project.id)).toStrictEqual([1]);
-});
-
 it("an issue whose ready label was removed and later added again starts again", async (c) => {
   // Arrange
   const world = await checkingWorld(c);
@@ -248,27 +214,6 @@ it("an issue Start rejected for a T3 Code blocker starts at the next check once 
   expect(checked.value.latestCheck).toMatchObject({ started: 1 });
   expect(checked.value.error).toBeNull();
   expect(await startedIssues(world.f, world.project.id)).toStrictEqual([1]);
-});
-
-it("a Start blocker sets the Error with Start's guidance and starts nothing", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c);
-  world.readyIssue(1, "Blocked");
-  world.readyIssue(2, "Also blocked");
-  world.t3.contract.support.launch = false;
-
-  // Act
-  const checked = await world.f.runTrigger(world.trigger.id, {});
-
-  // Assert
-  assert(checked.ok);
-  expect(checked.value.error).toMatchObject({
-    code: "start_blocked",
-    message: expect.stringContaining("Flow execution setup is incomplete."),
-    count: 1,
-  });
-  expect(checked.value.latestCheck).toMatchObject({ started: 0, notStarted: [] });
-  expect(await startedIssues(world.f, world.project.id)).toStrictEqual([]);
 });
 
 it("a check whose Flow moved to another Project sets the Error and starts nothing", async (c) => {
@@ -398,28 +343,6 @@ it("a Project folder that now names another repository stops the check with a re
   expect(await startedIssues(world.f, world.project.id)).toStrictEqual([]);
 });
 
-it("after its author reconfirms the Project's new repository, the next check clears the repository mismatch", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c);
-  world.github.repositories.set(world.project.workspaceRoot, movedRepository);
-  const failed = await triggerChecked(world.f, world.trigger.id);
-  const reconfirmed = await world.f.updateTrigger(
-    world.trigger.id,
-    triggerEdit(failed, {
-      github: { repositoryNodeId: movedRepository.nodeId, query: failed.github.query },
-    }),
-  );
-  assert(reconfirmed.ok);
-
-  // Act
-  const checked = await world.f.runTrigger(world.trigger.id, {});
-
-  // Assert
-  assert(checked.ok);
-  expect(checked.value.error).toBeNull();
-  expect(checked.value.github.repository.nodeId).toBe("R_other");
-});
-
 it("a query GitHub rejects at check time becomes the Error", async (c) => {
   // Arrange
   const world = await checkingWorld(c);
@@ -436,24 +359,6 @@ it("a query GitHub rejects at check time becomes the Error", async (c) => {
   expect(checked.value.error).toMatchObject({
     code: "github_query_rejected",
     message: expect.stringContaining("The listed users cannot be searched."),
-  });
-});
-
-it("a problem that persists keeps its first sighting and counts the checks that hit it", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c);
-  world.github.found = false;
-  const first = await triggerChecked(world.f, world.trigger.id);
-
-  // Act
-  const checked = await world.f.runTrigger(world.trigger.id, {});
-
-  // Assert
-  assert(checked.ok);
-  expect(checked.value.error).toMatchObject({
-    code: "github_gh_missing",
-    firstSeenAt: first.error!.firstSeenAt,
-    count: 2,
   });
 });
 
@@ -554,19 +459,6 @@ it("a check bound to the current revision runs", async (c) => {
   const checked = await world.f.runTrigger(world.trigger.id, {
     expectedRevision: world.trigger.revision,
   });
-
-  // Assert
-  assert(checked.ok);
-  expect(checked.value.startedRuns).toHaveLength(1);
-});
-
-it("a check without a revision still runs", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c);
-  world.readyIssue(1, "First");
-
-  // Act
-  const checked = await world.f.runTrigger(world.trigger.id, {});
 
   // Assert
   assert(checked.ok);

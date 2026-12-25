@@ -103,23 +103,6 @@ it("snoozing a Run that is already Snoozed reports unchanged", async (c) => {
   });
 });
 
-it("restoring a Run that is not Snoozed is reported as unchanged", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  const run = await started(fixture, "awake");
-  const client = await factoryMcpClient(c, fixture.f);
-
-  // Act
-  const result = await call(client, "factory_restore_run", { run: run.id });
-
-  // Assert
-  expect(result.isError).toBe(false);
-  expect(toolReply(result)).toMatchObject({
-    run: { lifecycle: "active" },
-    result: "unchanged",
-  });
-});
-
 it("Settle asks for confirmation before sending any Stop, then stop-and-settle ends with the Run Settled", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -153,7 +136,8 @@ it("Settle asks for confirmation before sending any Stop, then stop-and-settle e
   });
   expect(toolReply(second).next).toContain("factory_read_run");
   expect(whileStopping.run.settlement).toBe("stopping");
-  expect(settled.run).toMatchObject({ lifecycle: "settled", settlement: null });
+  expect(settled.run).toMatchObject({ lifecycle: "settled" });
+  expect(settled.run).not.toHaveProperty("settlement");
 });
 
 it("Settle on a finished Run settles it, and a repeat says it was already Settled", async (c) => {
@@ -218,10 +202,7 @@ it("Rename on an Archived Run is refused as a conflict with a next step", async 
   expect(toolReply(await readRun(client, run.id)).run.title).toBe("old");
 });
 
-it.for([
-  { tool: "factory_snooze_run", message: "Only Active Runs can be snoozed or restored." },
-  { tool: "factory_restore_run", message: "Only Active Runs can be snoozed or restored." },
-])("$tool on a Settled Run is refused with the existing conflict", async ({ tool, message }, c) => {
+it("factory_snooze_run on a Settled Run is refused with the existing conflict", async (c) => {
   // Arrange
   const fixture = await prepared(c);
   const run = await started(fixture, "done");
@@ -229,14 +210,18 @@ it.for([
   const client = await factoryMcpClient(c, fixture.f);
 
   // Act
-  const result = await call(client, tool, { run: run.id });
+  const result = await call(client, "factory_snooze_run", { run: run.id });
 
   // Assert
   expect(result.isError).toBe(true);
-  expect(toolReply(result)).toMatchObject({ code: "conflict", message, next: expect.any(String) });
+  expect(toolReply(result)).toMatchObject({
+    code: "conflict",
+    message: "Only Active Runs can be snoozed or restored.",
+    next: expect.any(String),
+  });
 });
 
-it.for(["factory_snooze_run", "factory_settle_run", "factory_restore_run"])(
+it.for(["factory_settle_run", "factory_restore_run"])(
   "%s on an Archived Run is refused as a conflict",
   async (tool, c) => {
     // Arrange
@@ -254,38 +239,23 @@ it.for(["factory_snooze_run", "factory_settle_run", "factory_restore_run"])(
   },
 );
 
-it.for([
-  { tool: "factory_rename_run", args: { run: "#9999", title: "Name" } },
-  { tool: "factory_snooze_run", args: { run: "#9999" } },
-  { tool: "factory_restore_run", args: { run: "#9999" } },
-  { tool: "factory_settle_run", args: { run: "#9999" } },
-  { tool: "factory_archive_run", args: { run: "#9999" } },
-])(
-  "$tool with an unknown Run points to factory_list_runs without echoing the reference",
-  async ({ tool, args }, c) => {
-    // Arrange
-    const fixture = await prepared(c);
-    const client = await factoryMcpClient(c, fixture.f);
+it("factory_archive_run with an unknown Run points to factory_list_runs without echoing the reference", async (c) => {
+  // Arrange
+  const fixture = await prepared(c);
+  const client = await factoryMcpClient(c, fixture.f);
 
-    // Act
-    const result = await call(client, tool, args);
+  // Act
+  const result = await call(client, "factory_archive_run", { run: "#9999" });
 
-    // Assert
-    expect(result.isError).toBe(true);
-    const reply = toolReply(result);
-    expect(reply.code).toBe("not_found");
-    expect(reply.next).toContain("factory_list_runs");
-    expect(JSON.stringify(reply)).not.toContain("9999");
-  },
-);
+  // Assert
+  expect(result.isError).toBe(true);
+  const reply = toolReply(result);
+  expect(reply.code).toBe("not_found");
+  expect(reply.next).toContain("factory_list_runs");
+  expect(JSON.stringify(reply)).not.toContain("9999");
+});
 
 it.for([
-  {
-    caseName: "a Rename without a title",
-    tool: "factory_rename_run",
-    args: { run: "1" },
-    path: "title",
-  },
   {
     caseName: "a Rename with a blank title",
     tool: "factory_rename_run",

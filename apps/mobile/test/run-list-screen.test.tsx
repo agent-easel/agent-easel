@@ -12,8 +12,9 @@ const show = (list: { fetchedAt: string | null; empty: string | null; error?: st
       newRun={() => undefined}
       server={{ unreachable: false, fetchedAt: list.fetchedAt, retry: () => undefined }}
       empty={list.empty}
+      total={1}
     >
-      <Text>A Run</Text>
+      {() => <Text>A Run</Text>}
     </RunListScreen>,
   );
 

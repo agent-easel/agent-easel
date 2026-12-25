@@ -517,9 +517,6 @@ importers:
       nitro-core:
         specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
         version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
-      nitro-ui-renderer:
-        specifier: 0.4.0
-        version: 0.4.0(patch_hash=2cc2e4c5639afe6973fa343da87ddb40c45dc564e275b69fe77227763da0a339)(@types/react@19.3.3)
       react:
         specifier: 19.3.0
         version: 19.3.0

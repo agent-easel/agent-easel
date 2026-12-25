@@ -52,6 +52,7 @@ const DEFAULT_BLOCK_NAMES: Record<FlowBlock["kind"], string> = {
   continuation: "Continuation",
   condition: "Condition",
   subflow: "Subflow",
+  notification: "Notification",
 };
 
 /** Without a drop position, new blocks fill a three-column grid right of the Flow input. */
@@ -84,6 +85,7 @@ export function newBlock(
   if (kind === "condition")
     return { ...base, kind, rules: [], otherwise: { id: CONDITION_OTHERWISE_ID } };
   if (kind === "subflow") return { ...base, kind, flowId: flow?.id ?? null };
+  if (kind === "notification") return { ...base, kind, message: "" };
   return kind === "continuation" ? { ...base, kind, prompt: "" } : { ...base, kind };
 }
 

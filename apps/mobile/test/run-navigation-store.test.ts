@@ -124,7 +124,6 @@ test("an unreachable server keeps the last Runs and when they were refreshed, wi
   );
   assert.equal(shown.fetchedAt, refreshed);
   assert.equal(shown.error, null);
-  assert.equal(shown.refreshing, false);
 });
 
 test("a restarted phone shows the cached Runs with their refresh time while the server is unreachable", async () => {
@@ -200,4 +199,26 @@ test("a refusal still surfaces its message while the last Runs stay", async () =
   // Assert
   assert.equal(runs.snapshot().error, "The AgentEasel host revoked this client's access.");
   assert.equal(runs.snapshot().rows.length, 1);
+});
+
+test("one refresh redraws the Runs once, and a server that stays away redraws nothing", async () => {
+  // Arrange
+  const { store } = phone();
+  const loads = [
+    Promise.resolve([runRow({ id: "kept" })]),
+    Promise.resolve([runRow({ id: "kept" })]),
+  ];
+  const runs = store(() => loads.shift() ?? unreachable());
+  await runs.refresh(true);
+  let drawn = 0;
+  runs.subscribe(() => drawn++);
+  await runs.refresh(true);
+  const refreshed = drawn;
+
+  // Act
+  await runs.refresh(true);
+
+  // Assert
+  assert.equal(refreshed, 1);
+  assert.equal(drawn, refreshed);
 });

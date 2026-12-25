@@ -33,6 +33,8 @@ type ConditionShape = Extract<FlowBlock, { kind: "condition" }>;
 export type ScenarioCondition = { [Key in keyof ConditionShape]: ConditionShape[Key] };
 type JoinShape = Extract<FlowBlock, { kind: "join" }>;
 export type ScenarioJoin = { [Key in keyof JoinShape]: JoinShape[Key] };
+type NotificationShape = Extract<FlowBlock, { kind: "notification" }>;
+export type ScenarioNotification = { [Key in keyof NotificationShape]: NotificationShape[Key] };
 type Position = FlowBlock["position"];
 export const blockExit = (
   id: string,
@@ -558,6 +560,13 @@ export const joinBlock = (
   position: Position = { x: 0, y: 0 },
 ): ScenarioJoin => ({ id, name, kind: "join", position });
 export const JOIN_OUTPUT = "output";
+export const notificationBlock = (
+  id: string,
+  name: string,
+  message: string,
+  position: Position = { x: 0, y: 0 },
+): ScenarioNotification => ({ id, name, kind: "notification", message, position });
+export const NOTIFICATION_OUTPUT = "output";
 export const connection = (
   sourceBlockId: string,
   exitId: string,
@@ -645,7 +654,7 @@ export async function observeFor(
   until: (run: RunDetail) => boolean,
 ) {
   for (let pass = 0; pass < OBSERVATION_PASSES; pass++) {
-    stepResult(step, await world.factory.reconcileRuns());
+    stepResult(step, await world.factory.reconcileRuns(runId));
     const run = stepResult(step, await world.factory.getRun(runId));
     if (until(run)) return run;
   }
@@ -1045,6 +1054,57 @@ export const continuationEndingFlow: ReadyFlowShape = (world) =>
     finish: { endings: [SHIPPED_ENDING("required")] },
   }));
 
+const scopeApproved = notificationBlock("notify", "Scope approved", "The spec is next.");
+
+export const notificationFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Notification", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [entryWorker(agentId), scopeApproved, followUp(agentId)],
+    connections: [
+      connection("worker", "done", "notify"),
+      connection("notify", NOTIFICATION_OUTPUT, "follow-up"),
+    ],
+  }));
+
+export const terminalNotificationFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Terminal notification", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [entryWorker(agentId), scopeApproved],
+    connections: [connection("worker", "done", "notify")],
+  }));
+
+export const loopNotificationFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Notification loop", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [entryWorker(agentId), scopeApproved],
+    connections: [
+      connection("worker", "done", "notify"),
+      connection("notify", NOTIFICATION_OUTPUT, "worker"),
+    ],
+  }));
+
+export const notificationEndingFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Notification ending", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [entryWorker(agentId), scopeApproved],
+    connections: [
+      connection("worker", "done", "notify"),
+      shippedWire("notify", NOTIFICATION_OUTPUT),
+    ],
+    finish: { endings: [SHIPPED_ENDING("required")] },
+  }));
+
+export const reviewNotificationContinuationFlow: ReadyFlowShape = (world) =>
+  workerShape(world, "Notification before continuation", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [entryWorker(agentId), reviewStep, scopeApproved, specStep],
+    connections: [
+      connection("worker", "done", "review"),
+      connection("review", "approve", "notify"),
+      connection("notify", NOTIFICATION_OUTPUT, "spec"),
+    ],
+  }));
+
 /** Entry worker's "Done" goes to a Human Review whose Approve hands to Parallel work. */
 export const humanReviewFlow: ReadyFlowShape = (world) =>
   workerShape(world, "Human review", (agentId) => ({
@@ -1168,22 +1228,16 @@ export const consecutiveWaitFlow: ReadyFlowShape = (world) =>
     ],
   }));
 
-const loopWaitGraph = (worker: (agentId: string) => ScenarioAgentBlock) => (agentId: string) => ({
-  flowInput: flowInput("worker"),
-  blocks: [worker(agentId), coolDown()],
-  connections: [
-    connection("worker", "done", "cool-down"),
-    connection("cool-down", WAIT_OUTPUT, "worker"),
-  ],
-});
-
 /** Entry worker's "Done" waits in Cool down, which returns it to Entry worker. */
 export const loopWaitFlow: ReadyFlowShape = (world) =>
-  workerShape(world, "Wait loop", loopWaitGraph(entryWorker));
-
-/** As `loopWaitFlow`, with `REVISIT_INSTRUCTION` on Entry worker. */
-export const instructedLoopWaitFlow: ReadyFlowShape = (world) =>
-  workerShape(world, "Instructed wait loop", loopWaitGraph(instructedWorker));
+  workerShape(world, "Wait loop", (agentId) => ({
+    flowInput: flowInput("worker"),
+    blocks: [entryWorker(agentId), coolDown()],
+    connections: [
+      connection("worker", "done", "cool-down"),
+      connection("cool-down", WAIT_OUTPUT, "worker"),
+    ],
+  }));
 
 /** Entry worker and Second entry both start from the Flow input and hand "Done" to Cool down,
  * whose output ends the branch. */
@@ -1687,21 +1741,6 @@ export const statusCardFlow: ReadyFlowShape = (world) =>
       connection("follow-up", "done", "last"),
       connection("worker", "done", "follow-up"),
       connection("last", "done", "worker"),
-    ],
-  }));
-
-export const convergingStatusCardFlow: ReadyFlowShape = (world) =>
-  workerShape(world, "Converging status card Flow", (agentId) => ({
-    flowInput: flowInput("worker"),
-    blocks: [
-      agentBlock("merge", "Merge", agentId),
-      followUp(agentId),
-      entryWorker(agentId, [blockExit("revise", "Revise", "Needs another pass")]),
-    ],
-    connections: [
-      connection("worker", "done", "merge"),
-      connection("worker", "revise", "follow-up"),
-      connection("follow-up", "done", "merge"),
     ],
   }));
 

@@ -13,6 +13,7 @@ import type {
   FactoryClient,
   Result,
   ServerUpdateAction,
+  UpdateChannel,
 } from "../../../packages/contracts/src/index.ts";
 import {
   FACTORY_MINIMUM_SERVER_PROTOCOL,
@@ -28,16 +29,21 @@ import { seedTemplateDatabase } from "../../../apps/backend/test/support/factory
 import { requireSuccess } from "../../../scripts/dev/seed-support.ts";
 import { proxyFixture, proxyFixtureUpgrade } from "../proxy.ts";
 import type { Host } from "./host.ts";
-import { FIXTURE_PREFIX, remoteBrowserPath } from "./seam.ts";
+import {
+  FIXTURE_PREFIX,
+  accessRequestsPerMinuteForAllBrowsers,
+  remoteBrowserPath,
+} from "./seam.ts";
 
 /** The desktop server's updater holding a downloaded beta; approved clients' requests are recorded. */
 export function recordedServerUpdates() {
   const actions: ServerUpdateAction[] = [];
+  let channel: UpdateChannel = "beta";
   return {
     actions,
     applicationUpdates: {
       status: () => ({
-        channel: "beta" as const,
+        channel,
         update: {
           state: "downloaded" as const,
           version: "0.1.1-beta.3",
@@ -51,6 +57,10 @@ export function recordedServerUpdates() {
       }),
       run: (action: ServerUpdateAction) => {
         actions.push(action);
+        return Promise.resolve({ ok: true as const, value: null });
+      },
+      setChannel: (next: UpdateChannel) => {
+        channel = next;
         return Promise.resolve({ ok: true as const, value: null });
       },
     },
@@ -73,6 +83,7 @@ export async function remoteFactory(options: Pick<ServerOptions, "protocol" | "u
     git: new ControlledGit(),
     github: unavailableGitHub,
     connectionRetryMs: 1000,
+    accessRequestsPerPeerPerMinute: accessRequestsPerMinuteForAllBrowsers,
     ...options,
     applicationVersion: "9.0.0",
   });
@@ -86,17 +97,10 @@ export async function remoteFactory(options: Pick<ServerOptions, "protocol" | "u
   };
 }
 
+const hostEndpoint = "http://127.0.0.1:0/demo-only/mcp";
+
 /** The host opens T3 authorization for remote browsers at most this often (connection.ts). */
 const authorizationOpenCooldownMs = 5_000;
-/**
- * A server admits this many access requests per peer in a minute (server.ts). Every remote
- * browser reaches it through the fixture, so they all count as one peer.
- */
-const accessRequestsPerMinute = 5;
-const minuteMs = 60_000;
-const sleep = async (ms: number) => {
-  if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
-};
 
 const remoteCookie = "fixture_remote=1";
 const isRemote = (incoming: IncomingMessage) => !!incoming.headers.cookie?.includes(remoteCookie);
@@ -142,11 +146,9 @@ export async function remoteAccessFixture(
   };
   // Every authorization a remote browser opens on the host first asks T3 to resume a pending one.
   let authorizationOpenedAt = -Infinity;
-  /** When the fixture relayed each access request, per target server. */
-  const accessRequests = new Map<typeof current, number[]>();
   const resumeAuthorization = t3.connection.resumeAuthorization.bind(t3.connection);
   t3.connection.resumeAuthorization = (target) => {
-    authorizationOpenedAt = Date.now();
+    authorizationOpenedAt = host.time.clock.currentTimeMillisUnsafe();
     return resumeAuthorization(target);
   };
 
@@ -184,7 +186,6 @@ export async function remoteAccessFixture(
     assert.equal(new X509Certificate(current.anchor).fingerprint256, pairing.fingerprint);
     const address = new URL(pairing.addresses[0]!);
     const body = JSON.stringify({ token: pairing.token, label, platform });
-    accessRequests.set(current, [...(accessRequests.get(current) ?? []), Date.now()]);
     const reply = await new Promise<string>((resolve, reject) => {
       const outgoing = request(
         {
@@ -243,7 +244,7 @@ export async function remoteAccessFixture(
       /** The owner saved a T3 endpoint on the host; T3 approval happens in the host's browser. */
       async t3Endpoint() {
         t3.connection.authorized = false;
-        await factory.configureConnection({ endpoint: "http://127.0.0.1:0/demo-only/mcp" });
+        await factory.configureConnection({ endpoint: hostEndpoint });
       },
       /** T3 stops answering on the host; live connection status follows the recheck. */
       async t3Unavailable() {
@@ -275,17 +276,15 @@ export async function remoteAccessFixture(
       connectionReads = 0;
       t3.connection.authorizationStarts = 0;
       t3.connection.reopenedApprovals = 0;
-      // The host ignores another open within its cooldown, so the next journey waits it out.
-      await sleep(authorizationOpenedAt + authorizationOpenCooldownMs - Date.now());
-      // A journey makes at most one access request, so each server keeps one free in its minute.
-      for (const [server, times] of accessRequests) {
-        const recent = times.filter((time) => Date.now() - time < minuteMs);
-        accessRequests.set(server, recent);
-        if (recent.length >= accessRequestsPerMinute)
-          await sleep(
-            recent[recent.length - accessRequestsPerMinute]! + minuteMs - Date.now() + 100,
-          );
+      await serverUpdates.applicationUpdates.setChannel("beta");
+      if (!host.server.remoteAddress())
+        requireSuccess(await host.server.remoteAccess.setEnabled(true));
+      const connection = await factory.getConnection();
+      if (connection.ok && connection.value.endpoint !== hostEndpoint) {
+        t3.connection.authorized = false;
+        requireSuccess(await factory.configureConnection({ endpoint: hostEndpoint }));
       }
+      host.time.advanceTo(authorizationOpenedAt + authorizationOpenCooldownMs);
       if (!t3.connection.available || !t3.connection.authorized || t3.connection.pendingApproval) {
         t3.connection.available = true;
         t3.connection.approve();
@@ -313,8 +312,6 @@ export async function remoteAccessFixture(
       }
       if (!isRemote(incoming)) return false;
       if (incoming.method === "GET" && incoming.url === "/api/connection") connectionReads++;
-      // An already approved browser profile, issued through host operations so journeys that
-      // are not about access do not spend the server's per-peer access-request limit.
       if (
         incoming.method === "GET" &&
         incoming.url?.startsWith(`${FIXTURE_PREFIX}/approved-browser`)
@@ -334,31 +331,25 @@ export async function remoteAccessFixture(
         return true;
       }
       // An unreachable server: the connection drops without any reply.
-      if (offline) {
+      const address = target.server.remoteAddress();
+      if (offline || !address) {
         incoming.socket.destroy();
         return true;
       }
-      if (incoming.method === "POST" && incoming.url === "/api/client-access/requests")
-        accessRequests.set(target, [...(accessRequests.get(target) ?? []), Date.now()]);
-      proxyFixture(incoming, outgoing, target.server.remoteAddress()!.port, { ca: target.anchor });
+      proxyFixture(incoming, outgoing, address.port, { ca: target.anchor });
       return true;
     },
     /** Relays a remote browser's live socket to the target server. Returns false for the host's. */
     relayUpgrade(incoming: IncomingMessage, socket: Duplex) {
       if (!isRemote(incoming)) return false;
-      if (offline) {
+      const address = target.server.remoteAddress();
+      if (offline || !address) {
         socket.destroy();
         return true;
       }
       liveSockets.add(socket);
       socket.on("close", () => liveSockets.delete(socket));
-      proxyFixtureUpgrade(
-        incoming,
-        socket,
-        target.server.remoteAddress()!.port,
-        { ca: target.anchor },
-        snapshotDelayMs(),
-      );
+      proxyFixtureUpgrade(incoming, socket, address.port, { ca: target.anchor }, snapshotDelayMs());
       return true;
     },
     async close() {

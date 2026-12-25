@@ -12,6 +12,7 @@ import {
   rememberCanvasView,
 } from "./support/navigation-links.ts";
 import { fixtureHandles } from "./support/fixture/handle.ts";
+import { parseDefinitionLink } from "../packages/contracts/src/index.ts";
 
 async function nestedInspection(
   app: { baseUrl: string | undefined },
@@ -29,7 +30,11 @@ async function nestedInspection(
     blockId: block.blockId,
     invocationId: child.id,
   });
-  return { inspected: await mcp(app.baseUrl, "factory_get_block", worker), child, block };
+  return {
+    inspected: await mcp(app.baseUrl, "factory_get_block", { ...worker, full: true }),
+    child,
+    block,
+  };
 }
 
 async function expectOlderReviewer(screen: Screen) {
@@ -60,11 +65,14 @@ async function expectRevealed(screen: Screen, block: ReturnType<Screen["getByRol
 }
 
 async function panRunPastViewport(browser: Browser) {
+  const layer = browser.locator('[aria-label="Execution canvas"] > div[style]');
+  const unpanned = (await layer.getAttribute("style"))!;
   await browser.evaluate(() =>
     document
       .querySelector('[aria-label="Execution canvas"]')!
       .dispatchEvent(new WheelEvent("wheel", { deltaX: -5000, bubbles: true, cancelable: true })),
   );
+  await expect(layer).not.toHaveAttribute("style", unpanned);
 }
 
 async function expectArrivalViewReleased(
@@ -116,7 +124,7 @@ test("MCP historical Block links select the exact older nested invocation and re
   const { id } = await prepareScenario(app, "subflow-serial");
   const before = await readHistoryRun(app.baseUrl, id);
   const { inspected, child, block } = await nestedInspection(app, id, "panel", 1);
-  expect(inspected.link.target).toMatchObject({
+  expect(parseDefinitionLink(inspected.link.url)).toMatchObject({
     kind: "run-block",
     id,
     blockId: block.blockId,
@@ -168,7 +176,7 @@ test("MCP historical Block links select the exact older nested invocation and re
   await screen.getByRole("button", "Dismiss link warning").tap();
   await expect(screen.getByRole("status", "Link can't be opened")).toHaveCount(0);
   const rootWorker = await fixtureHandles(app).scenarios.workerReference({ id, blockId: "notes" });
-  const root = await mcp(app.baseUrl, "factory_get_block", rootWorker);
+  const root = await mcp(app.baseUrl, "factory_get_block", { ...rootWorker, full: true });
   await routeWindow(browser, { kind: "link", url: root.link.url });
   await expect(inspector.getByRole("heading", "Release notes", { exact: true })).toBeVisible();
   await expectRevealed(screen, screen.getByRole("button", /^Agent Release notes,/));
@@ -292,7 +300,7 @@ test("a root-only Run Block link restores selection and reveal after the inspect
   const { id } = await prepareScenario(app, "report-release");
   const before = await readHistoryRun(app.baseUrl, id);
   const worker = await fixtureHandles(app).scenarios.workerReference({ id, blockId: "worker" });
-  const read = await mcp(app.baseUrl, "factory_get_block", worker);
+  const read = await mcp(app.baseUrl, "factory_get_block", { ...worker, full: true });
   await openDesktopWindow({ app, screen, browser });
   await routeWindow(browser, { kind: "link", url: read.link.url });
   const inspector = screen.getByRole("complementary", "Run inspector");
