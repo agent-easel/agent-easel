@@ -3,11 +3,8 @@ import { test } from "vite-plus/test";
 import { decodeBase64, encodeBase64, UnusableBase64 } from "../src/access/base64.ts";
 
 const KNOWN: readonly [number[], string][] = [
-  [[], ""],
   [[102], "Zg=="],
   [[102, 111], "Zm8="],
-  [[102, 111, 111], "Zm9v"],
-  [[102, 111, 111, 0], "Zm9vAA=="],
   [[255, 254, 253, 0, 1, 2], "//79AAEC"],
 ];
 

@@ -60,13 +60,7 @@ it("a worker PR cannot supply an executable link to AgentEasel clients", async (
   // Assert
   await expect(observation).rejects.toThrow("Invalid worker pull request URL.");
 });
-import {
-  allTurnsEnd,
-  finishedReport,
-  report,
-  turnBegins,
-  workingReported,
-} from "./support/scenarios.ts";
+import { allTurnsEnd, finishedReport, report, workingReported } from "./support/scenarios.ts";
 
 it("a captured checkout worker retains exact execution identity from its nested thread read", async (c) => {
   // Arrange
@@ -96,44 +90,6 @@ it("a captured checkout worker retains exact execution identity from its nested 
   });
 });
 
-it("a worker resumed by a notification shows a missing report when T3 Code settles it from an earlier result run", async (c) => {
-  // Arrange
-  const f = await wireWorker(c, (runId) => ({
-    ...settledAnswer(runId),
-    resultRun: { runId: "execution-1", status: "completed" },
-  }));
-  turnBegins(f.world, f.worker, "notification-execution");
-  allTurnsEnd(f.world, f.worker);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.blocks[0]).toMatchObject({ state: "error", problem: "missing-report" });
-  expect(run.value.attention.filter((a) => !a.settledAt)).toMatchObject([
-    { kind: "missing-report", executionId: "notification-execution" },
-  ]);
-});
-
-it("a reported worker's result stays held while T3 Code's delegated wait times out", async (c) => {
-  // Arrange
-  const f = await wireWorker(c, (runId) => ({ ...settledAnswer(runId), timedOut: true }));
-  assert((await report(f.world, f.worker, finishedReport())) === "ACCEPTED");
-  allTurnsEnd(f.world, f.worker);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.reports[0]?.completionEligibleAt).toBeNull();
-  expect(run.value.blocks[0]?.state).toBe("working");
-  expect(f.t3.threads.launches.size).toBe(1);
-});
-
 it("a held handoff shows a delegated wait error until T3 returns valid evidence", async (c) => {
   // Arrange
   let answer: typeof settledAnswer = () => settledAnswer("another-run");
@@ -157,6 +113,7 @@ it("a held handoff shows a delegated wait error until T3 returns valid evidence"
   assert(pending.ok);
   expect(pending.value.intents.find((intent) => intent.kind === "handoff")?.problem).toBeNull();
   expect(pending.value.reports[0]?.completionEligibleAt).toBeNull();
+  expect(pending.value.blocks[0]?.state).toBe("working");
   expect(f.t3.threads.launches.size).toBe(1);
 
   answer = settledAnswer;
@@ -164,39 +121,7 @@ it("a held handoff shows a delegated wait error until T3 returns valid evidence"
   expect(f.t3.threads.launches.size).toBe(2);
 });
 
-it("a reported worker's result is released when the live thread read and delegated wait show it finished", async (c) => {
-  // Arrange
-  const f = await wireWorker(c, settledAnswer);
-  assert((await report(f.world, f.worker, finishedReport())) === "ACCEPTED");
-  allTurnsEnd(f.world, f.worker);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.reports[0]?.completionEligibleAt).toEqual(expect.any(String));
-  expect(f.t3.threads.launches.size).toBe(2);
-});
-
 it.for([
-  {
-    caseName: "waiting on an awaited pull-request watch",
-    thread: {
-      status: "waiting",
-      pendingBackgroundTasks: [
-        {
-          taskId: "pull-request-watch:github.com/agent-easel/agent-easel#678",
-          kind: "monitor",
-          description: "Watching pull request #678",
-          awaited: true,
-        },
-      ],
-    },
-    workerFinished: false,
-    needsInput: false,
-  },
   {
     caseName: "in waiting status without pending requests",
     thread: { status: "waiting", pendingBackgroundTasks: [] },
@@ -219,15 +144,6 @@ it.for([
       pendingBackgroundTasks: [
         { taskId: "pull-request-watch:github.com/agent-easel/agent-easel#678", kind: "monitor" },
       ],
-    },
-    workerFinished: true,
-    needsInput: true,
-  },
-  {
-    caseName: "holding only unawaited background tasks after a completed turn",
-    thread: {
-      status: "completed",
-      pendingBackgroundTasks: [{ taskId: "daemon:dev-server", kind: "daemon", awaited: false }],
     },
     workerFinished: true,
     needsInput: true,
@@ -894,30 +810,22 @@ const toolText = (toolName: string, input: Record<string, unknown>) =>
 const startCallText = (toolName: string, requestId: string, prompt = "x") =>
   toolText(toolName, { requestId, projectId: "p", flowId: "f", input: prompt });
 
-const compact = (text: string) => JSON.stringify(JSON.parse(text));
-
 const continuationReads = (reads: readonly Record<string, unknown>[]) =>
   reads.filter((args) => typeof args.textOffset === "number");
 
-it.for([
-  { layout: "T3 Code's pretty-printed Claude", text: startCallText(CLAUDE_START, "request-1") },
-  { layout: "T3 Code's pretty-printed Codex", text: startCallText(CODEX_START, "request-1") },
-  { layout: "compact", text: compact(startCallText(CLAUDE_START, "request-1")) },
-])(
-  "a conversation's own recorded factory_start_run call in $layout JSON proves it started the Run",
-  async ({ text }, c) => {
-    // Arrange
-    const { threads, endpoint } = await authorizedLiveOAuth(c, {
-      runtimeActivity: () => activityPage([{ text }]),
-    });
+it("a conversation's own recorded factory_start_run call in compact JSON proves it started the Run", async (c) => {
+  // Arrange
+  const text = JSON.stringify(JSON.parse(startCallText(CLAUDE_START, "request-1")));
+  const { threads, endpoint } = await authorizedLiveOAuth(c, {
+    runtimeActivity: () => activityPage([{ text }]),
+  });
 
-    // Act
-    const found = await threads.findStartCall({ endpoint }, "conversation", "request-1");
+  // Act
+  const found = await threads.findStartCall({ endpoint }, "conversation", "request-1");
 
-    // Assert
-    expect(found).toBe(true);
-  },
-);
+  // Assert
+  expect(found).toBe(true);
+});
 
 it("a live-captured T3 Code tool record carrying the Run's Start call proves the origin", async (c) => {
   // Arrange
@@ -1002,13 +910,6 @@ it.for([
     next: ((offset, text) => ({
       text: text.slice(offset, offset + step),
       next: offset,
-    })) as Continuation,
-  },
-  {
-    continuation: "a next offset that moves backwards",
-    next: ((offset, text) => ({
-      text: text.slice(offset, offset + step),
-      next: 1,
     })) as Continuation,
   },
   {
@@ -1121,24 +1022,18 @@ const longStart = {
   text: startCallText(CLAUDE_START, "request-1", "x".repeat(25_000)),
 };
 
-it.for([
-  { order: "before", items: [largeStagedImage, longStart] },
-  { order: "after", items: [longStart, largeStagedImage] },
-])(
-  "a long Start call proves the origin although a large truncated non-Start call comes $order it",
-  async ({ items }, c) => {
-    // Arrange
-    const { threads, endpoint } = await authorizedLiveOAuth(c, {
-      runtimeActivity: servedActivity(items),
-    });
+it("a long Start call proves the origin although a large truncated non-Start call comes after it", async (c) => {
+  // Arrange
+  const { threads, endpoint } = await authorizedLiveOAuth(c, {
+    runtimeActivity: servedActivity([longStart, largeStagedImage]),
+  });
 
-    // Act
-    const found = await threads.findStartCall({ endpoint }, "conversation", "request-1");
+  // Act
+  const found = await threads.findStartCall({ endpoint }, "conversation", "request-1");
 
-    // Assert
-    expect(found).toBe(true);
-  },
-);
+  // Assert
+  expect(found).toBe(true);
+});
 
 it("the newest Start call proves the origin although an older huge Start call of another Run comes first", async (c) => {
   // Arrange

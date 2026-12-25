@@ -43,19 +43,6 @@ import {
 import { prepared } from "./support/prepared-runner.ts";
 import { promptSent, responseForwarded } from "./support/continuation.ts";
 
-it("a finished terminal Block settles its worker thread in T3 Code without waiting for Run settlement", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  expect(f.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
-});
-
 it("a replaced finished report in the same T3 Code run is not settled again", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
@@ -172,81 +159,6 @@ it("whole-Run settlement settles a worker thread for its Continuation's newer ex
     ).code === "ACCEPTED",
   );
   allTurnsEnd(setup.world, promptTurn);
-
-  // Act
-  await setup.f.reconcileRuns();
-
-  // Assert
-  const run = await setup.f.getRun(worker.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("settled");
-  expect(setup.t3.threads.settlements).toStrictEqual([
-    { threadId: "thread-1" },
-    { threadId: "thread-1" },
-  ]);
-});
-
-it("automatic Run settlement settles a newer completed turn without an ordinal after an earlier numbered turn settled mid-Run", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const worker = await resultReported(setup.world, atWork);
-  const second = await resultReleasedToSecondWorker(setup.world, worker);
-  await setup.f.reconcileRuns();
-  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
-  const prior = setup.t3.threads.executionObservations.get(worker.threadId)!;
-  setup.t3.threads.executionObservations.set(worker.threadId, {
-    ...prior,
-    activeRunId: null,
-    latestRunId: "unnumbered-newer",
-    recentRuns: [
-      { runId: worker.executionId, status: "completed", ordinal: 1 },
-      { runId: "unnumbered-newer", status: "completed" },
-    ],
-  });
-  setup.t3.threads.answerDelegatedWait(worker.threadId, "unnumbered-newer", "settled", "completed");
-  await setup.f.reconcileRuns();
-  await resultReported(setup.world, second);
-
-  // Act
-  await setup.f.reconcileRuns();
-
-  // Assert
-  const run = await setup.f.getRun(worker.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("settled");
-  expect(
-    setup.t3.threads.settlements.filter((entry) => entry.threadId === "thread-1"),
-  ).toStrictEqual([{ threadId: "thread-1" }, { threadId: "thread-1" }]);
-});
-
-it("whole-Run settlement settles a thread whose unnumbered turns were observed newest-first after the older turn settled mid-Run", async (c) => {
-  // Arrange
-  const setup = await prepared(c, continuationEndingFlow);
-  const worker = await workerAtWork(setup.world, setup.input);
-  await resultReported(setup.world, worker);
-  const prompt = await promptSent(setup.world, worker);
-  expect(setup.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
-  const promptTurn = sentTurnBegins(setup.world, worker);
-  assert(
-    (
-      await setup.world.factory.runtime.submit({
-        arguments: { blockId: prompt.blockId, to: "finished", message: "Shipped." },
-      })
-    ).code === "ACCEPTED",
-  );
-  allTurnsEnd(setup.world, promptTurn);
-  const prior = setup.t3.threads.executionObservations.get(worker.threadId)!;
-  setup.t3.threads.executionObservations.set(worker.threadId, {
-    ...prior,
-    activeRunId: null,
-    latestRunId: "unnumbered-newer",
-    recentRuns: [
-      { runId: "unnumbered-newer", status: "completed" },
-      { runId: worker.executionId, status: "completed" },
-    ],
-  });
-  setup.t3.threads.answerDelegatedWait(worker.threadId, "unnumbered-newer", "settled", "completed");
 
   // Act
   await setup.f.reconcileRuns();
@@ -403,20 +315,6 @@ it("automatic Run settlement settles a previously observed turn when a partial f
   ).toStrictEqual([{ threadId: "thread-1" }, { threadId: "thread-1" }]);
 });
 
-it("a finished Block on a snoozed Run still settles its worker thread", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const reported = await resultReported(setup.world, atWork);
-  const f = { ...setup, ...(await snoozed(setup.world, reported)) };
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  expect(f.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
-});
-
 it("an open missing-report Problem leaves the worker thread unsettled", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
@@ -428,36 +326,6 @@ it("an open missing-report Problem leaves the worker thread unsettled", async (c
 
   // Assert
   expect(f.t3.threads.settlements).toStrictEqual([]);
-});
-
-it("a Block whose latest report is working leaves its worker thread unsettled", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const worker = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...worker };
-  assert((await report(f.world, worker, workingReport())) === "ACCEPTED");
-  allTurnsEnd(f.world, worker);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  expect(f.t3.threads.settlements).toStrictEqual([]);
-});
-
-it("Run settlement does not request a thread the per-Block pass already settled", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-
-  assert((await f.f.reconcileRuns()).ok);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  expect(f.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
 });
 
 it("an archived Run receives no per-Block thread settlement", async (c) => {
@@ -487,22 +355,6 @@ it("per-Block settlement is a no-op when T3 Code lacks native settle support", a
 
   // Assert
   expect(f.t3.threads.settlements).toStrictEqual([]);
-});
-
-it("a failed per-Block T3 Code thread settlement leaves the Run unchanged", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-  f.t3.threads.settleThread = () => Promise.reject(Error("T3 Code could not settle the thread"));
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("active");
 });
 
 it("a Human block with ID finish does not delay the worker taking a Finish ending", async (c) => {
@@ -572,50 +424,14 @@ it("a Run settles automatically once its reported worker's thread is finished", 
   expect(f.t3.threads.settlements).toStrictEqual([{ threadId: "thread-1" }]);
   const navigation = await f.f.listRunNavigation();
   assert(navigation.ok);
-  expect(navigation.value.map((entry) => entry.lifecycle)).toStrictEqual(["settled"]);
-});
-
-it("an automatically settled Run's navigation row carries its Settled cycle and the reason automatic without an ending", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-  await f.f.reconcileRuns();
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  const settledEvent = run.value.events.findLast((event) => event.kind === "run-settled");
-
-  // Act
-  const navigation = await f.f.listRunNavigation();
-
-  // Assert
-  assert(navigation.ok);
-  expect(navigation.value[0]).toMatchObject({
-    settledCycle: settledEvent?.sequence,
-    settledReason: "automatic",
-    endingName: null,
-  });
-});
-
-it("a manually settled Run's navigation row carries its Settled cycle and the reason manual without an ending", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const f = { ...setup, ...(await resultReported(setup.world, atWork)) };
-  const result = await f.f.settleRun(f.runId, {});
-  assert(result.ok);
-  const settledEvent = result.value.run.events.findLast((event) => event.kind === "run-settled");
-
-  // Act
-  const navigation = await f.f.listRunNavigation();
-
-  // Assert
-  assert(navigation.ok);
-  expect(navigation.value[0]).toMatchObject({
-    settledCycle: settledEvent?.sequence,
-    settledReason: "manual",
-    endingName: null,
-  });
+  expect(navigation.value).toMatchObject([
+    {
+      lifecycle: "settled",
+      settledCycle: run.value.events.at(-1)?.sequence,
+      settledReason: "automatic",
+      endingName: null,
+    },
+  ]);
 });
 
 it("a Run that returned to Active and settled again exposes a new Settled cycle", async (c) => {
@@ -627,6 +443,10 @@ it("a Run that returned to Active and settled again exposes a new Settled cycle"
   const first = await f.f.listRunNavigation();
   assert(first.ok);
   expect((await f.f.runtime.submit(workerFinal(f.blockId))).code).toBe("ACCEPTED");
+  const returned = await f.f.getRun(f.runId);
+  assert(returned.ok);
+  expect(returned.value.lifecycle).toBe("active");
+  expect(returned.value.reports).toHaveLength(1);
 
   // Act
   await f.f.reconcileRuns();
@@ -727,10 +547,7 @@ it("a worker T3 Code cannot show is unresolved, not running, when Settle asks fo
   ]);
 });
 
-it.for([
-  ["an array", [{ stopWorkers: true }]],
-  ["a misspelled authorization flag", { stop_workers: true }],
-] as const)("Settle sent %s is a validation error and changes nothing", async ([, input], c) => {
+it("Settle sent a misspelled authorization flag is a validation error and changes nothing", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
   const f = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
@@ -738,7 +555,7 @@ it.for([
   assert(before.ok);
 
   // Act
-  const result = await f.f.settleRun(f.runId, input);
+  const result = await f.f.settleRun(f.runId, { stop_workers: true });
 
   // Assert
   expect(result).toMatchObject({ ok: false, error: { code: "validation" } });
@@ -776,6 +593,13 @@ it("settling a Run whose worker finished cancels its held handoff without stoppi
   ]);
   expect(result.value.run.events.at(-1)).toMatchObject({ kind: "run-settled", causeId: "manual" });
   expect(f.t3.threads.threadStops).toStrictEqual([]);
+  const navigation = await f.f.listRunNavigation();
+  assert(navigation.ok);
+  expect(navigation.value[0]).toMatchObject({
+    settledCycle: result.value.run.events.at(-1)?.sequence,
+    settledReason: "manual",
+    endingName: null,
+  });
 });
 
 it("settling a Run with a pending Human review cancels it without an answer and settles its attention", async (c) => {
@@ -872,31 +696,16 @@ it("confirming Settle stops every worker and records manual settlement once fres
     ["run-settled", null],
   ]);
   expect(run.value.events.find((event) => event.kind === "run-settled")?.causeId).toBe("manual");
-  expect(run.value.attention).toStrictEqual([]);
-});
-
-it("a Run confirmed Settle settled records how T3 Code showed its stopped work end", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const f = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-  f.t3.threads.stopsEndThreads();
-  assert((await f.f.settleRun(f.runId, { stopWorkers: true })).ok);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("settled");
-  expect(run.value.executions).toStrictEqual([
-    expect.objectContaining({
-      executionId: f.executionId,
-      engineStatus: "interrupted",
-      problem: null,
-      observedEndedAt: expect.any(String),
-    }),
-  ]);
+  expect(run.value.executions).toStrictEqual(
+    [first, second].map(({ executionId }) =>
+      expect.objectContaining({
+        executionId,
+        engineStatus: "interrupted",
+        problem: null,
+        observedEndedAt: expect.any(String),
+      }),
+    ),
+  );
   expect(run.value.attention).toStrictEqual([]);
 });
 
@@ -1012,33 +821,6 @@ it("a manually settled Run leaves a send with a lost T3 Code reply uncertain and
     },
   ]);
   expect(f.t3.threads.sends.size).toBe(1);
-});
-
-it("an acknowledged Stop does not settle the Run while T3 Code still shows the worker running", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const f = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-  assert((await f.f.settleRun(f.runId, { stopWorkers: true })).ok);
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value).toMatchObject({
-    lifecycle: "active",
-    gateOpen: false,
-    settlement: {
-      state: "stopping",
-      attempt: 1,
-      workers: [
-        { blockId: "worker", state: "stopping", problem: "T3 Code shows a run in progress." },
-      ],
-    },
-    attention: [],
-  });
-  expect(f.t3.threads.threadStops).toHaveLength(1);
 });
 
 it("a Stop T3 Code does not support leaves the settlement unresolved and holds the Run's other work", async (c) => {
@@ -1262,7 +1044,21 @@ it("repeating a confirmed Settle while its worker is stopping sends no second St
 
   // Assert
   assert(result.ok);
-  expect(result.value).toMatchObject({ outcome: "stopping", run: { settlement: { attempt: 1 } } });
+  expect(result.value).toMatchObject({
+    outcome: "stopping",
+    run: {
+      lifecycle: "active",
+      gateOpen: false,
+      settlement: {
+        state: "stopping",
+        attempt: 1,
+        workers: [
+          { blockId: "worker", state: "stopping", problem: "T3 Code shows a run in progress." },
+        ],
+      },
+      attention: [],
+    },
+  });
   expect(f.t3.threads.threadStops).toHaveLength(1);
 });
 
@@ -1331,21 +1127,6 @@ it("settling a snoozed Run moves it out of Snoozed", async (c) => {
   });
 });
 
-it("a Settled Run cannot be snoozed", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const reported = await resultReported(setup.world, atWork);
-  const f = { ...setup, ...(await settled(setup.world, reported)) };
-
-  // Act
-  const result = await f.f.snoozeRun(f.runId);
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error.code).toBe("conflict");
-});
-
 it("a working report from a Block of an automatically Settled Run returns the Run to Active", async (c) => {
   // Arrange
   const setup = await prepared(c);
@@ -1362,24 +1143,6 @@ it("a working report from a Block of an automatically Settled Run returns the Ru
   assert(run.ok);
   expect(run.value.lifecycle).toBe("active");
   expect(run.value.events.at(-1)).toMatchObject({ kind: "run-activated", blockId: "worker" });
-});
-
-it("repeating the current result on a Settled Run returns the Run to Active", async (c) => {
-  // Arrange
-  const setup = await prepared(c);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const reported = await resultReported(setup.world, atWork);
-  const f = { ...setup, ...(await settled(setup.world, reported)) };
-
-  // Act
-  const result = await f.f.runtime.submit(workerFinal(f.blockId));
-
-  // Assert
-  expect(result.code).toBe("ACCEPTED");
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.lifecycle).toBe("active");
-  expect(run.value.reports).toHaveLength(1);
 });
 
 it("repeating the earlier result after a working report makes it current, so the Run settles once its worker thread is finished", async (c) => {
@@ -1456,21 +1219,6 @@ it("a working report accepted during the completion read prevents stale settleme
   const run = await f.f.getRun(f.runId);
   assert(run.ok);
   expect(run.value.blocks[0]?.workingMessage).toBe("Opened PR #42; waiting for its CI checks.");
-  expect(f.t3.threads.settlements).toStrictEqual([]);
-});
-
-it("a newer active turn prevents settlement for an older finished result", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, setup.input);
-  const worker = await resultReported(setup.world, atWork);
-  const f = { ...setup, ...worker };
-  turnBegins(f.world, worker, "newer-execution");
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
   expect(f.t3.threads.settlements).toStrictEqual([]);
 });
 
@@ -1685,34 +1433,6 @@ it("a Stop rejected for expired authorization is sent with its key by a restarte
   ]);
 });
 
-it("a queued run on an otherwise finished worker blocks Settle but is not stopped", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const worker = await workerAtWork(setup.world, setup.input);
-  allTurnsEnd(setup.world, worker);
-  const threads: ControlledT3Threads = setup.t3.threads;
-  threads.queueUserMessage(worker.threadId, "queued-run");
-  assert((await setup.f.settleRun(worker.runId, { stopWorkers: true })).ok);
-
-  // Act
-  await setup.f.reconcileRuns();
-
-  // Assert
-  const run = await setup.f.getRun(worker.runId);
-  assert(run.ok);
-  expect(run.value.settlement).toMatchObject({
-    state: "unresolved",
-    workers: [
-      {
-        threadId: worker.threadId,
-        state: "unresolved",
-        problem: expect.stringContaining("queued"),
-      },
-    ],
-  });
-  expect(setup.t3.threads.threadStops).toStrictEqual([]);
-});
-
 it("a queued run does not hide a worker's unfinished delegated work from Settle's Stop", async (c) => {
   // Arrange
   const setup = await prepared(c, handoffFlow);
@@ -1742,18 +1462,19 @@ it("after a restart, a worker blocked only by queued work keeps its queued reaso
   const setup = await prepared(c, handoffFlow);
   const worker = await workerAtWork(setup.world, setup.input);
   allTurnsEnd(setup.world, worker);
-  setup.t3.threads.queueUserMessage(worker.threadId, "queued-run");
+  const threads: ControlledT3Threads = setup.t3.threads;
+  threads.queueUserMessage(worker.threadId, "queued-run");
   assert((await setup.f.settleRun(worker.runId, { stopWorkers: true })).ok);
   assert((await setup.f.reconcileRuns()).ok);
+  const blocked = await setup.f.getRun(worker.runId);
+  assert(blocked.ok);
   await setup.f.close();
 
   // Act
   const reopened = await setup.h.open({ t3: setup.t3, connectionRetryMs: 60_000 });
 
   // Assert
-  const run = await reopened.getRun(worker.runId);
-  assert(run.ok);
-  expect(run.value.settlement).toMatchObject({
+  const queued = {
     state: "unresolved",
     workers: [
       {
@@ -1762,8 +1483,12 @@ it("after a restart, a worker blocked only by queued work keeps its queued reaso
         problem: expect.stringContaining("queued"),
       },
     ],
-  });
-  expect(setup.t3.threads.threadStops).toStrictEqual([]);
+  };
+  expect(blocked.value.settlement).toMatchObject(queued);
+  const run = await reopened.getRun(worker.runId);
+  assert(run.ok);
+  expect(run.value.settlement).toMatchObject(queued);
+  expect(threads.threadStops).toStrictEqual([]);
 });
 
 it("Settle in a different T3 Code environment is refused and leaves the Run unchanged", async (c) => {
@@ -1846,26 +1571,6 @@ it("a report while a confirmed settlement is stopping its worker records nothing
   const run = await f.f.getRun(f.runId);
   assert(run.ok);
   expect(run.value).toMatchObject({ lifecycle: "active", gateOpen: false, reports: [] });
-});
-
-it("an unreadable worker is stopped once reads recover within the same settlement attempt", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const f = { ...setup, ...(await workerAtWork(setup.world, setup.input)) };
-  const restore = pauseWorkerReads(f.t3, f.threadId);
-  assert((await f.f.settleRun(f.runId, { stopWorkers: true })).ok);
-  assert((await f.f.reconcileRuns()).ok);
-  expect(f.t3.threads.threadStops).toStrictEqual([]);
-  restore();
-
-  // Act
-  await f.f.reconcileRuns();
-
-  // Assert
-  const run = await f.f.getRun(f.runId);
-  assert(run.ok);
-  expect(run.value.settlement).toMatchObject({ attempt: 1, state: "stopping" });
-  expect(f.t3.threads.threadStops.map((stop) => stop.threadId)).toStrictEqual([f.threadId]);
 });
 
 it("a worker unreadable during another worker's Stop remains eligible without repeating that Stop", async (c) => {

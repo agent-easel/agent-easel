@@ -115,24 +115,10 @@ it("a Condition's evidence lists its arrivals in order with source, worker, matc
     highWater: 2,
     nextCursor: null,
   });
-});
-
-it("an unwired selection appears in the evidence with no recipients and its worker unchanged", async (c) => {
-  // Arrange
-  const f = await prepared(c, chainedConditionFlow);
-  const [first, second] = await chainedConditionArrivals(
-    f.world,
-    f.input,
-    f.reopenWithCapturedOutputUnwired,
-  );
-
-  // Act
-  const page = await f.f.listConditionArrivals(first.runId, "final", "", "");
-
-  // Assert
-  assert(page.ok);
+  const unwired = await f.f.listConditionArrivals(first.runId, "final", "", "");
+  assert(unwired.ok);
   expect(
-    page.value.arrivals.map((arrival) => [
+    unwired.value.arrivals.map((arrival) => [
       arrival.arrivalNumber,
       arrival.outputId,
       arrival.sourceBlockId,
@@ -168,26 +154,6 @@ it("later pages stay within the first page's window while new arrivals land", as
   expect(run.value.conditions[0]?.arrivals).toBe(4);
 });
 
-it("a Run read keeps only a Condition's latest selections while its evidence still reaches arrival 1", async (c) => {
-  // Arrange
-  const f = await prepared(c, selfLoopConditionFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await conditionLoopedThrough(f.world, worker, CONDITION_TIMELINE_ARRIVALS + 1);
-
-  // Act
-  const run = await f.f.getRun(worker.runId);
-
-  // Assert
-  assert(run.ok);
-  const numbers = conditionSelections(run.value).map((selection) => selection.arrivalNumber);
-  expect(numbers).toHaveLength(CONDITION_TIMELINE_ARRIVALS);
-  expect(numbers[0]).toBe(2);
-  expect(numbers.at(-1)).toBe(CONDITION_TIMELINE_ARRIVALS + 1);
-  const page = await f.f.listConditionArrivals(worker.runId, "gate", "1", "");
-  assert(page.ok);
-  expect(page.value.arrivals.map((arrival) => arrival.arrivalNumber)).toStrictEqual([1]);
-});
-
 it("an open Run subscription keeps a Condition's Timeline window as it advances past it", async (c) => {
   // Arrange
   const f = await prepared(c, selfLoopConditionFlow);
@@ -208,14 +174,19 @@ it("an open Run subscription keeps a Condition's Timeline window as it advances 
   expect(conditionSelections(appliedRun(messages)!)).toStrictEqual(
     conditionSelections(fresh.value),
   );
-  expect(conditionSelections(fresh.value)[0]?.arrivalNumber).toBe(3);
+  const numbers = conditionSelections(fresh.value).map((selection) => selection.arrivalNumber);
+  expect(numbers).toHaveLength(CONDITION_TIMELINE_ARRIVALS);
+  expect(numbers[0]).toBe(3);
+  expect(numbers.at(-1)).toBe(CONDITION_TIMELINE_ARRIVALS + 2);
+  const page = await f.f.listConditionArrivals(worker.runId, "gate", "1", "");
+  assert(page.ok);
+  expect(page.value.arrivals.map((arrival) => arrival.arrivalNumber)).toStrictEqual([1]);
 });
 
 it.for([
   ["zero", "0"],
   ["above the maximum", "101"],
   ["fractional", "1.5"],
-  ["not a number", "ten"],
 ] as const)("a Condition evidence page size that is %s is rejected", async ([, limit], c) => {
   // Arrange
   const f = await prepared(c, conditionFlow);
@@ -339,27 +310,6 @@ it("each evidence read shows a recipient's current disposition, not the one at s
   expect(after.value.arrivals[0]?.acceptedAt).toBe(before.value.arrivals[0]?.acceptedAt);
 });
 
-it("factory_get_condition_arrivals returns the same page as the HTTP read for the caller's Run", async (c) => {
-  // Arrange
-  const f = await prepared(c, chainedConditionFlow);
-  const [first] = await chainedConditionArrivals(
-    f.world,
-    f.input,
-    f.reopenWithCapturedOutputUnwired,
-  );
-
-  // Act
-  const reply = await f.f.runtime.conditionArrivals({
-    arguments: { blockId: first.blockId, conditionBlockId: "gate", limit: 1 },
-  });
-
-  // Assert
-  const page = await f.f.listConditionArrivals(first.runId, "gate", "1", "");
-  assert(page.ok);
-  expect(reply).toStrictEqual({ code: "CONDITION_ARRIVALS", ...page.value });
-  expect(reply.nextCursor).toEqual(expect.any(String));
-});
-
 it("factory_get_run includes each Condition's summary", async (c) => {
   // Arrange
   const f = await prepared(c, chainedConditionFlow);
@@ -395,9 +345,12 @@ it("factory_get_run includes each Condition's summary", async (c) => {
     arguments: { ...args, conditionBlockId, limit: 1 },
   });
   expect(arrivals.isError).toBe(false);
-  expect(toolReply(arrivals)).toMatchObject({
-    code: "CONDITION_ARRIVALS",
+  const page = await f.f.listConditionArrivals(first.runId, "gate", "1", "");
+  assert(page.ok);
+  expect(page.value).toMatchObject({
     highWater: 2,
     arrivals: [{ arrivalNumber: 1 }],
+    nextCursor: expect.any(String),
   });
+  expect(toolReply(arrivals)).toStrictEqual({ code: "CONDITION_ARRIVALS", ...page.value });
 });

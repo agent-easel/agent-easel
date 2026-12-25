@@ -22,14 +22,14 @@ export async function expectCleanAgentRevision(
   return { ...state };
 }
 
-export async function beforeDirtyAgentRevision(fixtures: StudioFixtures, prefix: string) {
+async function beforeDirtyAgentRevision(fixtures: StudioFixtures, prefix: string) {
   const { screen } = fixtures;
   const agent = await openStudioAgent(fixtures, `Live · ${prefix} · Dirty Agent`);
   await screen.getByLabel("Prompt", { exact: true }).fill(editedPrompt);
   return { app: fixtures.app, screen: fixtures.screen, browser: fixtures.browser, prefix, agent };
 }
 
-export async function expectDirtyAgentRevision(
+async function expectDirtyAgentRevision(
   state: Awaited<ReturnType<typeof beforeDirtyAgentRevision>>,
 ) {
   const { screen } = state;
@@ -39,7 +39,7 @@ export async function expectDirtyAgentRevision(
   return { ...state, panel };
 }
 
-export async function beforeAgentComparison(fixtures: StudioFixtures, prefix: string) {
+async function beforeAgentComparison(fixtures: StudioFixtures, prefix: string) {
   const previous = await beforeDirtyAgentRevision(fixtures, prefix);
   const { app, agent } = previous;
   await saveAgentElsewhere(app.baseUrl, agent, {
@@ -48,9 +48,7 @@ export async function beforeAgentComparison(fixtures: StudioFixtures, prefix: st
   return expectDirtyAgentRevision({ ...previous });
 }
 
-export async function expectAgentComparison(
-  state: Awaited<ReturnType<typeof beforeAgentComparison>>,
-) {
+async function expectAgentComparison(state: Awaited<ReturnType<typeof beforeAgentComparison>>) {
   const { app, prefix, screen } = state;
   const comparison = screen.getByRole("dialog", "Compare with revision 2");
   await expect(comparison.getByLabel("Your draft", { exact: true })).toContainText(editedPrompt);
@@ -65,15 +63,13 @@ export async function expectAgentComparison(
   return { ...state };
 }
 
-export async function beforeKeptAgentEdits(fixtures: StudioFixtures, prefix: string) {
+async function beforeKeptAgentEdits(fixtures: StudioFixtures, prefix: string) {
   const previous = await beforeAgentComparison(fixtures, prefix);
   await previous.screen.getByRole("button", "Compare latest revision", { exact: true }).tap();
   return expectAgentComparison({ ...previous });
 }
 
-export async function expectKeptAgentEdits(
-  state: Awaited<ReturnType<typeof beforeKeptAgentEdits>>,
-) {
+async function expectKeptAgentEdits(state: Awaited<ReturnType<typeof beforeKeptAgentEdits>>) {
   const { app, screen, agent, panel } = state;
   await expect(panel).toHaveCount(0);
   await expect(screen.getByLabel("Prompt", { exact: true })).toHaveValue(editedPrompt);
@@ -81,7 +77,7 @@ export async function expectKeptAgentEdits(
   return { ...state };
 }
 
-export async function beforeSavedAgentEdits(fixtures: StudioFixtures, prefix: string) {
+async function beforeSavedAgentEdits(fixtures: StudioFixtures, prefix: string) {
   const previous = await beforeKeptAgentEdits(fixtures, prefix);
   const { screen } = previous;
   await screen
@@ -91,9 +87,7 @@ export async function beforeSavedAgentEdits(fixtures: StudioFixtures, prefix: st
   return expectKeptAgentEdits({ ...previous });
 }
 
-export async function expectSavedAgentEdits(
-  state: Awaited<ReturnType<typeof beforeSavedAgentEdits>>,
-) {
+async function expectSavedAgentEdits(state: Awaited<ReturnType<typeof beforeSavedAgentEdits>>) {
   const { app, screen, prefix, agent } = state;
   await expectSavedAgentRevision(screen, 3);
   const saved = await readAgentDefinition(app.baseUrl, agent.id);

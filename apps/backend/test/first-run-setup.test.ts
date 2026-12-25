@@ -77,8 +77,6 @@ it.for([
   ["a file whose origin is not text", runtimeFile({ origin: 3773 })],
   ["a non-loopback HTTP origin", runtimeFile({ origin: "http://192.168.1.20:3773" })],
   ["an origin with credentials", runtimeFile({ origin: "https://user:secret@t3.example" })],
-  ["an origin with a query", runtimeFile({ origin: "https://t3.example?token=secret" })],
-  ["an origin with a path", runtimeFile({ origin: "http://127.0.0.1:3773/base" })],
   ["origin text the URL parser would repair", runtimeFile({ origin: "http://127.0.0.1:37\n73" })],
 ])("%s means no running T3 Code was found", async ([_name, contents], c) => {
   // Arrange

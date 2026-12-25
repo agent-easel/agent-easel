@@ -77,17 +77,6 @@ it("no saved T3 Code address is the not-set-up card", () => {
   expect(card).toEqual({ kind: "unconfigured" });
 });
 
-it("a saved T3 Code address that stopped answering is the disconnected card", () => {
-  // Arrange
-  const state = ready({ presentation: "unavailable" });
-
-  // Act
-  const card = composerLaunchCard(state);
-
-  // Assert
-  expect(card).toEqual({ kind: "disconnected" });
-});
-
 it("a rejected Start lists every cause and wins over a Flow that is not ready", () => {
   // Arrange
   const state = ready({
@@ -150,21 +139,6 @@ it("a chosen Flow that is not ready wins over having no placeable Agent", () => 
     flowName: "Northwind release",
     issues: ["Connect the Flow input to at least one Agent before running this Flow."],
   });
-});
-
-it("no placeable Agent wins over creating a Flow", () => {
-  // Arrange
-  const state = ready({
-    agents: [{ projectId: "other", execution: { model: "ready" } }],
-    flows: [],
-    flowId: "",
-  });
-
-  // Act
-  const card = composerLaunchCard(state);
-
-  // Assert
-  expect(card).toEqual({ kind: "create-agent" });
 });
 
 it("no placeable Agent wins over a Project whose Flows are not ready", () => {

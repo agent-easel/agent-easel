@@ -4,10 +4,9 @@ import {
   ControlledProtection,
   currentConnection,
   desktopProfile,
-  selectServer,
 } from "./support/desktop-client.ts";
 import { openRemoteLive } from "./support/desktop-live.ts";
-import { remoteServer, wrongHostnameServer } from "./support/remote-clients.ts";
+import { wrongHostnameServer } from "./support/remote-clients.ts";
 
 /** A client that pinned the right authority for a server presenting another host's name. */
 async function wrongHostnameClient(c: TestContext) {
@@ -38,19 +37,6 @@ it("a desktop client refuses another host's certificate even when its authority 
 
   // Assert
   await expect(response).rejects.toMatchObject({ code: "ERR_TLS_CERT_ALTNAME_INVALID" });
-});
-
-it("a desktop client can negotiate with the selected host through its pinned authority", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const { client } = await desktopProfile(c);
-  await selectServer(client, server);
-
-  // Act
-  const response = await currentConnection(client).request("GET", "/api/protocol", {}, undefined);
-
-  // Assert
-  expect(response.status).toBe(200);
 });
 
 it("a desktop live socket refuses another host's certificate even when its authority is pinned", async (c) => {

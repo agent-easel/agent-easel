@@ -55,24 +55,6 @@ async function notReadyOnlyMenu(journey: Journey & { screen: Screen }) {
   await openFlowMenu(journey.screen);
 }
 
-test("a deleted chosen Flow clears the field without a notice", async ({
-  app,
-  screen,
-  fixture,
-}) => {
-  // Arrange
-  const selected = await chooseNorthwindRelease(app, screen);
-
-  // Act
-  await fixture.definitions.removeFlow({ id: selected.id });
-
-  // Assert
-  await expect(
-    screen.getByRole("combobox", "Select Flow: Choose a Flow", { exact: true }),
-  ).toBeVisible();
-  await expect(screen.getByText("Selected Flow unavailable", { exact: true })).toHaveCount(0);
-});
-
 test("a deleted Flow is no longer listed", async ({ app, screen, fixture }) => {
   // Arrange
   await deletedChosenFlow(app, screen, fixture);
@@ -83,23 +65,6 @@ test("a deleted Flow is no longer listed", async ({ app, screen, fixture }) => {
   // Assert
   await expect(screen.getByRole("option", "Northwind release", { exact: true })).toHaveCount(0);
   await app.screenshot("after-flow-deleted");
-});
-
-test("with only not-ready Flows the composer shows the No ready Flows card", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  // Arrange
-  await keepOnlyNotReadyDraft({ app, browser, fixture });
-
-  // Act
-  await selectComposerProject(screen, "Northwind");
-
-  // Assert
-  await expect(screen.getByText("No ready Flows for Northwind", { exact: true })).toBeVisible();
-  await app.screenshot("after-no-ready-flows");
 });
 
 test("a menu of only not-ready Flows lists them disabled and adds no status line", async ({

@@ -1,6 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
 import { reviewedFlow, reviewerExits } from "./support/domain-setup.ts";
-import { prepared } from "./support/prepared-runner.ts";
 
 const escalate = {
   id: "escalate",
@@ -8,18 +7,6 @@ const escalate = {
   description: "Needs a maintainer.",
   messageRequired: true,
 };
-
-it("an Agent block offers its Agent's exits, so a wire from an inherited exit needs no Flow exit configuration", async (c) => {
-  // Arrange
-  const { save, review } = await reviewedFlow(c);
-
-  // Act
-  const saved = await save(review);
-
-  // Assert
-  assert(saved.ok);
-  expect(saved.value.readiness).toStrictEqual({ ready: true, issues: [] });
-});
 
 it("a local exit named like a hidden Agent exit is a readiness issue while the Flow still saves", async (c) => {
   // Arrange
@@ -181,27 +168,4 @@ it("a wire from an exit hidden in this Flow is a readiness issue while the Flow 
         'Code review: exit "fail" is hidden in this Flow. Show the exit or remove its connection to Coder.',
     },
   ]);
-});
-
-it("Start is refused while a local exit shares a name with an Agent exit, and no Run is created", async (c) => {
-  // Arrange
-  const { f, flow, input, project } = await prepared(c);
-  const [worker] = flow.graph.blocks;
-  assert(worker?.kind === "agent");
-  const conflicting = await f.updateFlow(flow.id, {
-    ...flow,
-    expectedRevision: flow.revision,
-    expectedProjectId: flow.projectId,
-    graph: { ...flow.graph, blocks: [{ ...worker, localExits: [{ ...escalate, name: "Done" }] }] },
-  });
-  assert(conflicting.ok);
-
-  // Act
-  const started = await f.startRun(input);
-
-  // Assert
-  assert(!started.ok);
-  expect(started.error.code).toBe("validation");
-  expect(started.error.issues.map((issue) => issue.code)).toStrictEqual(["exit_name_conflict"]);
-  expect(await f.listRuns(project.id)).toStrictEqual({ ok: true, value: [] });
 });

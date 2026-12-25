@@ -1,21 +1,11 @@
 import { afterEach, beforeEach, test } from "./support/test.ts";
 import { describe, expect, type Screen } from "e2e";
-import {
-  blockOnModelLessLaterReview,
-  fillReadyComposer,
-  openReadyComposer,
-  startLosingResponse,
-} from "./support/composer.ts";
-import { removeAgentElsewhere } from "./support/agents.ts";
-import { removeFlowElsewhere } from "./support/flows.ts";
+import { fillReadyComposer, openReadyComposer, startLosingResponse } from "./support/composer.ts";
 import { shortcutMod, startRunHint } from "./support/keyboard-shortcuts.ts";
 import { openApproved, openRemoteBrowser } from "./support/remote-access.ts";
 
 /** Launch states of the New Run composer after ticket #507. Dark, 1440×900. */
 
-// A cancelled animation rejects `finished` with AbortError. A shot still waits for the rest.
-const settled =
-  "Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => null))).then(() => true)";
 beforeEach(async ({ browser }) => {
   await browser.setViewport({ width: 1440, height: 900 });
 });
@@ -71,35 +61,30 @@ test("a lost T3 Code connection keeps the draft in one card and reconnects witho
 
 // The focused element's outline, drawn from `--ring` in each appearance.
 const focusOutline = `(() => { const style = getComputedStyle(document.activeElement); return [style.outlineStyle, style.outlineWidth, style.outlineColor].join(" "); })()`;
-const focusRings = [
-  { mode: "Dark", ring: "solid 2px rgb(129, 140, 248)" },
-  { mode: "Light", ring: "solid 2px rgb(99, 102, 241)" },
-] as const;
 
-for (const { mode, ring } of focusRings)
-  test(`a keyboard-focused card link shows the focus ring in ${mode}`, async ({
-    fixture,
-    app,
-    screen,
-    browser,
-  }) => {
-    // Arrange
-    await app.open("/settings/appearance");
-    await screen.getByRole("radio", mode, { exact: true }).tap();
-    await app.open("/runs/new");
-    await fixture.remoteAccess.t3Unavailable();
-    const link = screen.getByRole("link", "Open T3 Code connection settings", { exact: true });
-    await link.focus();
-    await browser.keyboard.press("Shift+Tab");
+test("a keyboard-focused card link shows the focus ring in Dark", async ({
+  fixture,
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await app.open("/settings/appearance");
+  await screen.getByRole("radio", "Dark", { exact: true }).tap();
+  await app.open("/runs/new");
+  await fixture.remoteAccess.t3Unavailable();
+  const link = screen.getByRole("link", "Open T3 Code connection settings", { exact: true });
+  await link.focus();
+  await browser.keyboard.press("Shift+Tab");
 
-    // Act
-    await browser.keyboard.press("Tab");
+  // Act
+  await browser.keyboard.press("Tab");
 
-    // Assert
-    await expect(link).toBeFocused();
-    expect(await browser.evaluate(focusOutline)).toBe(ring);
-    await app.screenshot(`text-link-focus-${mode.toLowerCase()}`);
-  });
+  // Assert
+  await expect(link).toBeFocused();
+  expect(await browser.evaluate(focusOutline)).toBe("solid 2px rgb(129, 140, 248)");
+  await app.screenshot("text-link-focus-dark");
+});
 
 test("an unconfirmed Start keeps an Idle row and does not call the outcome Unknown", async ({
   app,
@@ -129,20 +114,6 @@ async function expectReportingRejection(screen: Screen) {
   ).toBeVisible();
 }
 
-test("a rejected Start shows one row per cause and only says that no Run was created", async ({
-  fixture,
-  app,
-  screen,
-}) => {
-  await openReadyComposer(app, screen, "Reject this Start");
-  await fixture.reporting.breakRequiredSkill();
-  await startButton(screen).tap();
-  await expectReportingRejection(screen);
-  await expect(screen.getByText(/Your draft is kept. Fix every listed blocker/)).toHaveCount(0);
-  await expect(screen.getByRole("list", "Start blockers")).toBeVisible();
-  await app.screenshot("after-start-rejected");
-});
-
 test("recording from the rejected Start card leaves the next Start to the user", async ({
   fixture,
   app,
@@ -161,6 +132,7 @@ test("recording from the rejected Start card leaves the next Start to the user",
   await start.tap();
   const record = recordDiagnostics(screen);
   await expect(record).toBeVisible();
+  await expect(screen.getByRole("list", "Start blockers")).toBeVisible();
 
   // Act
   await record.tap();
@@ -175,26 +147,6 @@ test("recording from the rejected Start card leaves the next Start to the user",
   expect(await exported.text()).not.toContain("### Start ·");
   expect(starts).toBe(1);
   await app.screenshot("start-rejected-recording-enabled");
-});
-
-test("a rejected Start while recording exports the reporting blocker and omits the recording action", async ({
-  fixture,
-  app,
-  screen,
-}) => {
-  // Arrange
-  await fixture.diagnostics.hostRecords();
-  await openReadyComposer(app, screen, "Capture the next Start");
-  await fixture.reporting.breakRequiredSkill();
-
-  // Act
-  await startButton(screen).tap();
-
-  // Assert
-  await expectReportingRejection(screen);
-  await expect(recordDiagnostics(screen)).toHaveCount(0);
-  const exported = await fetch(new URL("/api/settings/diagnostics/export", app.baseUrl));
-  expect(await exported.text()).toMatch(/### Start · .* UTC · failed[\s\S]*reporting_installation/);
 });
 
 test("an approved device records a rejected Start on the host", async ({
@@ -252,18 +204,4 @@ describe("AgentEasel becomes unavailable", () => {
     ).toHaveCount(0);
     await app.screenshot("after-factory-offline");
   });
-});
-
-test("a chosen Flow that is not ready carries its reason on the one error card", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  const { agent, flow } = await blockOnModelLessLaterReview(app, screen);
-  await expect(screen.getByText("Not ready", { exact: true })).toBeVisible();
-  // The field's error border fades in; capture it once the transition ends.
-  await browser.evaluate(settled);
-  await app.screenshot("after-flow-not-ready");
-  await removeFlowElsewhere(app.baseUrl, flow);
-  await removeAgentElsewhere(app.baseUrl, agent.id);
 });

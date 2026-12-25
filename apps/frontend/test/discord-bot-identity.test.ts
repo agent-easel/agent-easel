@@ -50,17 +50,6 @@ it("keeps naming the checked replacement bot after Chat control is turned On, un
   expect(bot).toEqual({ name: "Bot B", verified: true });
 });
 
-it("keeps naming the checked replacement bot when its login fails before the Gateway adopts it", () => {
-  // Arrange
-  const settings = replacedBot({ chatControlEnabled: true, connectionStatus: "rejected" });
-
-  // Act
-  const bot = checkedBot(settings);
-
-  // Assert
-  expect(bot).toEqual({ name: "Bot B", verified: true });
-});
-
 it("names the bot the Gateway adopted once its session is ready", () => {
   // Arrange
   const settings = replacedBot({

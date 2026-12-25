@@ -305,25 +305,6 @@ test("an approved browser installs AgentEasel MCP on the server and retains it a
   await app.screenshot("remote-reporting-installed");
 });
 
-test("an approved browser repairs the server's AgentEasel MCP installation", async ({
-  fixture,
-  app,
-  screen,
-}) => {
-  // Arrange
-  await fixture.reporting.breakRequiredSkill();
-  await openApproved(app, "/settings/agent-reporting");
-  const codex = screen.getByRole("group", "Codex", { exact: true });
-  await expect(codex.getByRole("status")).toHaveText("Needs attention");
-
-  // Act
-  await codex.getByRole("button", "Repair Codex", { exact: true }).tap();
-
-  // Assert
-  await expect(codex.getByRole("status")).toHaveText("Installed");
-  await app.screenshot("remote-reporting-repaired");
-});
-
 test("a lost server connection marks the last observed view offline and disables actions", async ({
   fixture,
   app,

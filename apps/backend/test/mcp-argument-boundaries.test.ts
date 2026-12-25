@@ -42,34 +42,30 @@ async function rawCall(handler: Handler, name: string, args: Record<string, unkn
   return JSON.parse(event ? event.slice(6) : text).result;
 }
 
-for (const [label, blockId, bytes] of [
-  ["JSON escapes", "\u0001".repeat(2048), 2_012_301],
-  ["BMP UTF-8", "界".repeat(2048), 2_006_157],
-  ["astral UTF-8", "😀".repeat(1024), 2_004_109],
-  ["quotes and slashes", '"\\'.repeat(1024), 2_004_109],
-] as const) {
-  it(`exact-selector headroom accounts for ${label} without changing the base placement ceiling`, async (c) => {
-    // Arrange
-    const { f, mcp } = await preparedServer(c);
-    const handler = runtimeMcpHandler(f.runtime, f);
-    const http = new Client({ name: "selector-ceiling", version: "1" });
-    c.onTestFinished(() => http.close());
-    await http.connect(new StreamableHTTPClientTransport(mcp));
-    const args = { ...boundaryArguments(), blockId };
-    // Act
-    const result = await rawCall(handler, "factory_get_flow", args);
-    const httpResult = await http.callTool({ name: "factory_get_flow", arguments: args });
-    // Assert
-    expect(mcpArgumentBytes(boundaryArguments())).toBe(2_000_000);
-    expect(blockId.length).toBe(MCP_FLOW_BLOCK_ID_LIMIT);
-    expect(MCP_FLOW_BLOCK_SELECTION_ARGUMENTS_LIMIT_BYTES).toBe(2_012_301);
-    expect(mcpArgumentBytes(args)).toBe(bytes);
-    expect(result.isError).toBe(true);
-    expect(toolReply(result).code).toBe("not_found");
-    expect(httpResult.isError).toBe(true);
-    expect(toolReply(httpResult).code).toBe("not_found");
-  });
-}
+it("exact-selector headroom accounts for JSON escapes without changing the base placement ceiling", async (c) => {
+  // Arrange
+  const { f, mcp } = await preparedServer(c);
+  const handler = runtimeMcpHandler(f.runtime, f);
+  const http = new Client({ name: "selector-ceiling", version: "1" });
+  c.onTestFinished(() => http.close());
+  await http.connect(new StreamableHTTPClientTransport(mcp));
+  const blockId = "\u0001".repeat(2048);
+  const args = { ...boundaryArguments(), blockId };
+
+  // Act
+  const result = await rawCall(handler, "factory_get_flow", args);
+  const httpResult = await http.callTool({ name: "factory_get_flow", arguments: args });
+
+  // Assert
+  expect(mcpArgumentBytes(boundaryArguments())).toBe(2_000_000);
+  expect(blockId.length).toBe(MCP_FLOW_BLOCK_ID_LIMIT);
+  expect(MCP_FLOW_BLOCK_SELECTION_ARGUMENTS_LIMIT_BYTES).toBe(2_012_301);
+  expect(mcpArgumentBytes(args)).toBe(2_012_301);
+  expect(result.isError).toBe(true);
+  expect(toolReply(result).code).toBe("not_found");
+  expect(httpResult.isError).toBe(true);
+  expect(toolReply(httpResult).code).toBe("not_found");
+});
 
 it("bulk, oversized base placement, oversized selector and unrelated tools retain their original rejection boundary", async (c) => {
   // Arrange

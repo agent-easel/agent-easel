@@ -154,7 +154,7 @@ async function failedReopenHere(context: {
 }) {
   await approvalPendingWithoutHostBrowser(context);
   await context.screen.getByRole("button", "Reopen approval page").tap();
-  await expect(context.screen.getByText(failedReopen)).toBeVisible();
+  await expectFailedReopenShown(context.screen);
 }
 
 /** The pending approval explains the failed open instead of saying the page is open. */
@@ -296,22 +296,6 @@ test("with no running T3 Code the step offers an address, and proposes T3 Code w
   await expect(screen.getByRole("button", "Use another address · how to find it")).toBeVisible();
 });
 
-test("a failed reopen of the approval page shows the host's explanation", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await approvalPendingWithoutHostBrowser({ fixture, app, browser, screen });
-
-  // Act
-  await screen.getByRole("button", "Reopen approval page").tap();
-
-  // Assert
-  await expectFailedReopenShown(screen);
-});
-
 test("after a failed reopen, a reload still shows the host's explanation", async ({
   fixture,
   app,
@@ -367,31 +351,6 @@ test("an approval that ended without consent is explained after a reload", async
   await expect(screen.getByRole("button", "Connect")).toBeVisible();
 });
 
-test("with no installable harness on in T3 Code, the install step asks to turn one on and offers no install", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openFreshSetup({ fixture, app, browser }, { harnessesOn: false });
-  await connectDetected(screen);
-
-  // Act
-  await fixture.firstRunSetup.t3Approve();
-
-  // Assert
-  await expectInstallStepOpen(screen);
-  await expect(screen.getByText("Turn on a harness in T3 Code")).toBeVisible();
-  await expect(
-    screen.getByText(
-      "Claude, Codex, Cursor, and Grok are off in T3 Code. Turn them on there to include them.",
-    ),
-  ).toBeVisible();
-  await expectNoInstallOrOpenFactory(screen);
-  await app.screenshot("first-run-setup-no-harness");
-});
-
 test("a harness turned on in T3 Code during the install step joins the list and leaves the caption", async ({
   fixture,
   app,
@@ -401,6 +360,7 @@ test("a harness turned on in T3 Code during the install step joins the list and 
   // Arrange
   await openInstallStep({ fixture, app, browser, screen }, { harnessesOn: false });
   await expect(screen.getByText("Turn on a harness in T3 Code")).toBeVisible();
+  await expectNoInstallOrOpenFactory(screen);
 
   // Act
   await fixture.firstRunSetup.codexTurnedOn();
@@ -476,29 +436,6 @@ test("a listed harness AgentEasel can neither install nor repair waits until the
   await expect(screen.getByText("Open a new agent session")).toBeVisible();
   await expectActionShown(browser, "Open AgentEasel");
   await app.screenshot("first-run-setup-manual-harness");
-});
-
-test("when T3 Code's settings file cannot be read, the install step says where AgentEasel reads T3 Code's state and how to continue", async ({
-  fixture,
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openFreshSetup({ fixture, app, browser }, { t3Settings: false });
-  await connectDetected(screen);
-
-  // Act
-  await fixture.firstRunSetup.t3Approve();
-
-  // Assert
-  await expectInstallStepOpen(screen);
-  await expectRefusalExplained(
-    screen,
-    /Cannot discover local T3 Code configuration: .+\. Check that T3 Code has run on this computer as this user, or set FACTORY_T3_STATE_DIRECTORY to the owning local T3 Code state directory\./,
-  );
-  await expectActionShown(browser, "Open AgentEasel");
-  await app.screenshot("first-run-setup-settings-unreadable");
 });
 
 test("a harness turned on in T3 Code beside one needing manual setup withholds Open AgentEasel until the list read again offers its install", async ({

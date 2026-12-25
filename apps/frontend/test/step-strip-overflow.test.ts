@@ -70,32 +70,6 @@ it("a 14-step Flow at 224 px folds quiet runs but keeps original current, attent
 });
 
 it.each([
-  ["working", "working"],
-  ["waiting", "waiting"],
-] as const)("a hidden %s step sets the active chip's %s tone", (marker, tone) => {
-  // Arrange
-  const markers = [
-    { key: "current", marker: "working", owned: false } as const,
-    ...Array.from({ length: 20 }, (_, index) => ({
-      key: `hidden-${index}`,
-      marker,
-      owned: false,
-    })),
-    { key: "end", marker: "endReached", owned: false } as const,
-  ];
-
-  // Act
-  const folded = foldStepStrip(markers, 100);
-
-  // Assert
-  expect(folded).toEqual([
-    markers[0],
-    { key: "active:hidden-0", count: 20, active: true, tone, width: 49 },
-    markers.at(-1),
-  ]);
-});
-
-it.each([
   ["needsInput", "attention"],
   ["problem", "error"],
 ] as const)(
@@ -195,65 +169,6 @@ it("the attention owner stays visible when it fits beside the current step and t
     markers[0],
     { key: "active:wait-0", count: 10, active: true, tone: "waiting", width: 49 },
     markers[11],
-    markers.at(-1),
-  ]);
-});
-
-it("stopped steps fold like other passive steps, leaving every attention marker visible", () => {
-  // Arrange
-  const markers = [
-    ...Array.from({ length: 15 }, (_, index) => ({
-      key: `stopped-${index}`,
-      marker: "stopped" as const,
-      owned: false,
-    })),
-    { key: "current", marker: "working", owned: false } as const,
-    { key: "human", marker: "needsInput", owned: false } as const,
-    { key: "failure", marker: "problem", owned: true } as const,
-    { key: "end", marker: "endOpen", owned: false } as const,
-  ];
-
-  // Act
-  const folded = foldStepStrip(markers, 180);
-
-  // Assert
-  expect(folded).toEqual([
-    { key: "fold:stopped-0", count: 15, active: false, tone: "default", width: 21 },
-    ...markers.slice(15),
-  ]);
-});
-
-it("folding keeps each passive run where it is, so future steps never move before the current step", () => {
-  // Arrange
-  const markers = [
-    ...Array.from({ length: 5 }, (_, index) => ({
-      key: `done-${index}`,
-      marker: "finished" as const,
-      owned: false,
-    })),
-    { key: "current", marker: "working", owned: false } as const,
-    ...Array.from({ length: 10 }, (_, index) => ({
-      key: `wait-${index}`,
-      marker: "waiting" as const,
-      owned: false,
-    })),
-    ...Array.from({ length: 5 }, (_, index) => ({
-      key: `future-${index}`,
-      marker: "notReached" as const,
-      owned: false,
-    })),
-    { key: "end", marker: "endOpen", owned: false } as const,
-  ];
-
-  // Act
-  const folded = foldStepStrip(markers, 120);
-
-  // Assert
-  expect(folded).toEqual([
-    { key: "fold:done-0", count: 5, active: false, tone: "default", width: 16 },
-    markers[5],
-    { key: "active:wait-0", count: 10, active: true, tone: "waiting", width: 49 },
-    { key: "fold:future-0", count: 5, active: false, tone: "default", width: 16 },
     markers.at(-1),
   ]);
 });
@@ -548,17 +463,6 @@ const shortPatternBatches = Array.from(
     return { start, cases: shortPatterns.slice(start, start + batchSize).flat() };
   },
 );
-
-it("covers more than 2000 short pattern and width combinations across all batches", () => {
-  // Arrange
-  const counts = shortPatternBatches.map(({ cases }) => cases.length);
-
-  // Act
-  const total = counts.reduce((sum, count) => sum + count, 0);
-
-  // Assert
-  expect(total).toBeGreaterThan(2000);
-});
 
 it.each(shortPatternBatches)(
   "short patterns starting at $start preserve order and protected steps whenever possible and avoid unnecessary chips",

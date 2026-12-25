@@ -19,7 +19,7 @@ export async function chooseDecision(screen: Screen, answer: Locator, decision: 
 export async function approveFirstReviewAtLength(
   { app, screen, browser }: { app: App; screen: Screen; browser: Browser },
   key: string,
-  flow: "answerRelay" | "answerCondition" | "answerBesideResult",
+  flow: "answerRelay" | "answerBesideResult",
   decision: string,
   result = "The picker spacing is tidy; ready for review.",
 ) {

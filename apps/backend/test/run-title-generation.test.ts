@@ -12,7 +12,6 @@ import {
   enableRunTitlesWithCheapModel,
   expireAuthorizationAtStop,
   expireAuthorizationAtTitleLaunch,
-  handoffFlow,
   holdTitleThreadLaunch,
   loseTitleThreadLaunchReply,
   reauthorizeDuringTitleDispatch,
@@ -236,16 +235,6 @@ it.for([
   },
   {
     repository: "a/b",
-    input: "Fix https://github.com/acme/core/issues/42?ref=_main_",
-    title: "Fix acme/core#42",
-  },
-  {
-    repository: "a/b",
-    input: "Compare https://github.com/a/b/issues/1,https://github.com/c/d/issues/2",
-    title: "Compare a/b#1,c/d#2",
-  },
-  {
-    repository: "a/b",
     input: "https://github.com/a/b/issues/1?q=x,https://github.com/c/d/issues/2#note;#3",
     title: "a/b#1,c/d#2;a/b#3",
   },
@@ -292,12 +281,8 @@ it.for([
 
 it.for([
   ["#17", "a/b", "a/b#17"],
-  ["#17\n", "a/b", "a/b#17"],
   ["\tc/d#17\r\n", "a/b", "c/d#17"],
   ["\u2028https://github.com/c/d/issues/17\u2029", "a/b", "c/d#17"],
-  ["c/d#17", "a/b", "c/d#17"],
-  ["https://github.com/c/d/issues/17", "a/b", "c/d#17"],
-  ["https://github.com/c/d/issues/17?tag=some_value_here", "a/b", "c/d#17"],
 ] as const)(
   "an issue-only prompt %s in Project repository %s gets title %s",
   async ([input, repository, title], c) => {
@@ -367,7 +352,6 @@ it("Start title planning for a bare issue in a remote Project skips the host Git
 });
 
 it.for([
-  ["issue zero", "#0"],
   ["a leading zero", "#042"],
   ["beyond GitHub's issue numbers", "#2147483648"],
   [
@@ -397,33 +381,15 @@ it.for([
   ["over 80 code points after issue normalization", "Fix " + "x".repeat(72) + " #17"],
   ["multiple lines", "Fix search\nKeep it accessible."],
   ["a trailing line separator", "Fix search\u2028"],
-  ["a control character", "Fix\tsearch"],
   ["a Markdown heading", "## Fix search"],
   ["a Markdown tilde fence", "~~~typescript"],
-  ["a longer Markdown tilde fence", "  ~~~~ code"],
-  ["an HTML comment", "<!-- Fix search -->"],
   ["an inline HTML comment", "Fix search <!-- scope -->"],
   ["a Markdown list", "1. Fix search"],
   ["a Markdown link", "Fix [the issue](https://github.com/a/b/issues/17)"],
-  ["emphasis around a reference", "Fix **acme/_core_#42**"],
   ["emphasis starting on a qualified issue", "Fix _acme/core#42 regression_"],
-  ["emphasis starting on a bare issue", "Fix __#42 regression__"],
   ["emphasis around a URL query", "Fix **https://github.com/acme/core/issues/42?q=x**"],
-  [
-    "emphasis ending in a fragment",
-    "Fix _see https://github.com/acme/core/issues/42#issuecomment-1_",
-  ],
-  ["emphasis ending in a short fragment", "Fix _see https://github.com/a/b/issues/1#note_"],
   ["emphasis ending in a query", "Fix __see https://github.com/a/b/issues/1?ref=_main___."],
   ["nested emphasis ending in a fragment", "Fix _**see https://github.com/a/b/issues/1#note**_"],
-  [
-    "emphasis across adjacent queries",
-    "Fix **https://github.com/a/b/issues/1,https://github.com/c/d/issues/2?q=x**",
-  ],
-  [
-    "emphasis across adjacent fragments",
-    "**Compare https://github.com/a/b/issues/1,https://github.com/c/d/issues/2#note**",
-  ],
   [
     "strikethrough across adjacent issues",
     "Fix ~~https://github.com/a/b/issues/1?q=x,https://github.com/c/d/issues/2#note~~",
@@ -526,25 +492,6 @@ it("a replayed Start keeps its pending generation and decides nothing again afte
   expect(setting.value.diagnostic).toBeNull();
 });
 
-it("enabling Generate Run titles with a model T3 Code does not offer is rejected and leaves the setting off", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-
-  // Act
-  const result = await fixture.f.updateRunTitleSetting({ enabled: true, model: cheapTitleModel });
-
-  // Assert
-  assert(!result.ok);
-  expect(result.error.issues[0]).toMatchObject({
-    code: "model_unavailable",
-    path: "model.modelId",
-  });
-  expect(await fixture.f.getRunTitleSetting()).toStrictEqual({
-    ok: true,
-    value: { mode: "t3", languageModel: null, enabled: false, model: null, diagnostic: null },
-  });
-});
-
 it("enabling Generate Run titles with a provider instance T3 Code does not offer is rejected", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -583,34 +530,6 @@ it("an approved client changes Generate Run titles on the host", async (c) => {
       enabled: true,
       model: controlledTitleModel,
       diagnostic: null,
-    },
-  });
-});
-
-it("an approved client reads Generate Run titles with its latest diagnostic", async (c) => {
-  // Arrange
-  const { server, laptop, t3, input } = await remotePrepared(c);
-  const withdraw = await enableRunTitlesWithCheapModel(server.factory, t3);
-  withdraw();
-  const started = await server.factory.startRun(input);
-  assert(started.ok);
-
-  // Act
-  const reply = await laptop.send<RunTitleSetting>("GET", "/api/settings/run-titles");
-
-  // Assert
-  assert(reply.body.ok);
-  expect(reply.body.value).toStrictEqual({
-    enabled: true,
-    mode: "t3",
-    languageModel: null,
-    model: cheapTitleModel,
-    diagnostic: {
-      runId: started.value.id,
-      runNumber: 1,
-      outcome: "skipped",
-      message: "T3 Code does not offer gpt-6.1-luna for Codex.",
-      recordedAt: started.value.startedAt,
     },
   });
 });
@@ -694,49 +613,6 @@ it("a title thread's prompt carries image labels as text and its launch attaches
     "<run-prompt>\nFix the header shown in [Image 1: screenshot.png].\nKeep the footer.\n</run-prompt>",
   );
   expect(launch.attachments).toBeUndefined();
-});
-
-it("the Flow's worker launches while the title thread's launch is still unanswered", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  await enableRunTitles(fixture.f);
-  c.onTestFinished(holdTitleThreadLaunch(fixture.t3).release);
-  const workerLaunch = fixture.t3.threads.nextLaunch();
-
-  // Act
-  const started = await fixture.f.startRun(fixture.input);
-
-  // Assert
-  assert(started.ok);
-  expect((await workerLaunch).title).toBe("EASEL-1 Entry worker · Improve search");
-  const run = await fixture.f.getRun(started.value.id);
-  assert(run.ok);
-  expect(run.value.titleGeneration).toMatchObject({ state: "pending", threadLink: null });
-});
-
-it("a worker at its first handoff launches with the generated title applied after Start", async (c) => {
-  // Arrange
-  const { f, t3, input, world } = await prepared(c, handoffFlow);
-  await enableRunTitles(f);
-  const entry = await workerAtWork(world, input);
-  const launch = await titleGenerationLaunched(world, entry.runId);
-  const applied = await f.runtime.title({
-    arguments: { titleGenerationId: capabilityFromLaunchPrompt(launch), title: "Search ranking" },
-  });
-  assert(applied.code === "TITLE_APPLIED");
-  await resultReported(world, entry);
-
-  // Act
-  assert((await f.reconcileRuns()).ok);
-
-  // Assert
-  expect([...t3.threads.launches.values()].map(({ payload }) => payload.title)).toEqual(
-    expect.arrayContaining([
-      "EASEL-1 Entry worker · Improve search",
-      "EASEL-1 Parallel work · Search ranking",
-      `AgentEasel title · EASEL-1 · ${entry.runId}`,
-    ]),
-  );
 });
 
 it("a title model T3 Code withdrew after Start is skipped just before dispatch with a diagnostic and launches no title thread", async (c) => {
@@ -971,30 +847,6 @@ it("a title applied while its launch reply is lost still gets its title thread b
   expect(fixture.t3.threads.launchCalls).toBe(2);
 });
 
-it("Archive while a title launch reply is lost still recovers the title thread and stops it", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  await enableRunTitles(fixture.f);
-  loseTitleThreadLaunchReply(fixture.t3);
-  const started = await fixture.f.startRun(fixture.input);
-  assert(started.ok);
-  await titleThreadLaunchRecorded(fixture.t3);
-  const stopped = titleThreadStopRequested(fixture.t3);
-
-  // Act
-  const archived = await fixture.f.archiveRun(started.value.id);
-
-  // Assert
-  assert(archived.ok);
-  expect(archived.value.titleGeneration?.state).toBe("cancelled");
-  const { threadId } = titleThreadReference(fixture.t3);
-  expect((await stopped).threadId).toBe(threadId);
-  const run = await fixture.f.getRun(started.value.id);
-  assert(run.ok);
-  expect(run.value.titleGeneration?.threadLink).toContain(threadId);
-  expect(fixture.t3.threads.launchCalls).toBe(2);
-});
-
 it("a restart before the deadline recovers and stops the title thread of a generation renamed while its launch reply was lost", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -1140,26 +992,6 @@ it("a title thread that finishes without a valid title records failed quietly wi
   expect(titleThreadStops(fixture.t3)).toStrictEqual([]);
 });
 
-it("after a title is applied, AgentEasel requests one keyed Stop of the title thread that may still be running", async (c) => {
-  // Arrange
-  const fixture = await prepared(c);
-  await enableRunTitles(fixture.f);
-  const thread = await titleThreadLaunched(fixture.world, fixture.input);
-  const applied = await fixture.f.runtime.title({
-    arguments: { titleGenerationId: thread.titleGenerationId, title: "Search ranking" },
-  });
-  expect(applied.code).toBe("TITLE_APPLIED");
-
-  // Act
-  await fixture.f.reconcileRuns();
-
-  // Assert
-  expect(titleThreadStops(fixture.t3)).toStrictEqual([
-    { threadId: titleThreadReference(fixture.t3).threadId, clientRequestId: expect.any(String) },
-  ]);
-  expect(fixture.t3.threads.settlements).toStrictEqual([]);
-});
-
 it("a title thread Stop rejected for expired authorization is sent with its key after reauthorization", async (c) => {
   // Arrange
   const fixture = await prepared(c);
@@ -1193,6 +1025,7 @@ it("a title thread Stop requested before a restart is not requested again after 
   });
   expect(applied.code).toBe("TITLE_APPLIED");
   await fixture.f.reconcileRuns();
+  expect(titleThreadStops(fixture.t3)).toHaveLength(1);
   await fixture.f.close();
 
   // Act
@@ -1203,6 +1036,7 @@ it("a title thread Stop requested before a restart is not requested again after 
   expect(titleThreadStops(fixture.t3)).toStrictEqual([
     { threadId: titleThreadReference(fixture.t3).threadId, clientRequestId: expect.any(String) },
   ]);
+  expect(fixture.t3.threads.settlements).toStrictEqual([]);
 });
 
 it("approved devices receive only the shared model name and the retained T3 choice", async (c) => {

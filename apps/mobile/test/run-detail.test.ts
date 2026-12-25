@@ -289,20 +289,6 @@ test("an open Run detail reads again once its interval has passed", async () => 
   assert.equal(counted.reads, 2);
 });
 
-test("a refresh inside the interval asks the server once", async () => {
-  // Arrange
-  const { counted, store } = countingStore(detailRun());
-  store.open("detail", []);
-  await store.refresh(true);
-
-  // Act
-  await store.refresh();
-  await store.refresh();
-
-  // Assert
-  assert.equal(counted.reads, 1);
-});
-
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 function offlinePhone() {

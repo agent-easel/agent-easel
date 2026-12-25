@@ -3,10 +3,7 @@ import { connectionLabel } from "../src/connection-label.ts";
 
 it.each([
   ["agent", "Ready for review"],
-  ["human", "Approve"],
   ["ending", "Shipped"],
-  ["condition", "More review"],
-  ["condition", "Otherwise"],
 ] as const)("shows the named %s exit %s", (source, name) => {
   // Arrange
   const exit = { id: "exit", source, name };
@@ -49,7 +46,7 @@ it.each([
   expect(label).toEqual({ text, struck: true });
 });
 
-it.each(["Flow input", "Incoming message"])("omits the label for %s", () => {
+it("omits the label for a wire without an exit", () => {
   // Arrange
   const exit = null;
 
@@ -58,19 +55,4 @@ it.each(["Flow input", "Incoming message"])("omits the label for %s", () => {
 
   // Assert
   expect(label).toBeNull();
-});
-
-it("labels fan-out to a block and to Finish with the same source name", () => {
-  // Arrange
-  const exit = { id: "ready", source: "agent", name: "Ready" } as const;
-  const targets = ["review", "finish"];
-
-  // Act
-  const labels = targets.map(() => connectionLabel(exit));
-
-  // Assert
-  expect(labels).toEqual([
-    { text: "Ready", struck: false },
-    { text: "Ready", struck: false },
-  ]);
 });

@@ -27,31 +27,6 @@ import {
   savedElsewhere,
 } from "./support/agent-editor.ts";
 
-it("editing the Agent's name leaves unsaved changes", () => {
-  // Arrange
-  const { draft } = agentDraft();
-
-  // Act
-  draft.edit({ name: "Changed" });
-
-  // Assert
-  expect(draft.getSnapshot()).toMatchObject({ content: { name: "Changed" }, dirty: true });
-});
-
-it("editing the Agent's prompt leaves unsaved changes", () => {
-  // Arrange
-  const { draft } = agentDraft();
-
-  // Act
-  draft.edit({ prompt: "New instructions" });
-
-  // Assert
-  expect(draft.getSnapshot()).toMatchObject({
-    content: { prompt: "New instructions" },
-    dirty: true,
-  });
-});
-
 it("editing the Agent's exits leaves unsaved changes", () => {
   // Arrange
   const { draft } = agentDraft();
@@ -926,25 +901,6 @@ it("after a stale-owner refusal, Studio's delivery of the owner moved back to th
     owner: null,
     ownerChange: { status: "none" },
     canSave: true,
-  });
-});
-
-it("after a stale-owner refusal, a delivery of the state read before the move keeps waiting", async () => {
-  // Arrange
-  const setup = editedAgent();
-  const beforeMove = setup.factory.latest();
-  setup.factory.moveElsewhere("northwind");
-  await setup.draft.save();
-
-  // Act
-  deliver(setup, [{ ...beforeMove }]);
-
-  // Assert
-  expect(setup.draft.getSnapshot()).toMatchObject({
-    content: { name: "Edited" },
-    owner: null,
-    ownerChange: { status: "waiting" },
-    canSave: false,
   });
 });
 

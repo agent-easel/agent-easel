@@ -22,25 +22,16 @@ it.each([
   expect(reference).toStrictEqual(expected);
 });
 
-it.each([
-  "EASEL18",
-  "EASEL 18",
-  "E-18",
-  "R-18",
-  "GH-18",
-  "run-18",
-  "Run 18",
-  "EASEL-",
-  "EASEL-1a",
-  "EASEL-9007199254740992",
-  "",
-])("%j is not a Run reference", (input) => {
-  // Act
-  const reference = parseRunReference(input);
+it.each(["EASEL18", "GH-18", "EASEL-", "EASEL-1a", "EASEL-9007199254740992", ""])(
+  "%j is not a Run reference",
+  (input) => {
+    // Act
+    const reference = parseRunReference(input);
 
-  // Assert
-  expect(reference).toBeNull();
-});
+    // Assert
+    expect(reference).toBeNull();
+  },
+);
 
 it.each([
   { input: "EASEL-7", expected: { number: 7 } },

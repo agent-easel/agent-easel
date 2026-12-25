@@ -9,7 +9,6 @@ import {
   discordSettingsWhen,
   openSessions,
   OTHER_CHANNEL,
-  servingAgain,
   statusIs,
   turnedOn,
 } from "./support/chat-control.ts";
@@ -381,22 +380,6 @@ it("a token of another application saved while On makes AgentEasel operate as th
   });
 });
 
-it("On persists through a restart and the reopened AgentEasel reconnects by itself", async (c) => {
-  // Arrange
-  const { discord, factory, open } = await chatControlWorld(c);
-  await turnedOn(factory, discord);
-  await factory.close();
-
-  // Act
-  const reopened = await open();
-
-  // Assert
-  await servingAgain(discord, 2);
-  expect(await discordSettingsWhen(reopened, statusIs("connected"))).toMatchObject({
-    chatControlEnabled: true,
-  });
-});
-
 it("Off disconnects and keeps the configuration and Access", async (c) => {
   // Arrange
   const { discord, factory } = await chatControlWorld(c);
@@ -506,7 +489,10 @@ it("a Discord outage while On keeps retrying and connects once Discord is reacha
   const { discord, factory } = await chatControlWorld(c);
   discord.setGatewayAvailable(false);
   await factory.setChatControlEnabled({ enabled: true });
-  await discordSettingsWhen(factory, statusIs("reconnecting"));
+  expect(await discordSettingsWhen(factory, statusIs("reconnecting"))).toMatchObject({
+    connectionProblem: { outcome: "failed", message: expect.stringContaining("HTTP 503") },
+    needsAttention: true,
+  });
 
   // Act
   discord.setGatewayAvailable(true);
@@ -516,21 +502,6 @@ it("a Discord outage while On keeps retrying and connects once Discord is reacha
   expect(await discordSettingsWhen(factory, statusIs("connected"))).toMatchObject({
     connectionProblem: null,
     needsAttention: false,
-  });
-});
-
-it("a transient Discord failure while On shows a reconnecting connection with the Settings indicator", async (c) => {
-  // Arrange
-  const { discord, factory } = await chatControlWorld(c);
-  discord.setGatewayAvailable(false);
-
-  // Act
-  await factory.setChatControlEnabled({ enabled: true });
-
-  // Assert
-  expect(await discordSettingsWhen(factory, statusIs("reconnecting"))).toMatchObject({
-    connectionProblem: { outcome: "failed", message: expect.stringContaining("HTTP 503") },
-    needsAttention: true,
   });
 });
 

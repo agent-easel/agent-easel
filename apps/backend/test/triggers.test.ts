@@ -47,28 +47,28 @@ it("a new Trigger takes the default query, schedule and limit, derives its ready
   expect(saved.value.warnings).toStrictEqual([]);
 });
 
-it("a Trigger of an unknown kind is refused", async (c) => {
+it("a Trigger with an unknown kind, a command, a schedule over 24 hours or more than 10 active Runs is refused and nothing is saved", async (c) => {
   // Arrange
   const { f, triggerInput } = await triggerWorld(c);
 
   // Act
-  const saved = await f.createTrigger({ ...triggerInput, kind: "shell_script" });
+  const refused = [
+    await f.createTrigger({ ...triggerInput, kind: "shell_script" }),
+    await f.createTrigger({ ...triggerInput, command: "gh issue list --json" }),
+    await f.createTrigger({
+      ...triggerInput,
+      schedule: { enabled: true, intervalMinutes: 24 * 60 + 1 },
+    }),
+    await f.createTrigger({ ...triggerInput, maxActiveRuns: 11 }),
+  ];
 
   // Assert
-  assert(!saved.ok);
-  expect(saved.error.issues[0]?.code).toBe("trigger_kind");
-});
-
-it("a Trigger carrying a command is refused and nothing is saved", async (c) => {
-  // Arrange
-  const { f, triggerInput } = await triggerWorld(c);
-
-  // Act
-  const saved = await f.createTrigger({ ...triggerInput, command: "gh issue list --json" });
-
-  // Assert
-  assert(!saved.ok);
-  expect(saved.error.issues[0]).toMatchObject({ code: "trigger_unknown_field", path: "command" });
+  expect(refused).toMatchObject([
+    { ok: false, error: { issues: [{ code: "trigger_kind" }] } },
+    { ok: false, error: { issues: [{ code: "trigger_unknown_field", path: "command" }] } },
+    { ok: false, error: { issues: [{ code: "trigger_interval" }] } },
+    { ok: false, error: { issues: [{ code: "trigger_max_active_runs" }] } },
+  ]);
   expect(await f.listTriggers()).toStrictEqual({ ok: true, value: [] });
 });
 
@@ -111,33 +111,6 @@ it("a query GitHub rejects blocks the save with GitHub's explanation", async (c)
     message: expect.stringContaining("The listed users cannot be searched."),
   });
   expect(await f.listTriggers()).toStrictEqual({ ok: true, value: [] });
-});
-
-it("a schedule longer than 24 hours is refused", async (c) => {
-  // Arrange
-  const { f, triggerInput } = await triggerWorld(c);
-
-  // Act
-  const saved = await f.createTrigger({
-    ...triggerInput,
-    schedule: { enabled: true, intervalMinutes: 24 * 60 + 1 },
-  });
-
-  // Assert
-  assert(!saved.ok);
-  expect(saved.error.issues[0]?.code).toBe("trigger_interval");
-});
-
-it("more than 10 active Runs are refused", async (c) => {
-  // Arrange
-  const { f, triggerInput } = await triggerWorld(c);
-
-  // Act
-  const saved = await f.createTrigger({ ...triggerInput, maxActiveRuns: 11 });
-
-  // Assert
-  assert(!saved.ok);
-  expect(saved.error.issues[0]?.code).toBe("trigger_max_active_runs");
 });
 
 it("a 24-hour schedule with 10 active Runs is saved", async (c) => {
@@ -277,31 +250,6 @@ it("a second Trigger on the same repository saves with a warning naming the firs
   ]);
 });
 
-it("an edit saved from an older revision is refused and the newer settings stay", async (c) => {
-  // Arrange
-  const { f, triggerInput } = await triggerWorld(c);
-  const trigger = await triggerSaved(f, triggerInput);
-  const edit = (name: string) => ({
-    ...triggerInput,
-    expectedRevision: 1,
-    name,
-    schedule: trigger.schedule,
-    maxActiveRuns: trigger.maxActiveRuns,
-    github: { ...triggerInput.github, query: trigger.github.query },
-  });
-  assert((await f.updateTrigger(trigger.id, edit("Laptop edit"))).ok);
-
-  // Act
-  const saved = await f.updateTrigger(trigger.id, edit("Browser edit"));
-
-  // Assert
-  assert(!saved.ok);
-  expect(saved.error.issues[0]?.code).toBe("stale_revision");
-  const current = await f.getTrigger(trigger.id);
-  assert(current.ok);
-  expect(current.value).toMatchObject({ name: "Laptop edit", revision: 2 });
-});
-
 it("an edit from an older revision is refused as stale before the Project's moved remote is read", async (c) => {
   // Arrange
   const world = await reviewingWorld(c);
@@ -329,6 +277,9 @@ it("an edit from an older revision is refused as stale before the Project's move
     code: "conflict",
     issues: [{ code: "stale_revision", path: "expectedRevision" }],
   });
+  const current = await world.f.getTrigger(world.trigger.id);
+  assert(current.ok);
+  expect(current.value).toMatchObject({ name: "Laptop edit", revision: 2 });
 });
 
 it("reconfirming the Project's new repository with the same Project and query saves that repository", async (c) => {
@@ -352,24 +303,6 @@ it("reconfirming the Project's new repository with the same Project and query sa
     nameWithOwner: "someone-else/atlas",
     nodeId: "R_other",
   });
-});
-
-it("reconfirming a repository the Project does not name is refused and the saved repository stays", async (c) => {
-  // Arrange
-  const { f, github, project, triggerInput } = await triggerWorld(c);
-  const trigger = await triggerSaved(f, triggerInput);
-  github.repositories.set(project.workspaceRoot, movedRepository);
-
-  // Act
-  const saved = await f.updateTrigger(
-    trigger.id,
-    triggerEdit(trigger, { github: { repositoryNodeId: "R_fork", query: trigger.github.query } }),
-  );
-
-  // Assert
-  assert(!saved.ok);
-  expect(saved.error.issues[0]?.code).toBe("trigger_repository_mismatch");
-  expect(await f.getTrigger(trigger.id)).toStrictEqual({ ok: true, value: trigger });
 });
 
 it("an edit naming the saved repository is refused once the Project's remote names another, and the saved settings stay", async (c) => {
@@ -546,29 +479,6 @@ it("readiness for a new draft warns that other Triggers watch the Project's repo
   ]);
 });
 
-it("readiness for a Trigger's editor never names the Trigger being edited", async (c) => {
-  // Arrange
-  const world = await reviewingWorld(c);
-  await otherProjectWatcher(world, "Docs issues");
-
-  // Act
-  const readiness = await world.f.getTriggerReadiness(world.project.id, "", world.trigger.id);
-
-  // Assert
-  assert(readiness.ok);
-  expect(readiness.value.repositoryWarnings).toMatchObject([
-    {
-      nodeId: "R_atlas",
-      warnings: [
-        {
-          message:
-            "Trigger Docs issues already watches factory-maintainer/atlas. Each Trigger starts its own Runs for the issues it matches.",
-        },
-      ],
-    },
-  ]);
-});
-
 it("readiness for a Trigger's editor still warns about its confirmed repository after the Project's remote moved", async (c) => {
   // Arrange
   const world = await reviewingWorld(c);
@@ -611,23 +521,6 @@ it("readiness reports gh missing from the AgentEasel host", async (c) => {
     },
     repository: null,
     flow: null,
-  });
-});
-
-it("readiness reports gh signed out on the AgentEasel host", async (c) => {
-  // Arrange
-  const { f, github, project } = await triggerWorld(c);
-  github.signedIn = false;
-
-  // Act
-  const readiness = await f.getTriggerReadiness(project.id, "", "");
-
-  // Assert
-  assert(readiness.ok);
-  expect(readiness.value.gitHub).toStrictEqual({
-    ready: false,
-    problem:
-      "On the AgentEasel host, run gh auth login --hostname github.com as the user AgentEasel runs as.",
   });
 });
 
@@ -682,53 +575,12 @@ it("a run check over REST without a body checks whatever is saved", async (c) =>
   expect(await startedIssues(world.f, world.project.id)).toStrictEqual([1]);
 });
 
-it("a run check over REST with a stale expectedRevision is refused as a conflict and starts nothing", async (c) => {
-  // Arrange
-  const world = await remoteCheckingWorld(c);
-
-  // Act
-  const reply = await world.send("POST", world.runPath, {
-    expectedRevision: world.trigger.revision - 1,
-  });
-
-  // Assert
-  expect(reply.body).toMatchObject({
-    ok: false,
-    error: { code: "conflict", issues: [{ code: "stale_revision" }] },
-  });
-  expect(await startedIssues(world.f, world.project.id)).toStrictEqual([]);
-});
-
 it("a run check over REST whose JSON body is null is refused and starts nothing", async (c) => {
   // Arrange
   const world = await remoteCheckingWorld(c);
 
   // Act
   const reply = await world.send("POST", world.runPath, null);
-
-  // Assert
-  expect(reply.body).toMatchObject({ ok: false, error: { code: "validation" } });
-  expect(await startedIssues(world.f, world.project.id)).toStrictEqual([]);
-});
-
-it("a run check over REST whose JSON body is an array is refused and starts nothing", async (c) => {
-  // Arrange
-  const world = await remoteCheckingWorld(c);
-
-  // Act
-  const reply = await world.send("POST", world.runPath, [{ expectedRevision: 2 }]);
-
-  // Assert
-  expect(reply.body).toMatchObject({ ok: false, error: { code: "validation" } });
-  expect(await startedIssues(world.f, world.project.id)).toStrictEqual([]);
-});
-
-it("a run check over REST whose JSON body is a number is refused and starts nothing", async (c) => {
-  // Arrange
-  const world = await remoteCheckingWorld(c);
-
-  // Act
-  const reply = await world.send("POST", world.runPath, 2);
 
   // Assert
   expect(reply.body).toMatchObject({ ok: false, error: { code: "validation" } });

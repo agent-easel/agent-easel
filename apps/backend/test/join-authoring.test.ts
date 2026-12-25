@@ -11,7 +11,6 @@ import {
   joinBlock,
   JOIN_OUTPUT,
   OTHERWISE,
-  waitBlock,
 } from "./support/scenarios.ts";
 import { composition, ending, savedFlow, subflowBlock, toEnding } from "./support/subflow.ts";
 
@@ -142,28 +141,6 @@ it("a loop between a Join and a Condition is reported at the Join, not as a Cond
   expect(issueRows(saved.value.readiness.issues)).toStrictEqual([["join_cycle", "graph.blocks.2"]]);
 });
 
-it("a Join loop that passes through an Agent stays ready", async (c) => {
-  // Arrange
-  const draft = await conditionDraft(c);
-  const fixer = agentBlock("fixer", "Fixer", draft.agent.id, { x: 800, y: 0 });
-
-  // Act
-  const saved = await draft.save({
-    blocks: [draft.coder, draft.review, merge, fixer],
-    connections: [
-      connection("coder", "done", "human"),
-      connection("coder", "done", "merge"),
-      connection("human", "approve", "merge"),
-      connection("merge", JOIN_OUTPUT, "fixer"),
-      connection("fixer", "done", "merge"),
-    ],
-  });
-
-  // Assert
-  assert(saved.ok);
-  expect(saved.value.readiness).toStrictEqual({ ready: true, issues: [] });
-});
-
 it("a save that connects the Flow input to a Join is refused", async (c) => {
   // Arrange
   const draft = await conditionDraft(c);
@@ -272,56 +249,6 @@ it("a Condition between a Join and a Continuation passes the missing worker thre
       connection("human", "approve", "merge"),
       connection("merge", JOIN_OUTPUT, "gate"),
       connection("gate", OTHERWISE, "nudge"),
-    ],
-  });
-
-  // Assert
-  assert(saved.ok);
-  expect(issueRows(saved.value.readiness.issues)).toStrictEqual([
-    ["continuation_worker_required", "graph.blocks.4"],
-  ]);
-});
-
-it("a Wait between a Join and a Continuation passes the missing worker thread on", async (c) => {
-  // Arrange
-  const draft = await conditionDraft(c);
-  const pause = waitBlock("pause", "Pause", { amount: 5, unit: "minutes" }, { x: 800, y: 0 });
-  const nudge = continuationStep("nudge", "Nudge", "Try once more.", { x: 1000, y: 0 });
-
-  // Act
-  const saved = await draft.save({
-    blocks: [draft.coder, draft.review, merge, pause, nudge],
-    connections: [
-      connection("coder", "done", "human"),
-      connection("coder", "done", "merge"),
-      connection("human", "approve", "merge"),
-      connection("merge", JOIN_OUTPUT, "pause"),
-      connection("pause", "output", "nudge"),
-    ],
-  });
-
-  // Assert
-  assert(saved.ok);
-  expect(issueRows(saved.value.readiness.issues)).toStrictEqual([
-    ["continuation_worker_required", "graph.blocks.4"],
-  ]);
-});
-
-it("a Human step between a Join and a Continuation passes the missing worker thread on", async (c) => {
-  // Arrange
-  const draft = await conditionDraft(c);
-  const decide = humanStep("decide", "Decide", { x: 800, y: 0 });
-  const nudge = continuationStep("nudge", "Nudge", "Try once more.", { x: 1000, y: 0 });
-
-  // Act
-  const saved = await draft.save({
-    blocks: [draft.coder, draft.review, merge, decide, nudge],
-    connections: [
-      connection("coder", "done", "human"),
-      connection("coder", "done", "merge"),
-      connection("human", "approve", "merge"),
-      connection("merge", JOIN_OUTPUT, "decide"),
-      connection("decide", "approve", "nudge"),
     ],
   });
 

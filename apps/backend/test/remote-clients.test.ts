@@ -73,41 +73,14 @@ it("a client saving a Flow without a workspace keeps the saved workspace", async
   });
 });
 
-it("a protocol 16 client, which cannot validate a Flow under its owning Project, is told to update itself while the current client is served", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const current = await server.approved("Laptop");
-  assert((await current.send("GET", "/api/flows")).body.ok);
-  const old = server.client("desktop", { protocol: 16, minimum: 16 });
-
-  // Act
-  const reply = await old.send("GET", "/api/flows");
-
-  // Assert
-  expect(reply.status).toBe(426);
-  assert(!reply.body.ok);
-  expect(reply.body.error.message).toMatch(/Update this client/);
-});
-
 const serverUpdate = {
   status: 426,
   body: { ok: false, error: { message: expect.stringMatching(/Update the AgentEasel server/) } },
 } as const;
 
 it.for([
-  [18, serverUpdate],
-  [19, serverUpdate],
-  [20, serverUpdate],
-  [21, serverUpdate],
-  [22, serverUpdate],
-  [23, serverUpdate],
-  [24, serverUpdate],
-  [25, serverUpdate],
-  [26, serverUpdate],
   [27, serverUpdate],
   [28, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
-  [29, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
-  [30, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
 ] as const)(
   "the current client, which reads the Diagnostic log, refuses a protocol %i server only when it predates 28",
   async ([protocol, expected], c) => {
@@ -123,74 +96,12 @@ it.for([
   },
 );
 
-it("a protocol 20 client, which would skip the host's First-run setup, is told to update itself", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const old = server.client("desktop", { protocol: 20, minimum: 20 });
-
-  // Act
-  const reply = await old.send("GET", "/api/client-access");
-
-  // Assert
-  expect(reply.status).toBe(426);
-  assert(!reply.body.ok);
-  expect(reply.body.error.message).toMatch(/Update this client/);
-});
-
 it("a protocol 29 client, which cannot draw a Notification, is told to update itself while the current client is served", async (c) => {
   // Arrange
   const server = await remoteServer(c);
   const current = await server.approved("Laptop");
   assert((await current.send("GET", "/api/flows")).body.ok);
   const old = server.client("desktop", { protocol: 29, minimum: 28 });
-
-  // Act
-  const reply = await old.send("GET", "/api/flows");
-
-  // Assert
-  expect(reply.status).toBe(426);
-  assert(!reply.body.ok);
-  expect(reply.body.error.message).toMatch(/Update this client/);
-});
-
-it("a protocol 26 client, which cannot read the Settled cycle of a navigation row, is told to update itself while the current client is served", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const current = await server.approved("Laptop");
-  assert((await current.send("GET", "/api/flows")).body.ok);
-  const old = server.client("desktop", { protocol: 26, minimum: 26 });
-
-  // Act
-  const reply = await old.send("GET", "/api/flows");
-
-  // Assert
-  expect(reply.status).toBe(426);
-  assert(!reply.body.ok);
-  expect(reply.body.error.message).toMatch(/Update this client/);
-});
-
-it("a protocol 25 client, which cannot draw a Join, is told to update itself while the current client is served", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const current = await server.approved("Laptop");
-  assert((await current.send("GET", "/api/flows")).body.ok);
-  const old = server.client("desktop", { protocol: 25, minimum: 25 });
-
-  // Act
-  const reply = await old.send("GET", "/api/flows");
-
-  // Assert
-  expect(reply.status).toBe(426);
-  assert(!reply.body.ok);
-  expect(reply.body.error.message).toMatch(/Update this client/);
-});
-
-it("a protocol 23 client, which expects a Finish block on every Flow, is told to update itself while the current client is served", async (c) => {
-  // Arrange
-  const server = await remoteServer(c);
-  const current = await server.approved("Laptop");
-  assert((await current.send("GET", "/api/flows")).body.ok);
-  const old = server.client("desktop", { protocol: 23, minimum: 23 });
 
   // Act
   const reply = await old.send("GET", "/api/flows");

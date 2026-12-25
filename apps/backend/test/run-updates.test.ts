@@ -81,20 +81,6 @@ it("a bound Run that newly needs input queues one update in its conversation wit
   expect(update.message).not.toContain("Improve search");
 });
 
-it("a bound Run's confirmed settlement queues one settlement update in its conversation", async (c) => {
-  // Arrange
-  const run = await subscribedRun(c);
-  const sent = run.t3.threads.nextSend();
-
-  // Act
-  await runSettled(run);
-
-  // Assert
-  expect((await sent).message).toContain(
-    `AgentEasel Run EASEL-1 (id ${run.worker.runId}) settled automatically.`,
-  );
-});
-
 it("an update whose acknowledgement was lost is never sent again, also after a restart", async (c) => {
   // Arrange
   const run = await subscribedRun(c);
@@ -116,7 +102,9 @@ it("an update whose acknowledgement was lost is never sent again, also after a r
   // Assert
   await settlement;
   expect(sends).toHaveLength(1);
-  expect(sends[0]).toContain("settled automatically");
+  expect(sends[0]).toContain(
+    `AgentEasel Run EASEL-1 (id ${run.worker.runId}) settled automatically.`,
+  );
 });
 
 it("an update T3 Code refuses is not sent again or to another conversation", async (c) => {

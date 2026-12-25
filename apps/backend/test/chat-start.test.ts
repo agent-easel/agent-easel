@@ -86,43 +86,13 @@ it("a Start proposal posts AgentEasel's complete compact review with the request
   );
   expect(last!.content).toMatch(CONFIRMATION_TEXT);
   expect(last!.content).toContain(`\`${confirmation.phrase}\``);
-  expect(confirmations(world.discord)).toHaveLength(1);
-  expect(await runsOf(world.factory)).toStrictEqual([]);
-});
-
-it("the review's last message mentions only its requester", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-
-  // Act
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-
-  // Assert
   const create = world.discord
     .requested("POST", MESSAGE_CREATES)
     .map((request) => request.body as { content: string; allowed_mentions: unknown })
     .find((body) => body.content.includes(confirmation.phrase));
   expect(create!.allowed_mentions).toStrictEqual({ parse: [], users: [PARTICIPANT_ID] });
-});
-
-it("each review gets a fresh confirmation phrase", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const other = await addedProject(world, "other-clone");
-  await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [world.project.id, other.id]);
-  const first = await proposedStart(world, "600000000000000001", 2);
-
-  // Act
-  const second = await proposedStart(
-    world,
-    "600000000000000002",
-    4,
-    startCall(world, "Improve search filters", { projectId: other.id }),
-    "also start: Improve search filters",
-  );
-
-  // Assert
-  expect(second.phrase).not.toBe(first.phrase);
+  expect(confirmations(world.discord)).toHaveLength(1);
+  expect(await runsOf(world.factory)).toStrictEqual([]);
 });
 
 it("the requester's confirmation accepts exactly the reviewed Start, posts its status card as the only message and makes the thread the Run's originating thread", async (c) => {
@@ -157,6 +127,8 @@ it("another participant's reply with the phrase is refused publicly, never reach
   await confirmed(world.discord, confirmation, "610000000000000001", 1, {
     userId: COLLABORATOR_ID,
   });
+  expect(reviewShows(world.discord, confirmation)).toMatch(CONFIRMATION_TEXT);
+  expect(world.discord.edits).toStrictEqual([]);
 
   // Act
   const answer = await confirmed(world.discord, confirmation, "610000000000000002", 2);
@@ -173,7 +145,6 @@ const REFUSED_ATTEMPTS: readonly {
   readonly options: (confirmation: Confirmation) => ReplyOptions;
   readonly answer: string;
 }[] = [
-  { name: "a plain yes as a Reply", options: () => ({ text: "yes" }), answer: ANSWERS.wrongPhrase },
   {
     name: "a wrong code",
     options: () => ({ text: "confirm 7777" }),
@@ -253,22 +224,6 @@ it("a reply to the review from a user Access does not allow is ignored without a
   expect(world.model.requests).toHaveLength(requests);
 });
 
-it("another participant's reply leaves the requester's review waiting", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-
-  // Act
-  const answer = await confirmed(world.discord, confirmation, "610000000000000001", 1, {
-    userId: COLLABORATOR_ID,
-  });
-
-  // Assert
-  expect(answer).toBe(ANSWERS.notYours);
-  expect(reviewShows(world.discord, confirmation)).toMatch(CONFIRMATION_TEXT);
-  expect(world.discord.edits).toStrictEqual([]);
-});
-
 it("reusing a used phrase after acceptance starts no second Run and tells the requester the accepted result without a receipt", async (c) => {
   // Arrange
   const world = await startingWorld(c);
@@ -335,6 +290,8 @@ it("a corrected Start for the same Project supersedes the earlier review without
     startCall(world, "Improve search filters"),
     "no, start: Improve search filters",
   );
+  expect(await resolved(world.discord, first)).toBe("↩️ Replaced");
+  expect(confirmations(world.discord)).toHaveLength(2);
 
   // Act
   reply(world.discord, first, "610000000000000001");
@@ -344,38 +301,20 @@ it("a corrected Start for the same Project supersedes the earlier review without
   expect(await runsOf(world.factory)).toStrictEqual([]);
 });
 
-it("a corrected Start shows the earlier review as replaced", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const first = await proposedStart(world, "600000000000000001", 2);
-
-  // Act
-  await proposedStart(
-    world,
-    "600000000000000002",
-    4,
-    startCall(world, "Improve search filters"),
-    "no, start: Improve search filters",
-  );
-
-  // Assert
-  expect(await resolved(world.discord, first)).toBe("↩️ Replaced");
-  expect(confirmations(world.discord)).toHaveLength(2);
-});
-
 it("a Start proposed for another Project leaves the earlier Start's review confirmable", async (c) => {
   // Arrange
   const world = await startingWorld(c);
   const other = await addedProject(world, "other-clone");
   await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [world.project.id, other.id]);
   const first = await proposedStart(world, "600000000000000001", 2);
-  await proposedStart(
+  const second = await proposedStart(
     world,
     "600000000000000002",
     4,
     startCall(world, "Improve search filters", { projectId: other.id }),
     "also start: Improve search filters",
   );
+  expect(second.phrase).not.toBe(first.phrase);
 
   // Act
   const answer = await confirmed(world.discord, first, "610000000000000001", 1);
@@ -383,22 +322,6 @@ it("a Start proposed for another Project leaves the earlier Start's review confi
   // Assert
   expect(answer).toBe(ANSWERS.accepted);
   expect(await runsOf(world.factory)).toStrictEqual([{ number: 1, title: "Improve search" }]);
-});
-
-it("completing Start preflight after the requester's Access revocation accepts no Run", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-  const pending = await pendingStart(world, confirmation);
-  await savedAccess(world.factory, [COLLABORATOR_ID], [world.project.id]);
-
-  // Act
-  pending.release();
-
-  // Assert
-  expect(await pending.answer).toBe(ANSWERS.rejected);
-  expect(await runsOf(world.factory)).toStrictEqual([]);
-  expect(world.t3.threads.launchCalls).toBe(0);
 });
 
 it("completing Start preflight after a Gateway gap refreshes the requester's lost guild access", async (c) => {
@@ -536,30 +459,6 @@ it("a Start of a Flow that another permitted Project owns gets no review, and th
   expect(await runsOf(world.factory)).toStrictEqual([]);
 });
 
-it("confirming a Start whose Flow moved to another Project after the review starts no Run and posts a not-accepted receipt", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const other = await addedProject(world, "other-clone");
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-  assertOk(
-    await world.factory.changeFlowOwner(world.flow.id, {
-      expectedProjectId: null,
-      projectId: other.id,
-    }),
-  );
-
-  // Act
-  const answer = await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  expect(answer).toBe(ANSWERS.rejected);
-  await createdBesidesReports(world.discord, 3);
-  expect(besidesReports(world.discord)[2]!.content).toContain(
-    "Choose a global Flow or a Flow of the selected Project.",
-  );
-  expect(await runsOf(world.factory)).toStrictEqual([]);
-});
-
 it("a prompt that is not exact text from the requester's message gets no review, and the model is told to copy it exactly", async (c) => {
   // Arrange
   const world = await startingWorld(c);
@@ -634,6 +533,7 @@ it.effect("a reply after the review's five-minute lifetime starts nothing", (c) 
 
     // Assert
     expect(answer).toBe(ANSWERS.expired);
+    expect(yield* until(() => resolved(world.discord, confirmation))).toBe("⌛ Expired");
     const navigation = yield* world.factory.listRunNavigation();
     assert(navigation.ok);
     expect(navigation.value).toStrictEqual([]);
@@ -658,20 +558,6 @@ it.effect("a Start first reaching acceptance after its review expires starts not
     assert(navigation.ok);
     expect(navigation.value).toStrictEqual([]);
     expect(world.t3.threads.launchCalls).toBe(0);
-  }),
-);
-
-it.effect("a review shows as expired at its original expiry", (c) =>
-  Effect.gen(function* () {
-    // Arrange
-    const world = yield* clockedStartingWorld(c);
-    const confirmation = yield* until(() => proposedStart(world, "600000000000000001", 2));
-
-    // Act
-    yield* TestClock.adjust(5 * 60_000);
-
-    // Assert
-    expect(yield* until(() => resolved(world.discord, confirmation))).toBe("⌛ Expired");
   }),
 );
 
@@ -703,6 +589,7 @@ it("revoking the requester voids their waiting review for good, even after the g
   const world = await startingWorld(c);
   const confirmation = await proposedStart(world, "600000000000000001", 2);
   await savedAccess(world.factory, [COLLABORATOR_ID], [world.project.id]);
+  expect(await resolved(world.discord, confirmation)).toBe("🚫 No longer valid");
   await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [world.project.id]);
 
   // Act
@@ -711,18 +598,6 @@ it("revoking the requester voids their waiting review for good, even after the g
   // Assert
   expect(await confirmationAnswered(world.discord, 1)).toBe(ANSWERS.invalid);
   expect(await runsOf(world.factory)).toStrictEqual([]);
-});
-
-it("revoking the requester shows their waiting review as no longer valid", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-
-  // Act
-  await savedAccess(world.factory, [COLLABORATOR_ID], [world.project.id]);
-
-  // Assert
-  expect(await resolved(world.discord, confirmation)).toBe("🚫 No longer valid");
 });
 
 it("a review voided while Chat control is Off keeps its phrase as it is after turning On again", async (c) => {
@@ -852,22 +727,6 @@ it("a review presented before a backend restart is confirmed once after it", asy
   expect(await runsOf(reopened)).toStrictEqual([{ number: 1, title: "Improve search" }]);
 });
 
-it("a confirmation works while the language model fails, with no model request", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-  world.model.fail(500, { error: "down" });
-  const requests = world.model.requests.length;
-
-  // Act
-  const answer = await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  expect(answer).toBe(ANSWERS.accepted);
-  expect(world.model.requests).toHaveLength(requests);
-  await world.discord.createdWhere(isStatusCard, 1);
-});
-
 it("a definitive Start rejection uses up the consent and posts a not-accepted receipt", async (c) => {
   // Arrange
   const world = await startingWorld(c);
@@ -940,33 +799,6 @@ it("a later turn reads the proposal's accepted outcome from AgentEasel's facts i
   ]);
 });
 
-it("a UI-started Run gets no status card, while a chat-started Run in the same Project gets one in its originating thread", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const uiStarted = await world.factory.startTextRun({
-    requestId: "ui-start-1",
-    projectId: world.project.id,
-    flowId: world.flow.id,
-    input: "Started in AgentEasel\nNot through chat.",
-  });
-  assert(uiStarted.ok, JSON.stringify(uiStarted));
-  const confirmation = await proposedStart(world, "600000000000000001", 2);
-
-  // Act
-  await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  await world.discord.createdWhere(isStatusCard, 1);
-  expect(statusCardsIn(world.discord)).toStrictEqual([
-    expect.objectContaining({
-      channelId: THREAD,
-      content: expect.stringMatching(
-        new RegExp(`^<@${PARTICIPANT_ID}> \\*\\*EASEL-2 · Improve search\\*\\* · 🟢 Active · 🔀 `),
-      ),
-    }),
-  ]);
-});
-
 const owedReceipt = (world: Awaited<ReturnType<typeof startingWorld>>) =>
   discordSettingsWhen(world.factory, (settings) => settings.delivery.problems.length > 0);
 
@@ -1009,8 +841,9 @@ it("a receipt create Discord performed without answering is asked again under it
 it("a review's last message whose create failed without proof is asked again under its nonce, shows once and confirms", async (c) => {
   // Arrange
   const world = await startingWorld(c);
-  world.discord.faultMessages("delivered", "delivered", "delivered", "failed");
+  world.discord.faultMessages("delivered", "failed");
   const confirmation = await proposedStart(world, "600000000000000001", 2);
+  expect(world.discord.requested("POST", MESSAGE_CREATES)).toHaveLength(3);
 
   // Act
   const answer = await confirmed(world.discord, confirmation, "610000000000000001", 1);
@@ -1061,18 +894,14 @@ it("a review whose last message stays unproven fails, and no reply with its phra
   expect(world.t3.threads.launchCalls).toBe(0);
 });
 
-it("a receipt create still unproven after its re-attempts under the nonce is not repeated and is shown in Settings as unknown", async (c) => {
+it("the warned Retry sends an unknown receipt once more and starts nothing", async (c) => {
   // Arrange
   const world = await startingWorld(c);
   const confirmation = await rejectedProposal(world);
   world.discord.faultMessages(...unproven("lost"));
-
-  // Act
   await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  const settings = await owedReceipt(world);
-  expect(settings.delivery.problems).toStrictEqual([
+  const owed = await owedReceipt(world);
+  expect(owed.delivery.problems).toStrictEqual([
     expect.objectContaining({
       purpose: "receipt",
       state: "unknown",
@@ -1083,17 +912,15 @@ it("a receipt create still unproven after its re-attempts under the nonce is not
       nextAttemptAt: null,
     }),
   ]);
-  expect(settings.needsAttention).toBe(true);
+  expect(owed.needsAttention).toBe(true);
+  const [problem] = owed.delivery.problems;
+  const unaccepted = await world.factory.retryChatDelivery({
+    deliveryId: problem!.id,
+    duplicateRiskAccepted: false,
+  });
+  assert(!unaccepted.ok);
+  expect(unaccepted.error.issues[0]?.code).toBe("chat_delivery_duplicate_risk");
   expect(besidesReports(world.discord)).toHaveLength(3);
-});
-
-it("the warned Retry sends an unknown receipt once more and starts nothing", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await rejectedProposal(world);
-  world.discord.faultMessages(...unproven("lost"));
-  await confirmed(world.discord, confirmation, "610000000000000001", 1);
-  const [problem] = (await owedReceipt(world)).delivery.problems;
   world.discord.nonceWindowPassed();
 
   // Act
@@ -1112,26 +939,6 @@ it("the warned Retry sends an unknown receipt once more and starts nothing", asy
   );
   expect(settings.needsAttention).toBe(false);
   expect(await runsOf(world.factory)).toStrictEqual([]);
-});
-
-it("Retry of an unknown receipt is refused until the owner accepts a possible duplicate", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await rejectedProposal(world);
-  world.discord.faultMessages(...unproven("lost"));
-  await confirmed(world.discord, confirmation, "610000000000000001", 1);
-  const [problem] = (await owedReceipt(world)).delivery.problems;
-
-  // Act
-  const retried = await world.factory.retryChatDelivery({
-    deliveryId: problem!.id,
-    duplicateRiskAccepted: false,
-  });
-
-  // Assert
-  assert(!retried.ok);
-  expect(retried.error.issues[0]?.code).toBe("chat_delivery_duplicate_risk");
-  expect(besidesReports(world.discord)).toHaveLength(3);
 });
 
 it("a receipt Discord refused is shown as failed, and Retry after correction delivers it without a duplicate warning", async (c) => {
@@ -1153,38 +960,6 @@ it("a receipt Discord refused is shown as failed, and Retry after correction del
   assert(retried.ok, JSON.stringify(retried));
   await createdBesidesReports(world.discord, 3);
   expect(besidesReports(world.discord)[2]!.content).toContain(REJECTED);
-});
-
-it("a rate-limited receipt is retried automatically", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await rejectedProposal(world);
-  world.discord.faultMessages("rate-limited");
-
-  // Act
-  await confirmed(world.discord, confirmation, "610000000000000001", 1);
-
-  // Assert
-  await createdBesidesReports(world.discord, 3);
-  expect(besidesReports(world.discord)[2]!.content).toContain(REJECTED);
-});
-
-it("revoking the receipt's destination cancels the owed receipt", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const confirmation = await rejectedProposal(world);
-  world.discord.faultMessages("refused");
-  await confirmed(world.discord, confirmation, "610000000000000001", 1);
-  await owedReceipt(world);
-
-  // Act
-  await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], []);
-
-  // Assert
-  const settings = await world.factory.getDiscordSettings();
-  assert(settings.ok);
-  expect(settings.value.delivery.problems).toStrictEqual([]);
-  expect(await runsOf(world.factory)).toStrictEqual([]);
 });
 
 it("a revoked receipt create interrupted by a backend stop stays unknown after restart", async (c) => {

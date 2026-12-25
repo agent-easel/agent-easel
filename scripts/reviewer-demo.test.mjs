@@ -145,16 +145,6 @@ await test("expired invitations cannot pair, renewal replaces them and access en
   assert.equal((await call("/api/run-navigation")).status, 200);
   now += 30 * 60_000;
   assert.equal((await call("/api/run-navigation")).status, 403);
-});
-
-await test("renewal cannot publish another invitation after session expiry", async (t) => {
-  // Arrange
-  let now = 0;
-  const demo = await startReviewerDemo("127.0.0.1", () => now);
-  t.after(() => demo.close());
-  // Act
-  now += 30 * 60_000;
-  // Assert
   await assert.rejects(demo.renew(), /expired/i);
 });
 

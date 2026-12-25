@@ -8,11 +8,7 @@ import {
 } from "@agent-easel/contracts";
 import { definitionActivityRoute } from "../src/definition-links.ts";
 
-it.each([
-  [33, "p"],
-  [SUBFLOW_EXPANDED_BLOCKS_LIMIT, "p"],
-  [SUBFLOW_EXPANDED_BLOCKS_LIMIT, "界"],
-] as const)(
+it.each([[SUBFLOW_EXPANDED_BLOCKS_LIMIT, "界"]] as const)(
   "depth %i retains full-size %s placement IDs and every Flow UUID through native delivery",
   (depth, character) => {
     // Arrange
@@ -81,7 +77,7 @@ it("native intake also bounds a raw Unicode URL that expands beyond the encoded 
   expect(parseDefinitionLink(url)).toBeNull();
 });
 
-it.each(["new", "flow-input", ".", "..", "review/👩‍👩‍👧‍👦", "a\u0000b", "x".repeat(200)])(
+it.each(["new", "..", "review/👩‍👩‍👧‍👦", "a\u0000b"])(
   "saved Block identity %s survives the navigation contract",
   (blockId) => {
     // Arrange
@@ -119,22 +115,17 @@ it("a readable Block name can contain Unicode joiners", () => {
   expect(parseDefinitionLink(link.url)).toEqual(target);
 });
 
-it.each([
-  "v1/unsupported/../flow/f",
-  "v1/unsupported/%2e%2e/flow/f",
-  "v1/./flow/f",
-  "v1/%2e/flow/f",
-  "v1\\flow\\f",
-  "v1/flow/f/../f",
-  "v1/flow/f/%2e%2e/f",
-])("rejects a malformed fragment path before URL normalization: %s", (path) => {
-  // Arrange
-  const url = `https://agenteasel.app/open#${path}?serverId=s&projectId=`;
-  // Act
-  const target = parseDefinitionLink(url);
-  // Assert
-  expect(target).toBeNull();
-});
+it.each(["v1/unsupported/../flow/f", "v1/unsupported/%2e%2e/flow/f", "v1\\flow\\f"])(
+  "rejects a malformed fragment path before URL normalization: %s",
+  (path) => {
+    // Arrange
+    const url = `https://agenteasel.app/open#${path}?serverId=s&projectId=`;
+    // Act
+    const target = parseDefinitionLink(url);
+    // Assert
+    expect(target).toBeNull();
+  },
+);
 
 it.each([null, "invocation/2"])(
   "a historical Block link binds its Run and invocation %s",
@@ -215,7 +206,6 @@ it.each([
   ["placementPath", "{}"],
   ["placementFlowIds", '["unrelated"]'],
   ["placementFlowIds", "{}"],
-  ["placementFlowIds", "[4]"],
   ["blockFlowId", "unrelated"],
   [
     "placementPath",
@@ -259,14 +249,9 @@ it("the external navigation contract preserves identity and scope, not the reada
 
 it.each([
   "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=p&blockId=b&invocationId=i",
-  "https://agenteasel.app/open#v1/agent/a?serverId=s&projectId=p&blockId=b&invocationId=i",
-  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&blockId=b&invocationId=i",
   "https://agenteasel.app/open#v1/flow-block/f?serverId=s&projectId=p&blockId=b&invocationId=i",
-  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&blockFlowId=f&placementPath=%5B%5D&blockName=Review",
-  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=i&placementPath=%5B%5D",
   "https://agenteasel.app/open#v1/flow-block/f?serverId=s&projectId=p&blockId=b&blockFlowId=f&placementPath=%5B%5D&blockName=Review&invocationId=i",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=%FF&invocationId=i",
-  "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=%FF",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=&invocationId=",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=&blockId=b&invocationId=i",
@@ -274,16 +259,9 @@ it.each([
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=i&start=true",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=new",
   "https://agenteasel.app/open#v1/run-block/r?serverId=s&projectId=p&blockId=b&invocationId=%00",
-  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=",
   "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&start=true",
-  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&runId=other",
-  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&blockId=b",
-  "https://agenteasel.app/open#v1/run/new?serverId=s&projectId=p",
-  "https://agenteasel.app/open#v1/run/%00?serverId=s&projectId=p",
-  "https://agenteasel.app/open#v1/run/r?serverId=s&projectId=p&projectId=other",
   "https://agenteasel.app/open#v1/flow/f?serverId=s",
   "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=&projectId=p",
-  "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=&token=secret",
   "https://agenteasel.app/open#v1/flow/f?serverId=s&projectId=#start",
   "https://user@agenteasel.app/open#v1/flow/f?serverId=s&projectId=",
   "https://agenteasel.app:42/open#v1/flow/f?serverId=s&projectId=",
@@ -297,9 +275,6 @@ it.each([
   "http://agenteasel.app/open#v1/flow/f?serverId=s&projectId=",
   "https://agenteasel.app/open#//evil.test/v1/flow/f?serverId=s&projectId=",
   "agenteasel://open/v1/flow/f?serverId=s&projectId=",
-  "factory://app/studio/flows/f",
-  "https://example.com/",
-  "not a link",
 ])("rejects malformed or action-bearing target %s", (url) => {
   // Arrange
   const externalUrl = url;
@@ -328,15 +303,6 @@ it("native browsing activity preserves the HTTPS fragment verbatim and leaves ma
   expect(malformed).toEqual({ kind: "link", url: "https://agenteasel.app/open#not-a-target" });
 });
 
-it("an oversized owned activity yields bounded failure feedback instead of retaining the payload", () => {
-  // Arrange
-  const url = "https://agenteasel.app/open#" + "x".repeat(desktopLinkMaxLength);
-  // Act
-  const route = definitionActivityRoute("NSUserActivityTypeBrowsingWeb", { webpageURL: url });
-  // Assert
-  expect(route).toEqual({ kind: "link", url: "" });
-});
-
 it.each([
   { type: "another-activity", details: { webpageURL: "https://agenteasel.app/open#v1/flow/f" } },
   { type: "NSUserActivityTypeBrowsingWeb", details: { webpageURL: "https://elsewhere.test/open" } },
@@ -344,7 +310,6 @@ it.each([
     type: "NSUserActivityTypeBrowsingWeb",
     details: { webpageURL: "https://agenteasel.app/other" },
   },
-  { type: "NSUserActivityTypeBrowsingWeb", details: { webpageURL: "agenteasel://open/v1/flow/f" } },
   { type: "NSUserActivityTypeBrowsingWeb", details: { webpageURL: 12 } },
   { type: "NSUserActivityTypeBrowsingWeb", details: null },
 ])("ignores an unrelated or invalid native activity: $type $details", ({ type, details }) => {

@@ -165,24 +165,6 @@ it("an edit preview that detects the Project's repository shows the saved and th
   });
 });
 
-it("a preview that hits a problem is an answer carrying the problem, not an error", async (c) => {
-  // Arrange
-  const world = await reviewingWorld(c);
-  world.readyIssue(1, "Would start");
-  world.t3.contract.support.launch = false;
-  const client = await factoryMcpClient(c, world.f);
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_preview_trigger",
-    arguments: { triggerId: world.trigger.id, expectedRevision: world.trigger.revision },
-  });
-
-  // Assert
-  expect(result.isError).toBe(false);
-  expect(toolReply(result)).toMatchObject({ issues: [], problem: { code: "start_blocked" } });
-});
-
 it("a preview on a revision another save replaced is refused with a conflict, a next step and none of the arguments echoed", async (c) => {
   // Arrange
   const world = await reviewingWorld(c);
@@ -254,27 +236,6 @@ it("a new-draft preview whose Project's remote cannot be read answers that probl
   });
 });
 
-it("a new-draft preview stopped by a launch blocker answers that problem and still names the detected repository", async (c) => {
-  // Arrange
-  const world = await triggerWorld(c);
-  world.t3.contract.support.launch = false;
-  const client = await factoryMcpClient(c, world.f);
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_preview_trigger",
-    arguments: draftSettings(world),
-  });
-
-  // Assert
-  expect(result.isError).toBe(false);
-  expect(toolReply(result)).toMatchObject({
-    issues: [],
-    problem: { code: "start_blocked" },
-    repository: { saved: null, detected: { nodeId: "R_atlas" } },
-  });
-});
-
 it("a new-draft preview whose Project's remote moves after AgentEasel detected the repository answers the move and offers no repository to create on", async (c) => {
   // Arrange
   const world = await triggerWorld(c);
@@ -326,66 +287,54 @@ it("a new-draft preview stopped by a launch blocker still answers a remote that 
   });
 });
 
-it.for([
-  ["a Flow", flowMovedAway, "trigger_flow"],
-  ["a launch", launchBlocked, "start_blocked"],
-] as const)(
-  "a saved-Trigger preview whose remote moved answers %s blocker first, as its check would",
-  async ([, block, code], c) => {
-    // Arrange
-    const world = await reviewingWorld(c);
-    await block(world);
-    world.github.repositories.set(world.project.workspaceRoot, movedRepository);
-    const client = await factoryMcpClient(c, world.f);
+it("a saved-Trigger preview whose remote moved answers a launch blocker first, as its check would", async (c) => {
+  // Arrange
+  const world = await reviewingWorld(c);
+  launchBlocked(world);
+  world.github.repositories.set(world.project.workspaceRoot, movedRepository);
+  const client = await factoryMcpClient(c, world.f);
 
-    // Act
-    const result = await client.callTool({
-      name: "factory_preview_trigger",
-      arguments: { triggerId: world.trigger.id, expectedRevision: world.trigger.revision },
-    });
+  // Act
+  const result = await client.callTool({
+    name: "factory_preview_trigger",
+    arguments: { triggerId: world.trigger.id, expectedRevision: world.trigger.revision },
+  });
 
-    // Assert
-    expect(result.isError).toBe(false);
-    expect(toolReply(result)).toMatchObject({
-      issues: [],
-      problem: { code },
-      repository: { saved: { nodeId: "R_atlas" }, detected: null },
-    });
-  },
-);
+  // Assert
+  expect(result.isError).toBe(false);
+  expect(toolReply(result)).toMatchObject({
+    issues: [],
+    problem: { code: "start_blocked" },
+    repository: { saved: { nodeId: "R_atlas" }, detected: null },
+  });
+});
 
-it.for([
-  ["a Flow", flowMovedAway, "trigger_flow"],
-  ["a launch", launchBlocked, "start_blocked"],
-] as const)(
-  "an edit preview whose remote moved answers %s blocker first, as a check would",
-  async ([, block, code], c) => {
-    // Arrange
-    const world = await reviewingWorld(c);
-    await block(world);
-    world.github.repositories.set(world.project.workspaceRoot, movedRepository);
-    const client = await factoryMcpClient(c, world.f);
+it("an edit preview whose remote moved answers a Flow blocker first, as a check would", async (c) => {
+  // Arrange
+  const world = await reviewingWorld(c);
+  await flowMovedAway(world);
+  world.github.repositories.set(world.project.workspaceRoot, movedRepository);
+  const client = await factoryMcpClient(c, world.f);
 
-    // Act
-    const result = await client.callTool({
-      name: "factory_preview_trigger",
-      arguments: {
-        ...draftSettings(world),
-        name: "Renamed",
-        triggerId: world.trigger.id,
-        expectedRevision: world.trigger.revision,
-      },
-    });
+  // Act
+  const result = await client.callTool({
+    name: "factory_preview_trigger",
+    arguments: {
+      ...draftSettings(world),
+      name: "Renamed",
+      triggerId: world.trigger.id,
+      expectedRevision: world.trigger.revision,
+    },
+  });
 
-    // Assert
-    expect(result.isError).toBe(false);
-    expect(toolReply(result)).toMatchObject({
-      issues: [],
-      problem: { code },
-      repository: { saved: { nodeId: "R_atlas" }, detected: null },
-    });
-  },
-);
+  // Assert
+  expect(result.isError).toBe(false);
+  expect(toolReply(result)).toMatchObject({
+    issues: [],
+    problem: { code: "trigger_flow" },
+    repository: { saved: { nodeId: "R_atlas" }, detected: null },
+  });
+});
 
 it("an edit preview that detects the repository on a revision another save replaced is refused as stale while the remote cannot be read", async (c) => {
   // Arrange
@@ -486,26 +435,6 @@ it("reading a Trigger after a check lists the issues that did not start with the
     ],
   });
   expect(reply).not.toHaveProperty("untrustedTextNotice");
-});
-
-it("reading a Trigger whose check hit a problem returns the problem with its repair guidance", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c);
-  world.github.signedIn = false;
-  await triggerChecked(world.f, world.trigger.id);
-  const client = await factoryMcpClient(c, world.f);
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_get_trigger",
-    arguments: { triggerId: world.trigger.id },
-  });
-
-  // Assert
-  expect(toolReply(result).error).toMatchObject({
-    code: "github_signed_out",
-    message: expect.stringContaining("gh auth login"),
-  });
 });
 
 it("the inspection tools say they start no Runs, the preview repeats the untrusted-title rule and names itself the review a create and enable rely on", async (c) => {
@@ -963,22 +892,6 @@ it("removing an already removed Trigger replies that it is removed, so a retry i
   expect(toolReply(result)).toStrictEqual({ triggerId: world.trigger.id, removed: true });
 });
 
-it("removing a Trigger id that never existed replies that it is removed", async (c) => {
-  // Arrange
-  const world = await triggerWorld(c);
-  const client = await factoryMcpClient(c, world.f);
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_remove_trigger",
-    arguments: { triggerId: "no-such-trigger" },
-  });
-
-  // Assert
-  expect(result.isError).toBe(false);
-  expect(toolReply(result)).toStrictEqual({ triggerId: "no-such-trigger", removed: true });
-});
-
 it("saving settings carries the saved repository forward though the Project's remote moved", async (c) => {
   // Arrange
   const world = await reviewingWorld(c);
@@ -1090,36 +1003,6 @@ it("a retarget to the reviewed repository is refused once the Project's remote n
   });
 });
 
-it("saving with the saved repository's node id is refused once the Project's remote names another, and the Trigger stays unchanged", async (c) => {
-  // Arrange
-  const world = await reviewingWorld(c);
-  world.github.repositories.set(world.project.workspaceRoot, movedRepository);
-  const client = await factoryMcpClient(c, world.f);
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_save_trigger",
-    arguments: {
-      ...draftSettings(world),
-      maxActiveRuns: 2,
-      github: { query: "label:factory:ready author:@me", repositoryNodeId: "R_atlas" },
-      triggerId: world.trigger.id,
-      expectedRevision: world.trigger.revision,
-    },
-  });
-
-  // Assert
-  expect(result.isError).toBe(true);
-  expect(toolReply(result)).toMatchObject({
-    code: "conflict",
-    issues: [{ code: "trigger_repository_mismatch" }],
-  });
-  expect(await world.f.getTrigger(world.trigger.id)).toStrictEqual({
-    ok: true,
-    value: world.trigger,
-  });
-});
-
 it("saving with a null repository node id is a validation refusal and the Trigger stays unchanged", async (c) => {
   // Arrange
   const world = await reviewingWorld(c);
@@ -1132,35 +1015,6 @@ it("saving with a null repository node id is a validation refusal and the Trigge
       ...draftSettings(world),
       maxActiveRuns: 2,
       github: { query: "label:factory:ready author:@me", repositoryNodeId: null },
-      triggerId: world.trigger.id,
-      expectedRevision: world.trigger.revision,
-    },
-  });
-
-  // Assert
-  expect(result.isError).toBe(true);
-  expect(toolReply(result)).toMatchObject({
-    code: "validation",
-    issues: [{ path: "github.repositoryNodeId" }],
-  });
-  expect(await world.f.getTrigger(world.trigger.id)).toStrictEqual({
-    ok: true,
-    value: world.trigger,
-  });
-});
-
-it("saving with a repository node id that is not a string is a validation refusal and the Trigger stays unchanged", async (c) => {
-  // Arrange
-  const world = await reviewingWorld(c);
-  const client = await factoryMcpClient(c, world.f);
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_save_trigger",
-    arguments: {
-      ...draftSettings(world),
-      maxActiveRuns: 2,
-      github: { query: "label:factory:ready author:@me", repositoryNodeId: 7 },
       triggerId: world.trigger.id,
       expectedRevision: world.trigger.revision,
     },

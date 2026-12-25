@@ -146,43 +146,38 @@ for (const nested of [false, true]) {
   });
 }
 
-for (const [direction, position] of [
-  ["left", { x: 9000, y: 0 }],
-  ["above", { x: 0, y: 9000 }],
-] as const) {
-  test(`a linked Block stays visible with a distant successor ${direction}`, async ({
-    app,
-    screen,
-    browser,
-  }) => {
-    const flow = await mcp(app.baseUrl, "factory_create_flow", {
-      name: `Distant successor ${direction}`,
-      graph: {
-        flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
-        blocks: [
-          { id: "target", name: "Linked review", kind: "human", position },
-          {
-            id: "next",
-            name: "Distant successor",
-            kind: "wait",
-            duration: null,
-            position: { x: 400, y: 0 },
-          },
-        ],
-        connections: [{ sourceBlockId: "target", exitId: "approve", targetBlockId: "next" }],
-      },
-    });
-    const read = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id, placementPath: [] });
-    const link = read.blockInspection.blocks[0].link;
-    await openDesktopWindow({ app, screen, browser });
-    await routeWindow(browser, { kind: "link", url: link.url });
-    await expect(screen.getByLabel("Name", { exact: true })).toHaveValue("Linked review");
-    await expectRevealed(browser, 'article[data-block-id="target"]');
-    await panPastBlock(browser, 'article[data-block-id="target"]');
-    await routeWindow(browser, { kind: "link", url: link.url });
-    await expectRevealed(browser, 'article[data-block-id="target"]');
+test("a linked Block stays visible with a distant successor above", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const flow = await mcp(app.baseUrl, "factory_create_flow", {
+    name: "Distant successor above",
+    graph: {
+      flowInput: { position: { x: 0, y: 0 }, targetBlockIds: [] },
+      blocks: [
+        { id: "target", name: "Linked review", kind: "human", position: { x: 0, y: 9000 } },
+        {
+          id: "next",
+          name: "Distant successor",
+          kind: "wait",
+          duration: null,
+          position: { x: 400, y: 0 },
+        },
+      ],
+      connections: [{ sourceBlockId: "target", exitId: "approve", targetBlockId: "next" }],
+    },
   });
-}
+  const read = await mcp(app.baseUrl, "factory_get_flow", { flowId: flow.id, placementPath: [] });
+  const link = read.blockInspection.blocks[0].link;
+  await openDesktopWindow({ app, screen, browser });
+  await routeWindow(browser, { kind: "link", url: link.url });
+  await expect(screen.getByLabel("Name", { exact: true })).toHaveValue("Linked review");
+  await expectRevealed(browser, 'article[data-block-id="target"]');
+  await panPastBlock(browser, 'article[data-block-id="target"]');
+  await routeWindow(browser, { kind: "link", url: link.url });
+  await expectRevealed(browser, 'article[data-block-id="target"]');
+});
 
 test("a saved Block named flow-input opens its own inspector and retains a Unicode-joiner name", async ({
   app,

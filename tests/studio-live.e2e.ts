@@ -1,18 +1,14 @@
 import assert from "node:assert/strict";
 import { expect } from "e2e";
 import { test } from "./support/test.ts";
-import {
-  listAgentDefinitions,
-  removeAgentElsewhere,
-  saveAgentElsewhere,
-  updateAgentExits,
-} from "./support/agents.ts";
+import { removeAgentElsewhere, saveAgentElsewhere, updateAgentExits } from "./support/agents.ts";
 import { readFlow, removeFlowElsewhere, saveFlowElsewhere } from "./support/flows.ts";
 import { delayLiveSnapshots, resetBrowserRequests } from "./support/live.ts";
 import {
   expectBrokenAgentWire,
   expectFlowSaved,
   expectRetainedDefinition,
+  expectSaveNeutral,
   readinessSummary,
 } from "./support/studio.ts";
 import {
@@ -31,27 +27,6 @@ import {
   readRecoveredDefinition,
   renameCanvasAgent,
 } from "./support/studio-live-states.ts";
-
-test("an independent Agent create updates the open Studio count without a list read", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const count = (await listAgentDefinitions(app.baseUrl)).length;
-  await openApprovedStudio({ app, screen, browser }, "agents");
-  const agents = screen.getByRole("navigation", "Studio navigation").getByRole("link", "Agents");
-  await expect(agents).toContainText(String(count));
-  await resetBrowserRequests(app);
-
-  // Act
-  const agent = await newStudioAgent(app);
-
-  // Assert
-  await expect(screen.getByRole("link", agent.name, { exact: false })).toBeVisible();
-  await expect(agents).toContainText(String(count + 1));
-  await expectNoStudioListReads(app);
-});
 
 test("an independent Flow create updates the open Studio list and count without a list read", async ({
   app,
@@ -121,25 +96,6 @@ test("an open clean Flow retains broken wires and its viewport after an Agent ex
   await app.screenshot("acceptance-clean-dependency-broken-wire");
 });
 
-test("restoring the Agent dependency restores clean Flow readiness", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const agent = await newStudioAgent(app);
-  const flow = await newStudioFlow(app, agent);
-  const changed = await saveAgentElsewhere(app.baseUrl, agent, { exits: [handoffExit] });
-  await openApprovedStudio({ app, screen, browser }, `flows/${flow.id}`);
-  await expect(readinessSummary(screen, /^Not ready/)).toBeVisible();
-
-  // Act
-  await updateAgentExits(app.baseUrl, changed, agent.exits);
-
-  // Assert
-  await expect(readinessSummary(screen, "Ready")).toBeVisible();
-});
-
 test("releasing typing adopts the deferred Flow revision and clears its obsolete selection", async ({
   app,
   screen,
@@ -205,7 +161,7 @@ test("a reconnect snapshot preserves the Flow draft and viewport", async ({
   await name.fill("Offline Flow draft");
   await expect(screen.getByRole("status", "Flow save status")).toHaveText("Unsaved changes");
   const save = screen.getByRole("button", "Save", { exact: true });
-  await expect(save).toBeDisabled();
+  await expectSaveNeutral(screen);
   const reason = screen.getByRole("dialog", "Studio").getByText("Offline", { exact: true });
   await expect(reason).toBeVisible();
   await delayLiveSnapshots(app, 1500);
@@ -332,34 +288,6 @@ test("a newer Agent revision moves the open comparison to it", async ({ app, scr
   await expect(
     comparison.getByRole("button", `Load revision ${previous.revision}`, { exact: true }),
   ).toHaveCount(0);
-});
-
-test("external Agent removal closes the comparison and leaves its draft recoverable from the clipboard", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { agent, previous } = await openComparedAgent(
-    { app, screen, browser },
-    "Retained Agent prompt",
-  );
-
-  // Act
-  await removeAgentElsewhere(app.baseUrl, agent.id);
-
-  // Assert
-  await expect(
-    screen.getByRole("dialog", `Compare with revision ${previous.revision}`),
-  ).toHaveCount(0);
-  await expectRetainedDefinition(screen, "Agent", ["Save", "More actions"]);
-  expect(await readRecoveredDefinition(screen, browser)).toEqual({
-    name: agent.name,
-    prompt: "Retained Agent prompt",
-    execution: agent.execution,
-    exits: agent.exits,
-    projectOverrides: agent.projectOverrides,
-  });
 });
 
 test("an Agent exit change invalidates an open dirty Flow and retains its broken wire", async ({

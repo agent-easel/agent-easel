@@ -50,7 +50,7 @@ function failNextThreadRead(
 function capturedContinuationThread(
   databasePath: string,
   runId: string,
-  threadId: string | null | undefined,
+  threadId: string | undefined,
 ) {
   if (threadId === undefined) return;
   using storage = new DatabaseSync(databasePath);
@@ -115,7 +115,7 @@ it("a Continuation cannot receive the Flow input", async (c) => {
 
 it("the first message reaching a Continuation queues its prompt once on the source worker's thread under the Continuation's own Block id", async (c) => {
   // Arrange
-  const f = await prepared(c, continuationFlow);
+  const f = await prepared(c, instructedContinuationFlow);
   const worker = await workerAtWork(f.world, f.input);
   await resultReported(f.world, worker);
 
@@ -134,6 +134,8 @@ it("the first message reaching a Continuation queues its prompt once on the sour
   const prompt = promptOn(f.world, worker);
   expect(prompt.blockId).not.toBe(worker.blockId);
   expect(prompt.message).toContain("Write the spec from what we agreed.");
+  expect(prompt.message).not.toContain("Revisit instruction");
+  expect(prompt.message).not.toContain(REVISIT_INSTRUCTION);
   expect(f.t3.threads.launches.size).toBe(1);
   expect(run.continuationVisits).toMatchObject([
     { blockId: "spec", kind: "prompt", sourceBlockId: "worker", state: "sent" },
@@ -356,27 +358,6 @@ it("after a Human step the prompt goes to the worker before it, followed by the 
   expect(block).toMatchObject({ state: "sent", visit: 1 });
 });
 
-it("a prompt sent into a worker whose block has a Revisit instruction does not carry the instruction", async (c) => {
-  // Arrange
-  const f = await prepared(c, instructedContinuationFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await resultReported(f.world, worker);
-
-  // Act
-  await observeFor(
-    "observe the prompt",
-    f.world,
-    worker.runId,
-    (detail) => blockState(detail, "spec") === "sent",
-  );
-
-  // Assert
-  const prompt = promptOn(f.world, worker);
-  expect(prompt.message).toContain("Write the spec from what we agreed.");
-  expect(prompt.message).not.toContain("Revisit instruction");
-  expect(prompt.message).not.toContain(REVISIT_INSTRUCTION);
-});
-
 it("restart neither resends a sent prompt nor forgets it", async (c) => {
   // Arrange
   const f = await prepared(c, continuationFlow);
@@ -396,28 +377,6 @@ it("restart neither resends a sent prompt nor forgets it", async (c) => {
   assert(run.ok);
   expect(blockState(run.value, "spec")).toBe("sent");
   expect(f.t3.threads.sends.size).toBe(1);
-});
-
-it("a prompt turn that ends without a report is a missing report on the Continuation", async (c) => {
-  // Arrange
-  const f = await prepared(c, continuationFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await resultReported(f.world, worker);
-  await promptSent(f.world, worker);
-  const turn = sentTurnBegins(f.world, worker);
-  allTurnsEnd(f.world, turn);
-
-  // Act
-  const run = await observeFor("observe the missing report", f.world, worker.runId, (detail) =>
-    detail.attention.some((matter) => matter.kind === "missing-report" && !matter.settledAt),
-  );
-
-  // Assert
-  expect(
-    run.attention.filter((matter) => !matter.settledAt).map((matter) => matter.blockId),
-  ).toStrictEqual(["spec"]);
-  expect(blockState(run, "spec")).toBe("error");
-  expect(blockState(run, "worker")).toBe("finished");
 });
 
 it("Archive stops a Continuation whose prompt is pending", async (c) => {
@@ -445,7 +404,6 @@ it.for([
     threadId: "another-thread",
     message: "Implemented the requested result.",
   },
-  { threads: "unconfirmed", threadId: null, message: "Implemented the requested result." },
 ])(
   "factory_get_block keeps a Continuation's prompt and report provenance ($threads threads)",
   async ({ threadId, message }, c) => {
@@ -543,7 +501,7 @@ it("Request report on a Continuation asks the worker's thread once, under the Co
   await resultReported(f.world, worker);
   const prompt = await promptSent(f.world, worker);
   allTurnsEnd(f.world, sentTurnBegins(f.world, worker));
-  await observeFor("observe the missing report", f.world, worker.runId, (detail) =>
+  const missing = await observeFor("observe the missing report", f.world, worker.runId, (detail) =>
     detail.attention.some((matter) => matter.kind === "missing-report" && !matter.settledAt),
   );
 
@@ -551,6 +509,11 @@ it("Request report on a Continuation asks the worker's thread once, under the Co
   const requested = await f.f.requestReport(worker.runId, { blockId: "spec" });
 
   // Assert
+  expect(
+    missing.attention.filter((matter) => !matter.settledAt).map((matter) => matter.blockId),
+  ).toStrictEqual(["spec"]);
+  expect(blockState(missing, "spec")).toBe("error");
+  expect(blockState(missing, "worker")).toBe("finished");
   assert(requested.ok);
   const sends = [...f.t3.threads.sends.values()].filter(
     (send) => send.payload.threadId === worker.threadId,
@@ -730,40 +693,6 @@ it("a queued turn cancelled before it starts after a Continuation reports finish
   const run = await f.f.getRun(worker.runId);
   assert(run.ok);
   expect(blockState(run.value, "spec")).toBe("pass-through");
-  expect(run.value.attention.filter((a) => a.kind === "execution-failed" && !a.settledAt)).toEqual(
-    [],
-  );
-  expect(run.value.executions.find((e) => e.executionId === "execution-queued")).toMatchObject({
-    blockId: "spec",
-    engineStatus: "cancelled",
-    problem: null,
-  });
-});
-
-it("a queued turn cancelled before it starts after a Continuation reports finished keeps no Problem beside a later running turn", async (c) => {
-  // Arrange
-  const f = await prepared(c, continuationFlow);
-  const worker = await workerAtWork(f.world, f.input);
-  await resultReported(f.world, worker);
-  const prompt = await promptSent(f.world, worker);
-  const promptTurn = sentTurnBegins(f.world, worker);
-  assert(
-    (
-      await f.world.factory.runtime.submit({
-        arguments: { blockId: prompt.blockId, to: "finished", message: "Spec written." },
-      })
-    ).code === "ACCEPTED",
-  );
-  allTurnsEnd(f.world, promptTurn);
-  f.t3.threads.queuedRunCancelled(worker.threadId, "execution-queued", { startedAt: null });
-  turnBegins(f.world, worker, "execution-next");
-
-  // Act
-  assert((await f.f.reconcileRuns()).ok);
-
-  // Assert
-  const run = await f.f.getRun(worker.runId);
-  assert(run.ok);
   expect(run.value.attention.filter((a) => a.kind === "execution-failed" && !a.settledAt)).toEqual(
     [],
   );

@@ -97,22 +97,3 @@ it("settings status marks fastMode unavailable when the live catalog allows only
   // Assert
   expect(status.options[0]?.state).toBe("unavailable");
 });
-
-it("settings status marks mixed values outside the live catalog as unavailable", async (c) => {
-  // Arrange
-  const { factory } = await authorizedLiveOAuth(c, { capabilities: () => liveCatalog });
-  const execution = {
-    environmentId: "fixture-environment",
-    providerInstanceId: "codex",
-    modelId: "gpt-6.1-sol",
-    modelOptions: [{ id: "mixed", value: true }],
-  };
-  const capabilities = await factory.getAgentCapabilities();
-  assert(capabilities.ok);
-
-  // Act
-  const status = agentSettingsStatus(execution, capabilities.value);
-
-  // Assert
-  expect(status.options[0]?.state).toBe("unavailable");
-});

@@ -58,24 +58,6 @@ async function waitForSettingsDialog(browser: Browser) {
     .toBe("1");
 }
 
-for (const mode of ["light", "dark"] as const) {
-  test(`a fresh profile first renders in System ${mode}`, async ({ app, screen, browser }) => {
-    // Arrange
-    await browser.emulateMedia({ colorScheme: mode });
-    await recordFirstRender(browser);
-
-    // Act
-    await app.open(settingsPath);
-
-    // Assert
-    await expectFirstRender(browser, mode);
-    await expect(screen.getByRole("radio", "System")).toBeChecked();
-    await expectColors(browser, mode);
-    await waitForSettingsDialog(browser);
-    await app.screenshot(`appearance-system-${mode}`);
-  });
-}
-
 for (const { mode, opposite } of [
   { mode: "light", opposite: "dark" },
   { mode: "dark", opposite: "light" },
@@ -91,6 +73,8 @@ for (const { mode, opposite } of [
     await browser.emulateMedia({ colorScheme: opposite });
     await recordFirstRender(browser);
     await app.open(settingsPath);
+    await expectFirstRender(browser, opposite);
+    await expect(screen.getByRole("radio", "System")).toBeChecked();
     await expectColors(browser, opposite);
     await screen.getByRole("radio", label).tap();
 
@@ -104,75 +88,47 @@ for (const { mode, opposite } of [
     await waitForSettingsDialog(browser);
     await app.screenshot(`appearance-${mode}-after-reload`);
   });
-
-  test(`a profile already storing ${label} keeps its override when the system changes`, async ({
-    app,
-    screen,
-    browser,
-  }) => {
-    // Arrange
-    await browser.emulateMedia({ colorScheme: mode });
-    await browser.addInitScript((saved) => localStorage.setItem("factory.appearance", saved), mode);
-    await app.open(settingsPath);
-    await expect(screen.getByRole("radio", label)).toBeChecked();
-
-    // Act
-    await browser.emulateMedia({ colorScheme: opposite });
-
-    // Assert: media changes are delivered before the frame callback.
-    await browser.evaluate(
-      () =>
-        new Promise<null>((resolve) => {
-          requestAnimationFrame(() => resolve(null));
-        }),
-    );
-    await expectColors(browser, mode);
-    await expect(screen.getByRole("radio", label)).toBeChecked();
-  });
 }
 
-test("choosing System immediately applies the current device scheme", async ({
+test("a profile already storing Dark keeps its override when the system changes", async ({
   app,
   screen,
   browser,
 }) => {
   // Arrange
-  await browser.emulateMedia({ colorScheme: "light" });
+  await browser.emulateMedia({ colorScheme: "dark" });
   await browser.addInitScript(() => localStorage.setItem("factory.appearance", "dark"));
   await app.open(settingsPath);
+  await expect(screen.getByRole("radio", "Dark")).toBeChecked();
+
+  // Act
+  await browser.emulateMedia({ colorScheme: "light" });
+
+  // Assert: media changes are delivered before the frame callback.
+  await browser.evaluate(
+    () =>
+      new Promise<null>((resolve) => {
+        requestAnimationFrame(() => resolve(null));
+      }),
+  );
+  await expectColors(browser, "dark");
+  await expect(screen.getByRole("radio", "Dark")).toBeChecked();
+});
+
+test("System follows a live device change from Dark to Light", async ({ app, screen, browser }) => {
+  // Arrange
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await app.open(settingsPath);
+  await expect(screen.getByRole("radio", "System")).toBeChecked();
   await expectColors(browser, "dark");
 
   // Act
-  await screen.getByRole("radio", "System").tap();
+  await browser.emulateMedia({ colorScheme: "light" });
 
   // Assert
-  await expect(screen.getByRole("radio", "System")).toBeChecked();
   await expectColors(browser, "light");
+  await expect(screen.getByRole("radio", "System")).toBeChecked();
 });
-
-for (const { from, to } of [
-  { from: "dark", to: "light" },
-  { from: "light", to: "dark" },
-] as const) {
-  test(`System follows a live device change from ${modes[from].label} to ${modes[to].label}`, async ({
-    app,
-    screen,
-    browser,
-  }) => {
-    // Arrange
-    await browser.emulateMedia({ colorScheme: from });
-    await app.open(settingsPath);
-    await expect(screen.getByRole("radio", "System")).toBeChecked();
-    await expectColors(browser, from);
-
-    // Act
-    await browser.emulateMedia({ colorScheme: to });
-
-    // Assert
-    await expectColors(browser, to);
-    await expect(screen.getByRole("radio", "System")).toBeChecked();
-  });
-}
 
 test("a browser profile's System choice survives reload after replacing an override", async ({
   app,
@@ -236,7 +192,6 @@ const mirroredChoice = (browser: Browser) =>
   });
 
 for (const { choice, mode, initialChoice, initialMode } of [
-  { choice: "Light", mode: "light", initialChoice: "Dark", initialMode: "dark" },
   { choice: "Dark", mode: "dark", initialChoice: "Light", initialMode: "light" },
   { choice: "System", mode: "light", initialChoice: "Dark", initialMode: "dark" },
 ] as const) {

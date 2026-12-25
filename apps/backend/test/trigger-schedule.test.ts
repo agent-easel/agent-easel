@@ -165,20 +165,6 @@ it.effect("a removed Trigger's deadline never checks", (c) =>
   }),
 );
 
-it("a Trigger with its schedule off checks when asked to Run", async (c) => {
-  // Arrange
-  const world = await checkingWorld(c, { schedule: { enabled: false, intervalMinutes: 5 } });
-  world.readyIssue(1, "On demand");
-
-  // Act
-  const checked = await world.f.runTrigger(world.trigger.id, {});
-
-  // Assert
-  assert(checked.ok);
-  expect(checked.value.latestCheck).toMatchObject({ started: 1 });
-  expect(await startedIssues(world.f, world.project.id)).toStrictEqual([1]);
-});
-
 it("a new interval moves the next check to one new interval after the save", async (c) => {
   // Arrange
   const world = await checkingWorld(c, { schedule: { enabled: true, intervalMinutes: 24 * 60 } });

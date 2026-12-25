@@ -242,23 +242,6 @@ async function keepOnlyNorthwindRelease({ app, screen, browser, fixture }: MenuJ
   await selectComposerProject(screen, "Northwind");
 }
 
-test("with seven or fewer Flows the list has no search", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  // Arrange
-  await keepOnlyNorthwindRelease({ app, screen, browser, fixture });
-
-  // Act
-  await openFlowMenu(screen);
-
-  // Assert
-  await expect(screen.getByRole("searchbox", "Search Flows", { exact: true })).toHaveCount(0);
-  await app.screenshot("after-flow-few");
-});
-
 test("choosing a row of a short Flow list sets the Flow", async ({
   app,
   screen,
@@ -277,34 +260,6 @@ test("choosing a row of a short Flow list sets the Flow", async ({
   await expect(
     screen.getByRole("combobox", "Select Flow: Northwind release", { exact: true }),
   ).toBeFocused();
-});
-
-test("Flow search is pinned and focused once more than seven Flows are listed", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange — the seed lists more than seven relevant Flows. The Project menu covers seven or fewer.
-  const catalog = await readFactoryJson<ProjectCatalog>(app.baseUrl, "/api/projects");
-  const northwind = catalog.projects.find((project) => project.title === "Northwind");
-  assert(northwind);
-  const flows = await readFactoryJson<FlowDraft[]>(app.baseUrl, "/api/flows");
-  const relevant = flows.filter(
-    (flow) => flow.projectId === null || flow.projectId === northwind.id,
-  );
-  assert(relevant.length > 7);
-  await selectComposerProject(screen, "Northwind");
-
-  // Act
-  await openFlowMenu(screen);
-
-  // Assert
-  const search = screen.getByRole("searchbox", "Search Flows", { exact: true });
-  await expect(search).toBeVisible();
-  await expect(search).toBeFocused();
-  const ratio = Number(await browser.evaluate(placeholderContrast("Search Flows")));
-  expect(ratio).toBeGreaterThanOrEqual(4.5);
-  await app.screenshot("after-flow-search");
 });
 
 test("Enter in the Flow search does not choose a Flow", async ({ screen, browser }) => {

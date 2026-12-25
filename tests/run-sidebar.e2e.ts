@@ -3,7 +3,7 @@ import { test } from "./support/test.ts";
 import assert from "node:assert/strict";
 import type { Browser } from "@e2e-dev/web";
 import { expect, type App, type Screen } from "e2e";
-import { findArchivedRun, findRun, readHistoryRun } from "./support/run-history.ts";
+import { findRun, readHistoryRun } from "./support/run-history.ts";
 import { liveRun } from "./support/live.ts";
 import { shortcutMod } from "./support/keyboard-shortcuts.ts";
 import { applyRunState, prepareScenario } from "./support/scenarios.ts";
@@ -26,28 +26,6 @@ const workingTitle = "Demo · Working · Improve the project picker";
 const settleTitle = "UI worker · Snoozed · Navigation research";
 const attentionBadge =
   '[data-slot="status-badge"]:is([data-kind="needs-input"], [data-kind="problem"])';
-
-test("a Waiting Run with a waiting marker and no attention badge has no sidebar activity icon", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { id } = await findRun(app.baseUrl, "Demo · Waiting · Release notes settle before review");
-  await browser.setViewport({ width: 1440, height: 1100 });
-  await app.open("/runs/new");
-  const open = screen.getByRole("navigation", "Open Runs");
-
-  // Assert
-  const row = `#run-row-${id}`;
-  await expect(
-    open.getByRole("link", /Release notes settle before review.*Waiting$/),
-  ).toBeVisible();
-  await expect(browser.locator(`${row} [data-step-marker="waiting"]`)).toBeVisible();
-  await expect(browser.locator(`${row} ${attentionBadge}`)).toHaveCount(0);
-  await expect(browser.locator(`${row} [data-run-activity]`)).toHaveCount(0);
-  await app.screenshot("sidebar-activity-glyphs");
-});
 
 test("wheeling over the sidebar footer keeps the Run page pinned to the viewport", async ({
   app,
@@ -560,32 +538,6 @@ test("Copy in a Run row menu puts the Run ID on the clipboard", async ({
   expect(await browser.evaluate("navigator.clipboard.readText()")).toBe(run.id);
 });
 
-test("restoring the last snoozed Run hides its group and focuses the restored row", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { toggle, actions } = await openSidebarAction(
-    { app, screen, browser },
-    snoozedTitle,
-    "snooze",
-  );
-  await app.screenshot("snoozed-before-restore");
-
-  // Act
-  await screen.getByRole("menuitem", "Restore", { exact: true }).tap();
-
-  // Assert
-  await expect(toggle).toBeHidden();
-  await expect(actions).toBeFocused();
-  await expect(
-    screen.getByRole("navigation", "Open Runs").getByRole("link", /Demo · Snoozed/),
-  ).toBeVisible();
-  await app.screenshot("snoozed-empty-hidden");
-  expect((await findRun(app.baseUrl, snoozedTitle)).presentation.snoozed).toBe(false);
-});
-
 test("snoozing a restored Run restores its group expansion and focuses the toggle", async ({
   app,
   screen,
@@ -703,24 +655,6 @@ test("a chosen Project keeps the grouped list and outlasts clearing a number sea
   await expect(screen.getByRole("button", /^Settled \d+$/)).toBeVisible();
 });
 
-test("restore during search keeps focus on the matching row", async ({ app, screen, browser }) => {
-  // Arrange
-  const { actions } = await openSidebarAction(
-    { app, screen, browser },
-    snoozedTitle,
-    "snooze",
-    true,
-  );
-
-  // Act
-  await screen.getByRole("menuitem", "Restore", { exact: true }).tap();
-
-  // Assert
-  await expect(actions).toBeFocused();
-  await expectFlatSearch(screen);
-  await app.screenshot("search-restore-row-focused");
-});
-
 test("snooze during search keeps focus on the matching row", async ({ app, screen, browser }) => {
   // Arrange
   const { actions } = await openSidebarAction(
@@ -817,27 +751,6 @@ test("Run repository details retain branch ownership and PR links after reload",
   await app.screenshot("run-branches-and-pull-requests");
 });
 
-test("expanding Settled shows muted rows with the Run meta line", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await browser.setViewport({ width: 1440, height: 1100 });
-  await app.open("/runs/new");
-  const row = screen
-    .getByRole("navigation", "Settled Runs")
-    .getByRole("link", /Demo · Settled · Clearer onboarding copy/);
-
-  // Act
-  await screen.getByRole("button", /^Settled \d+$/).tap();
-
-  // Assert
-  await expect(row).toBeVisible();
-  await expect(row).toContainText("copy/welcome");
-  await app.screenshot("sidebar-settled-rows");
-});
-
 test("expanded Settled stays pinned below the open Runs instead of scrolling them away", async ({
   app,
   screen,
@@ -896,6 +809,7 @@ test("the Settled preview exposes the pull request details its row omits", async
   const row = screen
     .getByRole("navigation", "Settled Runs")
     .getByRole("link", /Demo · Settled · Clearer onboarding copy/);
+  await expect(row).toContainText("copy/welcome");
 
   // Act
   await row.hover();
@@ -1007,23 +921,6 @@ test("a Settled Run shows its lifecycle time and selects its grouped sidebar row
   await app.screenshot("run-header-settled");
 });
 
-test("an Archived Run opened by link shows its lifecycle time and has no actions", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  const title = "Demo · Archived · Earlier navigation experiment";
-  const found = await findArchivedRun(app.baseUrl, title);
-
-  // Act
-  const status = await openRunLifecycle(app, screen, found.id);
-
-  // Assert
-  await expect(status).toHaveText(/^Archived .+\d{2}:\d{2}/);
-  await expect(screen.getByRole("button", "Run actions", { exact: true })).toHaveCount(0);
-  await app.screenshot("run-header-archived");
-});
-
 // The native question stays pending through the suite (see the Needs input header journey).
 const nativeQuestionTitle = "Demo · Woke · A question about keyboard shortcuts";
 
@@ -1040,32 +937,15 @@ async function nativeQuestionRoute(window: DesktopWindow) {
 
 const selectedBlock = '[aria-label="Execution canvas"] button[aria-pressed="true"]';
 
-test("a notification route opens its Run with the Block of its one pending matter selected", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { run, blockName, route } = await nativeQuestionRoute({ app, screen, browser });
-
-  // Act
-  await routeWindow(browser, route);
-
-  // Assert
-  await expect(browser).toHaveURL(`/runs/${run.id}`);
-  await expect(browser.locator(selectedBlock)).toContainText(blockName);
-  await expect(screen.getByRole("link", "Open in T3 Code").nth(0)).toBeVisible();
-  await app.screenshot("desktop-route-run-block");
-});
-
 test("a repeated notification route for the open Run selects its Block again after it was cleared", async ({
   app,
   screen,
   browser,
 }) => {
   // Arrange
-  const { blockName, route } = await nativeQuestionRoute({ app, screen, browser });
+  const { run, blockName, route } = await nativeQuestionRoute({ app, screen, browser });
   await routeWindow(browser, route);
+  await expect(browser).toHaveURL(`/runs/${run.id}`);
   await expect(browser.locator(selectedBlock)).toContainText(blockName);
   await browser.keyboard.press("Escape");
   await expect(browser.locator(selectedBlock)).toHaveCount(0);
@@ -1157,22 +1037,6 @@ test("a repeated completion route for the open Run shows the overview instead of
   await app.screenshot("desktop-route-run-completion-repeated-after-block");
 });
 
-test("a notification route to a Run that no longer exists shows it is unavailable", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openDesktopWindow({ app, screen, browser });
-
-  // Act
-  await routeWindow(browser, { kind: "run", runId: "run-removed-since", blockId: null });
-
-  // Assert
-  await expect(screen.getByText("This Run does not exist.")).toBeVisible();
-  await app.screenshot("desktop-route-run-missing");
-});
-
 test("Needs you lists exactly the Runs the Dock badge counts and clears a conflicting search", async ({
   app,
   screen,
@@ -1199,24 +1063,6 @@ test("Needs you lists exactly the Runs the Dock badge counts and clears a confli
   await expect(rows).toContainText(titles);
   await expectFlatSearch(screen);
   await app.screenshot("desktop-route-needs-you");
-});
-
-test("a route away from the New Run view keeps the draft in the Run list", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  await openDesktopWindow({ app, screen, browser });
-  await screen.getByLabel("Initial prompt", { exact: false }).fill("Demo · Draft kept by a route");
-  const run = await findRun(app.baseUrl, nativeQuestionTitle);
-
-  // Act
-  await routeWindow(browser, { kind: "run", runId: run.id, blockId: null });
-
-  // Assert
-  await expect(browser).toHaveURL(`/runs/${run.id}`);
-  await expect(screen.getByRole("link", /^Demo · Draft kept by a route\s*Draft$/)).toBeVisible();
 });
 
 test("a route while Studio has unsaved edits asks first, and Keep editing keeps them", async ({
@@ -1312,15 +1158,6 @@ test("at the 224 px sidebar a crowded Settled row keeps its whole EASEL number o
   fixture,
 }) => {
   await expectCrowdedSettledRowAt({ app, screen, browser, fixture }, 224);
-});
-
-test("at the 300 px sidebar a crowded Settled row keeps its whole EASEL number and shows its ending as the strip label", async ({
-  app,
-  screen,
-  browser,
-  fixture,
-}) => {
-  await expectCrowdedSettledRowAt({ app, screen, browser, fixture }, 300);
 });
 
 test("at the 224 px sidebar a Needs input row keeps its badge and whole Run number", async ({

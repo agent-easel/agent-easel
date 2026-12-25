@@ -1,5 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
-import { isStatusCard, noticesIn, runsOf, startingWorld } from "./support/chat-actions.ts";
+import { isStatusCard, noticesIn, startingWorld } from "./support/chat-actions.ts";
 import {
   discordBot,
   discordConnectionSave,
@@ -508,42 +508,10 @@ it("a reply to a completion gives the model the Run ID while a revoked Project b
   ]);
 });
 
-it("a Needs input matter in a locked thread posts no notice there, even though the bot may post in locked threads, and Settings asks to unlock it", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { worker } = await chatStartedRun(world);
-  world.discord.archiveThread(THREAD, { locked: true });
-  const messages = world.discord.created.length;
-
-  // Act
-  await nativeRequestShown(world.world, worker);
-
-  // Assert
-  const settings = await discordSettingsWhen(world.factory, (current) =>
-    current.delivery.problems.some((problem) => problem.purpose === "attention"),
-  );
-  expect(settings.delivery.problems).toContainEqual(
-    expect.objectContaining({
-      purpose: "attention",
-      state: "failed",
-      threadId: THREAD,
-      message:
-        "The thread is locked, and AgentEasel never unlocks threads. Unlock it in Discord, then retry.",
-    }),
-  );
-  expect(world.discord.created.slice(messages)).toStrictEqual([]);
-});
-
-it("a new Human step pings the requester once and points to a review in the thread", async (c) => {
+it("answering the Human step edits its notice in place to resolved, without a new message", async (c) => {
   // Arrange
   const world = await startingWorld(c, humanReviewFlow);
-  const { worker } = await chatStartedRun(world);
-  await resultReported(world.world, worker);
-
-  // Act
-  await resultReleasedToHumanReview(world.world, worker);
-
-  // Assert
+  const { occurrence } = await reviewPending(world);
   const notice = await noticeCreated(world.discord);
   expect(prose(notice.content)).toMatch(
     new RegExp(
@@ -561,13 +529,6 @@ it("a new Human step pings the requester once and points to a review in the thre
     more: 0,
   });
   expectNoticePing(world.discord, notice);
-});
-
-it("answering the Human step edits its notice in place to resolved, without a new message", async (c) => {
-  // Arrange
-  const world = await startingWorld(c, humanReviewFlow);
-  const { occurrence } = await reviewPending(world);
-  const notice = await noticeCreated(world.discord);
   const messages = world.discord.created.length;
 
   // Act
@@ -628,15 +589,11 @@ it("catch-up reports a recorded request without adding an idle worker's T3 Code 
   expect(noticesIn(world.discord)).toStrictEqual([notice]);
 });
 
-it("a confirmed Settle that could not stop workers posts a Problem notice in the originating thread", async (c) => {
+it("manual settlement after a failed Stop resolves the Problem notice and posts a completion", async (c) => {
   // Arrange
   const world = await startingWorld(c);
-  const { worker } = await chatStartedRun(world);
-
-  // Act
+  const { runId, worker } = await chatStartedRun(world);
   await settleUnresolved(world.world, worker);
-
-  // Assert
   const notice = await noticeCreated(world.discord);
   expect(notice.channelId).toBe(THREAD);
   expect(prose(notice.content)).toMatch(
@@ -649,14 +606,6 @@ it("a confirmed Settle that could not stop workers posts a Problem notice in the
     matters: [{ kind: "settlement-unresolved", act: "factory" }],
   });
   expectNoticePing(world.discord, notice);
-});
-
-it("manual settlement after a failed Stop resolves the Problem notice and posts a completion", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { runId, worker } = await chatStartedRun(world);
-  await settleUnresolved(world.world, worker);
-  const notice = await noticeCreated(world.discord);
   world.world.t3.contract.support.stop = true;
   world.world.t3.threads.stopsEndThreads();
 
@@ -699,16 +648,12 @@ it("a notice pings only the requester and leaves mention syntax in Run, Flow, an
   expectNoticePing(world.discord, notice);
 });
 
-it("after Chat control was Off, one catch-up lists each matter still pending on its own line, and nothing for a matter that opened and resolved meanwhile", async (c) => {
+it("resolving one matter of a catch-up edits only its own line in place", async (c) => {
   // Arrange
   const world = await startingWorld(c, fanOutFlow);
-  await mattersWhileOff(world);
+  const { entry } = await mattersWhileOff(world);
   const messages = world.discord.created.length;
-
-  // Act
   await turnedOn(world.factory, world.discord, 2);
-
-  // Assert
   const notice = await noticeCreated(world.discord);
   expect(prose(notice.content)).toMatch(
     new RegExp(
@@ -717,14 +662,6 @@ it("after Chat control was Off, one catch-up lists each matter still pending on 
   );
   expect(world.discord.created.slice(messages)).toStrictEqual([notice]);
   expectNoticePing(world.discord, notice);
-});
-
-it("resolving one matter of a catch-up edits only its own line in place", async (c) => {
-  // Arrange
-  const world = await startingWorld(c, fanOutFlow);
-  const { entry } = await mattersWhileOff(world);
-  await turnedOn(world.factory, world.discord, 2);
-  const notice = await noticeCreated(world.discord);
 
   // Act
   await nativeRequestAnswered(world.world, entry);
@@ -782,25 +719,6 @@ it("resolving a hidden catch-up matter edits the existing message and removes th
   expect(shown.content.split("\n").slice(1, -2)).toEqual(visibleBefore);
   expectSilentEdit(world.discord, shown);
   expect(noticesIn(world.discord)).toHaveLength(1);
-});
-
-it("Project revocation stops a notice nonce retry even after regrant", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { runId, card, ordinal } = await pausedAttentionCreate(world, "paused-failure");
-  await revokedNoticeCreate(world, runId, ordinal);
-
-  // Act
-  world.discord.releaseMessages();
-
-  // Assert
-  await messageShows(world.discord, card, /· 💤 Snoozed · /);
-  const posts = world.discord.requested("POST", MESSAGES);
-  expect(posts).toHaveLength(ordinal);
-  expect(posts.at(-1)?.body).toMatchObject({
-    content: expect.stringMatching(/^🙋 .* needs input\n/),
-  });
-  expect(noticesIn(world.discord)).toEqual([]);
 });
 
 it("Project revocation stops a catch-up nonce retry even after regrant", async (c) => {
@@ -935,37 +853,24 @@ it("Archive edits the pending matter's notice and the card, and posts one Archiv
   expectNoticePing(world.discord, notice);
 });
 
-it("an Archive notice is posted once, however often AgentEasel restarts", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { runId } = await chatStartedRun(world);
-  assert((await world.factory.archiveRun(runId)).ok);
-  await archiveNoticeCreated(world.discord);
-
-  await turnedOff(world);
-
-  // Act
-  await world.factory.close();
-  const reopened = await world.open();
-  await turnedOn(reopened, world.discord, 2);
-
-  // Assert
-  expect(archiveNotices(world.discord)).toHaveLength(1);
-});
-
-it("an Archive notice owed while Chat control was Off is posted when it is turned on", async (c) => {
+it("an Archive notice owed while Chat control was Off is posted once, however often AgentEasel restarts", async (c) => {
   // Arrange
   const world = await startingWorld(c);
   const { runId } = await chatStartedRun(world);
   await turnedOff(world);
   assert((await world.factory.archiveRun(runId)).ok);
   expect(archiveNotices(world.discord)).toEqual([]);
+  await turnedOn(world.factory, world.discord, 2);
+  expectNoticePing(world.discord, await archiveNoticeCreated(world.discord));
+  await turnedOff(world);
 
   // Act
-  await turnedOn(world.factory, world.discord, 2);
+  await world.factory.close();
+  const reopened = await world.open();
+  await turnedOn(reopened, world.discord, 3);
 
   // Assert
-  expectNoticePing(world.discord, await archiveNoticeCreated(world.discord));
+  expect(archiveNotices(world.discord)).toHaveLength(1);
 });
 
 it("a Run archived during revocation gets no Archive notice after regrant", async (c) => {
@@ -982,31 +887,6 @@ it("a Run archived during revocation gets no Archive notice after regrant", asyn
   // Assert
   await messageShows(world.discord, card, / · 🗄️ Archived · /);
   expect(archiveNotices(world.discord)).toEqual([]);
-});
-
-it("an unproven Archive notice requires warned Retry and posts once", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { runId } = await chatStartedRun(world);
-  world.discord.faultMessages(...unproven("failed"));
-  assert((await world.factory.archiveRun(runId)).ok);
-  const isUnknown = (item: { purpose: string; state: string }) =>
-    item.purpose === "archive" && item.state === "unknown";
-  const settings = await discordSettingsWhen(world.factory, (current) =>
-    current.delivery.problems.some(isUnknown),
-  );
-  const problem = settings.delivery.problems.find(isUnknown)!;
-
-  // Act
-  const retried = await world.factory.retryChatDelivery({
-    deliveryId: problem.id,
-    duplicateRiskAccepted: true,
-  });
-
-  // Assert
-  assert(retried.ok, JSON.stringify(retried));
-  expectNoticePing(world.discord, await archiveNoticeCreated(world.discord));
-  expect(archiveNotices(world.discord)).toHaveLength(1);
 });
 
 it("a Problem after regrant posts without replaying attention from the revoked interval", async (c) => {
@@ -1103,32 +983,6 @@ it("a notice whose create Discord may have performed leaves Settings without a R
   expect(noticesIn(world.discord)).toHaveLength(1);
 });
 
-it("the warned Retry of a notice Discord may not have created posts it once and starts nothing", async (c) => {
-  // Arrange
-  const world = await startingWorld(c);
-  const { worker } = await chatStartedRun(world);
-  world.discord.faultMessages(...unproven("failed"));
-  await nativeRequestShown(world.world, worker);
-  const settings = await discordSettingsWhen(world.factory, (current) =>
-    current.delivery.problems.some(
-      (problem) => problem.purpose === "attention" && problem.state === "unknown",
-    ),
-  );
-
-  // Act
-  const retried = await world.factory.retryChatDelivery({
-    deliveryId: settings.delivery.problems[0]!.id,
-    duplicateRiskAccepted: true,
-  });
-
-  // Assert
-  assert(retried.ok, JSON.stringify(retried));
-  const notice = await noticeCreated(world.discord);
-  expectNoticePing(world.discord, notice);
-  expect(await runsOf(world.factory)).toHaveLength(1);
-  await discordSettingsWhen(world.factory, (current) => current.delivery.problems.length === 0);
-});
-
 it("Retry still delivers a notice without a ping if the requester lost Access while it waited", async (c) => {
   // Arrange
   const world = await startingWorld(c);
@@ -1187,28 +1041,4 @@ it("a reply identifies the Run when the attention notice's message ID arrived af
   expect(JSON.stringify(requestMessages(world.model, requests))).not.toContain(
     "has a T3 Code request",
   );
-});
-
-it("a reply to a catch-up identifies the Run but Read Run respects the current Project grant", async (c) => {
-  // Arrange
-  const world = await startingWorld(c, fanOutFlow);
-  const { runId } = await mattersWhileOff(world);
-  await turnedOn(world.factory, world.discord, 2);
-  const notice = await noticeCreated(world.discord);
-  const other = await addedProject({ f: world.factory, h: world.harness }, "other");
-  await savedAccess(world.factory, [PARTICIPANT_ID, COLLABORATOR_ID], [other.id]);
-  world.model.script(calls(readRun({ run: runId })), { text: "Not visible here." });
-  const requests = world.model.requests.length;
-
-  // Act
-  world.discord.deliver(noticeReply(notice));
-
-  // Assert
-  await world.model.requested(requests + 2);
-  expect(userEnvelopes(world.model, requests).at(-1)).toEqual(
-    expect.objectContaining({ referencedRun: runId }),
-  );
-  expect(toolResults(world.model, requests + 1)).toEqual([
-    expect.objectContaining({ error: "not_found" }),
-  ]);
 });

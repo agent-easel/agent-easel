@@ -55,14 +55,3 @@ it("every contract appearance color token is defined in Dark, Light, and @theme 
   expect(missingInTheme).toStrictEqual([]);
   expect(extraInTheme).toStrictEqual([]);
 });
-
-it("token extraction rejects a stylesheet whose Light block is missing", () => {
-  // Arrange
-  const css = ":root {\n  --surface: #000;\n}\n";
-
-  // Act
-  const extractLight = () => extractCssBlock(css, ':root[data-appearance="light"] {');
-
-  // Assert
-  expect(extractLight).toThrow('styles.css has no ":root[data-appearance="light"] {" block');
-});

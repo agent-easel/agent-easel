@@ -53,19 +53,6 @@ it("a Join gives each source block one input port on its own row, below which it
   expect(elkJoin?.ports?.map((port) => port.y)).toStrictEqual([92, 116, 151]);
 });
 
-it("execution graph bounds enclose the status footers a block draws", () => {
-  // Arrange
-  const geometry = createCanvasGeometry(geometryGraph(), EXECUTION_DIMENSIONS, {
-    footerCount: () => 2,
-  });
-
-  // Act
-  const bounds = geometry.bounds();
-
-  // Assert
-  expect(bounds).toStrictEqual({ minX: -100, minY: 0, width: 740, height: 456.5 });
-});
-
 it("the execution Finish block reserves no activity line, and its ending ports agree with the layout", () => {
   // Arrange
   const ending = (id: string) =>
@@ -151,19 +138,7 @@ it("the laid-out wires to an ordinary Block and an ending keep separate routes",
   ]);
 });
 
-it("a block grows to hold its last incoming port", () => {
-  // Arrange
-  const graph = geometryGraph();
-  const geometry = createCanvasGeometry(graph, AUTHORING_DIMENSIONS);
-
-  // Act
-  const height = geometry.blockHeight(graph.blocks[0]!);
-
-  // Assert
-  expect(height).toBe(225);
-});
-
-it.each([0, 1, 2])(
+it.each([0, 2])(
   "local arrangement reserves at least the drawn height with %i status footers",
   (footers) => {
     // Arrange

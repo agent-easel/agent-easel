@@ -245,10 +245,10 @@ it("501 bundled Flows are refused before fields or graph validation", async (con
 it("a closure with exactly 500 Flows exports completely", async (context) => {
   // Arrange
   const { factory } = await openFactoryWithApprovedT3(context);
-  const root = await saveWideComposition(factory, 500);
+  const { flowId } = await importWideComposition(factory);
 
   // Act
-  const { document } = assertOk(await factory.exportFlow(root.id));
+  const { document } = assertOk(await factory.exportFlow(flowId!));
 
   // Assert
   expect(document.flows).toHaveLength(500);
@@ -258,10 +258,18 @@ it("a closure with exactly 500 Flows exports completely", async (context) => {
 it("a closure with 501 Flows refuses export with the limit and first offender", async (context) => {
   // Arrange
   const { factory } = await openFactoryWithApprovedT3(context);
-  const root = await saveWideComposition(factory, 501);
+  const { flowId, flows } = await importWideComposition(factory);
+  const overflow = await savedFlow(factory, { name: "Stage 500" });
+  const last = assertOk(await factory.getFlow(flows!.at(-1)!.id));
+  assertOk(
+    await resave(factory, last.id, {
+      ...last.graph,
+      blocks: [subflowBlock("overflow", "Overflow", overflow.id)],
+    }),
+  );
 
   // Act
-  const result = await factory.exportFlow(root.id);
+  const result = await factory.exportFlow(flowId!);
 
   // Assert
   assert(!result.ok);
@@ -355,28 +363,9 @@ function endingPlacement(id: string, source: string, exitId: string, target: str
   };
 }
 
-async function saveWideComposition(factory: AgentEasel, count: number) {
-  const children = [];
-  for (let index = 1; index < count; index++)
-    children.push(await savedFlow(factory, { name: `Stage ${index}` }));
-  const root = await savedFlow(factory, { name: "Release" });
-  const placements = children.slice(0, 499);
-  const overflow = children[499];
-  if (overflow) {
-    const last = placements.at(-1)!;
-    assertOk(
-      await resave(factory, last.id, {
-        ...last.graph,
-        blocks: [subflowBlock("overflow", "Overflow", overflow.id)],
-      }),
-    );
-  }
-  return assertOk(
-    await resave(factory, root.id, {
-      ...root.graph,
-      blocks: placements.map(({ id, name }, index) => subflowBlock(`stage-${index}`, name, id)),
-    }),
-  );
+async function importWideComposition(factory: AgentEasel) {
+  const document = widePortableComposition(500);
+  return assertOk(await factory.commitImport({ requestId: "wide", document, selections: {} }));
 }
 
 it("draft import keeps a removed child ending, a null reference and a missing reachable ending", async (context) => {

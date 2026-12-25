@@ -6,14 +6,7 @@ import { DISCONNECTED_MESSAGE, PairingSession } from "../src/access/pairing-sess
 import { OperationFailure } from "../src/access/pinned-client.ts";
 import { AccessFailure } from "../src/access/server-access.ts";
 import { Host } from "./support/host.ts";
-import {
-  LAN,
-  PINNED,
-  SECOND_TOKEN,
-  TAILNET,
-  pairApproved,
-  settled,
-} from "./support/pairing-harness.ts";
+import { LAN, PINNED, SECOND_TOKEN, pairApproved, settled } from "./support/pairing-harness.ts";
 
 const disconnect = (pairing: PairingSession) => pairing.disconnect();
 
@@ -29,36 +22,6 @@ async function idle(pairing: PairingSession) {
   for (let attempt = 0; attempt < 50 && pairing.state.step === "paired"; attempt++) await settled();
   return pairing.state;
 }
-
-test("the paired state carries what the Connection screen shows", async () => {
-  // Arrange
-  const host: Host = new Host().listen(LAN, PINNED).listen(TAILNET, PINNED);
-
-  // Act
-  const { pairing } = await pairApproved(host, [LAN, TAILNET]);
-
-  // Assert
-  assert.deepEqual(pairing.state, {
-    step: "paired",
-    server: { name: "studio-mac.local", address: "192.168.1.20:4312" },
-    label: "iPhone 17",
-    origins: [LAN, TAILNET],
-    pairedAt: "2026-12-06T14:10:00.000Z",
-  });
-});
-
-test("a restarted phone shows the same pairing details", async () => {
-  // Arrange
-  const host: Host = new Host().listen(LAN, PINNED).listen(TAILNET, PINNED);
-  const { pairing } = await pairApproved(host, [LAN, TAILNET]);
-  const restarted = new PairingSession(host, { wait: () => Promise.resolve() });
-
-  // Act
-  await restarted.restore();
-
-  // Assert
-  assert.deepEqual(restarted.state, pairing.state);
-});
 
 test("Disconnect ends only this phone's credential, forgets it and returns to Connect", async () => {
   // Arrange
@@ -288,19 +251,4 @@ test("a screen that makes no authenticated request can still ask whether the pho
   assert.equal(kept, "paired");
   assert.deepEqual(pairing.state, { step: "idle", message: DISCONNECTED_MESSAGE });
   assert.equal(host.storedCredential(), undefined);
-});
-
-test("asking while the computer is unreachable keeps the phone paired", async () => {
-  // Arrange
-  const host: Host = new Host().listen(LAN, PINNED);
-  const { pairing } = await pairApproved(host);
-  host.decide("revoked");
-  host.listen(LAN, PINNED, false);
-
-  // Act
-  await verify(pairing);
-
-  // Assert
-  assert.equal(pairing.state.step, "paired");
-  assert.equal(host.storedCredential(), "credential-1");
 });

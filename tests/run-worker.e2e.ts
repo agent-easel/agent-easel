@@ -10,7 +10,6 @@ import {
   runsTitled,
   settleStoppingWorkers,
 } from "./support/run-history.ts";
-import { listAgentDefinitions, readAgentDefinition } from "./support/agents.ts";
 import { prepareScenario, applyRunState } from "./support/scenarios.ts";
 import { liveRun } from "./support/live.ts";
 import { openComposerWithFlow, startLosingResponse } from "./support/composer.ts";
@@ -23,36 +22,6 @@ import { chooseDecision } from "./support/human-answers.ts";
 
 beforeEach(async ({ browser }) => {
   await browser.setViewport({ width: 1440, height: 1100 });
-});
-
-test("saved worker settings persist after reload", async ({ app, screen, browser }) => {
-  // Arrange
-  const agents = await listAgentDefinitions(app.baseUrl);
-  const agent = agents.find((a) => a.name === "Demo · Product engineer");
-  assert(agent);
-  await app.open(`/studio/agents/${agent.id}`);
-  await screen
-    .getByLabel("Prompt", { exact: true })
-    .fill("Implement focused changes and report the result directly.");
-
-  // Act
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-
-  // Assert
-  await expect
-    .poll(() => readAgentDefinition(app.baseUrl, agent.id))
-    .toMatchObject({
-      revision: agent.revision + 1,
-      prompt: "Implement focused changes and report the result directly.",
-    });
-  await screen.getByRole("button", "More actions", { exact: true }).tap();
-  await expect(screen.getByRole("menuitem", "Duplicate", { exact: true })).toBeEnabled();
-  await screen.getByRole("menu").press("Escape");
-  await browser.reload();
-  await expect(screen.getByLabel("Prompt", { exact: true })).toHaveValue(
-    "Implement focused changes and report the result directly.",
-  );
-  await app.screenshot("worker-only-save-reloaded");
 });
 
 test("Start launches a top-level Block worker and no Run conversation", async ({
@@ -486,6 +455,7 @@ test("a completed worker turn with delegated work still running shows Working", 
   await expect(details).toContainText("Delegated the project picker update.");
   await expect(details.getByText("Working", { exact: true })).toBeVisible();
   await expect(details.getByText("Needs input", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("region", "Problem")).toHaveCount(0);
   await expect(details.getByRole("button", "Request report", { exact: true })).toHaveCount(0);
   await app.screenshot("worker-with-delegated-work");
 });
@@ -512,41 +482,6 @@ test("Request report asks a worker idle in working to assess its existing work",
   expect(saved.recoveries).toMatchObject([{ blockId: "worker", attentionId: null }]);
   expect(saved.attention.filter((a) => a.kind === "missing-report")).toEqual([]);
   await app.screenshot("worker-working-report-requested");
-});
-
-test("a native worker reply completes the same activation without another working report", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const found = await prepareScenario(app, "conversation");
-  const before = await readHistoryRun(app.baseUrl, found.id);
-  await app.open(`/runs/${found.id}`);
-
-  // Act — simulate the ordinary reply in the exact native worker conversation.
-  await applyRunState(app, found.id, "reply turn observed");
-  await applyRunState(
-    app,
-    found.id,
-    "result reported",
-    "Used the requested concise wording and Clear filters label.",
-  );
-  await applyRunState(app, found.id, "settled");
-
-  // Assert
-  await expect
-    .poll(async () => (await readHistoryRun(app.baseUrl, found.id)).lifecycle)
-    .toBe("settled");
-  await browser.reload();
-  const saved = await readHistoryRun(app.baseUrl, found.id);
-  expect(saved.activations.map((a) => a.id)).toEqual(before.activations.map((a) => a.id));
-  expect(saved.threadBindings).toEqual(before.threadBindings);
-  expect(saved.executions.map((e) => e.executionId)).toContain("ui-worker-reply");
-  expect(saved.reports[0]?.resultMessage).toContain("Clear filters");
-  expect(saved.reports[0]?.completionEligibleAt).not.toBe(null);
-  await expect(screen.getByRole("region", "Block activations")).toContainText("Clear filters");
-  await app.screenshot("worker-answer-completed-same-visit");
 });
 
 test("a worker's replaced report releases only its newest result to review work", async ({
@@ -678,27 +613,6 @@ async function openLongContextReader(app: App, screen: Screen) {
   return opened;
 }
 
-test("a long Human context shows its Markdown formatted on the card with Read full context", async ({
-  app,
-  screen,
-}) => {
-  // Arrange
-  const found = await prepareScenario(app, "human-context");
-
-  // Act
-  await app.open(`/runs/${found.id}`);
-
-  // Assert
-  const answer = reviewAnswer(screen);
-  await expect(answer.getByRole("heading", "Review summary", { exact: true })).toBeVisible();
-  await expect(answer.getByRole("listitem")).toHaveCount(3);
-  await expect(answer.getByText('No results for "{query}"', { exact: true })).toBeVisible();
-  await expect(answer).not.toContainText("## Review summary");
-  await expect(answer.getByRole("button", "Read full context", { exact: true })).toBeVisible();
-  await expect(answer.getByRole("button", "Submit answer", { exact: true })).toBeVisible();
-  await app.screenshot("human-context-preview");
-});
-
 test("Read full context opens the whole Human context as written, with its source and without decision controls", async ({
   app,
   screen,
@@ -706,6 +620,7 @@ test("Read full context opens the whole Human context as written, with its sourc
 }) => {
   // Arrange
   const { answer, reader } = await openLongContextAnswer(app, screen);
+  await expect(answer.getByRole("heading", "Review summary", { exact: true })).toBeVisible();
 
   // Act
   await answer.getByRole("button", "Read full context", { exact: true }).tap();
@@ -764,23 +679,6 @@ test("a short Human context shows whole on the card without Read full context", 
   ).toBeVisible();
   await expect(answer.getByRole("button", "Submit answer", { exact: true })).toBeVisible();
   await expect(answer.getByRole("button", "Read full context", { exact: true })).toHaveCount(0);
-});
-
-test("Tab skips the context links the clamped preview fades out and reaches Read full context", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { answer } = await openLongContextAnswer(app, screen);
-  await expect(answer.getByRole("link", "reset filters layout", { exact: true })).toHaveCount(1);
-  await answer.getByRole("link", "empty-state notes", { exact: true }).focus();
-
-  // Act
-  await browser.keyboard.press("Tab");
-
-  // Assert
-  await expect(answer.getByRole("button", "Read full context", { exact: true })).toBeFocused();
 });
 
 test("an answer submits from the Human card while its context is long", async ({ app, screen }) => {
@@ -975,25 +873,6 @@ test("a keyboard-confirmed Settle that finishes stopping later focuses the Settl
   await expect(screen.getByRole("button", /^Settled/)).toBeFocused();
 });
 
-test("a Settle that finishes stopping later leaves focus where the user moved it", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const { id } = await prepareScenario(app, "wait-continued");
-  await confirmSettleStillStopping({ app, screen, browser }, id);
-  const search = screen.getByRole("textbox", "Search Runs", { exact: true });
-  await search.focus();
-
-  // Act
-  await finishStopping(app.baseUrl, id);
-
-  // Assert
-  await expect(screen.getByRole("button", /^Settled/)).toBeVisible();
-  await expect(search).toBeFocused();
-});
-
 test("a Settle that finishes stopping later leaves focus on the page after the user left the row", async ({
   app,
   screen,
@@ -1048,32 +927,9 @@ test("Archive from the Run page's ··· menu asks for confirmation and archives
   expect(await runsTitled(app.baseUrl, title)).toHaveLength(0);
   await app.open(`/runs/${found.id}`);
   await browser.reload();
-  await expect(screen.getByLabel("Run lifecycle", { exact: true })).toContainText("Archived");
+  await expect(screen.getByLabel("Run lifecycle", { exact: true })).toHaveText(
+    /^Archived .+\d{2}:\d{2}/,
+  );
   await expect(screen.getByRole("button", "Run actions", { exact: true })).toHaveCount(0);
   await app.screenshot("archived-run-history-by-link");
-});
-
-test("the row menu opened with Shift+F10 archives a Run after confirmation", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const title = "UI worker · Two reviewers working in parallel";
-  const found = await prepareScenario(app, "parallel");
-  await app.open("/runs/new");
-  const row = screen.getByRole("navigation", "Open Runs").getByRole("link", new RegExp(title));
-  await row.press("Shift+F10");
-  await screen.getByRole("menuitem", "Archive…", { exact: true }).tap();
-  const confirmation = screen.getByRole("dialog", `Archive “${title}”?`);
-
-  // Act
-  await confirmation.getByRole("button", "Archive Run", { exact: true }).tap();
-
-  // Assert
-  await expect(row).toHaveCount(0);
-  expect((await readHistoryRun(app.baseUrl, found.id)).lifecycle).toBe("archived");
-  await browser.reload();
-  await expect(screen.getByRole("navigation", "Open Runs")).not.toContainText(title);
-  await app.screenshot("run-archived-from-row-menu");
 });

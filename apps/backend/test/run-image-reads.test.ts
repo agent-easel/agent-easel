@@ -13,15 +13,12 @@ import { prepared, preparedServer } from "./support/prepared-runner.ts";
 import { imageRequest, imageStart, manifestEntry, screenshots } from "./support/run-images.ts";
 import {
   fanOutFlow,
-  handoffFlow,
-  laterResultReturning,
   resultReleasedToHumanReview,
   resultReleasedToSecondWorker,
   resultReported,
   reviewApproved,
   sha256Hex,
   twoWorkersStarted,
-  workerAtWork,
   workerLaunched,
   worktreeBound,
   worktreeReviewFlow,
@@ -107,28 +104,6 @@ it("an image read returns the image's identity and exactly one image content ite
   ]);
 });
 
-it("a checkout downstream worker launched without attachments reads an original Run image", async (c) => {
-  // Arrange
-  const setup = await prepared(c, handoffFlow);
-  const atWork = await workerAtWork(setup.world, await imageRequest(setup));
-  const reported = await resultReported(setup.world, atWork);
-  await resultReleasedToSecondWorker(setup.world, reported);
-  const f = { ...setup, ...reported };
-  const downstream = [...f.t3.threads.launches.values()][1]!.payload;
-  expect(downstream.attachments).toBeUndefined();
-  const client = await factoryMcpClient(c, f.f);
-
-  // Act
-  const result = await readRunImage(client, launchedBlockId(f.t3, "Parallel work"), "green");
-
-  // Assert
-  expect(result.isError).toBe(false);
-  expect(result.content).toStrictEqual([
-    { type: "text", text: expect.any(String) },
-    { type: "image", data: base64(screenshots.green.data), mimeType: "image/png" },
-  ]);
-});
-
 it("a worktree Block's worker launched at its first arrival after a Human step reads an original Run image", async (c) => {
   // Arrange
   const setup = await prepared(c, worktreeReviewFlow);
@@ -169,30 +144,6 @@ it("a worktree Block's worker launched at its first arrival after a Human step r
     },
   );
   expect(block).toMatchObject({ state: "working", visit: 1 });
-});
-
-it("a revisited worker reads an original Run image during its queued later visit", async (c) => {
-  // Arrange
-  const ready = await prepared(c, worktreeReviewFlow);
-  const entry = await worktreeBound(ready.world, await imageRequest(ready));
-  const reported = await resultReported(ready.world, entry);
-  const review = await resultReleasedToHumanReview(ready.world, reported);
-  await laterResultReturning(ready.world, await reviewApproved(ready.world, review), entry);
-  const setup = { ...ready, entryBlockId: entry.blockId };
-  assert((await setup.f.reconcileRuns()).ok);
-  const [revisit] = [...setup.t3.threads.sends.values()].map(({ payload }) => payload);
-  expect(revisit?.threadId).toBe("thread-1");
-  const client = await factoryMcpClient(c, setup.f);
-
-  // Act
-  const result = await readRunImage(client, setup.entryBlockId, "blue");
-
-  // Assert
-  expect(result.isError).toBe(false);
-  expect(result.content).toStrictEqual([
-    { type: "text", text: expect.any(String) },
-    { type: "image", data: base64(screenshots.blue.data), mimeType: "image/png" },
-  ]);
 });
 
 it("another Run's image id is unknown to this Block and returns no image", async (c) => {

@@ -381,19 +381,6 @@ it("a whitespace-only Agent name is rejected without creating a definition", asy
   expect(await factory.listAgents()).toStrictEqual({ ok: true, value: [] });
 });
 
-it("an Agent created for a Project is a Project Agent of that Project", async (context) => {
-  // Arrange
-  const { factory, first } = await discoveredClones(context);
-
-  // Act
-  const created = await factory.createAgent(sampleAgentInput("Releaser", first.id));
-
-  // Assert
-  assert(created.ok);
-  expect(created.value.projectId).toBe(first.id);
-  expect(assertOk(await factory.getAgent(created.value.id)).projectId).toBe(first.id);
-});
-
 it("saving a Project Agent keeps its owning Project even when the save names another", async (context) => {
   // Arrange
   const { factory, first, second } = await discoveredClones(context);

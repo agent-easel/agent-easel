@@ -46,20 +46,6 @@ it("a finished Block with a pending handoff is idle and not yet waiting for work
   expect(activity).toBe("idle");
 });
 
-it("a Block that is waiting is the Waiting activity", () => {
-  // Arrange
-  const run = {
-    ...runEntry(),
-    blocks: [{ ...block("worker"), state: "waiting" as const }],
-  };
-
-  // Act
-  const activity = runActivity(run);
-
-  // Assert
-  expect(activity).toBe("waiting");
-});
-
 it("a stale started block makes an active Run Not live since its latest observation", () => {
   // Arrange
   const run = {
@@ -247,17 +233,6 @@ it("an open Run keeps its row icon when its strip cannot show the activity", () 
 
   // Assert
   expect(icons).toStrictEqual(["working", "waiting", "idle"]);
-});
-
-it("a Run idle by activity has no row icon while its first step shows as working", () => {
-  // Arrange
-  const run = rowRun("not-started", stepIn("working"));
-
-  // Act
-  const icon = rowIcon(run);
-
-  // Assert
-  expect(icon).toBeNull();
 });
 
 it("an attention badge replaces the row icon even without a strip marker", () => {

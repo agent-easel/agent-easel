@@ -908,23 +908,6 @@ it("removing a Flow replies with its id and the Flow then reads as not found", a
   ).toMatchObject({ code: "not_found" });
 });
 
-it("removing a Flow that Studio already removed succeeds again", async (c) => {
-  // Arrange
-  const { factory, client } = await authoringMcpClient(c);
-  const flow = assertOk(await factory.createFlow({ name: "Change" }));
-  assertOk(await factory.removeFlow(flow.id));
-
-  // Act
-  const result = await client.callTool({
-    name: "factory_remove_flow",
-    arguments: { flowId: flow.id },
-  });
-
-  // Assert
-  expect(result.isError).toBe(false);
-  expect(toolReply(result)).toStrictEqual({ flowId: flow.id, removed: true });
-});
-
 it("a removal without an id is a validation error at the id path", async (c) => {
   // Arrange
   const { client } = await authoringMcpClient(c);

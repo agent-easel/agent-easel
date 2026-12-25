@@ -71,32 +71,16 @@ const effectiveOpacity = `(() => {
   return "label " + opacity(label) + ", switch " + opacity(control);
 })()`;
 
-test("with Notifications off, Notify when a Run finishes and its switch are dimmed to half opacity", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  // Arrange
-  const notifyFinished = screen.getByRole("switch", "Notify when a Run finishes");
-  await expect(notifyFinished).not.toBeDisabled();
-
-  // Act
-  await screen.getByRole("switch", "Notifications").tap();
-
-  // Assert
-  await expect(notifyFinished).toBeDisabled();
-  await expect.poll(() => browser.evaluate(effectiveOpacity)).toBe("label 0.5, switch 0.5");
-  await app.screenshot("settings-desktop-app-notify-finished-disabled");
-});
-
 test("turning Notifications back on enables Notify when a Run finishes with its choice kept", async ({
   screen,
+  browser,
 }) => {
   // Arrange
   const notifyFinished = screen.getByRole("switch", "Notify when a Run finishes");
   await notifyFinished.tap();
   await screen.getByRole("switch", "Notifications").tap();
   await expect(notifyFinished).toBeDisabled();
+  await expect.poll(() => browser.evaluate(effectiveOpacity)).toBe("label 0.5, switch 0.5");
 
   // Act
   await screen.getByRole("switch", "Notifications").tap();

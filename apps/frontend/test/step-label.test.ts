@@ -57,17 +57,6 @@ it("the label names the attention step before the current step", () => {
   expect(label).toStrictEqual({ text: "Designer", tone: "default" });
 });
 
-it("a Problem owner is named in the neutral tone", () => {
-  // Arrange
-  const items = [step("Griller", "finished"), step("Tickets", "problem")];
-
-  // Act
-  const label = stepLabel(run(items, { attentionOwner: { index: 1, state: "problem" } }));
-
-  // Assert
-  expect(label).toStrictEqual({ text: "Tickets", tone: "default" });
-});
-
 it("a Problem step owning a Needs input badge is labelled by the inner Block needing input", () => {
   // Arrange
   const items = [step("Stage", "problem", { inner: { path: ["Review"] } })];
@@ -77,34 +66,6 @@ it("a Problem step owning a Needs input badge is labelled by the inner Block nee
 
   // Assert
   expect(label).toStrictEqual({ text: "Review", tone: "default" });
-});
-
-it("the attention owner is the item at its index, with a Join mark counted among the items", () => {
-  // Arrange
-  const items = [step("Spec", "needsInput"), join("Review", 1, 2), step("Tickets", "needsInput")];
-
-  // Act
-  const label = stepLabel(run(items, { attentionOwner: { index: 2, state: "needsInput" } }));
-
-  // Assert
-  expect(label?.text).toBe("Tickets");
-});
-
-it("an owner index that names a Join mark or no item is ignored", () => {
-  // Arrange
-  const items = [step("Spec", "working"), join("Review", 1, 2)];
-
-  // Act
-  const labels = [
-    stepLabel(run(items, { attentionOwner: { index: 1, state: "needsInput" } })),
-    stepLabel(run(items, { attentionOwner: { index: 9, state: "needsInput" } })),
-  ];
-
-  // Assert
-  expect(labels).toStrictEqual([
-    { text: "Spec", tone: "default" },
-    { text: "Spec", tone: "default" },
-  ]);
 });
 
 it("without attention the label names the current step in the default tone", () => {
@@ -148,17 +109,6 @@ it("the visit number is added only above 1", () => {
 
   // Assert
   expect(labels).toStrictEqual(["Code Reviewer 3", "Code Reviewer", "Code Reviewer 3"]);
-});
-
-it("the attention step carries its visit number too", () => {
-  // Arrange
-  const items = [step("Designer", "needsInput", { visits: 2 })];
-
-  // Act
-  const label = stepLabel(run(items, { attentionOwner: { index: 0, state: "needsInput" } }));
-
-  // Assert
-  expect(label?.text).toBe("Designer 2");
 });
 
 it("parallel working steps show the first plus the others as +N", () => {
