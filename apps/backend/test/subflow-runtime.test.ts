@@ -10,8 +10,10 @@ import {
   connection,
   expireAuthorizationAtStop,
   continuationStep,
+  checkedRule,
   conditionBlock,
   conditionRule,
+  conditionSelections,
   humanStep,
   flowInput,
   launchBlockId,
@@ -740,6 +742,64 @@ it("simultaneous copies of a captured Flow use independent Condition counters an
   ).toEqual(
     expect.arrayContaining(run.subflows!.map((placement) => placement.defaultInvocation!.id)),
   );
+});
+
+it("a Condition inside a Subflow checks its own copy's blocks and the input that copy started with", async (c) => {
+  // Arrange
+  const { f, input, agent, world } = await prepared(c);
+  const child = await savedFlow(f, {
+    name: "Sort handovers",
+    graph: {
+      flowInput: flowInput("work"),
+      blocks: [
+        agentBlock("work", "Review", agent.id),
+        conditionBlock("gate", "Gate", [
+          checkedRule("urgent", "Urgent", [
+            { kind: "source", operator: "is", blockId: "work", exitId: "done" },
+            { kind: "flow-input", operator: "contains-any", phrases: ["urgent handover"] },
+          ]),
+        ]),
+        humanStep("review", "Confirm review"),
+      ],
+      connections: [
+        connection("work", "done", "gate"),
+        connection("gate", "otherwise", "review"),
+        toEnding("gate", "urgent", "done"),
+      ],
+      finish: { position: { x: 800, y: 0 }, endings: [ending("done", "Done")] },
+    },
+  });
+  const base = placingGraph(child.id);
+  const parent = await savedFlow(f, {
+    name: "Hand over",
+    graph: {
+      ...base,
+      flowInput: flowInput("first"),
+      finish: { ...base.finish!, endings: [] },
+      blocks: [...base.blocks, agentBlock("first", "First", agent.id)],
+      connections: [connection("first", "done", "inner-0")],
+    },
+  });
+  const started = assertOk(await f.startRun({ ...input, flowId: parent.id }));
+  const first = await blockWorkerLaunched(world, started.id, "first");
+  await resultReported(world, first, { message: "Urgent handover." });
+  const entered = await observeFor("the Subflow entered", world, started.id, (detail) =>
+    detail.blocks.some((block) => block.templateBlockId === "work"),
+  );
+  const work = entered.blocks.find((block) => block.templateBlockId === "work")!;
+  const inner = await blockWorkerLaunched(world, started.id, work.blockId);
+
+  // Act
+  await resultReported(world, inner, { message: "Reviewed." });
+
+  // Assert
+  const run = await observeFor(
+    "the arrival numbered",
+    world,
+    started.id,
+    (detail) => conditionSelections(detail).length === 1,
+  );
+  expect(conditionSelections(run)).toStrictEqual([{ arrivalNumber: 1, outputId: "urgent" }]);
 });
 
 it("pages a finished invocation's Condition after a newer invocation receives an arrival", async (c) => {

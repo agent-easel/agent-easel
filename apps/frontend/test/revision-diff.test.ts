@@ -4,6 +4,7 @@ import { comparedFlowLines } from "../src/flow-revision-content.ts";
 import type { FlowEnding } from "@agent-easel/contracts";
 
 import { diffRevisionLines } from "../src/revision-diff.ts";
+import { checkedRule } from "./support/conditions.ts";
 
 it("an inserted repeat is highlighted even when the prompt already contains the same instruction", () => {
   // Arrange
@@ -45,7 +46,7 @@ it("a new Flow revision exposes Wait, Continuation, Notification and Condition e
     amount: number,
     prompt: string,
     message: string,
-    fromArrival: number,
+    phrases: readonly string[],
   ): FlowContent => ({
     name: "Review",
     workspace: { mode: "checkout" },
@@ -60,14 +61,21 @@ it("a new Flow revision exposes Wait, Continuation, Notification and Condition e
         {
           ...blocks[3],
           kind: "condition",
-          rules: [{ id: "route", name: "Approve", fromArrival }],
+          rules: [
+            checkedRule("route", "Approve", [
+              { kind: "message", operator: "contains-any", phrases },
+            ]),
+          ],
           otherwise: { id: "otherwise" },
         },
       ],
     },
   });
-  const mine = comparedFlowLines(flow(5, "Check the tests.", "Tests checked.", 2), []);
-  const theirs = comparedFlowLines(flow(15, "Check the build.", "Build checked.", 3), []);
+  const mine = comparedFlowLines(flow(5, "Check the tests.", "Tests checked.", ["approved"]), []);
+  const theirs = comparedFlowLines(
+    flow(15, "Check the build.", "Build checked.", ["approved", "LGTM"]),
+    [],
+  );
 
   // Act
   const { theirsChanged } = diffRevisionLines(mine, theirs);
@@ -77,7 +85,7 @@ it("a new Flow revision exposes Wait, Continuation, Notification and Condition e
     "    Wait for  15 minutes",
     "      Check the build.",
     "      Build checked.",
-    expect.objectContaining({ text: "    Approve · From arrival 3 onward" }),
+    expect.objectContaining({ text: "      Message contains any of “approved”, “LGTM”" }),
   ]);
 });
 

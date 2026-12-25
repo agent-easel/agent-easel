@@ -4,7 +4,11 @@ import {
   type ConditionSummary,
   type RunDefinitions,
 } from "@agent-easel/contracts";
-import { conditionStartReady, handoffRecipients } from "@agent-easel/domain-validation";
+import {
+  conditionStartReady,
+  handoffRecipients,
+  selectedConditionRule,
+} from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { intactPayload } from "../../fingerprint.ts";
@@ -77,10 +81,14 @@ function nextArrival(
   return verified({ block, number: counter.arrivals + 1, incoming });
 }
 
-/** The rule whose output a Condition selects for arrival `number`: the first one it reaches;
- * undefined selects Otherwise. */
-const selectedRule = (block: ConditionBlock, number: number) =>
-  block.rules.find((rule) => rule.fromArrival !== null && number >= rule.fromArrival);
+function flowInputText(sql: SqlClient.SqlClient, runRow: RunRow) {
+  const invocation = runRow.definitions.invocation;
+  if (!invocation) return Effect.succeed(runRow.input);
+  return Effect.map(
+    sql<{ input: string }>`SELECT input FROM subflow_invocations WHERE id=${invocation.id}`,
+    ([row]) => row!.input,
+  );
+}
 
 /** Numbers the Condition's pending deliveries in the order they were recorded, oldest first, while
  * the integrity check allows; its refusal latches the Condition's integrity Problem. Answers how
@@ -125,7 +133,13 @@ function numberPendingArrivals(
         };
       const { block, number, incoming: delivery } = next.value;
       const message = (JSON.parse(delivery.payload_json) as { message: string }).message;
-      const rule = selectedRule(block, number);
+      const rule = selectedConditionRule(block.rules, {
+        number,
+        message,
+        flowInput: yield* flowInputText(sql, runRow),
+        sourceBlockId: delivery.source_block_id,
+        exitId: delivery.exit_id,
+      });
       const outputId = rule?.id ?? CONDITION_OTHERWISE_ID;
       yield* sql`UPDATE condition_arrivals SET state='selected',arrival_number=${number},rule_id=${rule?.id ?? null},message=${message},accepted_at=${time} WHERE id=${head.id}`;
       yield* sql`UPDATE condition_counters SET arrivals=${number} WHERE run_id=${runRow.id} AND block_id=${blockId}`;

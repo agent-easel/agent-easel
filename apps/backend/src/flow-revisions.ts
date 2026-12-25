@@ -4,6 +4,8 @@ import {
   CONDITION_OTHERWISE_ID,
   FINISH_BLOCK_ID,
   type AgentRevisitContext,
+  type ConditionCheck,
+  type ConditionRule,
   type EndingOutput,
   type FlowBlock,
   type FlowGraph,
@@ -61,7 +63,8 @@ type ConditionRuleRow = {
   block_id: string;
   rule_id: string;
   name: string;
-  from_arrival: number | null;
+  match: ConditionRule["match"];
+  checks_json: string;
 };
 type HiddenExitRow = { flow_revision_id: string; block_id: string; exit_id: string };
 type ConnectionRow = {
@@ -134,8 +137,8 @@ export const appendFlowRevision = Effect.fnUntraced(function* (
           yield* Effect.forEach(
             block.rules,
             (rule, ruleOrdinal) =>
-              sql`INSERT INTO flow_revision_condition_rules (flow_revision_id, block_id, rule_id, ordinal, name, from_arrival)
-              VALUES (${revisionId}, ${block.id}, ${rule.id}, ${ruleOrdinal}, ${rule.name}, ${rule.fromArrival})`,
+              sql`INSERT INTO flow_revision_condition_rules (flow_revision_id, block_id, rule_id, ordinal, name, match, checks_json)
+              VALUES (${revisionId}, ${block.id}, ${rule.id}, ${ruleOrdinal}, ${rule.name}, ${rule.match}, ${JSON.stringify(rule.checks)})`,
             { discard: true },
           );
         if (block.kind !== "agent") return;
@@ -215,7 +218,8 @@ const toBlock = (
       rules: rules.map((rule) => ({
         id: rule.rule_id,
         name: rule.name,
-        fromArrival: rule.from_arrival,
+        match: rule.match,
+        checks: JSON.parse(rule.checks_json) as ConditionCheck[],
       })),
       otherwise: { id: CONDITION_OTHERWISE_ID },
     };

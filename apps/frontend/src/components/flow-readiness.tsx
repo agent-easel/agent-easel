@@ -30,13 +30,17 @@ function issueEnding(path: string, graph: FlowGraph): string | undefined {
   return index === undefined ? undefined : graph.finish?.endings[Number(index)]?.id;
 }
 
-/** The Condition rule control an issue path such as `graph.blocks.2.rules.5.fromArrival` names. */
 function issueRule(path: string, graph: FlowGraph): RuleFocus | undefined {
-  const match = /^graph\.blocks\.(\d+)\.rules\.(\d+)(?:\.(name|fromArrival))?/.exec(path);
+  const match = /^graph\.blocks\.(\d+)\.rules\.(\d+)(?:\.(checks)(?:\.(\d+))?)?/.exec(path);
   if (!match) return undefined;
   const block = graph.blocks[Number(match[1])];
   const rule = block?.kind === "condition" ? block.rules[Number(match[2])] : undefined;
-  return rule && { ruleId: rule.id, field: match[3] === "fromArrival" ? "fromArrival" : "name" };
+  if (!rule) return undefined;
+  if (!match[3]) return { ruleId: rule.id, field: "name" };
+  return {
+    ruleId: rule.id,
+    field: rule.checks.length ? `checks.${Number(match[4] ?? 0)}` : "add-check",
+  };
 }
 
 /** The block an issue path refers to: null clears the selection, undefined leaves it. */
@@ -75,10 +79,16 @@ const ISSUE_TAGS: Readonly<Record<string, string>> = {
   exit_hidden: "Hidden exit",
   exit_missing: "Missing exit",
   condition_output_unconnected: "Not connected",
+  condition_rule_name_required: "No name",
   condition_rule_name_duplicate: "Duplicate name",
-  condition_threshold_required: "No arrival",
+  condition_checks_required: "No checks",
+  condition_arrival_required: "No arrival",
+  condition_phrases_required: "No phrase",
+  condition_source_required: "No block",
+  condition_source_unconnected: "Block not connected",
+  condition_rule_impossible: "Never matches",
   condition_rule_shadowed: "Never matches",
-  condition_threshold_first_arrival: "Arrival too low",
+  condition_otherwise_unreachable: "Matches every arrival",
   condition_cycle: "Loop",
   join_sources_required: "Needs 2 sources",
   join_output_unconnected: "Not connected",

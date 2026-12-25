@@ -13,8 +13,9 @@ export type PortableDocumentFormat =
   | typeof PORTABLE_DOCUMENT_FORMAT
   | typeof LEGACY_PORTABLE_DOCUMENT_FORMAT;
 /** The version every export writes. */
-export const PORTABLE_DOCUMENT_VERSION = 8;
-export type PortableFormatVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | typeof PORTABLE_DOCUMENT_VERSION;
+export const PORTABLE_DOCUMENT_VERSION = 9;
+export type PortableBundleVersion = 5 | 6 | 7 | 8 | typeof PORTABLE_DOCUMENT_VERSION;
+export type PortableFormatVersion = 1 | 2 | 3 | 4 | PortableBundleVersion;
 
 /**
  * The exporter's model choice, which a receiving installation may match against its own catalog.
@@ -78,7 +79,7 @@ export interface PortableFlowEntry extends PortableFlow {
 }
 
 export interface PortableFlowDocument<
-  Version extends 5 | 6 | 7 | 8 = typeof PORTABLE_DOCUMENT_VERSION,
+  Version extends PortableBundleVersion = typeof PORTABLE_DOCUMENT_VERSION,
 > extends PortableEnvelope<Version> {
   readonly kind: "flow";
   readonly rootFlowKey: string;
@@ -87,7 +88,7 @@ export interface PortableFlowDocument<
 }
 
 interface LegacyFlowDocument extends PortableEnvelope<
-  Exclude<PortableFormatVersion, 5 | 6 | 7 | 8>
+  Exclude<PortableFormatVersion, PortableBundleVersion>
 > {
   readonly kind: "flow";
   readonly flow: PortableFlow;
@@ -103,7 +104,7 @@ export type PortableDocument = PortableAgentDocument | PortableFlowDocument;
  */
 export type ImportedDocument =
   | PortableAgentDocument<PortableFormatVersion>
-  | PortableFlowDocument<5 | 6 | 7 | 8>
+  | PortableFlowDocument<PortableBundleVersion>
   | LegacyFlowDocument;
 
 /** What an export answers: the file's document and what it could not keep. */

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "./support/test.ts";
 import { expect, type Locator, type Screen } from "e2e";
 import {
+  arrivalRule,
   expectFlowBlocked,
   readFlow,
   saveConditionAtSizeLimit,
@@ -9,7 +10,12 @@ import {
 } from "./support/flows.ts";
 import { archiveJourneyRun, readHistoryRun } from "./support/run-history.ts";
 import { prepareScenario } from "./support/scenarios.ts";
-import { openOneRuleCondition, saveConditionFlow } from "./support/conditions.ts";
+import {
+  addArrivalRule,
+  chooseInCheck,
+  openOneRuleCondition,
+  saveConditionFlow,
+} from "./support/conditions.ts";
 import {
   approveFirstReviewAtLength,
   expectWrittenByFirstReview,
@@ -72,16 +78,12 @@ test("a Condition added from the library is ready once its Otherwise is connecte
     .dragTo(screen.getByRole("article", "Block Coder"));
   await saveFlowWithReadiness(screen, "Ready");
   await screen.getByRole("button", "Condition Escalate").tap();
-  await screen.getByRole("button", "Add rule").tap();
-  await screen.getByLabel("Rule 1 output name").fill("Human");
-  await screen.getByLabel("Rule 1 from arrival").fill("3");
-  await screen.getByRole("button", "Add rule").tap();
-  await screen.getByLabel("Rule 2 output name").fill("End branch");
-  await screen.getByLabel("Rule 2 from arrival").fill("5");
+  await addArrivalRule(screen, 1, "Human", "3");
+  await addArrivalRule(screen, 2, "End branch", "5");
   await screen.getByRole("button", "Save").tap();
   await expectFlowSaved(screen);
   await expect(screen.getByRole("article", "Block Escalate")).toContainText(
-    /from arrival 5 onward\s*End branch/,
+    /arrival ≥ 5\s*End branch/,
   );
   await screen.getByRole("button", "Close block settings").tap();
   await screen.getByRole("button", /^Not ready/).tap();
@@ -93,15 +95,80 @@ test("a Condition added from the library is ready once its Otherwise is connecte
     .tap();
 
   // Assert
-  await expect(screen.getByLabel("Rule 2 from arrival")).toBeFocused();
-  await expect(screen.getByLabel("Rule 2 from arrival")).toHaveValue("5");
+  await expect(screen.getByLabel("Rule 2 check 1 arrival number")).toBeFocused();
+  await expect(screen.getByLabel("Rule 2 check 1 arrival number")).toHaveValue("5");
   await app.screenshot("condition-shadowed-rule-focused");
   const saved = await readFlow(app.baseUrl, flowId);
   expect(saved.graph.blocks[1]).toMatchObject({
     kind: "condition",
     rules: [
-      { name: "Human", fromArrival: 3 },
-      { name: "End branch", fromArrival: 5 },
+      { name: "Human", checks: [{ number: 3 }] },
+      { name: "End branch", checks: [{ number: 5 }] },
+    ],
+  });
+});
+
+test("a rule that checks the message and the block it came from is authored in Studio, reads on the canvas and stays after reload", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // Arrange
+  await browser.setViewport({ width: 1920, height: 1000 });
+  const flowId = await saveConditionFlow(
+    app.baseUrl,
+    "Route UI work",
+    [arrivalRule("stop", "Stop", 4)],
+    [
+      ["stop", "review"],
+      ["otherwise", "worker"],
+    ],
+  );
+  await app.open(`/studio/flows/${flowId}`);
+  await screen.getByRole("button", "Condition Escalate").tap();
+  await screen.getByRole("button", "Add rule").tap();
+  await screen.getByLabel("Rule 2 output name").fill("UI work");
+  const phrase = screen.getByLabel("Rule 2 check 1 phrases: add a phrase");
+  await phrase.fill(".tsx");
+  await phrase.press("Enter");
+  await phrase.fill("design token");
+  await screen.getByRole("button", "Add a check to rule 2").tap();
+  await chooseInCheck(screen, "Rule 2 check 2", "Came from");
+  await screen.getByRole("button", "Fit Flow", { exact: true }).tap();
+  await screen
+    .getByRole("button", "Connect output UI work of Escalate")
+    .dragTo(screen.getByRole("article", "Block Review"));
+  await saveFlowWithReadiness(screen, /^Not ready/);
+  await expectFlowBlocked(screen, /rule 2 "UI work" needs the block a message came from/);
+
+  // Act
+  await screen.getByRole("button", "Condition Escalate").tap();
+  await chooseInCheck(screen, "Rule 2 check 2 block", "Coder");
+  await saveFlowWithReadiness(screen, "Ready");
+  await browser.reload();
+  await screen.getByRole("button", "Condition Escalate").tap();
+
+  // Assert
+  await expect(screen.getByRole("article", "Block Escalate")).toContainText(
+    /contains “\.tsx” \+1, from Coder\s*UI work/,
+  );
+  await expect(screen.getByRole("group", "Rule 2 check 1 phrases", { exact: true })).toContainText(
+    /\.tsx\s*design token/,
+  );
+  await expect(screen.getByRole("combobox", "Rule 2 check 2 block: Coder")).toBeVisible();
+  await app.screenshot("condition-message-and-source-rule");
+  const saved = await readFlow(app.baseUrl, flowId);
+  expect(saved.graph.blocks.find((block) => block.id === "escalate")).toMatchObject({
+    rules: [
+      { id: "stop" },
+      {
+        name: "UI work",
+        match: "all",
+        checks: [
+          { kind: "message", operator: "contains-any", phrases: [".tsx", "design token"] },
+          { kind: "source", operator: "is", blockId: "worker", exitId: null },
+        ],
+      },
     ],
   });
 });
@@ -116,10 +183,7 @@ test("reordering a rule by keyboard keeps its wire, and removing a rule removes 
   const flowId = await saveConditionFlow(
     app.baseUrl,
     "Reorder Condition rules",
-    [
-      { id: "human", name: "Human", fromArrival: 3 },
-      { id: "end", name: "End branch", fromArrival: 5 },
-    ],
+    [arrivalRule("human", "Human", 3), arrivalRule("end", "End branch", 5)],
     [
       ["human", "review"],
       ["end", "review"],
@@ -153,7 +217,7 @@ test("reordering a rule by keyboard keeps its wire, and removing a rule removes 
   const saved = await readFlow(app.baseUrl, flowId);
   const condition = saved.graph.blocks.find((block) => block.id === "escalate");
   assert(condition?.kind === "condition");
-  expect(condition.rules).toEqual([{ id: "end", name: "End branch", fromArrival: 5 }]);
+  expect(condition.rules).toEqual([arrivalRule("end", "End branch", 5)]);
   expect(saved.graph.connections.filter((wire) => wire.sourceBlockId === "escalate")).toEqual([
     { sourceBlockId: "escalate", exitId: "end", targetBlockId: "review" },
     { sourceBlockId: "escalate", exitId: "otherwise", targetBlockId: "worker" },
@@ -166,20 +230,20 @@ test("an arrival number that is not a whole number from 1 stays shown as invalid
   browser,
 }) => {
   // Arrange
-  await openOneRuleCondition({ app, screen, browser }, "Invalid Condition threshold");
+  await openOneRuleCondition({ app, screen, browser }, "Invalid arrival number");
   await screen.getByLabel("Rule 1 output name").fill("Ask a person");
   await expect(screen.getByRole("button", "Save")).toBeEnabled();
 
   // Act
-  await screen.getByLabel("Rule 1 from arrival").fill("2.5");
+  await screen.getByLabel("Rule 1 check 1 arrival number").fill("2.5");
 
   // Assert
-  await expect(screen.getByLabel("Rule 1 from arrival")).toHaveValue("2.5");
+  await expect(screen.getByLabel("Rule 1 check 1 arrival number")).toHaveValue("2.5");
   await expect(screen.getByRole("listitem", "Rule 1 Ask a person").getByRole("alert")).toHaveText(
     "1 to 9,007,199,254,740,991",
   );
   await expect(screen.getByRole("button", "Save")).toBeDisabled();
-  await screen.getByLabel("Rule 1 from arrival").fill("");
+  await screen.getByLabel("Rule 1 check 1 arrival number").fill("");
   await expect(screen.getByRole("button", "Save")).toBeEnabled();
 });
 
@@ -189,8 +253,8 @@ test("leaving a Flow with only an invalid arrival number asks first, and Keep ed
   browser,
 }) => {
   // Arrange
-  const flowId = await openOneRuleCondition({ app, screen, browser }, "Invalid threshold on leave");
-  await screen.getByLabel("Rule 1 from arrival").fill("2.5");
+  const flowId = await openOneRuleCondition({ app, screen, browser }, "Invalid number on leave");
+  await screen.getByLabel("Rule 1 check 1 arrival number").fill("2.5");
   await screen.getByRole("navigation", "Studio navigation").getByRole("link", "Agents").tap();
 
   // Act
@@ -201,7 +265,7 @@ test("leaving a Flow with only an invalid arrival number asks first, and Keep ed
 
   // Assert
   await expect(browser).toHaveURL(`/studio/flows/${flowId}`);
-  await expect(screen.getByLabel("Rule 1 from arrival")).toHaveValue("2.5");
+  await expect(screen.getByLabel("Rule 1 check 1 arrival number")).toHaveValue("2.5");
 });
 
 test("removing a Flow with only an invalid arrival number opens the Flow list without a discard prompt", async ({
@@ -210,20 +274,20 @@ test("removing a Flow with only an invalid arrival number opens the Flow list wi
   browser,
 }) => {
   // Arrange
-  const flowId = await openOneRuleCondition({ app, screen, browser }, "Invalid threshold removed");
-  await screen.getByLabel("Rule 1 from arrival").fill("2.5");
+  const flowId = await openOneRuleCondition({ app, screen, browser }, "Invalid number removed");
+  await screen.getByLabel("Rule 1 check 1 arrival number").fill("2.5");
   await chooseFlowAction(screen, "Remove");
 
   // Act
   await screen
-    .getByRole("dialog", "Remove “Invalid threshold removed”?")
+    .getByRole("dialog", "Remove “Invalid number removed”?")
     .getByRole("button", "Remove Flow", { exact: true })
     .tap();
 
   // Assert
   await expect(browser).toHaveURL("/studio/flows");
   await expect(screen.getByRole("dialog", /Discard/)).toHaveCount(0);
-  await expect(screen.getByRole("link", /^Invalid threshold removed /)).toHaveCount(0);
+  await expect(screen.getByRole("link", /^Invalid number removed /)).toHaveCount(0);
   expect((await fetch(new URL(`/api/flows/${flowId}`, app.baseUrl))).ok).toBe(false);
 });
 
@@ -249,12 +313,8 @@ test("a Condition authored and wired in Studio routes a started Run's arrivals b
   await app.open(`/studio/flows/${flowId}`);
   await addBlock(screen, "Human step", "Review");
   await addBlock(screen, "Condition", "Escalate");
-  await screen.getByRole("button", "Add rule").tap();
-  await screen.getByLabel("Rule 1 output name").fill("Ask a person");
-  await screen.getByLabel("Rule 1 from arrival").fill("3");
-  await screen.getByRole("button", "Add rule").tap();
-  await screen.getByLabel("Rule 2 output name").fill("Stop");
-  await screen.getByLabel("Rule 2 from arrival").fill("5");
+  await addArrivalRule(screen, 1, "Ask a person", "3");
+  await addArrivalRule(screen, 2, "Stop", "5");
   // Fit the new blocks beside the open panel so a drop target cannot scroll the canvas mid-drag.
   await screen.getByRole("button", "Fit Flow", { exact: true }).tap();
   const coder = screen.getByRole("article", "Block Coder");
@@ -295,8 +355,8 @@ test("a Condition authored and wired in Studio routes a started Run's arrivals b
   const humanStep = saved.graph.blocks.find((block) => block.kind === "human");
   assert(stop && ask && humanStep);
   expect(condition.rules).toMatchObject([
-    { name: "Stop", fromArrival: 5 },
-    { name: "Ask a reviewer", fromArrival: 3 },
+    { name: "Stop", checks: [{ number: 5 }] },
+    { name: "Ask a reviewer", checks: [{ number: 3 }] },
   ]);
   expect(saved.graph.connections.filter((wire) => wire.sourceBlockId === condition.id)).toEqual([
     { sourceBlockId: condition.id, exitId: ask.id, targetBlockId: humanStep.id },
@@ -385,13 +445,14 @@ test("a Condition near the definition size limit opens, scrolls to its last rule
   const condition = saved.graph.blocks.find((block) => block.id === "escalate");
   assert(condition?.kind === "condition");
   expect(condition.rules).toHaveLength(last);
-  expect(condition.rules.at(-1)).toMatchObject({ name: `Route ${last} late`, fromArrival: 2 });
+  expect(condition.rules.at(-1)).toMatchObject({
+    name: `Route ${last} late`,
+    checks: [{ number: 2 }],
+  });
   await browser.reload();
   await screen.getByRole("button", "Condition Escalate").tap();
   const escalate = screen.getByRole("article", "Block Escalate");
-  await expect(escalate).toContainText(
-    `by arrival · ${last.toLocaleString("en-US")} rules, then Otherwise`,
-  );
+  await expect(escalate).toContainText(`by ${last.toLocaleString("en-US")} rules, then Otherwise`);
   await expect(escalate).toContainText(`Route ${last} late`);
   await app.screenshot("condition-size-limit-after-reload");
 });
@@ -442,7 +503,7 @@ test("a Run of a Condition at the definition size limit shows its first arrival'
   await archiveJourneyRun(app.baseUrl, runId);
 });
 
-test("a Condition's Run block reads Not visited before its first arrival and each rule output by its threshold", async ({
+test("a Condition's Run block reads Not visited before its first arrival and each rule output by its checks", async ({
   app,
   screen,
   browser,
@@ -457,7 +518,7 @@ test("a Condition's Run block reads Not visited before its first arrival and eac
   // Assert
   const block = screen.getByRole("article", "Block Review rounds");
   await expect(block).toContainText("Not visited");
-  await expect(block).toContainText("from arrival 3 onward");
+  await expect(block).toContainText("arrival ≥ 3");
   await expect(block).toContainText("when no rule matches");
   await screen.getByRole("button", /^Condition Review rounds, /).tap();
   await expect(screen.getByRole("region", "Condition arrivals")).toContainText(
@@ -477,10 +538,7 @@ test("a Condition offers pages for all arrivals and keeps the latest 50 on the T
   const flowId = await saveConditionFlow(
     app.baseUrl,
     "Count many review rounds",
-    [
-      { id: "stop", name: "Stop", fromArrival: 56 },
-      { id: "again", name: "Keep going", fromArrival: 3 },
-    ],
+    [arrivalRule("stop", "Stop", 56), arrivalRule("again", "Keep going", 3)],
     [
       ["stop", "review"],
       ["again", "worker"],

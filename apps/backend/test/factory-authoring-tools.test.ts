@@ -12,6 +12,7 @@ import {
   sampleAgentInput,
   savedAgentWhileCapabilitiesFail,
 } from "./support/domain-setup.ts";
+import { conditionRule } from "./support/scenarios.ts";
 
 /** A listed definition's name and owning Project. */
 type Owned = { readonly name: string; readonly projectId: string | null };
@@ -470,10 +471,7 @@ it("an MCP-created Flow whose Condition rules ascend saves with Studio's readine
         id: "gate",
         kind: "condition",
         name: "Escalate",
-        rules: [
-          { id: "ask", name: "Ask a person", fromArrival: 3 },
-          { id: "end", name: "End branch", fromArrival: 5 },
-        ],
+        rules: [conditionRule("ask", "Ask a person", 3), conditionRule("end", "End branch", 5)],
         otherwise: { id: "otherwise" },
       },
     ],
@@ -497,9 +495,9 @@ it("an MCP-created Flow whose Condition rules ascend saves with Studio's readine
   expect(flow.readiness.issues).toStrictEqual([
     {
       code: "condition_rule_shadowed",
-      path: "graph.blocks.1.rules.1.fromArrival",
+      path: "graph.blocks.1.rules.1.checks",
       message:
-        'Escalate: rule 2 "End branch" is never selected: an earlier rule already matches from arrival 3. Order rules from the highest arrival number down.',
+        'Escalate: rule 2 "End branch" is never selected: earlier rules already match every arrival it could. Move it up or change its checks.',
     },
   ]);
   const stored = await storedFlow(client, flow.id);
@@ -680,7 +678,7 @@ it("factory_check_flow_draft names an invalid draft's top-level arguments with o
   expect(toolReply(withCursor)).toStrictEqual(toolReply(withoutCursor));
 });
 
-it("factory_check_flow_draft identifies an unknown block kind and a fractional Condition threshold", async (c) => {
+it("factory_check_flow_draft identifies an unknown block kind and a fractional arrival number", async (c) => {
   // Arrange
   const { factory, client } = await authoringMcpClient(c);
   const saved = assertOk(await factory.createFlow({ name: "Review" }));
@@ -701,7 +699,7 @@ it("factory_check_flow_draft identifies an unknown block kind and a fractional C
             id: "gate",
             kind: "condition",
             name: "Escalate",
-            rules: [{ id: "retry", name: "Retry", fromArrival: 2.5 }],
+            rules: [conditionRule("retry", "Retry", 2.5)],
             otherwise: { id: "otherwise" },
           },
         ],
@@ -722,8 +720,8 @@ it("factory_check_flow_draft identifies an unknown block kind and a fractional C
           "Use an Agent, Human, Wait, Continuation, Condition, Subflow, Join or Notification block.",
       },
       {
-        code: "invalid_condition_threshold",
-        path: "graph.blocks.1.rules.0.fromArrival",
+        code: "invalid_condition_arrival",
+        path: "graph.blocks.1.rules.0.checks.0.number",
         message: "Enter a whole arrival number from 1 to 9007199254740991, or leave it empty.",
       },
     ],

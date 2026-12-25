@@ -7,6 +7,7 @@ import {
   useState,
   type ComponentProps,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { GripVertical, RotateCcw } from "lucide-react";
@@ -56,7 +57,7 @@ import {
 import { DragButton } from "./drag-button.tsx";
 import { finishIdentity } from "./finish-block.tsx";
 import { StatusBadge } from "./status-badge.tsx";
-import { blockIdentity, conditionRoutes, IdentityRows } from "./flow-block.tsx";
+import { blockIdentity, ConditionRoute, conditionRoutes, IdentityRows } from "./flow-block.tsx";
 import { BLOCK_KINDS, blockReference, isSingleOutput, type ReferenceTone } from "../block-kind.ts";
 import { issueTag, outputKey, type ReadinessMarks } from "./flow-readiness.tsx";
 import { useSettings, useStudio } from "../settings-navigation.ts";
@@ -357,10 +358,11 @@ function AuthoringExit({
 }) {
   return (
     <>
-      {exit.source === "condition" && (
-        <span className="truncate text-2xs tracking-label text-muted-foreground">{route}</span>
+      {exit.source === "condition" ? (
+        <ConditionRoute>{route}</ConditionRoute>
+      ) : (
+        <span className="flex-1" />
       )}
-      <span className="flex-1" />
       <span
         className={cn(
           "truncate text-xs text-muted-foreground",
@@ -475,32 +477,41 @@ type AuthoringBlockArgs = {
   connectFrom: (exit: CanvasBlock["exits"][number]) => DragHandlers;
 };
 
+function authoringBlockText(
+  block: CanvasBlock,
+  names: Parameters<typeof blockReference>[1] & Parameters<typeof conditionRoutes>[1],
+  trailing?: ReactNode,
+) {
+  const name = block.name || "Unnamed block";
+  const reference = blockReference(block, names).card;
+  return {
+    name,
+    route: conditionRoutes(block, names),
+    identity: blockIdentity({
+      kind: block.kind,
+      name,
+      label: reference.label,
+      value: reference.value,
+      valueClassName: REFERENCE_TONES[reference.tone],
+      trailing,
+    }),
+  };
+}
+
 /** An editable block: dragged by its identity rows, with a connection handle on each usable exit. */
 function authoringBlock(args: AuthoringBlockArgs): CanvasBlockContent {
   const { block, selected, fromFlowInput, marks } = args;
-  const name = block.name || "Unnamed block";
   const issue = marks.blocks.get(block.id)?.[0]?.issue;
   const { tags, describedBy } = blockTags(block, issue);
   const unconnected = (exitId: string) => marks.unconnectedOutputs.has(outputKey(block.id, exitId));
-  const reference = blockReference(block, {
-    graph: args.graph,
-    agents: args.agents,
-    flows: args.flows,
-  }).card;
-  const route = conditionRoutes(block);
-  const identity = blockIdentity({
-    kind: block.kind,
-    name,
-    label: reference.label,
-    value: reference.value,
-    valueClassName: REFERENCE_TONES[reference.tone],
-    trailing: (
-      <>
-        {tags}
-        {grip(selected)}
-      </>
-    ),
-  });
+  const { name, route, identity } = authoringBlockText(
+    block,
+    { graph: args.graph, agents: args.agents, flows: args.flows },
+    <>
+      {tags}
+      {grip(selected)}
+    </>,
+  );
   const flowInputTarget = block.kind === "agent" || block.kind === "subflow";
   return {
     className: blockFrameClass({
@@ -805,15 +816,7 @@ function inspectedBlock(
   }
   const selected =
     block.id === selection.block.id && scope === selection.path.reduce(placementKey, "");
-  const name = block.name || "Unnamed block";
-  const reference = blockReference(block, { graph, agents, flows }).card;
-  const identity = blockIdentity({
-    kind: block.kind,
-    name,
-    label: reference.label,
-    value: reference.value,
-    valueClassName: REFERENCE_TONES[reference.tone],
-  });
+  const { name, route, identity } = authoringBlockText(block, { graph, agents, flows });
   return {
     className: blockFrameClass({
       kind: block.kind,
@@ -842,7 +845,7 @@ function inspectedBlock(
     exit: (exit) => (
       <AuthoringExit
         exit={exit}
-        route={conditionRoutes(block)(exit.id)}
+        route={route(exit.id)}
         recipients={exitRecipients(graph)(block.id, exit.id).join(", ")}
         unconnected={false}
       />

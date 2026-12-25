@@ -3,6 +3,7 @@ import { TextCursorInput } from "lucide-react";
 import type { ConditionRule, FlowBlock } from "@agent-easel/contracts";
 import { cn } from "@/lib/utils";
 import { BLOCK_KINDS } from "../block-kind.ts";
+import { ruleSummary } from "../condition-checks.ts";
 
 const KIND_ICON_COLORS: Record<FlowBlock["kind"], string> = {
   agent: "text-link",
@@ -15,26 +16,27 @@ const KIND_ICON_COLORS: Record<FlowBlock["kind"], string> = {
   notification: "text-muted-foreground",
 };
 
-/** One formatter for every row: `toLocaleString` builds a new one per call, which thousands of
- * Condition rows make costly. */
-const arrivalNumbers = new Intl.NumberFormat("en-US");
-
-/**
- * When each Condition output is selected, as its canvas row reads before the output name: from
- * its rule's arrival onward, or Otherwise's fallback. Rules are indexed once per block, since a
- * Condition may draw thousands of rows.
- */
-export function conditionRoutes(block: FlowBlock) {
+export function conditionRoutes(block: FlowBlock, names: Parameters<typeof ruleSummary>[1]) {
   const rules = new Map<string, ConditionRule>();
   if (block.kind === "condition")
     for (const rule of block.rules) if (!rules.has(rule.id)) rules.set(rule.id, rule);
   return (exitId: string) => {
     const rule = rules.get(exitId);
-    if (!rule) return "when no rule matches";
-    return rule.fromArrival === null
-      ? "no arrival number yet"
-      : `from arrival ${arrivalNumbers.format(rule.fromArrival)} onward`;
+    return rule ? ruleSummary(rule, names) : "when no rule matches";
   };
+}
+
+export function ConditionRoute({ children, className }: { children: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "min-w-16 flex-1 basis-0 truncate text-2xs tracking-label text-muted-foreground",
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 
 /** The content of an authoring block's header and title rows: kind, name and what it runs. */

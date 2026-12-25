@@ -79,10 +79,10 @@ const serverUpdate = {
 } as const;
 
 it.for([
-  [27, serverUpdate],
-  [28, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
+  [30, serverUpdate],
+  [31, { status: 200, body: { ok: true, value: { scope: "remote" } } }],
 ] as const)(
-  "the current client, which reads the Diagnostic log, refuses a protocol %i server only when it predates 28",
+  "the current client, whose Condition rules hold checks, refuses a protocol %i server only when it predates 31",
   async ([protocol, expected], c) => {
     // Arrange
     const server = await remoteServer(c, { protocol: { protocol, minimumPeerProtocol: protocol } });
@@ -96,12 +96,12 @@ it.for([
   },
 );
 
-it("a protocol 29 client, which cannot draw a Notification, is told to update itself while the current client is served", async (c) => {
+it("a protocol 30 client, which cannot read a Condition's checks, is told to update itself while the current client is served", async (c) => {
   // Arrange
   const server = await remoteServer(c);
   const current = await server.approved("Laptop");
   assert((await current.send("GET", "/api/flows")).body.ok);
-  const old = server.client("desktop", { protocol: 29, minimum: 28 });
+  const old = server.client("desktop", { protocol: 30, minimum: 28 });
 
   // Act
   const reply = await old.send("GET", "/api/flows");

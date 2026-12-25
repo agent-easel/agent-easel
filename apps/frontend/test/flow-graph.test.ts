@@ -12,15 +12,12 @@ import {
   replaceBlock,
   undoRemoval,
 } from "../src/flow-graph.ts";
+import { arrivalRule } from "./support/conditions.ts";
 import { wiringGraph } from "./support/geometry.ts";
 
 const position = { x: 0, y: 0 };
 
-const rule = (id: string, fromArrival: number | null = null): ConditionRule => ({
-  id,
-  name: id,
-  fromArrival,
-});
+const rule = (id: string, arrival: number | null = null) => arrivalRule(id, id, arrival);
 
 const condition = (rules: readonly ConditionRule[]): Extract<FlowBlock, { kind: "condition" }> => ({
   id: "gate",
@@ -58,10 +55,7 @@ it("reordering and renaming Condition rules keeps every wire on the same rule", 
   // Act
   const edited = replaceBlock(
     graph,
-    condition([
-      { id: "end", name: "End branch", fromArrival: 5 },
-      { id: "human", name: "Ask a person", fromArrival: 3 },
-    ]),
+    condition([arrivalRule("end", "End branch", 5), arrivalRule("human", "Ask a person", 3)]),
   );
 
   // Assert
@@ -284,15 +278,16 @@ it("one block's recipients follow connection order and leave out other blocks' e
   expect(recipients("unwired")).toStrictEqual([]);
 });
 
-it("a Condition output's row reads its rule's first arrival, a draft rule's missing number or Otherwise's fallback", () => {
+it("a Condition output's row reads its rule's checks, a draft rule's missing value or Otherwise's fallback", () => {
   // Arrange
   const block = condition([rule("late", 12_345), rule("draft"), rule("late", 1)]);
+  const graph = { ...conditionFlow([], []), blocks: [block] };
 
   // Act
-  const route = conditionRoutes(block);
+  const route = conditionRoutes(block, { graph, agents: [] });
 
   // Assert
-  expect(route("late")).toBe("from arrival 12,345 onward");
-  expect(route("draft")).toBe("no arrival number yet");
+  expect(route("late")).toBe("arrival ≥ 12,345");
+  expect(route("draft")).toBe("arrival ≥ …");
   expect(route("otherwise")).toBe("when no rule matches");
 });

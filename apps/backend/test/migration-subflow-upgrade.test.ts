@@ -12,7 +12,7 @@ type Capture = {
   readonly captured: RunDefinitions["flow"];
 };
 
-it("upgrading the Flow revision block table keeps every saved and captured revision of every block kind unchanged and keeps the removed Flow removed", async (c) => {
+it("upgrading the Flow revision block table keeps every saved and captured revision of every block kind, reading a Condition rule's arrival as its one check, and keeps the removed Flow removed", async (c) => {
   // Arrange
   const h = await factoryHarness(c);
   const capture = await loadMigrationData<Capture>(

@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: run_read_indexes
+-- Newest applied migration: condition_rule_checks
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -600,14 +600,16 @@ CREATE TRIGGER immutable_flow_revision_block_delete BEFORE DELETE ON flow_revisi
 
 CREATE TRIGGER immutable_flow_revision_block_update BEFORE UPDATE ON flow_revision_blocks BEGIN SELECT RAISE(ABORT, 'Flow revisions are immutable'); END;
 
-CREATE TABLE flow_revision_condition_rules (
+CREATE TABLE "flow_revision_condition_rules" (
   flow_revision_id TEXT NOT NULL,
   block_id TEXT NOT NULL,
   rule_id TEXT NOT NULL CHECK (rule_id <> 'otherwise'),
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
   name TEXT NOT NULL,
-  from_arrival INTEGER CHECK (from_arrival IS NULL OR
-    (typeof(from_arrival) = 'integer' AND from_arrival BETWEEN 1 AND 9007199254740991)),
+  -- Whether every check or at least one of them must hold.
+  match TEXT NOT NULL CHECK (match IN ('all', 'any')),
+  -- The rule's checks in order as a JSON array; readiness owns whether they are complete.
+  checks_json TEXT NOT NULL CHECK (json_valid(checks_json) AND json_type(checks_json) = 'array'),
   PRIMARY KEY (flow_revision_id, block_id, rule_id),
   UNIQUE (flow_revision_id, block_id, ordinal),
   FOREIGN KEY (flow_revision_id, block_id) REFERENCES flow_revision_blocks(flow_revision_id, block_id)

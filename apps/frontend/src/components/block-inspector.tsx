@@ -10,11 +10,7 @@ import type {
   ValidationIssue,
   WaitUnit,
 } from "@agent-easel/contracts";
-import {
-  effectiveExits,
-  joinSlots,
-  NOTIFICATION_MESSAGE_LIMIT,
-} from "@agent-easel/domain-validation";
+import { NOTIFICATION_MESSAGE_LIMIT } from "@agent-easel/domain-validation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Surface } from "@/components/ui/surface";
@@ -23,7 +19,7 @@ import { TextLink } from "@/components/ui/text-link";
 import { agentRuntimeMeta } from "@/lib/agent-display";
 import { FlowAgentLink } from "../components/app-link.tsx";
 import { continuationReference } from "../block-kind.ts";
-import { exitDisplayName } from "../connection-label.ts";
+import { incomingSources } from "../condition-checks.ts";
 import { ChoiceMenu, type MenuChoice } from "./choice-menu.tsx";
 import { BlockExitConfiguration, PanelHeading } from "./block-exit-configuration.tsx";
 import { ConditionOutputs, type ConditionEditing } from "./condition-rules.tsx";
@@ -146,6 +142,8 @@ function BlockOutputs({
       <ConditionOutputs
         block={block}
         graph={graph}
+        agents={agents.all}
+        flows={new Map(flows.all.map((flow) => [flow.id, flow]))}
         scroller={scroller}
         editing={condition}
         issues={issues}
@@ -481,36 +479,23 @@ function JoinSourcesField({
   agents: readonly AgentDefinition[];
   flows: readonly FlowDraft[];
 }) {
-  const flowMap = new Map(flows.map((flow) => [flow.id, flow]));
-  const blocks = new Map(graph.blocks.map((item) => [item.id, item]));
-  const slots = joinSlots(graph, block.id);
-  const sources = slots.flatMap((slot) => {
-    const source = blocks.get(slot.sourceBlockId);
-    if (!source) return [];
-    const exits = new Map(
-      effectiveExits(source, agents, flowMap).map((exit) => [
-        exit.id,
-        exitDisplayName(exit, "Output"),
-      ]),
-    );
-    return [
-      {
-        id: source.id,
-        name: source.name || "Unnamed block",
-        exits: slot.exitIds.map((exitId) => exits.get(exitId) || exitId).join(" · "),
-      },
-    ];
+  const sources = incomingSources(block.id, {
+    graph,
+    agents,
+    flows: new Map(flows.map((flow) => [flow.id, flow])),
   });
   return (
     <section aria-label="Sources" className="grid gap-2">
-      <PanelHeading>{`Sources · ${slots.length === 1 ? "1 block" : `${slots.length} blocks`}`}</PanelHeading>
+      <PanelHeading>{`Sources · ${sources.length === 1 ? "1 block" : `${sources.length} blocks`}`}</PanelHeading>
       {sources.length > 0 ? (
         <Surface tone="group" asChild>
           <ul>
             {sources.map((source) => (
               <li key={source.id} className="grid gap-0.5 px-3 py-2">
                 <span className="truncate text-sm font-medium text-foreground">{source.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{source.exits}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {source.exits.map((exit) => exit.name).join(" · ")}
+                </span>
               </li>
             ))}
           </ul>

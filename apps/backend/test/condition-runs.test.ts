@@ -32,6 +32,7 @@ import {
   reviewConditionFlow,
   sentTurnBegins,
   settled,
+  sortingConditionFlow,
   terminalConditionFlow,
   turnBegins,
   twoWorkersStarted,
@@ -142,6 +143,24 @@ it("a later result with identical text is the next arrival and escalates from ar
     { arrivalNumber: 2, outputId: "escalate" },
   ]);
   expect(run.humanOccurrences).toMatchObject([{ context: "Same.", state: "pending" }]);
+});
+
+it("a rule selects its output by the message, its source and the Run prompt, and the same message from another block goes to Otherwise", async (c) => {
+  // Arrange
+  const f = await prepared(c, sortingConditionFlow);
+  const [first, second] = await twoWorkersStarted(f.world, f.input);
+  await resultReported(f.world, first, { message: "Changed src/Button.TSX." });
+  await arrivalsNumbered(f.world, first.runId, 1);
+
+  // Act
+  await resultReported(f.world, second, { message: "Changed src/Button.TSX." });
+  const run = await arrivalsNumbered(f.world, first.runId, 2);
+
+  // Assert
+  expect(conditionSelections(run)).toStrictEqual([
+    { arrivalNumber: 1, outputId: "ui" },
+    { arrivalNumber: 2, outputId: "otherwise" },
+  ]);
 });
 
 it("a repeated report keeps its one arrival, and an unwired selection ends it and lets the Run settle", async (c) => {

@@ -7,6 +7,7 @@ import type {
   SubflowInvocation,
 } from "@agent-easel/contracts";
 import { progressTimeline, subflowRun } from "@agent-easel/domain-validation";
+import { arrivalRule, checkedRule } from "./support/conditions.ts";
 import { attention, block as runBlock, runDetail } from "./support/run.ts";
 
 type Report = RunDetail["reports"][number];
@@ -560,7 +561,7 @@ it("a Condition visit shows the output it selected and a Continuation visit foll
         name: "First try?",
         position: { x: 0, y: 0 },
         kind: "condition",
-        rules: [{ id: "first", name: "First try", fromArrival: 1 }],
+        rules: [arrivalRule("first", "First try", 1)],
         otherwise: { id: "otherwise" },
       },
       {
@@ -1215,4 +1216,37 @@ it("a Condition visit stays in the branch its Handoffs all came from", () => {
     },
   ]);
   expect(rows).toHaveLength(2);
+});
+
+it("a Subflow's own Run view points a Condition's source check at that visit's block", () => {
+  // Arrange
+  const visit = subflowInvocation("inv-1", 1, 2, {
+    blocks: [
+      { ...recorded("inv-1/tag", "finished"), templateBlockId: "tag", invocationId: "inv-1" },
+      { ...recorded("inv-1/gate", "finished"), templateBlockId: "gate", invocationId: "inv-1" },
+    ],
+  });
+  const gate = (id: string, blockId: string): FlowBlock => ({
+    id,
+    name: "Gate",
+    position: { x: 0, y: 0 },
+    kind: "condition",
+    rules: [
+      checkedRule("tagged", "Tagged", [
+        { kind: "source", operator: "is", blockId, exitId: "tagged" },
+      ]),
+    ],
+    otherwise: { id: "otherwise" },
+  });
+  const detail = subflowDetail(
+    [subflowPlacement("release", "Release")],
+    [agentBlock("tag", "Tag", ["Tagged"]), gate("gate", "tag")],
+    { subflows: [placementSummary("release", visit, 1)] },
+  );
+
+  // Act
+  const inner = subflowRun(detail, visit);
+
+  // Assert
+  expect(inner.definitions.flow.graph.blocks[1]).toStrictEqual(gate("inv-1/gate", "inv-1/tag"));
 });

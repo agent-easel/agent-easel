@@ -332,7 +332,7 @@ async function createConditionFlows(factory: AgentEasel, agents: DemoAgents) {
     ],
   });
   const draft = requireSuccess(
-    await factory.createFlow({ name: "Demo · Condition needs thresholds (draft)" }),
+    await factory.createFlow({ name: "Demo · Condition needs its checks (draft)" }),
   );
   requireSuccess(
     await factory.updateFlow(draft.id, {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { FINISH_BLOCK_ID, type RunDefinitions } from "@agent-easel/contracts";
+import { withSourceIds } from "@agent-easel/domain-validation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { fingerprint } from "../../fingerprint.ts";
@@ -45,7 +46,10 @@ export function scopedGraph(flow: RunDefinitions["flow"], ids: ReadonlyMap<strin
       ...graph.flowInput,
       targetBlockIds: graph.flowInput.targetBlockIds.map((id) => ids.get(id)!),
     },
-    blocks: graph.blocks.map((block) => ({ ...block, id: ids.get(block.id)! })),
+    blocks: graph.blocks.map((block) => ({
+      ...withSourceIds(block, (id) => ids.get(id)!),
+      id: ids.get(block.id)!,
+    })),
     connections: graph.connections.map((edge) => ({
       ...edge,
       sourceBlockId: ids.get(edge.sourceBlockId)!,

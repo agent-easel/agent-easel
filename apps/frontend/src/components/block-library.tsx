@@ -29,7 +29,7 @@ const STEPS = [
   { kind: "human", name: "Human step", detail: "Asks a person" },
   { kind: "wait", name: "Wait", detail: "Pauses, then continues" },
   { kind: "continuation", name: "Continuation", detail: "Same thread, new prompt" },
-  { kind: "condition", name: "Condition", detail: "Routes by arrival number" },
+  { kind: "condition", name: "Condition", detail: "Routes by your rules" },
   { kind: "join", name: "Join", detail: "Waits for every source" },
   { kind: "notification", name: "Notification", detail: "Sends a system notification" },
 ] as const satisfies readonly { kind: FlowBlock["kind"]; name: string; detail: string }[];

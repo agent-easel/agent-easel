@@ -1,4 +1,6 @@
-import { readFlow, saveFlowElsewhere, saveSingleAgentFlow } from "./flows.ts";
+import type { Screen } from "e2e";
+import type { ConditionRule } from "../../packages/contracts/src/index.ts";
+import { arrivalRule, readFlow, saveFlowElsewhere, saveSingleAgentFlow } from "./flows.ts";
 import type { StudioFixtures } from "./studio.ts";
 
 /**
@@ -9,7 +11,7 @@ import type { StudioFixtures } from "./studio.ts";
 export async function saveConditionFlow(
   baseUrl: string | undefined,
   name: string,
-  rules: readonly { id: string; name: string; fromArrival: number | null }[],
+  rules: readonly ConditionRule[],
   wired: readonly (readonly [exitId: string, targetBlockId: "worker" | "review"])[],
 ) {
   const id = await saveSingleAgentFlow(baseUrl, name, "Runtime worker", {
@@ -47,13 +49,30 @@ export async function saveConditionFlow(
   return id;
 }
 
+export async function chooseInCheck(screen: Screen, menu: string, option: string) {
+  await screen.getByRole("combobox", new RegExp(`^${menu}: `)).tap();
+  await screen.getByRole("option", option, { exact: true }).tap();
+}
+
+export async function addArrivalRule(
+  screen: Screen,
+  position: number,
+  name: string,
+  number: string,
+) {
+  await screen.getByRole("button", "Add rule").tap();
+  await screen.getByLabel(`Rule ${position} output name`).fill(name);
+  await chooseInCheck(screen, `Rule ${position} check 1`, "Arrival number");
+  await screen.getByLabel(`Rule ${position} check 1 arrival number`).fill(number);
+}
+
 /** A saved Flow whose Condition Escalate has one rule, from arrival 3, is open with Escalate selected. */
 export async function openOneRuleCondition({ app, screen, browser }: StudioFixtures, name: string) {
   await browser.setViewport({ width: 1920, height: 1000 });
   const flowId = await saveConditionFlow(
     app.baseUrl,
     name,
-    [{ id: "human", name: "Human", fromArrival: 3 }],
+    [arrivalRule("human", "Human", 3)],
     [["human", "review"]],
   );
   await app.open(`/studio/flows/${flowId}`);

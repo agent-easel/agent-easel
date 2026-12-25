@@ -187,7 +187,6 @@ export function handoffEndings(
 
 export {
   blockLabel,
-  conditionStartReady,
   continuationSources,
   flowReadiness,
   placementIssues,
@@ -235,6 +234,7 @@ export function resolveAgentModel(
 }
 
 export { connectionKey } from "./flow.ts";
+export { conditionStartReady, selectedConditionRule, withSourceIds } from "./condition.ts";
 export { joinSlots, type JoinSlot } from "./join.ts";
 export {
   progressTimeline,

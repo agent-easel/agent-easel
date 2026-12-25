@@ -1,108 +1,57 @@
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import {
   CONDITION_ARRIVAL_MAX,
+  CONDITION_CHECK_LIMIT,
+  type AgentDefinition,
+  type ConditionCheck,
   type ConditionRule,
   type FlowBlock,
   type FlowGraph,
 } from "@agent-easel/contracts";
-import { CONDITION_OTHERWISE } from "@agent-easel/domain-validation";
+import { CONDITION_OTHERWISE, type ExitFlows } from "@agent-easel/domain-validation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { randomId } from "@/lib/ids";
+import { incomingSources, newCheck } from "../condition-checks.ts";
 import type { FlowWire } from "../flow-graph.ts";
 import { PanelHeading, TargetSelect } from "./block-exit-configuration.tsx";
-import { fieldIssue, type BlockIssue } from "./flow-readiness.tsx";
+import { CheckRow } from "./condition-check-row.tsx";
+import { useRuleWindow } from "./condition-rule-window.ts";
+import { fieldIssue, fieldProblem, type BlockIssue } from "./flow-readiness.tsx";
+import { SegmentedChoice } from "./segmented-choice.tsx";
 import { StatusBadge } from "./status-badge.tsx";
-import { fieldAria } from "./field-state.ts";
 
 type ConditionBlock = Extract<FlowBlock, { kind: "condition" }>;
 
-/** A rule control a readiness issue or a rule action moves focus to. */
-type RuleField = "name" | "fromArrival" | "up" | "down" | "remove";
+type RuleField =
+  | "name"
+  | "up"
+  | "down"
+  | "remove"
+  | "add-check"
+  | `checks.${number}`
+  | `checks.${number}.kind`;
 export type RuleFocus = { readonly ruleId: string; readonly field: RuleField };
+
+export type RuleEntries = readonly (string | undefined)[];
 
 /** How the editor around a Condition's panel takes part in editing its rules. */
 export interface ConditionEditing {
   /** Selecting a readiness issue asks to show and focus a rule's control; a new object asks again. */
   readonly focus: RuleFocus | null;
-  /** Arrival-number text that is not a valid threshold, by rule id. It never enters the draft. */
-  readonly entries: ReadonlyMap<string, string>;
-  /** Text null clears the rule's invalid entry. */
-  readonly onEntry: (ruleId: string, text: string | null) => void;
+  readonly entries: ReadonlyMap<string, RuleEntries>;
+  readonly onEntries: (ruleId: string, entries: RuleEntries) => void;
 }
-
-/** One rule row's fixed height, gap included: rows are positioned by index, not measured. */
-const RULE_ROW = 128;
-/** Rows rendered beyond each edge of the panel's visible part. */
-const OVERSCAN = 4;
 
 const maximum = CONDITION_ARRIVAL_MAX.toLocaleString("en-US");
+const noEntries: RuleEntries = [];
 
-/**
- * The threshold arrival-number text means: a whole number from 1 to the maximum, null when empty,
- * undefined when it is neither. Nothing is rounded or defaulted.
- */
-function thresholdEntry(text: string): number | null | undefined {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed);
-  return /^[1-9]\d*$/.test(trimmed) && Number.isSafeInteger(value) ? value : undefined;
-}
-
-/** Where the rule list starts in the scrolled content of the panel. */
-const listOffset = (scroller: HTMLElement, list: HTMLElement) =>
-  list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-
-/** The rows near the visible part of the panel, as `start:end`. */
-function shownRows(scroller: HTMLElement | null, list: HTMLElement | null, count: number) {
-  if (!scroller || !list) return `0:${Math.min(count, OVERSCAN * 3)}`;
-  const from = scroller.scrollTop - listOffset(scroller, list);
-  const start = Math.min(count, Math.max(0, Math.floor(from / RULE_ROW) - OVERSCAN));
-  const end = Math.min(
-    count,
-    Math.max(0, Math.ceil((from + scroller.clientHeight) / RULE_ROW) + OVERSCAN),
-  );
-  return `${start}:${end}`;
-}
-
-/**
- * The rows of a list of `count` fixed-height rows inside the panel's scroll container that are
- * rendered: only those near its visible part, so a Condition with tens of thousands of rules stays
- * responsive. `reveal` scrolls a row into view.
- */
-function useRuleWindow(scroller: HTMLElement | null, list: HTMLElement | null, count: number) {
-  const shown = useSyncExternalStore(
-    (changed) => {
-      if (!scroller) return () => {};
-      scroller.addEventListener("scroll", changed, { passive: true });
-      const observer = new ResizeObserver(changed);
-      observer.observe(scroller);
-      return () => {
-        scroller.removeEventListener("scroll", changed);
-        observer.disconnect();
-      };
-    },
-    () => shownRows(scroller, list, count),
-  );
-  const [start = 0, end = 0] = shown.split(":").map(Number);
-  function reveal(index: number) {
-    if (!scroller || !list) return;
-    const top = listOffset(scroller, list) + index * RULE_ROW;
-    if (top < scroller.scrollTop) scroller.scrollTo({ top });
-    else if (top + RULE_ROW > scroller.scrollTop + scroller.clientHeight)
-      scroller.scrollTo({ top: top + RULE_ROW - scroller.clientHeight });
-  }
-  return { start, end, reveal };
-}
+const MATCHES = [
+  ["all", "all"],
+  ["any", "any"],
+] as const;
 
 /**
  * Moves focus to a rule control once its row is rendered, scrolling it into view first: after a
@@ -129,26 +78,27 @@ function useRuleFocus(
       return;
     }
     const index = rules.findIndex((rule) => rule.id === target.ruleId);
-    const control = list.querySelector<HTMLElement>(
+    const field = list.querySelector<HTMLElement>(
       `[data-rule-id="${CSS.escape(target.ruleId)}"] [data-rule-field="${target.field}"]`,
     );
     if (index >= 0) reveal(index);
-    if (control || index < 0) pending.current = null;
+    if (field || index < 0) pending.current = null;
+    const control = field?.matches("input,button")
+      ? field
+      : field?.querySelector<HTMLElement>("input,[role=combobox]");
     control?.focus({ preventScroll: true });
+    control?.scrollIntoView({ block: "nearest" });
   });
   return (target: RuleFocus | "add") => {
     pending.current = target;
   };
 }
 
-/**
- * A Condition's outputs: its ordered rules, each with a stable output, then the fixed Otherwise.
- * Renaming, reordering or editing a rule keeps its output and wires; removing a rule removes its
- * wires in the same edit.
- */
 export function ConditionOutputs({
   block,
   graph,
+  agents,
+  flows,
   scroller,
   editing,
   issues,
@@ -157,6 +107,8 @@ export function ConditionOutputs({
 }: {
   block: ConditionBlock;
   graph: FlowGraph;
+  agents: readonly AgentDefinition[];
+  flows: ExitFlows;
   /** The panel's scroll container, which scrolls the rule list with the rest of the panel. */
   scroller: HTMLElement | null;
   editing: ConditionEditing;
@@ -167,21 +119,16 @@ export function ConditionOutputs({
 }) {
   const [list, setList] = useState<HTMLOListElement | null>(null);
   const { rules } = block;
-  const { start, end, reveal } = useRuleWindow(scroller, list, rules.length);
+  const { start, end, tops, height, measure, reveal } = useRuleWindow(scroller, list, rules);
   const focus = useRuleFocus(list, rules, reveal, editing.focus);
+  const sources = incomingSources(block.id, { graph, agents, flows });
   const editRules = (next: readonly ConditionRule[]) => onEdit({ ...block, rules: next });
   const actions: RuleActions = {
-    rename: (index, name) => editRules(rules.with(index, { ...rules[index]!, name })),
-    threshold: (index, text) => {
-      const rule = rules[index]!;
-      const value = thresholdEntry(text);
-      if (value === undefined) {
-        editing.onEntry(rule.id, text);
-        return;
-      }
-      editing.onEntry(rule.id, null);
-      if (value !== rule.fromArrival) editRules(rules.with(index, { ...rule, fromArrival: value }));
+    edit: (index, rule, entries) => {
+      if (entries) editing.onEntries(rule.id, entries);
+      if (rule !== rules[index]) editRules(rules.with(index, rule));
     },
+    focus: (index, field) => focus({ ruleId: rules[index]!.id, field }),
     move: (index, by, field) => {
       const rule = rules[index]!;
       const next = rules.toSpliced(index, 1).toSpliced(index + by, 0, rule);
@@ -190,7 +137,7 @@ export function ConditionOutputs({
     },
     remove: (index) => {
       const rule = rules[index]!;
-      editing.onEntry(rule.id, null);
+      editing.onEntries(rule.id, noEntries);
       editRules(rules.toSpliced(index, 1));
       const neighbour = rules[index + 1] ?? rules[index - 1];
       focus(neighbour ? { ruleId: neighbour.id, field: "remove" } : "add");
@@ -215,20 +162,18 @@ export function ConditionOutputs({
       <PanelHeading>Outputs</PanelHeading>
       <div className="grid overflow-hidden rounded-lg border">
         {rules.length > 0 && (
-          <ol
-            ref={setList}
-            aria-label="Rules"
-            className="relative border-b"
-            style={{ height: rules.length * RULE_ROW }}
-          >
+          <ol ref={setList} aria-label="Rules" className="relative border-b" style={{ height }}>
             {rules.slice(start, end).map((rule, offset) => (
               <RuleRow
                 key={rule.id}
                 rule={rule}
                 index={start + offset}
                 count={rules.length}
-                entry={editing.entries.get(rule.id)}
-                tag={fieldIssue(issues, `rules.${start + offset}`)}
+                top={tops[start + offset]!}
+                measure={measure}
+                entries={editing.entries.get(rule.id) ?? noEntries}
+                issues={issues}
+                sources={sources}
                 target={target(rule.id, `output ${rule.name || "unnamed"}`)}
                 actions={actions}
               />
@@ -257,7 +202,12 @@ export function ConditionOutputs({
         className="w-fit"
         data-rule-field="add"
         onClick={() => {
-          const rule = { id: randomId(), name: "", fromArrival: null };
+          const rule: ConditionRule = {
+            id: randomId(),
+            name: "",
+            match: "all",
+            checks: [newCheck],
+          };
           editRules([...rules, rule]);
           focus({ ruleId: rule.id, field: "name" });
         }}
@@ -269,42 +219,38 @@ export function ConditionOutputs({
 }
 
 interface RuleActions {
-  readonly rename: (index: number, name: string) => void;
-  readonly threshold: (index: number, text: string) => void;
+  readonly edit: (index: number, rule: ConditionRule, entries?: RuleEntries) => void;
+  readonly focus: (index: number, field: RuleField) => void;
   readonly move: (index: number, by: -1 | 1, field: RuleField) => void;
   readonly remove: (index: number) => void;
 }
 
-function RuleRow({
-  rule,
-  index,
-  count,
-  entry,
-  tag,
-  target,
-  actions,
-}: {
-  rule: ConditionRule;
-  index: number;
-  count: number;
-  /** Invalid arrival-number text shown instead of the rule's threshold. */
-  entry: string | undefined;
-  /** The rule's readiness issue, such as an output that is not connected. */
-  tag: string | null;
-  target: ReactNode;
-  actions: RuleActions;
-}) {
-  const id = useId();
+interface RuleRowProps {
+  readonly rule: ConditionRule;
+  readonly index: number;
+  readonly count: number;
+  readonly top: number;
+  readonly measure: (row: HTMLElement | null) => (() => void) | undefined;
+  readonly entries: RuleEntries;
+  readonly issues: readonly BlockIssue[];
+  readonly sources: ReturnType<typeof incomingSources>;
+  readonly target: ReactNode;
+  readonly actions: RuleActions;
+}
+
+function RuleRow(props: RuleRowProps) {
+  const { rule, index, count, top, measure, target, actions } = props;
   const position = index + 1;
   const label = `Rule ${position}`;
   return (
     <li
+      ref={measure}
       aria-label={`${label} ${rule.name || "unnamed"}`}
       aria-posinset={position}
       aria-setsize={count}
       data-rule-id={rule.id}
-      className="absolute inset-x-0 grid content-start gap-2 border-b px-3 py-2.5 last:border-b-0"
-      style={{ top: index * RULE_ROW, height: RULE_ROW }}
+      className="absolute inset-x-0 grid grid-cols-1 content-start gap-2 border-b px-3 py-2.5 last:border-b-0"
+      style={{ top }}
     >
       <div className="flex items-center gap-1">
         <span className="min-w-6 shrink-0 font-mono text-2xs text-muted-foreground">
@@ -316,7 +262,7 @@ function RuleRow({
           className="h-7 text-sm"
           placeholder="Output name"
           value={rule.name}
-          onChange={(event) => actions.rename(index, event.target.value)}
+          onChange={(event) => actions.edit(index, { ...rule, name: event.target.value })}
         />
         <RuleButton
           label="Move rule up"
@@ -338,33 +284,102 @@ function RuleRow({
           <Trash2 aria-hidden />
         </RuleButton>
       </div>
-      <div className="flex items-center gap-1.5 pl-7 text-xs text-muted-foreground">
-        <span aria-hidden>From arrival</span>
-        <Input
-          aria-label={`${label} from arrival`}
-          {...fieldAria(entry !== undefined && `${id}-detail`)}
-          data-rule-field="fromArrival"
-          inputMode="numeric"
-          className="h-7 w-16 text-sm"
-          placeholder="none"
-          value={entry ?? (rule.fromArrival === null ? "" : String(rule.fromArrival))}
-          onChange={(event) => actions.threshold(index, event.target.value)}
+      <div className="grid grid-cols-1 gap-2 pl-7">
+        <RuleChecks {...props} label={label} />
+        {target}
+      </div>
+    </li>
+  );
+}
+
+function RuleChecks({
+  rule,
+  index,
+  label,
+  entries,
+  issues,
+  sources,
+  actions,
+}: RuleRowProps & { label: string }) {
+  const id = useId();
+  const { checks } = rule;
+  const tag = fieldIssue(issues, `rules.${index}`);
+  const invalidEntry = checks.findIndex((_, at) => entries[at] !== undefined);
+  const problemOf = (at: number) =>
+    entries[at] !== undefined || fieldProblem(issues, `rules.${index}.checks.${at}`)
+      ? `${id}-detail`
+      : undefined;
+  const editChecks = (next: readonly ConditionCheck[], nextEntries?: RuleEntries) =>
+    actions.edit(index, { ...rule, checks: next }, nextEntries);
+  const withEntry = (at: number, text: string | undefined) =>
+    checks.map((_, position) => (position === at ? text : entries[position]));
+  return (
+    <>
+      {checks.length > 1 && (
+        <div className="flex h-6 items-center gap-2 text-xs text-muted-foreground">
+          <span id={`${id}-match`}>Match</span>
+          <SegmentedChoice
+            labelledBy={`${id}-match`}
+            value={rule.match}
+            options={MATCHES}
+            size="sm"
+            onChange={(match) => actions.edit(index, { ...rule, match })}
+          />
+        </div>
+      )}
+      {checks.map((check, at) => (
+        <CheckRow
+          key={at}
+          check={check}
+          label={`${label} check ${at + 1}`}
+          field={`checks.${at}`}
+          entry={entries[at]}
+          problemId={problemOf(at)}
+          sources={sources}
+          onChange={(next, text) =>
+            next === check
+              ? actions.edit(index, rule, withEntry(at, text))
+              : editChecks(checks.with(at, next), withEntry(at, text))
+          }
+          onRemove={
+            checks.length > 1
+              ? () => {
+                  editChecks(checks.toSpliced(at, 1), withEntry(at, undefined).toSpliced(at, 1));
+                  actions.focus(index, "add-check");
+                }
+              : undefined
+          }
         />
-        <span>onward</span>
-        {entry !== undefined ? (
+      ))}
+      <div className="flex h-6 items-center">
+        {checks.length < CONDITION_CHECK_LIMIT && (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-rule-field="add-check"
+            aria-label={`Add a check to ${label.toLowerCase()}`}
+            className="-ml-1.5 text-muted-foreground"
+            onClick={() => {
+              editChecks([...checks, newCheck]);
+              actions.focus(index, `checks.${checks.length}.kind`);
+            }}
+          >
+            <Plus aria-hidden /> Add check
+          </Button>
+        )}
+        {invalidEntry >= 0 ? (
           <StatusBadge id={`${id}-detail`} role="alert" kind="error" className="ml-auto">
             1 to {maximum}
           </StatusBadge>
         ) : (
           tag && (
-            <StatusBadge kind="error" className="ml-auto">
+            <StatusBadge id={`${id}-detail`} kind="error" className="ml-auto">
               {tag}
             </StatusBadge>
           )
         )}
       </div>
-      <div className="pl-7">{target}</div>
-    </li>
+    </>
   );
 }
 

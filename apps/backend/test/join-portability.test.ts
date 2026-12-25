@@ -40,7 +40,7 @@ it("a Flow with a Join exports at the current format version and imports as a co
     }),
   );
   const { document } = assertOk(await factory.exportFlow(created.id));
-  expect(document.formatVersion).toBe(8);
+  expect(document.formatVersion).toBe(9);
 
   // Act
   const committed = await factory.commitImport({

@@ -70,7 +70,7 @@ import {
   type BlockIssue,
   type IssueSelect,
 } from "../components/flow-readiness.tsx";
-import type { ConditionEditing, RuleFocus } from "../components/condition-rules.tsx";
+import type { ConditionEditing, RuleEntries, RuleFocus } from "../components/condition-rules.tsx";
 import { FlowWorkspaceControl } from "../components/flow-workspace-control.tsx";
 import {
   DefinitionExportDialog,
@@ -400,31 +400,26 @@ function useCanvasSelection(
 const noAgents: readonly AgentDefinition[] = [];
 const noFlows: readonly FlowDraft[] = [];
 
-/**
- * Condition arrival-number text that is not a valid threshold, by block and rule. It stays shown
- * where it was typed, never enters the draft, and makes `invalid` true while its rule exists, so
- * the draft cannot be saved as something other than what is shown.
- */
-function useThresholdEntries(graph: FlowGraph) {
-  const [entries, setEntries] = useState<ReadonlyMap<string, ReadonlyMap<string, string>>>(
+function useArrivalEntries(graph: FlowGraph) {
+  const [entries, setEntries] = useState<ReadonlyMap<string, ReadonlyMap<string, RuleEntries>>>(
     () => new Map(),
   );
   const invalid = [...entries].some(([blockId, rules]) => {
     const block = graph.blocks.find((item) => item.id === blockId);
     return block?.kind === "condition" && block.rules.some((rule) => rules.has(rule.id));
   });
-  function onEntry(blockId: string, ruleId: string, text: string | null) {
+  function onEntries(blockId: string, ruleId: string, typed: RuleEntries) {
     setEntries((current) => {
       const rules = new Map(current.get(blockId));
-      if (text === null) rules.delete(ruleId);
-      else rules.set(ruleId, text);
+      if (typed.some((text) => text !== undefined)) rules.set(ruleId, typed);
+      else if (!rules.delete(ruleId)) return current;
       return new Map(current).set(blockId, rules);
     });
   }
-  return { entries, invalid, onEntry };
+  return { entries, invalid, onEntries };
 }
 
-const noEntries: ReadonlyMap<string, string> = new Map();
+const noEntries: ReadonlyMap<string, RuleEntries> = new Map();
 
 /**
  * Tells Studio's guard about this editor's unsaved work: the draft's own changes, learnt from its
@@ -515,7 +510,7 @@ const READINESS_DEBOUNCE_MS = 400;
 
 function useRuleFocus(
   select: (blockId: CanvasBlockSelection | null) => void,
-  thresholds: ReturnType<typeof useThresholdEntries>,
+  arrivals: ReturnType<typeof useArrivalEntries>,
 ) {
   const [ruleFocus, setRuleFocus] = useState<{ blockId: string; rule: RuleFocus } | null>(null);
   const [endingFocus, setEndingFocus] = useState<{ endingId: string } | null>(null);
@@ -534,8 +529,8 @@ function useRuleFocus(
     },
     conditionEditing: (blockId: string): ConditionEditing => ({
       focus: ruleFocus?.blockId === blockId ? ruleFocus.rule : null,
-      entries: thresholds.entries.get(blockId) ?? noEntries,
-      onEntry: (ruleId, text) => thresholds.onEntry(blockId, ruleId, text),
+      entries: arrivals.entries.get(blockId) ?? noEntries,
+      onEntries: (ruleId, typed) => arrivals.onEntries(blockId, ruleId, typed),
     }),
   };
 }
@@ -636,11 +631,11 @@ export function FlowDetail({
     registerEscape,
     opening.blockFocus,
   );
-  const thresholds = useThresholdEntries(graph);
-  useFlowDraftGuard(draft, id, reportDraft, thresholds.invalid);
+  const arrivals = useArrivalEntries(graph);
+  useFlowDraftGuard(draft, id, reportDraft, arrivals.invalid);
   const { selectBlock, selectIssue, conditionEditing, endingFocus } = useRuleFocus(
     select,
-    thresholds,
+    arrivals,
   );
   const { readiness, folderMissing, marks } = useEditorReadiness(state.readiness, owner, graph);
   // A Project that left T3 leaves its Flow read-only until it is moved or removed.
@@ -663,7 +658,7 @@ export function FlowDetail({
         readOnly={readOnly}
         exporter={exporter}
         fields={interactions.fields}
-        invalidEntry={thresholds.invalid}
+        invalidEntry={arrivals.invalid}
         onOwnerDialog={ownerDialogs.open}
         definitions={definitions}
       />
@@ -909,7 +904,7 @@ function NestedBlockSettings({
           flows={{ ...flows, current: flow }}
           issues={noIssues}
           flowId={flow.id}
-          condition={{ focus: null, entries: noEntries, onEntry: () => {} }}
+          condition={{ focus: null, entries: noEntries, onEntries: () => {} }}
           onEdit={() => {}}
           onWireChange={() => {}}
         />

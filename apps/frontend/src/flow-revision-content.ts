@@ -1,6 +1,7 @@
 import type { AgentDefinition, FlowBlock, FlowFinishBlock } from "@agent-easel/contracts";
 import { effectiveExits } from "@agent-easel/domain-validation";
 import { BLOCK_KINDS } from "./block-kind.ts";
+import { checkText } from "./condition-checks.ts";
 import type { FlowContent } from "./flow-draft.ts";
 import { revisionExitLines, revisionLine, type RevisionLine } from "./revision-diff.ts";
 const positionLabel = ({ x, y }: FlowBlock["position"]) => `${x}, ${y}`;
@@ -10,7 +11,11 @@ function textLines(label: string, text: string): string[] {
   return [`    ${label}`, ...text.split("\n").map((line) => `      ${line}`)];
 }
 
-function blockSettings(block: FlowBlock, agent: AgentDefinition | undefined): RevisionLine[] {
+function blockSettings(
+  block: FlowBlock,
+  agent: AgentDefinition | undefined,
+  { graph, agents }: Parameters<typeof checkText>[1],
+): RevisionLine[] {
   switch (block.kind) {
     case "human":
     case "join":
@@ -27,12 +32,15 @@ function blockSettings(block: FlowBlock, agent: AgentDefinition | undefined): Re
       return textLines("Message", block.message);
     case "condition":
       return [
-        ...block.rules.map((rule) =>
+        ...block.rules.flatMap((rule) => [
           revisionLine(
-            `    ${rule.name || "(unnamed)"} · From arrival ${rule.fromArrival ?? "—"} onward`,
+            `    ${rule.name || "(unnamed)"}${rule.checks.length > 1 ? ` · Match ${rule.match}` : ""}`,
             rule.id,
           ),
-        ),
+          ...rule.checks.map((check) =>
+            revisionLine(`      ${checkText(check, { graph, agents })}`, check),
+          ),
+        ]),
         "    Otherwise",
       ];
     case "agent": {
@@ -94,7 +102,7 @@ export function comparedFlowLines(
     ...graph.blocks.flatMap((block) => [
       revisionLine(`  ${blockName(block)} · ${BLOCK_KINDS[block.kind].name}`, block.id),
       `    Position  ${positionLabel(block.position)}`,
-      ...blockSettings(block, agentFor(block)),
+      ...blockSettings(block, agentFor(block), { graph, agents }),
     ]),
     ...(graph.finish ? finishLines(graph.finish) : []),
     "",
