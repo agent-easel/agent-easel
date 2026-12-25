@@ -16,13 +16,10 @@ export type CurrentReport = {
   readonly needsInput: boolean;
 };
 
-/**
- * The current report of each Block's latest activation, in one Run or all: its current working
- * report, else its newest result. Every accepted report first ends the working report
- * (`settleForReport`), so a current one is newer than every result. A working report stays
- * current across later turns of the worker thread until the next report replaces it.
- */
-export function currentReports(sql: SqlClient.SqlClient, runId: string | null) {
+const latestInRun = (sql: SqlClient.SqlClient, runId: string) =>
+  sql`a.run_id=${runId} AND a.rowid=(SELECT MAX(l.rowid) FROM run_activations l WHERE l.run_id=a.run_id AND l.block_id=a.block_id)`;
+
+export function currentReports(sql: SqlClient.SqlClient, runId: string) {
   return Effect.map(
     sql<{
       run_id: string;
@@ -33,7 +30,7 @@ export function currentReports(sql: SqlClient.SqlClient, runId: string | null) {
     }>`SELECT a.run_id,a.block_id,a.id AS activation_id,a.created_at,COALESCE(
       (SELECT json_object('status','working','acceptedAt',accepted_at,'fingerprint',fingerprint,'acknowledgement',json(acknowledgement_json),'message',message,'executionId',execution_id,'needsInput',json(iif(needs_input,'true','false'))) FROM working_reports WHERE activation_id=a.id AND replaced_at IS NULL),
       (SELECT json_object('status','finished','acceptedAt',accepted_at,'fingerprint',fingerprint,'acknowledgement',json(acknowledgement_json),'message',result_message,'executionId',execution_id,'needsInput',json('false')) FROM runtime_reports WHERE activation_id=a.id AND status='finished' ORDER BY rowid DESC LIMIT 1)) AS report
-      FROM run_activations a WHERE (${runId} IS NULL OR a.run_id=${runId}) AND a.rowid=(SELECT MAX(l.rowid) FROM run_activations l WHERE l.run_id=a.run_id AND l.block_id=a.block_id)`,
+      FROM run_activations a WHERE ${latestInRun(sql, runId)}`,
     (rows) =>
       rows.map((row) => ({
         runId: row.run_id,
@@ -45,20 +42,46 @@ export function currentReports(sql: SqlClient.SqlClient, runId: string | null) {
   );
 }
 
+const PROGRESS_OVERDUE_MS = 3 * 60 * 60 * 1000;
+
 /** Progress starts with the current visit. Engine observations do not renew a worker report. */
 export function currentProgress(sql: SqlClient.SqlClient, runId?: string) {
   return Effect.gen(function* () {
     const time = yield* Clock.currentTimeMillis;
-    const reports = yield* currentReports(sql, runId ?? null);
-    return reports.map(({ runId, blockId, createdAt, report }) => ({
-      runId,
-      blockId,
-      message: report?.status === "working" ? report.message : null,
+    const rows = yield* sql<{
+      run_id: string;
+      block_id: string;
+      created_at: string;
+      message: string | null;
+      accepted_at: string | null;
+      finished: 0 | 1;
+    }>`SELECT a.run_id,a.block_id,a.created_at,w.message,w.accepted_at,
+      EXISTS(SELECT 1 FROM runtime_reports r WHERE r.activation_id=a.id AND r.status='finished') AS finished
+      FROM run_activations a LEFT JOIN working_reports w ON w.activation_id=a.id AND w.replaced_at IS NULL
+      WHERE ${
+        runId === undefined
+          ? sql`a.rowid IN (SELECT MAX(l.rowid) FROM run_activations l JOIN runs r ON r.id=l.run_id WHERE r.archived_at IS NULL GROUP BY l.run_id,l.block_id)`
+          : latestInRun(sql, runId)
+      }`;
+    return rows.map((row) => ({
+      runId: row.run_id,
+      blockId: row.block_id,
+      message: row.message,
       overdue:
-        report?.status !== "finished" &&
-        time - Date.parse(report?.acceptedAt ?? createdAt) >= 3 * 60 * 60 * 1000,
+        (row.accepted_at !== null || row.finished === 0) &&
+        time - Date.parse(row.accepted_at ?? row.created_at) >= PROGRESS_OVERDUE_MS,
     }));
   });
+}
+
+export function progressOverdueSince(sql: SqlClient.SqlClient, since: number, at: number) {
+  const limit = (time: number) => new Date(time - PROGRESS_OVERDUE_MS).toISOString();
+  return sql<{
+    id: string;
+  }>`SELECT DISTINCT r.id FROM runs r JOIN run_activations a ON a.run_id=r.id
+    LEFT JOIN working_reports w ON w.activation_id=a.id AND w.replaced_at IS NULL
+    WHERE r.archived_at IS NULL AND r.settled_at IS NULL
+      AND COALESCE(w.accepted_at,a.created_at)>${limit(since)} AND COALESCE(w.accepted_at,a.created_at)<=${limit(at)}`;
 }
 
 /** An identical repeat of the Block's current report returns that report's stored acknowledgement,

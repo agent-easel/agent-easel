@@ -50,14 +50,15 @@ export function writeBlockState(
   state: StateWrite,
   columns: BlockColumns = {},
 ) {
-  const assignments = [
-    sql`state=${stateValue(sql, state)}`,
-    ...Object.entries(columns).map(([column, value]) => sql`${sql.literal(column)}=${value}`),
+  const values = [
+    [sql`state`, stateValue(sql, state)] as const,
+    ...Object.entries(columns).map(([column, value]) => [sql.literal(column), value] as const),
   ];
   const conditions = [
     sql`run_id=${target.runId}`,
     ...(target.blockId === undefined ? [] : [sql`block_id=${target.blockId}`]),
     ...(target.threadless ? [sql`thread_id IS NULL`] : []),
+    sql.or(values.map(([column, value]) => sql`${column} IS NOT ${value}`)),
   ];
-  return sql`UPDATE run_blocks SET ${sql.csv(assignments)} WHERE ${sql.and(conditions)}`;
+  return sql`UPDATE run_blocks SET ${sql.csv(values.map(([column, value]) => sql`${column}=${value}`))} WHERE ${sql.and(conditions)}`;
 }

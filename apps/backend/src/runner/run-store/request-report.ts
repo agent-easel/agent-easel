@@ -164,5 +164,14 @@ export function openRunRequestReport(database: RunnerDatabase) {
       }),
     );
 
-  return { acceptRequestReport, settleRequestReportLinks };
+  const owesRequestedReport = (runId: string) =>
+    database.transaction((sql) =>
+      Effect.map(
+        sql`SELECT 1 FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id
+          WHERE r.run_id=${runId} AND r.kind='request-report' AND r.settled_at IS NULL AND i.state<>'cancelled' LIMIT 1`,
+        (rows) => rows.length > 0,
+      ),
+    );
+
+  return { acceptRequestReport, settleRequestReportLinks, owesRequestedReport };
 }

@@ -1110,7 +1110,7 @@ it("a Subflow whose invocation returned nothing is finished and the Run without 
   });
 });
 
-it("the ending is reached as soon as the Run result is recorded, while the workers are still stopping", async (c) => {
+it("the ending is reached as soon as the Run result is recorded, while another worker is still stopping", async (c) => {
   // Arrange
   const { world, input, f } = await prepared(c, racingEndingsFlow);
   const [first] = await twoWorkersStarted(world, input);
@@ -1126,7 +1126,7 @@ it("the ending is reached as soon as the Run result is recorded, while the worke
   expect(navigation.value[0]).toMatchObject({ lifecycle: "active", settlement: "stopping" });
   expect(navigation.value[0]?.steps).toStrictEqual({
     items: [
-      { blockId: "worker", name: "Entry worker", state: "working" },
+      { blockId: "worker", name: "Entry worker", state: "finished" },
       { blockId: "second", name: "Second entry", state: "working" },
     ],
     end: { state: "reached" },

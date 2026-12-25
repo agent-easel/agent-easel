@@ -3,6 +3,7 @@ import { settleRecoveries } from "./runner-recovery-settlement.ts";
 import { releaseContinuationResults } from "./handoff-release.ts";
 import { openRunNavigation } from "./run-navigation.ts";
 import type { FactoryOperations, Result } from "@agent-easel/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Semaphore from "effect/Semaphore";
@@ -42,6 +43,8 @@ import type { RunImages } from "../run-images.ts";
 import type { RunnerTitleGeneration } from "../run-titles.ts";
 import type { DiagnosticLog } from "../diagnostic-log.ts";
 
+type SharedSnapshot = Effect.Effect<T3ContractSnapshot, unknown>;
+
 /** One scoped Runner owner. Accepted work drains before SQL and ownership are released. */
 export const makeRunner = Effect.fn("Runner.make")(function* (
   ops: EffectOperations<FactoryOperations>,
@@ -60,6 +63,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
   diagnosticAttempt: DiagnosticLog["attempt"],
 ) {
   const freshSnapshot = snapshots.fresh;
+  const newSharedSnapshot = Effect.cached(Effect.suspend(freshSnapshot));
   const scope = yield* Effect.scope;
   const store = yield* openRunStore(owner, changes);
   const { readRun: row, getRun, listAttention } = store;
@@ -161,33 +165,40 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
   function drive(
     id: string,
     phase: "observe" | "dispatch" | "both" = "both",
+    shared?: SharedSnapshot,
   ): Effect.Effect<void, unknown> {
-    return drives.serial(id, () => driveWork(id, phase));
+    return drives.serial(id, () => driveWork(id, phase, shared));
   }
-  function driveWork(id: string, phase: "observe" | "dispatch" | "both") {
+  function driveWork(
+    id: string,
+    phase: "observe" | "dispatch" | "both",
+    shared: SharedSnapshot | undefined,
+  ) {
     return Effect.gen(function* () {
       const runRow = yield* row(id);
       if (!runRow || runRow.archived_at) return;
-      yield* driveBlockWork(runRow, yield* freshSnapshot(), phase);
+      yield* driveBlockWork(runRow, shared ?? (yield* newSharedSnapshot), phase);
       if (phase !== "observe" && (yield* store.awaitingEndingSettlement(id)))
         yield* actions.stopAndSettle(id, { authorization: "flow", reason: "finish" });
     });
   }
   function driveBlockWork(
     runRow: RunRow,
-    snapshot: T3ContractSnapshot,
+    snapshot: SharedSnapshot,
     phase: "observe" | "dispatch" | "both",
   ) {
     return Effect.gen(function* () {
       const id = runRow.id;
-      const blocks = yield* store.blocksWithWorkers(id);
       if (runRow.gate_open && phase !== "dispatch")
-        for (const block of blocks) yield* observe((yield* row(id))!, block, snapshot);
-      if (runConnected(runRow, snapshot)) yield* settleRecoveries(store, lifecycle, t3, id);
+        for (const block of yield* store.blocksWithWorkers(id))
+          yield* observe((yield* row(id))!, block, yield* snapshot);
+      if ((yield* store.owesRequestedReport(id)) && runConnected(runRow, yield* snapshot))
+        yield* settleRecoveries(store, lifecycle, t3, id);
       if (phase === "observe") return;
       yield* forwardDueWaits(id);
-      if (runConnected(runRow, snapshot))
-        yield* releaseContinuationResults(store, t3, (yield* row(id)) ?? runRow);
+      const held = yield* store.heldContinuationResults(id);
+      if (held.length && runConnected(runRow, yield* snapshot))
+        yield* releaseContinuationResults(store, t3, id, held);
       const observed = (yield* row(id)) ?? runRow;
       const attempted = new Set<string>();
       yield* dispatchIntents(observed, snapshot, attempted);
@@ -198,7 +209,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
       if (observed.definitions.subflows?.length) yield* driveInvocations(id, snapshot, attempted);
     });
   }
-  function driveInvocations(id: string, snapshot: T3ContractSnapshot, attempted: Set<string>) {
+  function driveInvocations(id: string, snapshot: SharedSnapshot, attempted: Set<string>) {
     return Effect.gen(function* () {
       for (;;) {
         const run = yield* row(id);
@@ -207,7 +218,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
           store,
           t3,
           run,
-          snapshot,
+          yield* snapshot,
           settlement.readForSettlement,
           freshSnapshot,
         );
@@ -223,7 +234,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
         yield* store.forwardWaitArrival(runId, arrival.id, "timer");
     });
   }
-  function dispatchIntents(runRow: RunRow, snapshot: T3ContractSnapshot, attempted: Set<string>) {
+  function dispatchIntents(runRow: RunRow, snapshot: SharedSnapshot, attempted: Set<string>) {
     return Effect.gen(function* () {
       for (const work of yield* store.dispatchable(runRow)) {
         if (closed) break;
@@ -233,12 +244,20 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
         )
           continue;
         attempted.add(work.id);
-        yield* dispatchIntent(runRow, work, snapshot);
+        yield* dispatchIntent(runRow, work, yield* snapshot);
       }
     });
   }
   const preparing = ({ workspace }: RunRow) =>
     workspace.mode === "worktree" && workspace.state === "preparing";
+  let progressCheckedAt: number | undefined;
+  const publishOverdueProgress = Effect.gen(function* () {
+    const at = yield* Clock.currentTimeMillis;
+    if (progressCheckedAt !== undefined)
+      for (const run of yield* store.progressOverdueSince(progressCheckedAt, at))
+        changes.runChanged(run.id);
+    progressCheckedAt = at;
+  });
   const reconcileRuns = Effect.fn("Runner.reconcile")(function* (
     onlyRunId?: string,
   ): Effect.fn.Return<Result<void>, unknown> {
@@ -251,19 +270,20 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
           const ids = (yield* store.runsToReconcile()).filter(
             (run) => onlyRunId === undefined || run.id === onlyRunId,
           );
+          const phase = (
+            work: (runId: string, shared: SharedSnapshot) => Effect.Effect<void, unknown>,
+          ) =>
+            Effect.flatMap(newSharedSnapshot, (shared) =>
+              Effect.forEach(ids, (run) => work(run.id, shared), {
+                concurrency: "unbounded",
+                discard: true,
+              }),
+            );
           // Restart observes every Run before dispatching any pending intent.
-          yield* Effect.forEach(ids, (run) => drive(run.id, "observe"), {
-            concurrency: "unbounded",
-          });
-          yield* Effect.forEach(ids, (run) => settleFinishedBlockThreads(run.id), {
-            concurrency: "unbounded",
-          });
-          yield* Effect.forEach(ids, (run) => drive(run.id, "dispatch"), {
-            concurrency: "unbounded",
-          });
-          yield* Effect.forEach(ids, (run) => settleWhenDone(run.id), {
-            concurrency: "unbounded",
-          });
+          yield* phase((runId, shared) => drive(runId, "observe", shared));
+          yield* phase(settleFinishedBlockThreads);
+          yield* phase((runId, shared) => drive(runId, "dispatch", shared));
+          yield* phase(settleWhenDone);
           // A confirmed manual settlement holds its Run's gate closed until it settles.
           const settling = yield* store.runsWithSettlement(ids.map((run) => run.id));
           yield* Effect.forEach(settling, (run) => advanceSettlement(run.run_id), {
@@ -275,6 +295,7 @@ export const makeRunner = Effect.fn("Runner.make")(function* (
           titleSync.resumeInterruptedGroupConfirmations();
           // Include dispatches queued by reports while the sweep observed its Runs' workers.
           yield* drives.drain(ids.map((run) => run.id));
+          yield* publishOverdueProgress;
           return { ok: true as const, value: undefined };
         }),
       )

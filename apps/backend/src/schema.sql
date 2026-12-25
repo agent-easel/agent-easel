@@ -1,6 +1,6 @@
 -- Generated current-schema snapshot. Do not edit by hand.
 -- Regenerate: pnpm --filter @agent-easel/backend schema:update
--- Newest applied migration: notification_blocks
+-- Newest applied migration: run_read_indexes
 
 CREATE TABLE "activation_messages" (
   activation_id TEXT PRIMARY KEY REFERENCES run_activations(id),
@@ -825,6 +825,9 @@ CREATE INDEX operation_intents_condition_arrival ON operation_intents(condition_
 CREATE INDEX operation_intents_join_round ON operation_intents(join_round_id) WHERE join_round_id IS NOT NULL
 ;
 
+CREATE INDEX operation_intents_report ON operation_intents(report_id) WHERE report_id IS NOT NULL
+;
+
 CREATE INDEX operation_intents_subflow_return ON operation_intents(subflow_invocation_id)
 WHERE subflow_invocation_id IS NOT NULL
 ;
@@ -889,6 +892,9 @@ CREATE TABLE run_activations (
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
 
+CREATE INDEX run_activations_block ON run_activations(run_id,block_id)
+;
+
 CREATE TRIGGER immutable_activation_agent_revision BEFORE UPDATE OF agent_revision_id ON run_activations
 BEGIN SELECT RAISE(ABORT, 'Run definition revisions are immutable'); END;
 
@@ -922,6 +928,9 @@ CREATE TABLE run_attention (
   UNIQUE(run_id,source_key),
   FOREIGN KEY(run_id,block_id) REFERENCES run_blocks(run_id,block_id)
 );
+
+CREATE INDEX run_attention_open ON run_attention(run_id) WHERE settled_at IS NULL
+;
 
 CREATE TRIGGER wake_run_on_new_attention AFTER INSERT ON run_attention
 WHEN NEW.settled_at IS NULL
@@ -1454,6 +1463,9 @@ CREATE TABLE runtime_reports (
 CREATE INDEX runtime_reports_activation ON runtime_reports(activation_id)
 ;
 
+CREATE INDEX runtime_reports_run ON runtime_reports(run_id)
+;
+
 CREATE TRIGGER immutable_activation_report BEFORE UPDATE OF activation_id,result_message,execution_id,fingerprint,status,exit_id,acknowledgement_json ON runtime_reports
 WHEN OLD.activation_id IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'Activation results are immutable'); END;
@@ -1608,4 +1620,7 @@ CREATE TABLE "working_reports" (
 );
 
 CREATE UNIQUE INDEX one_current_working_report ON working_reports(activation_id) WHERE replaced_at IS NULL
+;
+
+CREATE INDEX working_reports_execution ON working_reports(run_id,block_id,execution_id)
 ;

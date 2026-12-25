@@ -20,6 +20,7 @@ export const migrate = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA foreign_keys = ON`;
   yield* sql`PRAGMA synchronous = FULL`;
+  yield* sql`PRAGMA cache_size = -65536`;
   const execute = (file: string) =>
     Effect.forEach(
       readFileSync(new URL(file, directory), "utf8")

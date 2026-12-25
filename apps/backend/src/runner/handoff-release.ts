@@ -149,10 +149,15 @@ export function releaseAtReservation(store: RunStore, t3: T3Threads, run: RunRow
 
 /** Releases each Continuation result whose worker thread is finished, so its response is
  * forwarded even when no Handoff asks for the release. */
-export function releaseContinuationResults(store: RunStore, t3: T3Threads, run: RunRow) {
+export function releaseContinuationResults(
+  store: RunStore,
+  t3: T3Threads,
+  runId: string,
+  reportIds: readonly string[],
+) {
   return Effect.gen(function* () {
-    for (const reportId of yield* store.heldContinuationResults(run.id)) {
-      const current = yield* store.readRun(run.id);
+    for (const reportId of reportIds) {
+      const current = yield* store.readRun(runId);
       if (!current?.gate_open) return;
       yield* releaseResult(store, t3, current, reportId);
     }

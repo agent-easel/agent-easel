@@ -149,13 +149,13 @@ export function openRunnerSettle(
 
   /** Automatic settlement: every visited Block has its result, nothing is pending locally, no Human
    * occurrence is open and a fresh read finds every worker thread finished. */
-  function settleWhenDone(id: string) {
+  function settleWhenDone(id: string, shared: Effect.Effect<T3ContractSnapshot, unknown>) {
     return Effect.gen(function* () {
       const run = yield* store.readRun(id);
       if (!run || run.archived_at || run.settled_at || !run.gate_open) return;
       const blocks = yield* store.reportedBlockThreads(run.id);
       if (!blocks) return;
-      const snapshot = yield* freshSnapshot();
+      const snapshot = yield* shared;
       const workers = runConnected(run, snapshot) ? yield* threadsFinished(run, blocks) : null;
       if (!workers) return;
       if (yield* store.settleAutomatically(run, workers))
@@ -164,13 +164,16 @@ export function openRunnerSettle(
   }
 
   /** Settles worker threads whose Blocks already have a confirmed finished result while the Run continues. */
-  function settleFinishedBlockThreads(id: string) {
+  function settleFinishedBlockThreads(
+    id: string,
+    shared: Effect.Effect<T3ContractSnapshot, unknown>,
+  ) {
     return Effect.gen(function* () {
       const run = yield* store.readRun(id);
       if (!run || run.archived_at) return;
       const candidates = yield* store.threadSettlementCandidates(run.id);
       if (!candidates.length) return;
-      const settle = ownedThreads.settler(runTarget(run), yield* freshSnapshot());
+      const settle = ownedThreads.settler(runTarget(run), yield* shared);
       if (!settle) return;
       for (const candidate of candidates) {
         const ready = yield* recoverOperation(

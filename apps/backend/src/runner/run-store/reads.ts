@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { RunImageMimeType } from "@agent-easel/contracts";
 import { definitionsAtBlock } from "./run-definitions.ts";
+import { progressOverdueSince } from "./current-report.ts";
 import { activeArrivalVisitPredicate } from "./handoffs.ts";
 import type { BlockRow } from "../runner-types.ts";
 import type { RunnerDatabase } from "./database.ts";
@@ -39,6 +40,8 @@ export function openRunReads(database: RunnerDatabase) {
           ([row]) => row,
         ),
       ),
+    progressOverdueSince: (since: number, at: number) =>
+      transaction((sql) => progressOverdueSince(sql, since, at)),
     routedMessage: (runId: string, blockId: string, cause: string) =>
       transaction((sql) =>
         Effect.map(

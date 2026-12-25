@@ -433,7 +433,7 @@ export const makeConnection = (
         }),
       getConnection: () => Effect.sync(() => value()),
       recheckConnection: () => serial(check()),
-      observeConnection: () => serial(check({ record: "changes" })),
+      checkedConnection: () => serial(Effect.sync(() => value())),
       snapshots: {
         fresh: () => serial(Effect.map(check({ record: "never" }), snapshot)),
         latest: () => Effect.sync(snapshot),

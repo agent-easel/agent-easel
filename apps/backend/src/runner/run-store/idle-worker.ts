@@ -22,13 +22,17 @@ export function followIdleWorker(
     if (!owesDecision(worker, report)) return null;
     const threadId = worker.thread.threadId;
     const [execution] = yield* sql<{
-      idle_since: string;
-    }>`UPDATE run_executions SET idle_since=COALESCE(idle_since,${time})
-      WHERE run_id=${run.id} AND thread_id=${threadId} AND execution_id=${latest.runId} RETURNING idle_since`;
+      idle_since: string | null;
+    }>`SELECT idle_since FROM run_executions
+      WHERE run_id=${run.id} AND thread_id=${threadId} AND execution_id=${latest.runId}`;
     if (!execution) return null;
+    const idleSince = execution.idle_since ?? time;
+    if (execution.idle_since === null)
+      yield* sql`UPDATE run_executions SET idle_since=${time}
+        WHERE run_id=${run.id} AND thread_id=${threadId} AND execution_id=${latest.runId}`;
     const requests = yield* undecidedRequestsBefore(sql, run.id, latest.runId);
     const neverReported = report === null && requests === 0 ? "missing-report" : null;
-    const idleMs = Date.parse(time) - Date.parse(execution.idle_since);
+    const idleMs = Date.parse(time) - Date.parse(idleSince);
     if (idleMs < IDLE_GRACE_MS) return neverReported;
     if (requests >= MAX_UNDECIDED_REQUESTS) {
       const alreadyRaised = yield* hasEarlierProblem(sql, run.id, blockId, latest.runId);

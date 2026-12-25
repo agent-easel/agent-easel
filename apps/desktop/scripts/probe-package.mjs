@@ -9,7 +9,7 @@
 //
 //   node apps/desktop/scripts/probe-package.mjs <report.json>
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, open, writeFile } from "node:fs/promises";
 import { existsSync, openSync } from "node:fs";
 import { createServer } from "node:https";
 import { arch, release, tmpdir } from "node:os";
@@ -255,6 +255,18 @@ async function liveStandIn() {
   };
 }
 
+async function archivedEntries(archive) {
+  const file = await open(archive);
+  try {
+    const sizes = (await file.read(Buffer.alloc(16), 0, 16, 0)).buffer;
+    const length = sizes.readUInt32LE(12);
+    const header = (await file.read(Buffer.alloc(length), 0, length, 16)).buffer;
+    return Object.keys(JSON.parse(header.toString("utf8")).files).toSorted();
+  } finally {
+    await file.close();
+  }
+}
+
 const provenance = {
   date: new Date().toISOString(),
   host: { platform: process.platform, arch: arch(), kernel: release() },
@@ -270,6 +282,13 @@ try {
   await mkdir(join(work, "Applications"), { recursive: true });
   await mkdir(clean.TMPDIR);
   await cp(built, app, { recursive: true, verbatimSymlinks: true });
+
+  await stage("the archive holds only the staged application", async () => {
+    const entries = await archivedEntries(join(app, "Contents", "Resources", "app.asar"));
+    if (entries.join() !== "build,package.json")
+      throw new Error(`The archive also packs: ${entries.join(", ")}`);
+    return { entries };
+  });
 
   await stage("existing source data is created by the source backend", async () => {
     await mkdir(factoryHome, { recursive: true, mode: 0o700 });

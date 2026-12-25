@@ -92,7 +92,7 @@ export function attentionRows(sql: SqlClient.SqlClient, runId?: string) {
       CASE WHEN a.block_id IS NULL THEN 'fresh' ELSE b.freshness END AS freshness FROM run_attention a JOIN runs r ON r.id=a.run_id
       JOIN tasks t ON t.id=r.task_id LEFT JOIN run_blocks b ON b.run_id=a.run_id AND b.block_id=a.block_id
       LEFT JOIN run_thread_bindings binding ON binding.id=a.binding_id
-      WHERE (${runId ?? null} IS NULL OR a.run_id=${runId ?? null}) ORDER BY a.appeared_at DESC,a.rowid DESC`;
+      ${runId === undefined ? sql`` : sql`WHERE a.run_id=${runId}`} ORDER BY a.appeared_at DESC,a.rowid DESC`;
     return rows.map((attentionEntry) => ({
       id: attentionEntry.id,
       ...(attentionEntry.invocation_id ? { invocationId: attentionEntry.invocation_id } : {}),
