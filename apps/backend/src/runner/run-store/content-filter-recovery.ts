@@ -20,7 +20,7 @@ export type ScheduledContentFilterRecovery = {
   readonly deadlineAt: string;
 };
 
-export function cancelPendingContentFilterIntent(
+export function cancelPendingRecovery(
   sql: SqlClient.SqlClient,
   runId: string,
   intentId: string,
@@ -58,7 +58,7 @@ export function cancelBlockContentFilterRecoveries(
       FROM report_recoveries r JOIN operation_intents i ON i.id=r.intent_id
       WHERE r.run_id=${runId} AND r.block_id=${blockId} AND r.kind='content-filter' AND i.state='pending'`;
     for (const row of pending)
-      yield* cancelPendingContentFilterIntent(sql, runId, row.intent_id, blockId, reason, time);
+      yield* cancelPendingRecovery(sql, runId, row.intent_id, blockId, reason, time);
   });
 }
 
@@ -220,15 +220,10 @@ function existingDecision(
 export function openContentFilterRecoveries(database: RunnerDatabase) {
   const { mutate } = database;
   return {
-    cancelContentFilterRecovery: (
-      runId: string,
-      intentId: string,
-      blockId: string,
-      reason: string,
-    ) =>
+    cancelRecovery: (runId: string, intentId: string, blockId: string, reason: string) =>
       mutate(runId, (sql) =>
         Effect.gen(function* () {
-          const cancelled = yield* cancelPendingContentFilterIntent(
+          const cancelled = yield* cancelPendingRecovery(
             sql,
             runId,
             intentId,

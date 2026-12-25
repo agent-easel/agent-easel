@@ -4,15 +4,19 @@ import type { Delivery, RunStore } from "./run-store/run-store.ts";
 import type { RunRow } from "./runner-types.ts";
 import { failureRecoveryState, readWorkerThread } from "./worker-thread.ts";
 /** Request report assesses a finished worker thread whose latest run is the one it was asked for. */
-export function recoveryReady(t3: T3Threads, run: RunRow, threadId: string, executionId: string) {
+function reportRequestStatus(t3: T3Threads, run: RunRow, threadId: string, executionId: string) {
   return Effect.tryPromise(async () => {
-    const worker = await readWorkerThread(t3, run, threadId);
-    return (
-      worker.finished &&
-      worker.latest?.runId === executionId &&
-      worker.latest.status === "completed"
-    );
+    const { finished, latest } = await readWorkerThread(t3, run, threadId);
+    if (latest?.runId !== executionId || latest.status !== "completed") return "superseded";
+    return finished ? "ready" : "busy";
   });
+}
+
+export function recoveryReady(t3: T3Threads, run: RunRow, threadId: string, executionId: string) {
+  return Effect.map(
+    reportRequestStatus(t3, run, threadId, executionId),
+    (status) => status === "ready",
+  );
 }
 
 function contentFilterRecoveryStatus(
@@ -54,12 +58,7 @@ export function recoveryDispatchGeneration(
     }
     if (recovery.kind === "content-filter") {
       if (!(yield* store.contentFilterEligible(runRow.id, intent.id))) {
-        yield* store.cancelContentFilterRecovery(
-          runRow.id,
-          intent.id,
-          intent.block_id,
-          "ineligible",
-        );
+        yield* store.cancelRecovery(runRow.id, intent.id, intent.block_id, "ineligible");
         return null;
       }
       const status = yield* contentFilterRecoveryStatus(
@@ -70,18 +69,25 @@ export function recoveryDispatchGeneration(
       );
       if (status === "unavailable") return null;
       if (status !== "ready") {
-        yield* store.cancelContentFilterRecovery(runRow.id, intent.id, intent.block_id, status);
+        yield* store.cancelRecovery(runRow.id, intent.id, intent.block_id, status);
         return null;
       }
       return current.generation;
     }
-    if (!(yield* recoveryReady(t3, current, target.threadId, recovery.source_execution_id))) {
+    const status = yield* reportRequestStatus(
+      t3,
+      current,
+      target.threadId,
+      recovery.source_execution_id,
+    );
+    if (status === "ready") return current.generation;
+    if (status === "superseded")
+      yield* store.cancelRecovery(runRow.id, intent.id, intent.block_id, "thread-activity");
+    else
       yield* store.noteUnresolved(
         intent,
-        "Recovery target has new activity or pending attention; the accepted request remains unsent.",
+        "The worker thread is busy in T3 Code; the accepted request remains unsent.",
       );
-      return null;
-    }
-    return current.generation;
+    return null;
   });
 }

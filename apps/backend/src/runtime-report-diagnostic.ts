@@ -79,8 +79,8 @@ const REJECTIONS: Readonly<Record<string, readonly [string, string]>> = {
     "Use factory_get_block to read the allowed exits, then correct the report without repeating the task.",
   ],
   WAITING_RETIRED: [
-    "Factory no longer accepts waiting reports: questions to the user need no report.",
-    "Keep your questions as the final chat message of this turn and end it. If this visit has no working report yet, report working once; report finished only when the task is complete. Do not repeat the task.",
+    "Factory no longer accepts waiting reports.",
+    "If only the user can unblock you, report working with needsInput: true, then ask in the final chat message of this turn and end it. Report finished only when the task is complete. Do not repeat the task.",
   ],
   EXIT_NOT_ALLOWED: [
     "Only a finished report selects an exit; a working report cannot.",

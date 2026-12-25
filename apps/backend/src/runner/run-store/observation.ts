@@ -6,24 +6,19 @@ import {
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import type * as SqlClient from "effect/sql/SqlClient";
-import {
-  blockState,
-  cancelledBeforeStart,
-  decidingRun,
-  failedRun,
-  missingReport,
-} from "../observation-rules.ts";
+import { blockState, cancelledBeforeStart, decidingRun, failedRun } from "../observation-rules.ts";
 import type { BlockRow, RunRow } from "../runner-types.ts";
 import { now } from "../../time.ts";
 import { failureRecoveryState, type WorkerThread } from "../worker-thread.ts";
 import { recordActivationPhase } from "./activations.ts";
 import { observeAttention, settlePendingAttention } from "./attention.ts";
 import {
-  cancelPendingContentFilterIntent,
+  cancelPendingRecovery,
   evaluateContentFilterFailure,
   type ScheduledContentFilterRecovery,
 } from "./content-filter-recovery.ts";
-import { currentReports } from "./current-report.ts";
+import { currentReports, type CurrentReport } from "./current-report.ts";
+import { followIdleWorker } from "./idle-worker.ts";
 import { refreshWorkerLink } from "./deliveries.ts";
 import { guardsHold } from "./guards.ts";
 import type { RunnerDatabase } from "./database.ts";
@@ -84,6 +79,7 @@ export function recordExecution(
   execution: ExecutionRead,
   nativeRequestCount: number,
   problem: "execution-failed" | null | "keep",
+  threadIsIdle: boolean,
   time: string,
 ) {
   return Effect.gen(function* () {
@@ -93,7 +89,7 @@ export function recordExecution(
     }>`SELECT engine_status FROM run_executions WHERE run_id=${runId} AND thread_id=${threadId} AND execution_id=${execution.runId}`;
     const keep = problem === "keep" ? 1 : 0;
     const recorded = problem === "keep" ? null : problem;
-    yield* sql`INSERT INTO run_executions(run_id,block_id,thread_id,execution_id,binding_id,engine_status,ordinal,observed_at,problem,native_request_count) VALUES(${runId},${blockId},${threadId},${execution.runId},${bindingId},${execution.status},${execution.ordinal ?? null},${time},${recorded},${nativeRequestCount}) ON CONFLICT(run_id,thread_id,execution_id) DO UPDATE SET engine_status=excluded.engine_status,ordinal=COALESCE(excluded.ordinal,run_executions.ordinal),observed_at=excluded.observed_at,problem=CASE WHEN ${keep}=1 THEN run_executions.problem ELSE excluded.problem END,native_request_count=excluded.native_request_count`;
+    yield* sql`INSERT INTO run_executions(run_id,block_id,thread_id,execution_id,binding_id,engine_status,ordinal,observed_at,problem,native_request_count) VALUES(${runId},${blockId},${threadId},${execution.runId},${bindingId},${execution.status},${execution.ordinal ?? null},${time},${recorded},${nativeRequestCount}) ON CONFLICT(run_id,thread_id,execution_id) DO UPDATE SET engine_status=excluded.engine_status,ordinal=COALESCE(excluded.ordinal,run_executions.ordinal),observed_at=excluded.observed_at,problem=CASE WHEN ${keep}=1 THEN run_executions.problem ELSE excluded.problem END,native_request_count=excluded.native_request_count,idle_since=CASE WHEN ${threadIsIdle ? 1 : 0}=1 THEN run_executions.idle_since END`;
     if (previous?.engine_status !== execution.status)
       yield* appendTimelineEvent(sql, {
         kind: "execution-observed",
@@ -193,7 +189,7 @@ function recordExecutions(
   sql: SqlClient.SqlClient,
   run: RunRow,
   bindingId: string,
-  { thread }: WorkerThread,
+  { thread, finished }: WorkerThread,
   ownerOf: (execution: ExecutionRead) => string,
   deciding: ExecutionRead | null,
   noWork: (execution: ExecutionRead) => boolean,
@@ -218,6 +214,7 @@ function recordExecutions(
           noWork(execution),
           recordedCancelled(execution.runId),
         ),
+        finished,
         time,
       );
   });
@@ -257,6 +254,32 @@ function activationExecutionFields(
   return ownExecutionStatus !== null ? { engine_status: ownExecutionStatus } : {};
 }
 
+function recordIdleWorkerProblem(
+  sql: SqlClient.SqlClient,
+  run: RunRow,
+  block: { readonly block_id: string },
+  worker: WorkerThread,
+  latest: ExecutionRead,
+  report: CurrentReport | null,
+  time: string,
+) {
+  return Effect.gen(function* () {
+    const { block_id: blockId } = block;
+    const problem = yield* followIdleWorker(sql, run, blockId, worker, latest, report, time);
+    yield* observeAttention(
+      sql,
+      run.id,
+      { block_id: blockId },
+      latest.runId,
+      "missing-report",
+      problem === "missing-report",
+      time,
+    );
+    if (problem)
+      yield* sql`UPDATE run_executions SET problem=${problem} WHERE run_id=${run.id} AND thread_id=${worker.thread.threadId} AND execution_id=${latest.runId}`;
+  });
+}
+
 function recordActivation(
   sql: SqlClient.SqlClient,
   run: RunRow,
@@ -275,10 +298,7 @@ function recordActivation(
     if (!activation) throw Error("Activation is missing.");
     const current = activation.report?.status;
     if (latest && !ownedByOther) {
-      const missing = missingReport(worker, current);
-      yield* observeAttention(sql, run.id, block, latest.runId, "missing-report", missing, time);
-      if (missing)
-        yield* sql`UPDATE run_executions SET problem='missing-report' WHERE run_id=${run.id} AND thread_id=${block.thread_id} AND execution_id=${latest.runId}`;
+      yield* recordIdleWorkerProblem(sql, run, block, worker, latest, activation.report, time);
     }
     const [pending] = yield* sql<{
       kind: RunAttention["kind"];
@@ -367,22 +387,12 @@ function recordContinuations(
     const reports = yield* currentReports(sql, run.id);
     const { latest } = worker;
     for (const visit of visits) {
-      const current = reports.find((entry) => entry.activationId === visit.activation_id)?.report
-        ?.status;
+      const report =
+        reports.find((entry) => entry.activationId === visit.activation_id)?.report ?? null;
+      const current = report?.status;
       const owned = latest && latestOwner === visit.block_id;
       if (owned) {
-        const missing = missingReport(worker, current);
-        yield* observeAttention(
-          sql,
-          run.id,
-          { block_id: visit.block_id },
-          latest.runId,
-          "missing-report",
-          missing,
-          time,
-        );
-        if (missing)
-          yield* sql`UPDATE run_executions SET problem='missing-report' WHERE run_id=${run.id} AND thread_id=${worker.thread.threadId} AND execution_id=${latest.runId}`;
+        yield* recordIdleWorkerProblem(sql, run, visit, worker, latest, report, time);
       }
       const [pending] = yield* sql<{
         kind: RunAttention["kind"];
@@ -554,14 +564,7 @@ function cancelSupersededContentFilterRecoveries(
         : recovery.inactive_subflow
           ? "subflow-inactive"
           : "thread-activity";
-      yield* cancelPendingContentFilterIntent(
-        sql,
-        runId,
-        recovery.intent_id,
-        recovery.block_id,
-        reason,
-        time,
-      );
+      yield* cancelPendingRecovery(sql, runId, recovery.intent_id, recovery.block_id, reason, time);
     }
   });
 }

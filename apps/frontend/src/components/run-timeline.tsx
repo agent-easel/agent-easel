@@ -347,7 +347,9 @@ const phrases: Record<string, (run: RunDetail, event: RunEvent) => EventPhrase> 
   "human-answered": answered,
   "report-recovery-requested": (_run, event) => ({
     actorId: event.blockId,
-    text: "manual report recovery requested · additional Agent turn",
+    text: event.engineStatus
+      ? `report requested from an idle Agent (${event.engineStatus}) · additional Agent turn`
+      : "manual report recovery requested · additional Agent turn",
   }),
   "content-filter-retry-scheduled": (_run, event) => ({
     actorId: event.blockId,
