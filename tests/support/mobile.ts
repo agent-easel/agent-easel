@@ -150,8 +150,13 @@ export const openNewRunSheet = async (screen: Screen) => {
   await expect(screen.getByText("FLOW")).toBeVisible({ timeout: 15_000 });
 };
 
+const FIRST_READ_OUTLASTED_WAIT = /^operation timed out: /;
+
 export const isLocatorTimeout = (error: unknown) =>
-  error instanceof Error && "code" in error && error.code === "LOCATOR_NOT_FOUND";
+  error instanceof Error &&
+  "code" in error &&
+  (error.code === "LOCATOR_NOT_FOUND" ||
+    (error.code === "ACTION_FAILED" && FIRST_READ_OUTLASTED_WAIT.test(error.message)));
 
 async function tapIosControl(control: Locator, source: Locator, destination: Locator) {
   await control.tap();
