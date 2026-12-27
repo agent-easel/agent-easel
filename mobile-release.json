@@ -179,6 +179,12 @@
                 "dsym:5633E65B-8985-3D24-8CAA-9D36B0B738D5"
               ],
               "storeId": null
+            },
+            {
+              "kind": "accepted",
+              "buildNumber": 3,
+              "runAttempt": 5,
+              "storeId": "af272b9d-823b-4de8-986f-920bde1d46d2"
             }
           ]
         }
