@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { phoneShards } from "./phone-journeys.mjs";
+import { runWorkflowCommand } from "./workflow-command.mjs";
 
 const { jobs } = parse(
   readFileSync(new URL("../.github/workflows/phone-journeys.yml", import.meta.url), "utf8"),
@@ -89,7 +89,7 @@ for (const { ios, android, iosResult, androidResult, passes } of [
     const step = jobs.result.steps[0];
 
     // Act
-    const result = spawnSync("bash", ["-e", "-c", step.run], {
+    const result = runWorkflowCommand(step.run, {
       env: {
         IOS: String(ios),
         ANDROID: String(android),

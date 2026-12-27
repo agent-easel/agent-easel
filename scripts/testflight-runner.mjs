@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { copyFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { runWorkflowCommand } from "./workflow-command.mjs";
 
 export function enabled(condition, context, success = true) {
   if (condition === undefined) return success;
@@ -86,7 +86,7 @@ function runStep(step, context, env) {
   }
   if (!step.run) return {};
   writeFileSync(env.GITHUB_OUTPUT, "");
-  const result = spawnSync("bash", ["-e", "-c", step.run], {
+  const result = runWorkflowCommand(step.run, {
     cwd: step["working-directory"],
     env: { ...env, ...envFor(step.env ?? {}, context) },
     encoding: "utf8",

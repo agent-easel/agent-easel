@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { runWorkflowCommand } from "./workflow-command.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const script = fileURLToPath(new URL("mobile-release-candidate.mjs", import.meta.url));
@@ -555,7 +556,7 @@ for (const [select, run, result, passes] of [
     const step = workflow("ui-journeys.yml").jobs.result.steps[0];
 
     // Act
-    const check = spawnSync("bash", ["-e", "-c", step.run], {
+    const check = runWorkflowCommand(step.run, {
       env: { SELECT_RESULT: select, RUN_JOURNEYS: run, JOURNEYS_RESULT: result },
     });
 

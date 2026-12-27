@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -12,6 +11,7 @@ import { parse } from "yaml";
 import { openPhoneSettings, openPhoneSubflow, selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
 import { openPhonePairingLink, pairPhoneTo, PhoneHostWorld } from "../tests/support/phone-host.ts";
+import { runWorkflowCommand } from "./workflow-command.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const SIMULATOR = "SIM-UNDER-TEST";
@@ -62,7 +62,7 @@ function photoAsPhoneDetailHostWritesIt(dir) {
 function runIosStep(xcrun, command, env, output = []) {
   const githubEnv = join(xcrun.dir, "github-env");
   writeFileSync(githubEnv, "");
-  const result = spawnSync("bash", ["-e", "-c", command], {
+  const result = runWorkflowCommand(command, {
     cwd: root,
     encoding: "utf8",
     env: {
