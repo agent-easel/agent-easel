@@ -1,0 +1,99 @@
+name: Desktop checks
+
+# The quality gate and the full browser suite for one exact main commit, shared by stable Releases
+# and beta builds. A suite that already passed on the same tree is reused; a missing one runs on Ubuntu.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: Commit to check
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  find:
+    name: Find passing checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      quality: ${{ steps.validation.outputs.quality }}
+      journeys: ${{ steps.validation.outputs.journeys }}
+    steps:
+      # The lookup runs from the workflow's own commit, so a release tagged before a fix here can be rebuilt.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Find passing validation for this source
+        id: validation
+        # Missing or unreadable evidence sends the build through the full checks.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.sha }}
+        run: node scripts/find-desktop-validation.mjs
+
+  quality:
+    name: Quality gate on Ubuntu
+    needs: find
+    if: ${{ !cancelled() && needs.find.result == 'success' && needs.find.outputs.quality != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: pnpm install --frozen-lockfile
+      # Beta and Release build main commits, so the first parent is the released history.
+      - env:
+          FACTORY_COMMENT_BASE: HEAD~1
+          FACTORY_MIGRATION_BASE: HEAD~1
+        run: pnpm check
+
+  journeys:
+    needs: find
+    if: ${{ !cancelled() && needs.find.result == 'success' && needs.find.outputs.journeys != 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/run-ui-journeys.yml
+    with:
+      sha: ${{ inputs.sha }}
+
+  result:
+    name: Require both suites
+    needs: [find, quality, journeys]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require a reused or fresh pass of each suite
+        env:
+          QUALITY: ${{ needs.find.outputs.quality }}/${{ needs.quality.result }}
+          JOURNEYS: ${{ needs.find.outputs.journeys }}/${{ needs.journeys.result }}
+        run: |
+          for suite in "quality gate:$QUALITY" "browser journeys:$JOURNEYS"; do
+            case "${suite#*:}" in
+              true/skipped) echo "The ${suite%%:*} already passed on this tree." ;;
+              true/*) echo "::error::Unexpected ${suite%%:*} state: ${suite#*:}"; exit 1 ;;
+              */success) echo "The ${suite%%:*} passed on Ubuntu." ;;
+              *) echo "::error::The ${suite%%:*} did not pass: ${suite#*:}"; exit 1 ;;
+            esac
+          done

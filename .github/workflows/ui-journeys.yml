@@ -60,7 +60,7 @@ jobs:
               exit 1
               ;;
           esac
-      # A docs-only success does not certify a tree for Beta.
+      # A docs-only success does not certify a tree for Beta or Release.
       - name: Full UI suite passed on ${{ github.sha }}
         if: needs.journeys.result == 'success'
         run: echo 'Every Chromium shard passed.'

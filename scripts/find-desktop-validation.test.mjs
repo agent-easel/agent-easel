@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { findBetaValidation } from "./find-beta-validation.mjs";
+import { parse } from "yaml";
+import { findDesktopValidation } from "./find-desktop-validation.mjs";
+import { enabled } from "./testflight-runner.mjs";
+import { runWorkflowCommand } from "./workflow-command.mjs";
+
+const { jobs: checks } = workflow("desktop-checks.yml");
 
 const repository = "owner/factory";
 const sha = "a".repeat(40);
@@ -10,6 +16,10 @@ const actions = `repos/${repository}/actions`;
 const qualityUrl = "https://github.com/owner/factory/actions/runs/1";
 const prQualityUrl = "https://github.com/owner/factory/actions/runs/3";
 const journeysUrl = "https://github.com/owner/factory/actions/runs/2";
+
+function workflow(name) {
+  return parse(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8"));
+}
 
 function validationInput({
   testedTree = "same-tree",
@@ -68,51 +78,51 @@ function validationInput({
   };
 }
 
-await test("Beta reuses a full suite run on the same tree under a different commit", async () => {
+await test("a desktop build reuses a full suite run on the same tree under a different commit", async () => {
   // Arrange
   const input = validationInput();
 
   // Act
-  const validation = await findBetaValidation(input);
+  const validation = await findDesktopValidation(input);
 
   // Assert
   assert.deepEqual(validation, { quality: qualityUrl, journeys: journeysUrl });
 });
 
-await test("Beta requires fresh journeys when the passed PR suite tested a different tree", async () => {
+await test("a desktop build requires fresh journeys when the passed PR suite tested a different tree", async () => {
   // Arrange
   const input = validationInput({ testedTree: "old-tree" });
 
   // Act
-  const validation = await findBetaValidation(input);
+  const validation = await findDesktopValidation(input);
 
   // Assert
   assert.deepEqual(validation, { quality: qualityUrl, journeys: undefined });
 });
 
-await test("Beta requires fresh journeys when a successful PR check skipped the suite", async () => {
+await test("a desktop build requires fresh journeys when a successful PR check skipped the suite", async () => {
   // Arrange
   const input = validationInput({ markerConclusion: "skipped" });
 
   // Act
-  const validation = await findBetaValidation(input);
+  const validation = await findDesktopValidation(input);
 
   // Assert
   assert.deepEqual(validation, { quality: qualityUrl, journeys: undefined });
 });
 
-await test("Beta requires a fresh quality gate while the main push gate is pending", async () => {
+await test("a desktop build requires a fresh quality gate while the main push gate is pending", async () => {
   // Arrange
   const input = validationInput({ qualityConclusion: null });
 
   // Act
-  const validation = await findBetaValidation(input);
+  const validation = await findDesktopValidation(input);
 
   // Assert
   assert.deepEqual(validation, { quality: undefined, journeys: journeysUrl });
 });
 
-await test("Beta reuses a passing PR quality gate on the same tree while main push is pending", async () => {
+await test("a desktop build reuses a passing PR quality gate on the same tree while main push is pending", async () => {
   // Arrange
   const input = validationInput({
     qualityConclusion: null,
@@ -128,13 +138,13 @@ await test("Beta reuses a passing PR quality gate on the same tree while main pu
   });
 
   // Act
-  const validation = await findBetaValidation(input);
+  const validation = await findDesktopValidation(input);
 
   // Assert
   assert.deepEqual(validation, { quality: prQualityUrl, journeys: journeysUrl });
 });
 
-await test("Beta requires a fresh quality gate when the PR quality gate tested a different tree", async () => {
+await test("a desktop build requires a fresh quality gate when the PR quality gate tested a different tree", async () => {
   // Arrange
   const input = validationInput({
     qualityConclusion: null,
@@ -150,13 +160,13 @@ await test("Beta requires a fresh quality gate when the PR quality gate tested a
   });
 
   // Act
-  const validation = await findBetaValidation(input);
+  const validation = await findDesktopValidation(input);
 
   // Assert
   assert.deepEqual(validation, { quality: undefined, journeys: undefined });
 });
 
-await test("Beta rejects a PR quality gate without a full-gate marker step", async () => {
+await test("a desktop build rejects a PR quality gate without a full-gate marker step", async () => {
   // Arrange
   const input = validationInput({
     qualityConclusion: null,
@@ -172,8 +182,72 @@ await test("Beta rejects a PR quality gate without a full-gate marker step", asy
   });
 
   // Act
-  const validation = await findBetaValidation(input);
+  const validation = await findDesktopValidation(input);
 
   // Assert
   assert.deepEqual(validation, { quality: undefined, journeys: journeysUrl });
 });
+
+for (const { reused, ran, passes } of [
+  { reused: "true", ran: "skipped", passes: true },
+  { reused: "false", ran: "success", passes: true },
+  { reused: "", ran: "success", passes: true },
+  { reused: "false", ran: "skipped", passes: false },
+  { reused: "", ran: "skipped", passes: false },
+  { reused: "false", ran: "failure", passes: false },
+  { reused: "", ran: "cancelled", passes: false },
+  { reused: "true", ran: "failure", passes: false },
+]) {
+  await test(`a desktop suite reused "${reused}" and run "${ran}" ${passes ? "passes" : "fails"} the checks`, () => {
+    // Arrange
+    const [step] = checks.result.steps;
+    const suite = `${reused}/${ran}`;
+    const passed = "true/skipped";
+
+    // Act
+    const results = [
+      { QUALITY: suite, JOURNEYS: passed },
+      { QUALITY: passed, JOURNEYS: suite },
+    ].map((env) => runWorkflowCommand(step.run, { env }).status);
+
+    // Assert
+    assert.deepEqual(Object.keys(step.env), ["QUALITY", "JOURNEYS"]);
+    assert.deepEqual(results, Array(2).fill(Number(!passes)));
+  });
+}
+
+await test("a desktop suite runs on the given commit unless its passing result was found", () => {
+  // Arrange
+  const ranWhen = (job, find) => enabled(job.if, { needs: { find } });
+  const found = { result: "success", outputs: { quality: "true", journeys: "true" } };
+  const missing = { result: "success", outputs: {} };
+
+  // Act
+  const runs = [checks.quality, checks.journeys].map((job) => [
+    ranWhen(job, found),
+    ranWhen(job, missing),
+  ]);
+
+  // Assert
+  assert.deepEqual(runs, Array(2).fill([false, true]));
+  assert.equal(checks.quality.steps[0].with.ref, "${{ inputs.sha }}");
+  assert.equal(checks.journeys.with.sha, "${{ inputs.sha }}");
+});
+
+for (const name of ["beta.yml", "release.yml"]) {
+  await test(`${name} builds the commit it checked, and only after the checks pass`, () => {
+    // Arrange
+    const { jobs } = workflow(name);
+    const source = { result: "success", outputs: { build: "true" } };
+
+    // Act
+    const builds = ["success", "failure", "cancelled", "skipped"].filter((result) =>
+      enabled(jobs["build-macos"].if, { needs: { source, checks: { result } } }),
+    );
+
+    // Assert
+    assert.deepEqual(builds, ["success"]);
+    assert.equal(jobs.checks.uses, "./.github/workflows/desktop-checks.yml");
+    assert.equal(jobs.checks.with.sha, jobs["build-macos"].with.sha);
+  });
+}
