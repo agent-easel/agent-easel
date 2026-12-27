@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { phoneCacheKey } from "./phone-build-cache.mjs";
+import { runWorkflowCommand } from "./workflow-command.mjs";
 
 const workflowPath = ".github/workflows/phone-journeys.yml";
 const workflow = readFileSync(new URL(`../${workflowPath}`, import.meta.url), "utf8");
@@ -193,7 +194,7 @@ function simulatorJob(t) {
   const output = join(dir, "output");
   const run = (hit) => {
     write("output", "");
-    const result = spawnSync("bash", ["-e", "-c", app.run], {
+    const result = runWorkflowCommand(app.run, {
       cwd: dir,
       encoding: "utf8",
       env: {
@@ -281,7 +282,7 @@ function emulatorJob(t, cached, fresh = "verified", exact = true) {
   write("apps/mobile/scripts/verify-android-apk.sh", 'test "$(cat "$1")" = verified\n');
   write("cmdline-tools/latest/bin/sdkmanager", "#!/bin/sh\necho sdkmanager\n", 0o755);
   write("pnpm", '#!/bin/sh\necho "$*"\n', 0o755);
-  const result = spawnSync("bash", ["-e", "-c", step.run], {
+  const result = runWorkflowCommand(step.run, {
     cwd: dir,
     encoding: "utf8",
     env: {

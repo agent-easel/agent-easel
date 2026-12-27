@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
+import { runWorkflowCommand } from "./workflow-command.mjs";
 
 const workflow = new URL("../.github/workflows/phone-journeys.yml", import.meta.url);
 const { jobs } = parse(readFileSync(workflow, "utf8"));
@@ -52,7 +52,7 @@ function runPreparation(t, { devices = [[device]], errors = [], stageExit = 0 } 
   const cli = join(dir, "agent-device.cjs");
   writeFileSync(join(dir, "xcrun"), stub, { mode: 0o755 });
   writeFileSync(cli, stub);
-  const result = spawnSync("bash", ["-e", "-c", prepare.run], {
+  const result = runWorkflowCommand(prepare.run, {
     cwd: dir,
     encoding: "utf8",
     timeout: 10_000,
