@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { EngineError } from "e2e/engine";
 import { parse } from "yaml";
 import { openPhoneSettings, openPhoneSubflow, selectIosPhoto } from "../tests/support/mobile.ts";
 import { PHONE_PHOTO, putPhotoInPhoneGallery } from "../tests/support/phone-gallery.ts";
@@ -247,10 +249,17 @@ function fakeLocator(visible) {
   return locator;
 }
 
+const e2eRequire = createRequire(import.meta.resolve("e2e"));
+const importE2eCore = (path) =>
+  import(pathToFileURL(e2eRequire.resolve(`@e2e-dev/core/lib/${path}`)).href);
+const { translateLocatorError } = await importE2eCore("locator/engine");
+const { textQuery } = await importE2eCore("locator/expression");
+
 const unansweredWait = () =>
-  Object.assign(new Error('operation timed out: getByText("Address").first()'), {
-    code: "ACTION_FAILED",
-  });
+  translateLocatorError(
+    new EngineError("OPERATION_TIMEOUT", "the device did not answer", { retryable: false }),
+    textQuery("text", "Address"),
+  );
 
 function iosTransition({
   opensAfter,
