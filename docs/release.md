@@ -23,7 +23,7 @@ A beta build is a signed prerelease of `main` for installations on the beta upda
 last published beta; a manual dispatch from `main` always builds. Its build number is the workflow run number, so its version is `<major>.<minor>.<patch+1>-beta.<run number>` of the current product version and its tag is
 `v<version>`. release-please ignores these tags: it locates the last Release by the version in its manifest.
 
-Before packaging, Beta reuses a successful **Quality** push run for the exact commit on `main` (or a passing PR **Quality gate** whose tested tree matches the Beta tree) and a successful full Chromium suite from the merged PR when the tree tested by the shards matches the Beta tree. A PR check that skipped the suite cannot certify the tree. For any missing result, Beta runs the corresponding gate on Ubuntu, using the same twelve isolated shards as PRs for browser journeys.
+Before packaging, the **Desktop checks** workflow reuses a successful **Quality** push run for the exact commit on `main` (or a passing PR **Quality gate** whose tested tree matches the commit's tree) and a successful full Chromium suite from the merged PR when the tree tested by the shards matches. A PR check that skipped the suite cannot certify the tree. For any missing result, it runs the corresponding gate on Ubuntu, using the same twelve isolated shards as PRs for browser journeys.
 
 The **Desktop build** job runs the Chromium keyboard shortcut journeys on macOS and verifies the signed, notarized package with Gatekeeper and the packaged probe. It writes `beta-mac.yml` for the Beta update feed. The
 `publish` job of the Beta workflow then creates a draft prerelease targeting the built commit with notes generated since the previous beta, writes the same update metadata as a Release, uploads the complete asset set, compares SHA-256 digests, checks the frozen bridge metadata and publishes it
@@ -32,6 +32,12 @@ as a prerelease that is never marked latest. The landing deployment then refresh
 Beta builds deliberately skip the release PR and maintainer qualification: they reach beta installations without a human gate. Choose the beta channel only for installations
 that accept that risk. Stable installations never see prereleases because the feed's `latest-mac.yml` names only the newest Release. The feed's `beta-mac.yml` names the newer of the latest beta build and Release. The updater never installs an older version: an installation that leaves the beta channel keeps its
 beta until a newer Release is published.
+
+## Stable releases
+
+Merging the Release PR tags its commit and creates a draft Release. The **Release** workflow (`.github/workflows/release.yml`) then runs the same **Desktop checks** as Beta on that commit, builds it and publishes the draft. Neither workflow runs the quality gate or the full browser suite on macOS.
+
+When a run fails before publishing, the draft and its tag remain, and a `v*` tag cannot be moved. Start **Release** manually on `main` with that tag. It checks and builds the tagged commit again with the current workflows, so a workflow fix on `main` applies to it. A fix to the application or its tests needs a new version.
 
 ## Desktop Universal Links
 

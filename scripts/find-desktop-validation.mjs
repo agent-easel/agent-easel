@@ -34,17 +34,16 @@ async function findRunWithMarker(
   const result = jobs.find((job) => job.name === jobName);
   if (result?.conclusion !== "success") return;
 
-  // Actions lists PR runs under the PR head SHA. The completed suite step records
-  // the synthetic merge commit actually checked out by every shard.
-  const marker = result.steps.find(
+  const checkedOutCommitStep = result.steps.find(
     (step) => step.conclusion === "success" && markerPattern.test(step.name),
   );
-  if (!marker) return;
-  const tested = await read(`${repo}/commits/${marker.name.slice(-40)}`);
+  if (!checkedOutCommitStep) return;
+  const checkedOutCommit = checkedOutCommitStep.name.slice(-40);
+  const tested = await read(`${repo}/commits/${checkedOutCommit}`);
   if (tested.commit.tree.sha === treeSha) return run.html_url;
 }
 
-export async function findBetaValidation({ read, repository, sha }) {
+export async function findDesktopValidation({ read, repository, sha }) {
   const repo = `repos/${repository}`;
   const {
     workflow_runs: [quality],
@@ -86,12 +85,12 @@ export async function findBetaValidation({ read, repository, sha }) {
 }
 
 if (import.meta.main) {
-  const { GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env;
+  const { GITHUB_REPOSITORY, SOURCE_SHA, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env;
   const read = (path) => JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8" }));
-  const validation = await findBetaValidation({
+  const validation = await findDesktopValidation({
     read,
     repository: GITHUB_REPOSITORY,
-    sha: GITHUB_SHA,
+    sha: SOURCE_SHA,
   });
   for (const [check, url] of Object.entries(validation)) {
     appendFileSync(GITHUB_OUTPUT, `${check}=${Boolean(url)}\n`);
