@@ -2,11 +2,11 @@
   "schema": "agent-easel/mobile-release-state",
   "schemaVersion": 1,
   "buildNumbers": {
-    "ios": 2,
+    "ios": 3,
     "android": 0
   },
   "observedStoreBuildNumbers": {
-    "ios": 1,
+    "ios": 2,
     "android": 0
   },
   "candidates": {
@@ -123,6 +123,51 @@
               "storeId": null
             }
           ]
+        }
+      }
+    },
+    "52091955731": {
+      "schema": "agent-easel/mobile-release-candidate",
+      "schemaVersion": 1,
+      "workflowRun": {
+        "repository": "agent-easel/agent-easel",
+        "workflowRef": "agent-easel/agent-easel/.github/workflows/mobile-release.yml@refs/heads/main",
+        "runId": 52091955731,
+        "runAttempt": 5,
+        "runNumber": 6,
+        "url": "https://github.com/agent-easel/agent-easel/actions/runs/52091955731/attempts/5"
+      },
+      "ref": "refs/heads/main",
+      "sha": "881e58f6ac63cbfae931a11d07f636a313fc57e7",
+      "mobileVersion": "0.1.0",
+      "platforms": [
+        "ios"
+      ],
+      "supportedDesktopVersions": [
+        "1.1.1-beta.77"
+      ],
+      "checks": {
+        "quality": "success",
+        "journeys": {
+          "result": "success",
+          "platforms": {
+            "ios": "success"
+          }
+        }
+      },
+      "authorized": true,
+      "builds": {
+        "ios": {
+          "allocation": {
+            "buildNumber": 3,
+            "runAttempt": 5,
+            "previousBuildNumber": 2,
+            "storeBuildNumber": 2,
+            "approvedBy": [
+              "alimek"
+            ]
+          },
+          "receipts": []
         }
       }
     }
