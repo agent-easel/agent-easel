@@ -31,6 +31,7 @@ echo "$*" >> "${calls}"
 if [ "$*" = "simctl list devices available --json" ]; then
   printf '%s\\n' "$SIMULATOR_LIST"
 fi
+[ "$2" != "$FAILING_SIMCTL_COMMAND" ]
 `,
   );
   chmodSync(join(dir, "xcrun"), 0o755);
@@ -58,7 +59,7 @@ function photoAsPhoneDetailHostWritesIt(dir) {
   return path;
 }
 
-function runIosStep(xcrun, command, env) {
+function runIosStep(xcrun, command, env, output = []) {
   const githubEnv = join(xcrun.dir, "github-env");
   writeFileSync(githubEnv, "");
   const result = spawnSync("bash", ["-e", "-c", command], {
@@ -73,6 +74,7 @@ function runIosStep(xcrun, command, env) {
     },
   });
   assert.equal(result.status, 0, result.stderr);
+  output.push(result.stdout);
   return Object.fromEntries(
     readFileSync(githubEnv, "utf8")
       .split("\n")
@@ -115,6 +117,24 @@ await test("the iOS job boots the iPhone 17 Pro on iOS 26.2 and lets it open pai
     `simctl spawn ${SIMULATOR} defaults write com.apple.launchservices.schemeapproval com.apple.CoreSimulator.CoreSimulatorBridge-->agenteasel app.agenteasel.mobile`,
   ]);
   assert.equal(exported.E2E_IOS_DEVICE, SIMULATOR);
+});
+
+await test("the iOS job runs its journeys with a warning when the simulator refuses the link approval", (t) => {
+  // Arrange
+  const { steps } = phoneJourneysWorkflow().jobs.ios;
+  const ready = steps.find((step) => step.name === "Wait for simulator boot");
+  const output = [];
+
+  // Act
+  runIosStep(
+    recordingXcrunOnPath(t),
+    ready.run,
+    { E2E_IOS_DEVICE: SIMULATOR, FAILING_SIMCTL_COMMAND: "spawn" },
+    output,
+  );
+
+  // Assert
+  assert.match(output.join(""), /^::warning::.*agenteasel:\/\//m);
 });
 
 await test("the iOS journey reuses the photo the job put in its simulator's gallery instead of importing it again", async (t) => {

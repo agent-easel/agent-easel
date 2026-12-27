@@ -180,7 +180,8 @@ jobs:
         run: |
           xcrun simctl bootstatus "$E2E_IOS_DEVICE" -b
           xcrun simctl spawn "$E2E_IOS_DEVICE" defaults write com.apple.launchservices.schemeapproval \
-            'com.apple.CoreSimulator.CoreSimulatorBridge-->agenteasel' app.agenteasel.mobile
+            'com.apple.CoreSimulator.CoreSimulatorBridge-->agenteasel' app.agenteasel.mobile ||
+            echo "::warning::Could not approve agenteasel:// links. The journeys answer the prompt instead."
           uptime
       - name: Prepare the iOS automation runner
         # Both attempts retain the full Xcode discovery and runner startup budgets.
