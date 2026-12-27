@@ -46,10 +46,10 @@ async function openRecordedDetection(fixture: Fixture, app: App, screen: Screen)
   await expect(detection(screen)).toBeVisible();
 }
 
-async function confirmDelete(app: App, screen: Screen) {
+async function confirmDelete(screen: Screen) {
   await screen.getByRole("button", "Delete log").tap();
+  await expect(screen.getByRole("alertdialog", "Delete the diagnostic log?")).toHaveCount(0);
   await expect(detection(screen)).toHaveCount(0);
-  assert.doesNotMatch(await exportedLog(app), /runtime_file_found/);
 }
 
 async function recordDetections(app: App, count: number) {
@@ -203,7 +203,10 @@ test("an approved device exports the host's Diagnostic log, records again and de
 
   // Act
   await screen.getByRole("button", "Delete", { exact: true }).tap();
-  await confirmDelete(app, screen);
+  await confirmDelete(screen);
+
+  // Assert
+  assert.doesNotMatch(await exportedLog(app), /runtime_file_found/);
 });
 
 test("Diagnostic log Settings can browse to attempts past the server page limit", async ({
@@ -274,14 +277,13 @@ test("a poll that started before Delete cannot restore older attempts", async ({
   await screen.getByRole("button", "Delete", { exact: true }).tap();
 
   // Act
-  await screen.getByRole("button", "Delete log").tap();
-
-  // Assert
-  await expect(detection(screen)).toHaveCount(0);
+  await confirmDelete(screen);
   await held.release();
   await browser.evaluate(
     "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
   );
+
+  // Assert
   await expect(detection(screen)).toHaveCount(0);
   await expect(older).toHaveCount(0);
   await expect(screen.getByRole("switch", "Record diagnostic log")).toBeChecked();
