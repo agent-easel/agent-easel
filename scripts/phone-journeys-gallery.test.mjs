@@ -242,33 +242,44 @@ function fakeLocator(visible) {
     or: () => locator,
     first: () => locator,
     waitFor: async () => undefined,
-    isVisible: async () => visible,
+    isVisible: async () => visible(),
   };
   return locator;
 }
 
+const unansweredWait = () =>
+  Object.assign(new Error('operation timed out: getByText("Address").first()'), {
+    code: "ACTION_FAILED",
+  });
+
 function iosTransition({
   opensAfter,
+  firstWaitUnanswered = false,
   from = "Photos",
   to = "New Run",
   controlVisible = true,
   code = "LOCATOR_NOT_FOUND",
 }) {
   let taps = 0;
-  const control = fakeLocator(controlVisible);
+  let unanswered = firstWaitUnanswered;
+  const control = fakeLocator(() => controlVisible);
   control.tap = async () => {
     taps += 1;
   };
-  const destination = fakeLocator(false);
+  const destination = fakeLocator(() => false);
   destination.waitFor = async () => {
+    if (unanswered) {
+      unanswered = false;
+      throw unansweredWait();
+    }
     if (taps < opensAfter) throw Object.assign(new Error("Cannot see " + to), { code });
   };
   return {
     taps: () => taps,
     screen: {
       getByRole: (_role, { name } = {}) =>
-        name === "Progress" ? fakeLocator(name === from) : control,
-      getByTestId: (id) => fakeLocator(id === from),
+        name === "Progress" ? fakeLocator(() => name === from) : control,
+      getByTestId: (id) => fakeLocator(() => id === from && taps < opensAfter),
       getByText: (text) => {
         if (text instanceof RegExp && text.test("Security panel")) return control;
         if (text instanceof RegExp) assert.match(to, text);
@@ -301,6 +312,7 @@ for (const { scenario, state, expectedTaps } of [
   },
   { scenario: "the photo disappeared", state: { controlVisible: false }, expectedTaps: 1 },
   { scenario: "the automation engine failed", state: { code: "ENGINE_FAILURE" }, expectedTaps: 1 },
+  { scenario: "the picker rejected the wait", state: { code: "ACTION_FAILED" }, expectedTaps: 1 },
 ]) {
   await test(`iOS photo selection fails when ${scenario}`, async () => {
     // Arrange
@@ -325,6 +337,27 @@ await test("iOS can tap Settings again while still on the Inbox", async () => {
   // Assert
   assert.equal(taps(), 2);
 });
+
+for (const { scenario, opensAfter } of [
+  { scenario: "does not tap Settings again when it opened", opensAfter: 1 },
+  { scenario: "taps Settings again when the Inbox stayed", opensAfter: 2 },
+]) {
+  await test(`iOS ${scenario} while the simulator answered no screen read`, async () => {
+    // Arrange
+    const { screen, taps } = iosTransition({
+      from: "Inbox",
+      to: "Address",
+      opensAfter,
+      firstWaitUnanswered: true,
+    });
+
+    // Act
+    await openPhoneSettings("ios", screen);
+
+    // Assert
+    assert.equal(taps(), opensAfter);
+  });
+}
 
 await test("iOS opens the Subflow after a tap leaves the Run and its row unchanged", async () => {
   // Arrange
@@ -385,7 +418,7 @@ async function startFakePhoneHost(t) {
   };
 }
 
-function pairingScreen(visible, tap) {
+function pairingScreen(visible, tap, answers = () => true) {
   const locator = (...queries) => {
     const isVisible = () => queries.includes(visible());
     return {
@@ -395,6 +428,7 @@ function pairingScreen(visible, tap) {
       isVisible: async () => isVisible(),
       tap,
       waitFor: async ({ state } = {}) => {
+        if (!answers(queries)) throw unansweredWait();
         if (isVisible() === (state === "hidden"))
           throw Object.assign(new Error("not visible"), { code: "LOCATOR_NOT_FOUND" });
       },
@@ -403,16 +437,26 @@ function pairingScreen(visible, tap) {
   return { getByText: (text) => locator(text), getByRole: (_, { name }) => locator(name) };
 }
 
-async function confirmPairing(t, { afterOpen, pending = false, delivered = false }) {
+async function confirmPairing(
+  t,
+  { afterOpen, pending = false, delivered = false, approvalWaitUnanswered = false },
+) {
   const { clients, world } = await startFakePhoneHost(t);
   const links = [];
   let visible = "Connect to AgentEasel";
+  let unanswered = approvalWaitUnanswered;
   const request = () => clients.push({ id: "phone", kind: "phone", status: "pending" });
   const screen = pairingScreen(
     () => (clients[0]?.status === "approved" ? "Inbox" : visible),
     async () => {
       visible = afterOpen;
       if (pending) request();
+    },
+    (queries) => {
+      if (!unanswered || visible !== afterOpen || !queries.includes("Waiting for approval…"))
+        return true;
+      unanswered = false;
+      return false;
     },
   );
   const device = {
@@ -444,6 +488,25 @@ await test("a dismissed iOS Open prompt can leave Connect idle without deliverin
 
   // Assert
   assert.deepEqual(links, [links[0], links[0]]);
+  assert.deepEqual(
+    clients.map((client) => client.status),
+    ["approved"],
+  );
+});
+
+await test("iOS pairing continues when the simulator answers no screen read after Open", async (t) => {
+  // Arrange
+  const { pair, links, clients } = await confirmPairing(t, {
+    afterOpen: "Waiting for approval…",
+    pending: true,
+    approvalWaitUnanswered: true,
+  });
+
+  // Act
+  await pair();
+
+  // Assert
+  assert.equal(links.length, 1);
   assert.deepEqual(
     clients.map((client) => client.status),
     ["approved"],
@@ -546,7 +609,7 @@ await test("a failing openPairingLink that created a pending phone cleans up so 
   const { clients, world } = await startFakePhoneHost(t);
   const app = { open: async () => undefined };
   const screen = {
-    getByText: (matcher) => fakeLocator(!(matcher instanceof RegExp)),
+    getByText: (matcher) => fakeLocator(() => !(matcher instanceof RegExp)),
   };
   const openFailure = new Error("openPairingLink timed out while Checking the server…");
 
