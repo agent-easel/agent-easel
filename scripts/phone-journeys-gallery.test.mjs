@@ -87,7 +87,7 @@ const runGalleryStepAndReadExportedEnv = (xcrun, importPhoto = true) =>
     E2E_IOS_DEVICE: SIMULATOR,
   });
 
-await test("the iOS job boots and exports the iPhone 17 Pro on iOS 26.2 among multiple runtimes", (t) => {
+await test("the iOS job boots the iPhone 17 Pro on iOS 26.2 and lets it open pairing links unasked", (t) => {
   // Arrange
   const xcrun = recordingXcrunOnPath(t);
   const devices = {
@@ -112,6 +112,7 @@ await test("the iOS job boots and exports the iPhone 17 Pro on iOS 26.2 among mu
     "simctl list devices available --json",
     `simctl boot ${SIMULATOR}`,
     `simctl bootstatus ${SIMULATOR} -b`,
+    `simctl spawn ${SIMULATOR} defaults write com.apple.launchservices.schemeapproval com.apple.CoreSimulator.CoreSimulatorBridge-->agenteasel app.agenteasel.mobile`,
   ]);
   assert.equal(exported.E2E_IOS_DEVICE, SIMULATOR);
 });

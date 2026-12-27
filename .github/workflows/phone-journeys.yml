@@ -175,8 +175,12 @@ jobs:
           echo "AGENT_DEVICE_CLI=$agent_device" >> "$GITHUB_ENV"
       - name: Wait for simulator boot
         timeout-minutes: 10
+        # A new simulator asks once before it opens an agenteasel:// link. On a loaded runner the
+        # link then reached the app more than 20s late (run 52091955731), so approve it up front.
         run: |
           xcrun simctl bootstatus "$E2E_IOS_DEVICE" -b
+          xcrun simctl spawn "$E2E_IOS_DEVICE" defaults write com.apple.launchservices.schemeapproval \
+            'com.apple.CoreSimulator.CoreSimulatorBridge-->agenteasel' app.agenteasel.mobile
           uptime
       - name: Prepare the iOS automation runner
         # Both attempts retain the full Xcode discovery and runner startup budgets.
